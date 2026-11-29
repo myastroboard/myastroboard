@@ -49,7 +49,8 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |
 
 The browser keeps only the session cookie and a few display settings in `localStorage`
-(language, time format, a photo filter, the last seen app version). None of them is used for tracking.
+(language, theme, time format, map style, a photo filter, a dismissed orbital-station notice, the
+last seen app version). None of them is used for tracking. See [Cookies](#cookies).
 
 ### Photo metadata
 
@@ -89,6 +90,17 @@ MyAstroBoard sets a single cookie: the Flask **session cookie**, which keeps the
 (`HttpOnly`, `SameSite=Lax`, `Secure` when enabled in *App settings -> Configuration*). It lasts until the
 browser closes, or 30 days when *Remember me* is ticked. It is strictly necessary for the service,
 so no consent banner is required (ePrivacy Directive, Art. 5(3)).
+
+The display settings kept in the browser's `localStorage` (listed under
+[What personal data is stored](#what-personal-data-is-stored)) fall under the same rule, and under the same exemption: they
+only remember a choice the user made in the interface. The French CNIL names both cases -
+authentication cookies and interface customisation chosen by the user - as exempt from consent
+(guidelines on cookies and other trackers, 2020). Informing users is still recommended: the
+[privacy notice template](#privacy-notice-template) has a line for it.
+
+This holds for MyAstroBoard as shipped. An operator who adds an audience-measurement tool, or
+serves the instance with third-party resources that set their own cookies (web fonts, a CDN,
+an embedded widget), takes on the consent obligation for them.
 
 On a [demo instance](DEMO_MODE.md) (`DEMO_MODE=true`), the same cookie also carries the visitor's
 UI preferences (theme, language, density), since every visitor shares one demo account. Nothing
@@ -230,5 +242,6 @@ You can download all your data at any time from My settings -> Security -> Your 
 Your rights: access, rectification, erasure, portability, objection. Contact [email].
 You may lodge a complaint with your data protection authority ([e.g. CNIL]).
 
-Cookies: one session cookie, strictly necessary to keep you signed in.
+Cookies: one session cookie to keep you signed in, and your display choices (language,
+theme, time format) kept in your browser - all strictly necessary, no tracking.
 ```

@@ -512,10 +512,12 @@ label,
     color: var(--text-color);
 }
 
+/* Same height as the footer pickers next to it (.footer-select-input). */
 .footer-pill-btn {
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
+    min-height: 2.1rem;
     border: 1px solid var(--footer-line);
     border-radius: var(--border-radius-pill);
     background: var(--footer-fill);

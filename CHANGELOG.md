@@ -18,6 +18,7 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   its exact peak time has passed ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#full-moons-astroweatherfull_moonspy)).
 - Events: "next event" (events page, MQTT `next_event` used by lovelace-myastroboard-card) no
   longer picks a comet whose brightness peak is already past while it is still listed.
+- Footer: the "Install app" button is now the same height as the language and theme pickers.
 
 ### Breaking changes
 
