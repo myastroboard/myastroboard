@@ -451,18 +451,19 @@ html[data-theme="red"] {
 
 /* ── End-of-year highlight (Astrophotography tab) ───────────────────────── */
 
+/* A Bootstrap .alert-dismissible: the alert supplies the surface and pins .btn-close to the
+   top-right corner, so the close button stays there when the content wraps on a phone. */
 .year-review-highlight {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     margin-bottom: var(--space-3);
-    padding: var(--space-3);
-    border: 1px solid color-mix(in srgb, var(--progress-earned) 50%, transparent);
-    border-radius: var(--border-radius-card);
-    background: var(--surface-1);
-    color: var(--text-color);
-    box-shadow: var(--shadow-sm);
+}
+
+.year-review-highlight-text {
+    flex: 1 1 14rem;
+    min-width: 0;
 }
 
 .year-review-highlight.d-none {

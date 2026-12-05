@@ -124,12 +124,34 @@ class LanguageSelector {
             }).catch(() => {});
 
             // Reload the page to apply the new language across all dynamically-rendered content.
+            await this.prepareMobileReload(event.target);
             location.reload();
         } catch (error) {
             console.error('[LanguageSelector] Error changing language:', error);
             // Reset selector to previous language on error
             this.setCurrentLanguage();
         }
+    }
+
+    /**
+     * Get the page ready for a reload started from the footer selector.
+     *
+     * On iOS the reload could leave a blank screen until the next touch or rotation: the
+     * native picker was still closing when the page went away, and the reloaded page then
+     * restored the scroll position of the footer before its content existed. Closing the
+     * picker, waiting for it to leave the screen and reloading at the top avoids both.
+     */
+    async prepareMobileReload(selectElement) {
+        if (selectElement && typeof selectElement.blur === 'function') {
+            selectElement.blur();
+        }
+        if ('scrollRestoration' in history) {
+            history.scrollRestoration = 'manual';
+        }
+        window.scrollTo(0, 0);
+        await new Promise((resolve) => {
+            requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)));
+        });
     }
 
     /**

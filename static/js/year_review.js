@@ -742,7 +742,7 @@ async function initYearReviewHighlight() {
     DOMUtils.clear(container);
     const icon = DOMUtils.createIcon('bi bi-calendar-heart year-review-highlight-icon');
     const text = document.createElement('div');
-    text.className = 'flex-grow-1';
+    text.className = 'year-review-highlight-text';
     const title = document.createElement('strong');
     title.textContent = _yrT('year_review.highlight_title', 'Your astro year {year} is ready', { year });
     const detail = document.createElement('div');
@@ -751,7 +751,7 @@ async function initYearReviewHighlight() {
     DOMUtils.append(text, title, detail);
     const open = document.createElement('button');
     open.type = 'button';
-    open.className = 'btn btn-sm btn-primary';
+    open.className = 'btn btn-sm btn-outline-primary';
     open.textContent = _yrT('year_review.highlight_open', 'See it');
     open.addEventListener('click', () => openYearReview(year));
     const close = document.createElement('button');
