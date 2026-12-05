@@ -19,6 +19,9 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Events: "next event" (events page, MQTT `next_event` used by lovelace-myastroboard-card) no
   longer picks a comet whose brightness peak is already past while it is still listed.
 - Footer: the "Install app" button is now the same height as the language and theme pickers.
+- Astrophotography: the "Your astro year is ready" banner is a dismissible alert, its close button stays in the
+  top-right corner on a phone (#297).
+- Footer: changing the language on a phone no longer leaves a blank screen until the next touch (#298).
 
 ### Breaking changes
 
