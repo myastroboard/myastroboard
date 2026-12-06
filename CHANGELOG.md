@@ -11,6 +11,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - MQTT / Home Assistant: the next Full Moon's traditional name and supermoon / micromoon / Blue Moon flags are
   published as `next_full_moon` and `next_event` attributes, for lovelace-myastroboard-card
   ([HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md)).
+- Astrodex Photo Map: Leaflet.markercluster 2.0.0, with smoother cluster animations and photo bubbles reachable by
+  keyboard and named for screen readers; MapLibre GL JS 6.21.0 for the map backgrounds.
 
 ### Fixes
 

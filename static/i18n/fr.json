@@ -1203,6 +1203,7 @@
     "map_intro": "Découvrez où vos photos Astrodex ont été prises.",
     "map_photos_without_location": "{count} photos ne sont pas affichées car aucune localisation n'est renseignée",
     "map_cluster_title": "{count} photos près de {location}",
+    "map_cluster_label": "{count} photos",
     "map_no_points": "Aucune photo géolocalisée pour le moment. Ajoutez une localisation lors de l'ajout d'une photo pour la voir apparaître ici.",
     "collection_tab": "Collection de catalogues",
     "collection_title": "Collection de catalogues",
