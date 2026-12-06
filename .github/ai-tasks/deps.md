@@ -37,6 +37,18 @@ branch of that name already exists on `origin`.
 - Dependency manifests and lockfiles: `package.json`, `package-lock.json` (or the repository's
   other JS lockfile), `requirements*.txt`, `pyproject.toml`, `uv.lock` / `poetry.lock`, at any
   depth
+- Vendored third-party libraries (for example `static/vendor/<library>/`), only for a library
+  already vendored in the repository, under these conditions:
+  - Before replacing it, the vendored copy is checked identical to the official release of its
+    current version (npm package or upstream release asset). If it differs (local patch, unknown
+    origin), the library is not updated and the difference is reported in the pull request.
+  - The new files come from the official release of the target version, never from a CDN mirror
+    or a rebuild. The set of vendored files stays the same, apart from renames that carry the
+    version in the file name; a file the new release adds is vendored only if the project loads
+    it.
+  - The license file shipped with the release is updated alongside.
+  - Source files that reference the vendored files (script and style URLs, version strings) are
+    updated to match, each one listed in the pull request.
 - `DEPENDENCY_PINS.md`
 - `docs/deps/<YYYY-MM-DD>.md` (the run report)
 - Source files, only for minimal changes required by a breaking change of an updated
