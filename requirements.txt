@@ -17,7 +17,7 @@ PyOngc===1.2.2
 # Data processing
 numpy===2.5.5
 matplotlib===3.11.2
-pandas===3.1.1
+pandas===3.1.2
 
 # HTTP and API
 requests===2.34.2
@@ -31,10 +31,10 @@ psutil===7.2.2
 # Authentication and security
 Flask-Login===0.6.3
 # TOTP two-factor authentication (pure Python, no transitive dependencies)
-pyotp===2.12.2
+pyotp===2.12.4
 
 # Storage (SQLite database + schema migrations)
-SQLAlchemy===2.1.9
+SQLAlchemy===2.1.10
 alembic===1.20.1
 
 # Version comparison
