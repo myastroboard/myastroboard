@@ -12,10 +12,9 @@ const _astrodexMarkerClusterLoadState = { promise: null };
 function _ensureAstrodexMarkerClusterLoaded() {
     return ensureVendorScriptLoaded(
         () => typeof L !== 'undefined' && typeof L.markerClusterGroup === 'function',
-        appUrl('/static/vendor/leaflet.markercluster/dist/leaflet.markercluster.js?v=1.5.3'),
+        appUrl('/static/vendor/leaflet.markercluster/dist/leaflet.markercluster-global.js?v=2.0.0'),
         [
-            appUrl('/static/vendor/leaflet.markercluster/dist/MarkerCluster.css?v=1.5.3'),
-            appUrl('/static/vendor/leaflet.markercluster/dist/MarkerCluster.Default.css?v=1.5.3'),
+            appUrl('/static/vendor/leaflet.markercluster/dist/MarkerCluster.Default.css?v=2.0.0'),
         ],
         _astrodexMarkerClusterLoadState,
         'Leaflet.markercluster'
@@ -130,6 +129,8 @@ async function _renderAstrodexPhotoMap(data) {
         spiderfyOnMaxZoom: false,
         zoomToBoundsOnClick: false,
         showCoverageOnHover: false,
+        // Name screen readers announce for a cluster bubble (the plugin's default is English)
+        clusterLabel: cluster => i18n.t('astrodex.map_cluster_label', { count: cluster.getChildCount() }),
     });
 
     points.forEach(point => {
