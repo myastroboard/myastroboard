@@ -25,6 +25,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from connectors.mqtt_payloads import num, to_iso
+from connectors.myastrodisplay_devices import display_settings
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -570,6 +571,7 @@ def build_summary(
         'events': _events_block(main, language, now),
         'plan': _plan_block(str(user.user_id), str(user.username), config),
         'labels': labels(language),
+        'display': display_settings(device),
     }
     if mode == 'rotation':
         for location in locations:

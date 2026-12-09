@@ -40,7 +40,8 @@ connector is on).
    screen and press **Pair**. The screen finishes on its own within a few seconds.
 
 **3. Manage the screens** - each card in *My screens* shows the firmware version and the last contact,
-and lets the user rename the screen, change the location it shows, or **revoke** it: its token stops
+and lets the user rename the screen, change the location it shows, set its brightness and an optional
+night dimming window (see `display` below), or **revoke** it: its token stops
 working at once and the screen goes back to pairing. An administrator also sees *All screens on this
 instance* and can revoke any of them (a lost or sold screen).
 
@@ -167,7 +168,8 @@ timezone. A value the caches do not have is `null`, never an invented number.
   "rotation": [],
   "events": [{"t": "22:42", "at": "2026-12-09T22:42:00+01:00", "kind": "iss_pass", "title": "Passage ISS", "importance": "high", "alert_min": 10}],
   "plan": {"state": "in_progress", "name": "Lunette 72ED", "location_name": "Jardin", "target": "M 42", "target_ends": "23:10", "next": "NGC 2244", "ends": "02:30", "progress_pct": 35, "targets_total": 4, "targets_done": 1, "others": 0},
-  "labels": {"verdict_go": "GO", "tonight": "Cette nuit", "...": "..."}
+  "labels": {"verdict_go": "GO", "tonight": "Cette nuit", "...": "..."},
+  "display": {"brightness_pct": 80, "dim": {"start": "22:00", "end": "07:00", "brightness_pct": 10}}
 }
 ```
 
@@ -190,6 +192,7 @@ timezone. A value the caches do not have is `null`, never an invented number.
 | `events` | Up to 6 events from 30 minutes ago to 06:00, soonest first, titles in the user's language. `kind` is the event type in snake case (`iss_pass`, `aurora`, `planetary_opposition`...). `importance`: `critical`, `high`, `medium` or `low`. `alert_min`: minutes before `at` the screen plays its reminder; 10 for ISS/CSS passes and transits, 15 for eclipses, `null` for the rest. |
 | `plan` | Tonight's plan of the user (Plan My Night state `current`), whatever location the screen shows; `null` without one. `state`: `in_progress` inside the plan's night, `upcoming` before it. With several plans (one per equipment combination) the one running now wins, then the one ending last; `others` counts the rest ("+1"). `name` is the equipment combination's name. |
 | `labels` | Every string the firmware shows, translated server-side (`myastrodisplay.device_*` keys), so the firmware ships no translations. Accented letters occur (French, Spanish...): the firmware font needs Latin-1. |
+| `display` | The screen's display settings, set per screen in *My screens* (nothing is configured on the screen). `brightness_pct`: backlight, 5 to 100 (default 80). `dim`: `null` (default), or a window `start` / `end` (`HH:MM`, start included, end excluded, may cross midnight, never empty) during which the backlight drops to `dim.brightness_pct` (5 to 100, never above `brightness_pct`). The times are in the top-level `location` timezone (`tz_posix`) - in rotation mode the main location, never a rotation entry's - so the schedule does not jump while the screen shows another place. A change moves the ETag, so the screen gets it on its next poll. An older server sends no `display`: the firmware then uses its defaults (80, no dimming). |
 
 ---
 

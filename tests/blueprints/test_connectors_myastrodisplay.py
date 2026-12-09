@@ -278,6 +278,32 @@ class TestBrowserSide:
         assert device['name'] == 'Kitchen'
         assert device['effective_location_mode'] == 'fixed'
 
+    def test_update_display_settings(self, client, client_user):
+        """The user sets brightness and night dimming; the list shows them back."""
+        _pair_through_routes(client, client_user)
+        listed = client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]
+        assert listed['display'] == {'brightness_pct': 80, 'dim': None}
+        settings = {'brightness_pct': 70, 'dim': {'start': '22:30', 'end': '07:00', 'brightness_pct': 10}}
+        resp = client_user.patch(f'/api/myastrodisplay/devices/{listed["id"]}', json={'display': settings})
+        assert resp.status_code == 200
+        assert resp.get_json()['device']['display'] == settings
+        assert client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]['display'] == settings
+
+    def test_update_refuses_invalid_display_settings(self, client, client_user):
+        """An empty dim window, or one brighter than the normal level, is 400 and changes nothing."""
+        _pair_through_routes(client, client_user)
+        device_id = client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]['id']
+        for display in (
+            {'brightness_pct': 80, 'dim': {'start': '22:00', 'end': '22:00', 'brightness_pct': 10}},
+            {'brightness_pct': 30, 'dim': {'start': '22:00', 'end': '07:00', 'brightness_pct': 40}},
+            {'brightness_pct': 0},
+        ):
+            resp = client_user.patch(f'/api/myastrodisplay/devices/{device_id}', json={'display': display})
+            assert resp.status_code == 400
+            assert resp.get_json()['error'] == 'invalid_display'
+        listed = client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]
+        assert listed['display'] == {'brightness_pct': 80, 'dim': None}
+
     def test_update_refuses_an_inaccessible_location(self, client, client_user):
         """A plain user cannot point a screen at a location not attributed to them."""
         _pair_through_routes(client, client_user)

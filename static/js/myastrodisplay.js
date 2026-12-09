@@ -14,6 +14,7 @@
 
 const MY_SCREENS_ROTATION_MIN = 2;
 const MY_SCREENS_ROTATION_MAX = 4;
+const MY_SCREENS_BRIGHTNESS_MIN = 5;
 // The screen polls pair/poll every 5 s: reload the list a little after that, twice.
 const MY_SCREENS_RELOAD_AFTER_CLAIM_MS = [6000, 15000];
 
@@ -53,6 +54,7 @@ function _msErrorText(error) {
     }
     if (code === 'invalid_code') return i18n.t('myastrodisplay.error_invalid_code');
     if (code === 'invalid_location') return i18n.t('myastrodisplay.error_invalid_location');
+    if (code === 'invalid_display') return i18n.t('myastrodisplay.error_invalid_display');
     return i18n.t('myastrodisplay.error_generic');
 }
 
@@ -244,6 +246,99 @@ function _msLabel(forId, key) {
     return label;
 }
 
+/** A 5-100 % brightness slider with its label and live value; returns ``{ block, input }``. */
+function _msBrightness(id, labelKey, value) {
+    const block = document.createElement('div');
+    block.className = 'mb-2';
+    const label = _msLabel(id, labelKey);
+    label.classList.add('d-flex', 'justify-content-between', 'w-100');
+    const shown = document.createElement('span');
+    shown.className = 'text-muted';
+    label.appendChild(shown);
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = id;
+    input.className = 'form-range';
+    input.min = String(MY_SCREENS_BRIGHTNESS_MIN);
+    input.max = '100';
+    input.step = '5';
+    input.value = String(value);
+    const sync = () => { shown.textContent = i18n.t('myastrodisplay.brightness_value', { value: input.value }); };
+    input.addEventListener('input', sync);
+    sync();
+    block.append(label, input);
+    return { block, input };
+}
+
+/** The display block of a screen card: brightness, and an optional dimmed time window. */
+function _msDisplaySection(uid, display) {
+    const current = display || {};
+    const dim = current.dim || null;
+    const section = document.createElement('div');
+    section.className = 'border-top pt-3 mt-3';
+    const heading = document.createElement('h6');
+    heading.className = 'mb-2';
+    heading.appendChild(DOMUtils.createIcon('bi bi-brightness-high icon-inline'));
+    heading.appendChild(document.createTextNode(` ${i18n.t('myastrodisplay.display_title')}`));
+    section.appendChild(heading);
+
+    const brightness = _msBrightness(`${uid}-brightness`, 'myastrodisplay.brightness_label', current.brightness_pct ?? 80);
+    section.appendChild(brightness.block);
+
+    const switchWrap = document.createElement('div');
+    switchWrap.className = 'form-check form-switch mb-2';
+    const dimToggle = document.createElement('input');
+    dimToggle.type = 'checkbox';
+    dimToggle.className = 'form-check-input';
+    dimToggle.id = `${uid}-dim`;
+    dimToggle.checked = Boolean(dim);
+    const dimLabel = document.createElement('label');
+    dimLabel.className = 'form-check-label small';
+    dimLabel.setAttribute('for', dimToggle.id);
+    dimLabel.textContent = i18n.t('myastrodisplay.dim_label');
+    switchWrap.append(dimToggle, dimLabel);
+    section.appendChild(switchWrap);
+
+    const dimBlock = document.createElement('div');
+    const hint = document.createElement('p');
+    hint.className = 'small text-muted mb-2';
+    hint.textContent = i18n.t('myastrodisplay.dim_hint');
+    const times = document.createElement('div');
+    times.className = 'row g-2 mb-2';
+    const timeInput = (suffix, key, value) => {
+        const col = document.createElement('div');
+        col.className = 'col-6';
+        const input = document.createElement('input');
+        input.type = 'time';
+        input.id = `${uid}-${suffix}`;
+        input.className = 'form-control form-control-sm';
+        input.value = value;
+        col.append(_msLabel(input.id, key), input);
+        times.appendChild(col);
+        return input;
+    };
+    const start = timeInput('dim-start', 'myastrodisplay.dim_start', dim?.start || '22:00');
+    const end = timeInput('dim-end', 'myastrodisplay.dim_end', dim?.end || '07:00');
+    const dimBrightness = _msBrightness(`${uid}-dim-brightness`, 'myastrodisplay.dim_brightness_label', dim?.brightness_pct ?? 10);
+    dimBlock.append(hint, times, dimBrightness.block);
+    section.appendChild(dimBlock);
+
+    const syncDim = () => { dimBlock.style.display = dimToggle.checked ? '' : 'none'; };
+    dimToggle.addEventListener('change', syncDim);
+    syncDim();
+
+    /** The settings to send, or null when the window is empty or brighter than the normal level. */
+    const value = () => {
+        const result = { brightness_pct: Number(brightness.input.value), dim: null };
+        if (!dimToggle.checked) return result;
+        const level = Number(dimBrightness.input.value);
+        if (!start.value || !end.value || start.value === end.value || level > result.brightness_pct) return null;
+        result.dim = { start: start.value.slice(0, 5), end: end.value.slice(0, 5), brightness_pct: level };
+        return result;
+    };
+    return { section, value };
+}
+
 /** One screen, as a card like the location presets: name, location choice, save / revoke. */
 function _buildDeviceCard(device, locations) {
     const uid = `my-screen-${device.id}`;
@@ -341,6 +436,9 @@ function _buildDeviceCard(device, locations) {
     modeSelect.addEventListener('change', syncVisibility);
     syncVisibility();
 
+    const displaySection = _msDisplaySection(uid, device.display);
+    body.appendChild(displaySection.section);
+
     const feedback = document.createElement('div');
     feedback.className = 'small mt-2';
     feedback.setAttribute('role', 'status');
@@ -370,11 +468,17 @@ function _buildDeviceCard(device, locations) {
             feedback.textContent = i18n.t('myastrodisplay.error_invalid_location');
             return;
         }
+        const display = displaySection.value();
+        if (display === null) {
+            feedback.className = 'small mt-2 text-danger';
+            feedback.textContent = i18n.t('myastrodisplay.error_invalid_display');
+            return;
+        }
         saveBtn.disabled = true;
         try {
             await fetchJSONOnce(
                 appUrl(`/api/myastrodisplay/devices/${encodeURIComponent(device.id)}`),
-                _msJsonOptions('PATCH', { name: nameInput.value, location_mode: mode, location_ids: ids }),
+                _msJsonOptions('PATCH', { name: nameInput.value, location_mode: mode, location_ids: ids, display }),
             );
             feedback.className = 'small mt-2 text-success';
             feedback.textContent = i18n.t('myastrodisplay.saved');

@@ -15,6 +15,7 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   keyboard and named for screen readers; MapLibre GL JS 6.21.0 for the map backgrounds.
 - MyAstroDisplay connector (off by default): pair a desk screen with a 6-digit code in My settings -> My screens; it
   polls a pre-computed summary of tonight through the versioned API `/api/myastrodisplay/v1/` ([MYASTRODISPLAY.md](docs/MYASTRODISPLAY.md)).
+  Each screen's brightness and night dimming are set from its card.
 
 ### Fixes
 

@@ -192,6 +192,7 @@ def device_summary():
 def _device_view(config: dict[str, Any], user: Any, device: dict[str, Any]) -> dict[str, Any]:
     """A device as My screens shows it: no token hash, plus the location mode in effect."""
     view = devices.public_device(device)
+    view['display'] = devices.display_settings(device)
     try:
         mode, locations = resolve_locations(config, user, device)
         view['effective_location_mode'] = mode
@@ -257,7 +258,7 @@ def claim_pairing_code():
 @connectors_myastrodisplay_bp.route('/api/myastrodisplay/devices/<device_id>', methods=['PATCH'])
 @login_required
 def update_my_device(device_id: str):
-    """Rename one of the user's screens and/or change the location it follows."""
+    """Rename one of the user's screens, change the location it follows and/or its display settings."""
     config = load_config()
     if not _connector(config).is_enabled():
         return _not_found()
@@ -272,11 +273,16 @@ def update_my_device(device_id: str):
         location = devices.validate_location_choice(payload.get('location_mode'), payload.get('location_ids'), allowed)
         if location is None:
             return jsonify({'error': 'invalid_location'}), 400
+    display = None
+    if 'display' in payload:
+        display = devices.validate_display(payload.get('display'))
+        if display is None:
+            return jsonify({'error': 'invalid_display'}), 400
     name = payload.get('name')
     if name is not None and not devices.clip_text(name, devices.NAME_MAX_LEN):
         return jsonify({'error': 'invalid_name'}), 400
 
-    updated = devices.update_device(user.user_id, device_id, name=name, location=location)
+    updated = devices.update_device(user.user_id, device_id, name=name, location=location, display=display)
     if updated is None:
         return _not_found()
     return jsonify({'status': 'success', 'device': _device_view(config, user, updated)})

@@ -218,6 +218,50 @@ class TestUpdate:
         assert devices.validate_location_choice(mode, ids, ['a', 'b', 'c', 'd', 'e']) == expected
 
 
+class TestDisplay:
+    DIM = {'start': '22:00', 'end': '07:00', 'brightness_pct': 10}
+
+    @pytest.mark.parametrize(
+        'value, expected',
+        [
+            ({'brightness_pct': 80, 'dim': None}, {'brightness_pct': 80, 'dim': None}),
+            ({'brightness_pct': 5}, {'brightness_pct': 5, 'dim': None}),
+            ({'brightness_pct': 100, 'dim': DIM, 'extra': 1}, {'brightness_pct': 100, 'dim': DIM}),
+            ({'brightness_pct': 60, 'dim': {**DIM, 'start': '06:00', 'end': '08:30'}}, 'same'),
+            ({'brightness_pct': 10, 'dim': DIM}, 'same'),
+            ({'brightness_pct': 4}, None),
+            ({'brightness_pct': 101}, None),
+            ({'brightness_pct': True}, None),
+            ({'brightness_pct': 50.5}, None),
+            ({'brightness_pct': '80'}, None),
+            ({}, None),
+            ('80', None),
+            ({'brightness_pct': 80, 'dim': 'night'}, None),
+            ({'brightness_pct': 80, 'dim': {**DIM, 'start': '24:00'}}, None),
+            ({'brightness_pct': 80, 'dim': {**DIM, 'end': '7:00'}}, None),
+            ({'brightness_pct': 80, 'dim': {**DIM, 'end': '22:00'}}, None),
+            ({'brightness_pct': 80, 'dim': {**DIM, 'brightness_pct': 90}}, None),
+            ({'brightness_pct': 80, 'dim': {**DIM, 'brightness_pct': 0}}, None),
+        ],
+    )
+    def test_validation(self, value, expected):
+        """Brightness 5-100, a non-empty HH:MM window that may cross midnight, dimming never brightens."""
+        assert devices.validate_display(value) == (value if expected == 'same' else expected)
+
+    def test_a_device_never_edited_gets_the_defaults(self):
+        """A device with no (or a corrupt) display record shows the firmware defaults."""
+        assert devices.display_settings({'id': 'x'}) == devices.DEFAULT_DISPLAY
+        assert devices.display_settings({'id': 'x', 'display': {'brightness_pct': 1}}) == devices.DEFAULT_DISPLAY
+
+    def test_update_stores_the_settings(self, user):
+        """Display settings are saved on the device and read back as they were sent."""
+        result = _pair(user.user_id)
+        settings = {'brightness_pct': 70, 'dim': self.DIM}
+        updated = devices.update_device(user.user_id, result['device']['id'], display=settings)
+        assert devices.display_settings(updated) == settings
+        assert devices.display_settings(devices.list_devices(user.user_id)[0]) == settings
+
+
 class TestTouch:
     def test_first_visit_and_firmware_are_recorded(self, user):
         """The summary call records when the screen was seen and its firmware."""

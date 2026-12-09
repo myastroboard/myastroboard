@@ -19,6 +19,7 @@ Nothing here knows about HTTP; the routes are in blueprints/connectors_myastrodi
 """
 
 import hashlib
+import re
 import secrets
 import time
 import uuid
@@ -43,6 +44,10 @@ NAME_MAX_LEN = 40
 FIRMWARE_MAX_LEN = 32
 LOCATION_MODES = ('default', 'fixed', 'rotation')
 ROTATION_MIN, ROTATION_MAX = 2, 4
+# Screen backlight, in percent; a screen never edited gets DEFAULT_DISPLAY
+BRIGHTNESS_MIN, BRIGHTNESS_MAX = 5, 100
+DEFAULT_DISPLAY: dict[str, Any] = {'brightness_pct': 80, 'dim': None}
+_HHMM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
 
 # A screen's last_seen_at is rewritten at most this often (each write bumps the store revision)
 _TOUCH_INTERVAL_S = 60
@@ -269,10 +274,53 @@ def validate_location_choice(mode: Any, location_ids: Any, allowed_ids: list[str
     return mode, ids
 
 
+def _brightness(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if BRIGHTNESS_MIN <= value <= BRIGHTNESS_MAX else None
+
+
+def validate_display(value: Any) -> dict[str, Any] | None:
+    """The display settings a user sent, normalized, or None when invalid.
+
+    ``{"brightness_pct": 5-100, "dim": null | {"start": "HH:MM", "end": "HH:MM", "brightness_pct": 5-100}}``;
+    the dim window may cross midnight but not be empty, and dims, never brightens.
+    """
+    if not isinstance(value, dict):
+        return None
+    brightness = _brightness(value.get('brightness_pct'))
+    if brightness is None:
+        return None
+    dim = value.get('dim')
+    if dim is None:
+        return {'brightness_pct': brightness, 'dim': None}
+    if not isinstance(dim, dict):
+        return None
+    start, end = dim.get('start'), dim.get('end')
+    dim_brightness = _brightness(dim.get('brightness_pct'))
+    if not (isinstance(start, str) and isinstance(end, str) and _HHMM.match(start) and _HHMM.match(end)):
+        return None
+    if start == end or dim_brightness is None or dim_brightness > brightness:
+        return None
+    return {'brightness_pct': brightness, 'dim': {'start': start, 'end': end, 'brightness_pct': dim_brightness}}
+
+
+def display_settings(device: dict[str, Any]) -> dict[str, Any]:
+    """The display settings of a device; the defaults when never set (or stored invalid)."""
+    return validate_display(device.get('display')) or {**DEFAULT_DISPLAY}
+
+
 def update_device(
-    user_id: str, device_id: str, name: Any = None, location: tuple[str, list[str]] | None = None
+    user_id: str,
+    device_id: str,
+    name: Any = None,
+    location: tuple[str, list[str]] | None = None,
+    display: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Rename a device and/or set its (already validated) location choice; None when unknown."""
+    """Rename a device, set its (already validated) location choice and/or display settings.
+
+    None when the device is unknown.
+    """
     label = clip_text(name, NAME_MAX_LEN) if name is not None else None
 
     def _change(device: dict[str, Any]) -> dict[str, Any]:
@@ -280,6 +328,8 @@ def update_device(
             device['name'] = label
         if location is not None:
             device['location_mode'], device['location_ids'] = location[0], list(location[1])
+        if display is not None:
+            device['display'] = display
         return device
 
     return _modify_device(user_id, device_id, _change)

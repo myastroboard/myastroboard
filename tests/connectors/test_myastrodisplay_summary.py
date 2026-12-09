@@ -216,6 +216,18 @@ class TestBuildSummary:
         assert result['language'] == 'fr'
         assert result['time_format'] == '24h'
 
+    def test_display_settings(self, caches):
+        """The screen gets its display settings, the defaults when the user never set them."""
+        assert summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)['display'] == {
+            'brightness_pct': 80,
+            'dim': None,
+        }
+        dimmed = {'brightness_pct': 60, 'dim': {'start': '23:00', 'end': '06:30', 'brightness_pct': 15}}
+        device = {**_device(), 'display': dimmed}
+        result = summary.build_summary(CONFIG, _user(), device, 300, now=NOW)
+        assert result['display'] == dimmed
+        assert summary.etag(result) != summary.etag(summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW))
+
     def test_hourly_bars_cover_18_to_06(self, caches):
         """Twelve bars, 18:00 to 05:00, night flagged between astronomical dusk and dawn."""
         hourly = summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)['hourly']
