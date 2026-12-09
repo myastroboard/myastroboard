@@ -46,7 +46,9 @@ LOCATION_MODES = ('default', 'fixed', 'rotation')
 ROTATION_MIN, ROTATION_MAX = 2, 4
 # Screen backlight, in percent; a screen never edited gets DEFAULT_DISPLAY
 BRIGHTNESS_MIN, BRIGHTNESS_MAX = 5, 100
-DEFAULT_DISPLAY: dict[str, Any] = {'brightness_pct': 80, 'dim': None}
+# Clockwise rotation of the picture (and of the touch coordinates) on the screen, in degrees
+ROTATIONS = (0, 90, 180, 270)
+DEFAULT_DISPLAY: dict[str, Any] = {'brightness_pct': 80, 'dim': None, 'rotation': 0}
 _HHMM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
 
 # A screen's last_seen_at is rewritten at most this often (each write bumps the store revision)
@@ -283,17 +285,19 @@ def _brightness(value: Any) -> int | None:
 def validate_display(value: Any) -> dict[str, Any] | None:
     """The display settings a user sent, normalized, or None when invalid.
 
-    ``{"brightness_pct": 5-100, "dim": null | {"start": "HH:MM", "end": "HH:MM", "brightness_pct": 5-100}}``;
-    the dim window may cross midnight but not be empty, and dims, never brightens.
+    ``{"brightness_pct": 5-100, "dim": null | {"start": "HH:MM", "end": "HH:MM", "brightness_pct": 5-100},
+    "rotation": 0 | 90 | 180 | 270}``; the dim window may cross midnight but not be empty, and dims,
+    never brightens. A missing rotation is 0 (records saved before it existed).
     """
     if not isinstance(value, dict):
         return None
     brightness = _brightness(value.get('brightness_pct'))
-    if brightness is None:
+    rotation = value.get('rotation', 0)
+    if brightness is None or isinstance(rotation, bool) or rotation not in ROTATIONS:
         return None
     dim = value.get('dim')
     if dim is None:
-        return {'brightness_pct': brightness, 'dim': None}
+        return {'brightness_pct': brightness, 'dim': None, 'rotation': rotation}
     if not isinstance(dim, dict):
         return None
     start, end = dim.get('start'), dim.get('end')
@@ -302,7 +306,11 @@ def validate_display(value: Any) -> dict[str, Any] | None:
         return None
     if start == end or dim_brightness is None or dim_brightness > brightness:
         return None
-    return {'brightness_pct': brightness, 'dim': {'start': start, 'end': end, 'brightness_pct': dim_brightness}}
+    return {
+        'brightness_pct': brightness,
+        'dim': {'start': start, 'end': end, 'brightness_pct': dim_brightness},
+        'rotation': rotation,
+    }
 
 
 def display_settings(device: dict[str, Any]) -> dict[str, Any]:

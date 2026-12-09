@@ -282,8 +282,12 @@ class TestBrowserSide:
         """The user sets brightness and night dimming; the list shows them back."""
         _pair_through_routes(client, client_user)
         listed = client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]
-        assert listed['display'] == {'brightness_pct': 80, 'dim': None}
-        settings = {'brightness_pct': 70, 'dim': {'start': '22:30', 'end': '07:00', 'brightness_pct': 10}}
+        assert listed['display'] == {'brightness_pct': 80, 'dim': None, 'rotation': 0}
+        settings = {
+            'brightness_pct': 70,
+            'dim': {'start': '22:30', 'end': '07:00', 'brightness_pct': 10},
+            'rotation': 270,
+        }
         resp = client_user.patch(f'/api/myastrodisplay/devices/{listed["id"]}', json={'display': settings})
         assert resp.status_code == 200
         assert resp.get_json()['device']['display'] == settings
@@ -297,12 +301,13 @@ class TestBrowserSide:
             {'brightness_pct': 80, 'dim': {'start': '22:00', 'end': '22:00', 'brightness_pct': 10}},
             {'brightness_pct': 30, 'dim': {'start': '22:00', 'end': '07:00', 'brightness_pct': 40}},
             {'brightness_pct': 0},
+            {'brightness_pct': 80, 'dim': None, 'rotation': 45},
         ):
             resp = client_user.patch(f'/api/myastrodisplay/devices/{device_id}', json={'display': display})
             assert resp.status_code == 400
             assert resp.get_json()['error'] == 'invalid_display'
         listed = client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]
-        assert listed['display'] == {'brightness_pct': 80, 'dim': None}
+        assert listed['display'] == {'brightness_pct': 80, 'dim': None, 'rotation': 0}
 
     def test_update_refuses_an_inaccessible_location(self, client, client_user):
         """A plain user cannot point a screen at a location not attributed to them."""

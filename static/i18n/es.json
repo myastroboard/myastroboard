@@ -3633,6 +3633,8 @@
     "error_rate_limited": "Demasiados intentos: espere un minuto y vuelva a intentarlo.",
     "error_invalid_location": "Elija una ubicación fija, o de 2 a 4 ubicaciones para alternar.",
     "display_title": "Pantalla",
+    "screen_rotation_label": "Orientación de la pantalla",
+    "rotation_value": "{value}°",
     "brightness_label": "Brillo",
     "brightness_value": "{value} %",
     "dim_label": "Atenuar de noche",

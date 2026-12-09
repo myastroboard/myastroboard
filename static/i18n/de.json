@@ -3633,6 +3633,8 @@
     "error_rate_limited": "Zu viele Versuche: Warten Sie eine Minute und versuchen Sie es erneut.",
     "error_invalid_location": "Wählen Sie einen festen Standort oder 2 bis 4 Standorte zum Wechseln.",
     "display_title": "Anzeige",
+    "screen_rotation_label": "Bildschirmausrichtung",
+    "rotation_value": "{value}°",
     "brightness_label": "Helligkeit",
     "brightness_value": "{value} %",
     "dim_label": "Nachts abdunkeln",

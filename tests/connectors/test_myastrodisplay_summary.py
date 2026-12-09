@@ -221,8 +221,13 @@ class TestBuildSummary:
         assert summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)['display'] == {
             'brightness_pct': 80,
             'dim': None,
+            'rotation': 0,
         }
-        dimmed = {'brightness_pct': 60, 'dim': {'start': '23:00', 'end': '06:30', 'brightness_pct': 15}}
+        dimmed = {
+            'brightness_pct': 60,
+            'dim': {'start': '23:00', 'end': '06:30', 'brightness_pct': 15},
+            'rotation': 180,
+        }
         device = {**_device(), 'display': dimmed}
         result = summary.build_summary(CONFIG, _user(), device, 300, now=NOW)
         assert result['display'] == dimmed

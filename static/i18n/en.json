@@ -3633,6 +3633,8 @@
     "error_rate_limited": "Too many attempts: wait a minute and try again.",
     "error_invalid_location": "Pick a fixed location, or 2 to 4 locations to rotate between.",
     "display_title": "Display",
+    "screen_rotation_label": "Screen orientation",
+    "rotation_value": "{value}°",
     "brightness_label": "Brightness",
     "brightness_value": "{value} %",
     "dim_label": "Dim at night",

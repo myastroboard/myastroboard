@@ -3633,6 +3633,8 @@
     "error_rate_limited": "Troppi tentativi: attendi un minuto e riprova.",
     "error_invalid_location": "Scegli un luogo fisso, oppure da 2 a 4 luoghi da alternare.",
     "display_title": "Schermo",
+    "screen_rotation_label": "Orientamento dello schermo",
+    "rotation_value": "{value}°",
     "brightness_label": "Luminosità",
     "brightness_value": "{value} %",
     "dim_label": "Attenua di notte",

@@ -15,6 +15,7 @@
 const MY_SCREENS_ROTATION_MIN = 2;
 const MY_SCREENS_ROTATION_MAX = 4;
 const MY_SCREENS_BRIGHTNESS_MIN = 5;
+const MY_SCREENS_ROTATIONS = [0, 90, 180, 270];
 // The screen polls pair/poll every 5 s: reload the list a little after that, twice.
 const MY_SCREENS_RELOAD_AFTER_CLAIM_MS = [6000, 15000];
 
@@ -282,6 +283,18 @@ function _msDisplaySection(uid, display) {
     heading.appendChild(document.createTextNode(` ${i18n.t('myastrodisplay.display_title')}`));
     section.appendChild(heading);
 
+    const rotationSelect = document.createElement('select');
+    rotationSelect.id = `${uid}-rotation`;
+    rotationSelect.className = 'form-select form-select-sm mb-3';
+    MY_SCREENS_ROTATIONS.forEach(degrees => {
+        const option = document.createElement('option');
+        option.value = String(degrees);
+        option.textContent = i18n.t('myastrodisplay.rotation_value', { value: degrees });
+        rotationSelect.appendChild(option);
+    });
+    rotationSelect.value = String(MY_SCREENS_ROTATIONS.includes(current.rotation) ? current.rotation : 0);
+    section.append(_msLabel(rotationSelect.id, 'myastrodisplay.screen_rotation_label'), rotationSelect);
+
     const brightness = _msBrightness(`${uid}-brightness`, 'myastrodisplay.brightness_label', current.brightness_pct ?? 80);
     section.appendChild(brightness.block);
 
@@ -329,7 +342,11 @@ function _msDisplaySection(uid, display) {
 
     /** The settings to send, or null when the window is empty or brighter than the normal level. */
     const value = () => {
-        const result = { brightness_pct: Number(brightness.input.value), dim: null };
+        const result = {
+            brightness_pct: Number(brightness.input.value),
+            dim: null,
+            rotation: Number(rotationSelect.value),
+        };
         if (!dimToggle.checked) return result;
         const level = Number(dimBrightness.input.value);
         if (!start.value || !end.value || start.value === end.value || level > result.brightness_pct) return null;
