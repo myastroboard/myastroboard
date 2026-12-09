@@ -1128,7 +1128,7 @@ function _buildWizardNotifRow(id, prefs) {
     rowWrap.className = 'bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3';
 
     const switchWrap = document.createElement('div');
-    switchWrap.className = 'form-check form-switch mb-0 flex-shrink-0';
+    switchWrap.className = 'form-check form-switch mb-0';
     const toggle = document.createElement('input');
     toggle.className = 'form-check-input';
     toggle.type = 'checkbox';

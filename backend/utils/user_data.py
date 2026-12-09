@@ -52,6 +52,7 @@ observation_sessions/            your observation log
 observation_sessions/attachments/  files attached to your sessions
 plans/                           your Plan My Night plans
 wishlist/                        your wishlist
+myastrodisplay/                  your paired MyAstroDisplay screens (access tokens excluded)
 
 Data files are JSON (UTF-8), readable by any text editor or program.
 """
@@ -89,6 +90,11 @@ def _user_documents(user_id: str) -> list[tuple[str, dict[str, Any]]]:
         except ValueError:
             logger.warning(f"Export: unknown document kind {kind!r} of {user_id}, skipped")
             continue
+        if kind == 'myastrodisplay':
+            # Lazy: utils/ must not depend on the connectors package at import time.
+            from connectors.myastrodisplay_devices import export_document
+
+            data = export_document(data)  # a token hash is a credential, never exported
         folder, filename = path.split('/', 1)
         exported.append((f"{_EXPORT_FOLDERS.get(folder, folder)}/{filename}", data))
     return exported

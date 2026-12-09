@@ -50,13 +50,19 @@ The locations an administrator gave you access to ([LOCATIONS.md](LOCATIONS.md))
 Which alerts you receive, how long before each event, and on which locations. Not available on a
 demo instance. See [NOTIFICATIONS.md](NOTIFICATIONS.md), and [MOBILE.md](MOBILE.md) for phones.
 
+## My screens
+
+Only while an administrator has the MyAstroDisplay connector on. Pair a desk screen by typing the
+6-digit code it displays, then rename it, choose the location it shows (your default one, a fixed
+one, or a rotation of 2 to 4) or revoke it. See [MYASTRODISPLAY.md](MYASTRODISPLAY.md).
+
 ## Security
 
 - **Change password**.
 - **Two-factor authentication**: turn on an authenticator app (TOTP), when the administrator allows
   it ([AUTHENTICATION.md](AUTHENTICATION.md#two-factor-authentication)).
 - **Download my data**: a ZIP with everything the instance stores about you - account,
-  preferences, Astrodex, equipment, plans, observation log, wishlist, pictures and attachments
+  preferences, Astrodex, equipment, plans, observation log, wishlist, paired screens, pictures and attachments
   ([PRIVACY.md](PRIVACY.md)).
 
 ## Reference

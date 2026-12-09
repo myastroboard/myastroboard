@@ -22,6 +22,8 @@ _SIMPLE_KINDS: dict[str, tuple[str, str]] = {
     'astrodex': ('astrodex', 'astrodex.json'),
     'observation_sessions': ('observation_sessions', 'sessions.json'),
     'wishlist': ('wishlist', 'wishlist.json'),
+    # MyAstroDisplay screens (connectors/myastrodisplay_devices.py); new in 1.10, no legacy file
+    'myastrodisplay': ('myastrodisplay', 'devices.json'),
 }
 _EQUIPMENT_FOLDER = 'equipments'
 _PLAN_FOLDER = 'projects'

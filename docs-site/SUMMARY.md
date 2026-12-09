@@ -31,6 +31,7 @@
   - [Home Assistant](HOME_ASSISTANT.md)
   - [Astrodex Stream](ASTRODEX_STREAM.md)
   - [MyAstroShine](MYASTROSHINE.md)
+  - [MyAstroDisplay](MYASTRODISPLAY.md)
 
 # Running an instance
 

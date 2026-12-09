@@ -45,6 +45,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Observation log: sessions, notes, conditions | database, `observation_*` tables | |
 | Observation log attachments | `observation_sessions/attachments/` | |
 | Equipment profiles, Plan My Night plans, wishlist | database, `equipment_*`, `plans`/`plan_entries`, `wishlist_items` | |
+| MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting and are never backed up ([details](MYASTRODISPLAY.md)). |
 | Application log | `myastroboard.log*` | Contains usernames and client IP addresses (sign-ins, refused access). See [Retention](#retention). |
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |
 
@@ -135,6 +136,8 @@ Optional integrations send data only when an administrator enables them:
   administrator ([details](MYASTROSHINE.md)).
 - **Astrodex Stream** - a signed URL that exposes one user's pictures to whoever holds it
   ([details](ASTRODEX_STREAM.md)).
+- **MyAstroDisplay** - a paired desk screen fetches its own user's summary (location name and timezone, scores,
+  tonight's events, running plan); never coordinates nor account data ([details](MYASTRODISPLAY.md#privacy-and-security)).
 - **AllSky** and other connectors - the application reads from them; it does not send user data.
 
 Transfers outside the EU: 7Timer (China) receives location coordinates, and the OpenStreetMap Foundation
@@ -159,8 +162,8 @@ Transfers outside the EU: 7Timer (China) receives location coordinates, and the 
 |---|---|
 | Access (Art. 15) | *My settings -> Security -> Your data* downloads a ZIP of everything stored about the user; an administrator can download the same archive for any user from *App settings -> Users -> Export data*. |
 | Rectification (Art. 16) | Users edit their own data; an administrator edits accounts and locations. |
-| Erasure (Art. 17) | An administrator deletes the account in *Users*. This removes the account **and all of its data**: profile and profile picture, Astrodex and pictures, observation sessions and attachments, equipment, plans and wishlist. Log lines mentioning the user remain until rotation. |
-| Portability (Art. 20) | The same ZIP: account, profile (with its picture) and preferences, locations, Astrodex, observation log, equipment, plans and wishlist as JSON, with pictures and attachments as the original files. Password hashes and two-factor secrets are left out. |
+| Erasure (Art. 17) | An administrator deletes the account in *Users*. This removes the account **and all of its data**: profile and profile picture, Astrodex and pictures, observation sessions and attachments, equipment, plans, wishlist and paired MyAstroDisplay screens. Log lines mentioning the user remain until rotation. |
+| Portability (Art. 20) | The same ZIP: account, profile (with its picture) and preferences, locations, Astrodex, observation log, equipment, plans, wishlist and paired MyAstroDisplay screens as JSON, with pictures and attachments as the original files. Password hashes, two-factor secrets and screen token hashes are left out. |
 | Objection / restriction | Handled by the administrator (disable the account, remove a location). |
 
 Accounts deleted **before** full erasure existed may have left files behind. The 1.7 upgrade moved

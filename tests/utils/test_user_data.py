@@ -121,6 +121,25 @@ class TestExport:
         assert 'push.example' not in serialized
         assert locations == [{'name': 'Home'}]
 
+    def test_myastrodisplay_screens_are_exported_without_token_hash(self, data_dirs, monkeypatch):
+        """Paired screens are personal data and go in the export; their token hashes do not."""
+        monkeypatch.setattr('utils.repo_config.get_locations_for_user', lambda config, user: [])
+        alice = _user()
+        uid = alice.user_id
+        device = {'id': 'd1', 'name': 'Desk', 'token_hash': 'f' * 64, 'firmware': '0.1.0'}
+        documents.put_document(uid, 'myastrodisplay', {'devices': [device]})
+
+        archive_file, _name = user_data.build_user_export(alice)
+        try:
+            with zipfile.ZipFile(archive_file) as archive:
+                exported = json.loads(archive.read(f'myastrodisplay/{uid}_devices.json'))
+                readme = archive.read('README.txt').decode('utf-8')
+        finally:
+            archive_file.close()
+
+        assert exported == {'devices': [{'id': 'd1', 'name': 'Desk', 'firmware': '0.1.0'}]}
+        assert 'myastrodisplay/' in readme
+
     def test_rejects_malformed_user_id(self, data_dirs):
         with pytest.raises(ValueError):
             user_data.build_user_export(_user(user_id='../etc'))

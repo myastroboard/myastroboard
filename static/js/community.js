@@ -10,7 +10,7 @@
 
 /* global DOMUtils, i18n, fetchJSON, appUrl, buildUserAvatar, buildUserChip, progressBadgeTexts,
    progressCatalogueLabel, progressDateLabel, progressHours, progressClassLabel, switchMainTab,
-   switchSubTab, fetchOwnProfile, currentUser */
+   switchSubTab, fetchOwnProfile, currentUser, showPictureSlideshowFromPictures */
 
 const communityState = {
     token: 0,
@@ -89,12 +89,23 @@ function _cmPreviewUrl(filename) {
     return `${_cmPictureUrl(filename)}?size=thumb`;
 }
 
-function _cmThumb(picture, size = 'sm') {
+/**
+ * A picture thumbnail. A click opens the Astrodex slideshow modal on the pictures of `group`
+ * (the strip or gallery it belongs to), starting at this one; the link stays as a fallback
+ * (middle click, new tab).
+ */
+function _cmThumb(picture, size = 'sm', group = [picture]) {
     const link = _cmEl('a', `community-thumb community-thumb-${size}`);
     link.href = _cmPictureUrl(picture.filename);
     link.target = '_blank';
     link.rel = 'noopener';
     link.title = picture.item_name || '';
+    link.addEventListener('click', (event) => {
+        if (typeof showPictureSlideshowFromPictures !== 'function') return;
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        showPictureSlideshowFromPictures(group, { startIndex: Math.max(group.indexOf(picture), 0) });
+    });
     const img = _cmEl('img');
     img.src = _cmPreviewUrl(picture.filename);
     img.alt = picture.item_name || '';
@@ -249,7 +260,7 @@ function _cmDigest(digest, { showMember = true } = {}) {
         line.appendChild(_cmEl('span', '', ` ${_cmT('community.digest_pictures', 'Pictures added: {count}', { count: digest.pictures_count })}`));
         card.appendChild(line);
         const strip = _cmEl('div', 'community-thumbs');
-        digest.pictures.forEach((picture) => strip.appendChild(_cmThumb(picture)));
+        digest.pictures.forEach((picture) => strip.appendChild(_cmThumb(picture, 'sm', digest.pictures)));
         card.appendChild(strip);
     }
     if (digest.badges?.length) {
@@ -303,10 +314,26 @@ async function loadCommunityActivity() {
 
 // ── Members ──────────────────────────────────────────────────────────────────
 
+/** The directory's banner and member count show with the list, not over one open profile. */
+function _cmDirectoryChrome(count) {
+    const info = document.getElementById('community-members-info');
+    const badge = document.getElementById('community-members-count');
+    if (info) info.classList.toggle('d-none', count === null);
+    if (!badge) return;
+    badge.classList.toggle('d-none', !count);
+    badge.textContent = count ? String(count) : '';
+    if (count) badge.setAttribute('title', _cmT('community.members_count', 'Members: {count}, in alphabetical order', { count }));
+}
+
 function _cmMemberCard(member) {
-    const card = _cmEl('button', 'community-member-card');
+    // A card like the location presets' (App settings -> Locations), clickable as a whole
+    const col = _cmEl('div', 'col');
+    const card = _cmEl('button', 'card h-100 w-100 community-member-card');
     card.type = 'button';
-    card.appendChild(buildUserAvatar(member, 'md'));
+    const inner = _cmEl('div', 'card-body community-member-inner');
+    inner.appendChild(buildUserAvatar(member, 'md'));
+    card.appendChild(inner);
+    col.appendChild(card);
     const body = _cmEl('div', 'community-member-body');
     const name = _cmEl('div', 'community-member-name', member.display_name);
     if (member.is_you) name.appendChild(_cmEl('span', 'badge rounded-pill text-bg-secondary ms-2', _cmT('community.you', 'You')));
@@ -317,9 +344,9 @@ function _cmMemberCard(member) {
             date: _cmDate(member.member_since),
         })));
     }
-    card.appendChild(body);
+    inner.appendChild(body);
     card.addEventListener('click', () => openCommunityProfile(member.user_id));
-    return card;
+    return col;
 }
 
 async function loadCommunityMembers() {
@@ -331,6 +358,7 @@ async function loadCommunityMembers() {
         return;
     }
     const token = ++communityState.token;
+    _cmDirectoryChrome(0);
     DOMUtils.clear(container);
     container.appendChild(DOMUtils.createSpinnerWrapper(_cmT('common.loading', 'Loading...')));
     try {
@@ -351,10 +379,8 @@ async function loadCommunityMembers() {
             container.appendChild(_cmEl('div', 'text-muted community-empty', _cmT('community.members_empty', 'Nobody has joined yet.')));
             return;
         }
-        container.appendChild(_cmEl('div', 'small text-muted mb-2', _cmT('community.members_count', 'Members: {count}, in alphabetical order', {
-            count: payload.members.length,
-        })));
-        const grid = _cmEl('div', 'community-members');
+        _cmDirectoryChrome(payload.members.length);
+        const grid = _cmEl('div', 'row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3');
         payload.members.forEach((member) => grid.appendChild(_cmMemberCard(member)));
         container.appendChild(grid);
     } catch (error) {
@@ -477,7 +503,7 @@ function _cmRenderProfile(container, profile) {
             const grid = _cmEl('div', 'community-gallery');
             blocks.pictures.forEach((picture) => {
                 const figure = _cmEl('figure', 'community-gallery-item');
-                figure.appendChild(_cmThumb(picture, 'lg'));
+                figure.appendChild(_cmThumb(picture, 'lg', blocks.pictures));
                 figure.appendChild(_cmEl('figcaption', 'small', picture.item_name));
                 grid.appendChild(figure);
             });
@@ -486,19 +512,24 @@ function _cmRenderProfile(container, profile) {
     }
 
     if (blocks.equipment) {
-        const section = _cmSection(container, 'bi-binoculars-fill', _cmT('community.block_equipment', 'Equipment'));
+        const section = _cmSection(container, 'bi-binoculars-fill text-primary', _cmT('community.block_equipment', 'Equipment'));
         if (!blocks.equipment.length) {
             section.appendChild(_cmEl('div', 'text-muted small', _cmT('community.no_equipment', 'No equipment yet.')));
         } else {
-            const list = _cmEl('ul', 'community-equipment');
+            // One tile per combination, like the badges: its name, then the instrument and the camera
+            const grid = _cmEl('div', 'community-badges');
             blocks.equipment.forEach((row) => {
-                const item = _cmEl('li');
-                item.appendChild(_cmEl('span', 'fw-semibold', row.name));
-                const parts = [row.telescope, row.camera].filter(Boolean).join(' + ');
-                if (parts) item.appendChild(_cmEl('span', 'small text-muted', ` - ${parts}`));
-                list.appendChild(item);
+                const item = _cmEl('div', 'community-badge-card');
+                item.appendChild(_cmEl('div', 'community-badge-name', row.name));
+                [['bi bi-binoculars', row.telescope], ['bi bi-camera', row.camera]].forEach(([icon, text]) => {
+                    if (!text) return;
+                    const line = _cmEl('div', 'small text-muted community-equipment-part');
+                    DOMUtils.append(line, DOMUtils.createIcon(`${icon} icon-inline`), ` ${text}`);
+                    item.appendChild(line);
+                });
+                grid.appendChild(item);
             });
-            section.appendChild(list);
+            section.appendChild(grid);
         }
     }
 
@@ -516,6 +547,7 @@ async function openCommunityProfile(userId) {
     if (!container || !userId) return;
     communityState.openProfileId = userId;
     const token = ++communityState.token;
+    _cmDirectoryChrome(null);
     DOMUtils.clear(container);
     container.appendChild(DOMUtils.createSpinnerWrapper(_cmT('common.loading', 'Loading...')));
     try {

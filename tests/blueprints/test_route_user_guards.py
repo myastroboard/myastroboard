@@ -15,7 +15,8 @@ import pytest
 from app import app as flask_app
 
 # Public routes (no sign-in required): they answer the same with or without a session. The
-# Astrodex stream and MyAstroShine integration routes authenticate with a token, not a session.
+# Astrodex stream, MyAstroShine integration and MyAstroDisplay screen routes authenticate with a
+# token, not a session.
 _PUBLIC_ENDPOINTS = {
     'astrodex_stream.personal_stream',
     'astrodex_stream.shared_stream',
@@ -26,6 +27,10 @@ _PUBLIC_ENDPOINTS = {
     'connectors_myastroshine.integration_enhanced_api',
     'connectors_myastroshine.integration_source_api',
     'connectors_myastroshine.integration_source_image_api',
+    'connectors_myastrodisplay.device_info',
+    'connectors_myastrodisplay.device_pair_poll',
+    'connectors_myastrodisplay.device_pair_start',
+    'connectors_myastrodisplay.device_summary',
     'misc.health_api',
     'push.get_vapid_public_key',
 }

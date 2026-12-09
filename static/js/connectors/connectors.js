@@ -170,6 +170,15 @@ const _CONNECTOR_UI = {
               confirmKey: 'astrodex_stream_rotate_confirm', successKey: 'astrodex_stream_rotate_done', danger: true },
         ],
     },
+    myastrodisplay: {
+        icon: 'bi bi-display me-2 text-info',
+        hideUrl: true,
+        fields: [
+            { key: 'max_devices_per_user', labelKey: 'myastrodisplay_max_devices_field', type: 'number', min: 1, max: 10, step: 1, placeholder: '3' },
+            { key: 'poll_interval_s', labelKey: 'myastrodisplay_poll_interval_field', type: 'number', min: 60, max: 3600, step: 60, placeholder: '300' },
+        ],
+        fieldsHelpKey: 'myastrodisplay_fields_help',
+    },
 };
 
 /**

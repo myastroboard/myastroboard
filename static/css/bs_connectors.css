@@ -120,3 +120,11 @@
 .mqtt-connection-info {
     min-width: 0;
 }
+
+/* My settings -> My screens (static/js/myastrodisplay.js): MyAstroDisplay desk screens.
+   Theme tokens only, so the light, dark and red themes all apply. */
+.my-screens-code-input {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.15em;
+}
+

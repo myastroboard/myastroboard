@@ -54,6 +54,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Home Assistant](HOME_ASSISTANT.md) - sky conditions, targets, events and your activity as Home Assistant devices
 - [Astrodex Stream](ASTRODEX_STREAM.md) - your Astrodex as a Home Assistant camera
 - [MyAstroShine](MYASTROSHINE.md) - send a picture out for re-processing, get the result back
+- [MyAstroDisplay](MYASTRODISPLAY.md) - a desk screen showing tonight's verdict and your running plan
 
 ## Running an instance
 

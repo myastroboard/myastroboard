@@ -12,6 +12,9 @@ class LanguageSelector {
         this.selectElement = null;
         this.labelElement = null;
         this.translationUpdateQueued = false;
+        // A call that arrives while a pass is running: the pass may have translated its first
+        // batches in the previous language, so one more full pass follows it.
+        this.translationUpdateAgain = false;
         this.init();
     }
 
@@ -169,8 +172,10 @@ class LanguageSelector {
      * Uses batching and requestAnimationFrame to avoid UI freezing
      */
     updatePageTranslations() {
-        // Debounce consecutive calls within the same frame
+        // Debounce consecutive calls, but never drop one: a pass spans several frames, and the
+        // language can change in between (the account's language applied right after login).
         if (this.translationUpdateQueued) {
+            this.translationUpdateAgain = true;
             return;
         }
         this.translationUpdateQueued = true;
@@ -248,6 +253,10 @@ class LanguageSelector {
                     } else {
                         this.translationUpdateQueued = false;
                         //console.log(`[LanguageSelector] Updated ${totalElements} elements`);
+                        if (this.translationUpdateAgain) {
+                            this.translationUpdateAgain = false;
+                            this.updatePageTranslations();
+                        }
                     }
                 };
 

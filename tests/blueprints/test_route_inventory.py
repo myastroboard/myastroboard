@@ -177,6 +177,17 @@ EXPECTED_ROUTES = {
     ('/api/astrodex/stream/shared/<token>/current.jpg', ('GET',)),
     ('/api/astrodex/stream/urls', ('GET',)),
     ('/api/astrodex/upload', ('POST',)),
+    # --- MyAstroDisplay connector (desk screen; 404 while the connector is disabled) ---
+    ('/api/myastrodisplay/v1/info', ('GET',)),
+    ('/api/myastrodisplay/v1/pair/start', ('POST',)),
+    ('/api/myastrodisplay/v1/pair/poll', ('GET',)),
+    ('/api/myastrodisplay/v1/summary', ('GET',)),
+    ('/api/myastrodisplay/devices', ('GET',)),
+    ('/api/myastrodisplay/devices/pair', ('POST',)),
+    ('/api/myastrodisplay/devices/<device_id>', ('PATCH',)),
+    ('/api/myastrodisplay/devices/<device_id>', ('DELETE',)),
+    ('/api/myastrodisplay/admin/devices', ('GET',)),
+    ('/api/myastrodisplay/admin/devices/<user_id>/<device_id>', ('DELETE',)),
     # --- myastroshine integration (Astrodex <-> MyAstroShine) ---
     ('/api/astrodex/integration/status', ('GET',)),
     ('/api/astrodex/integration/handoff', ('POST',)),

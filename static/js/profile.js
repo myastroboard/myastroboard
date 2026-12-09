@@ -81,7 +81,9 @@ function buildProfileEditor(container, data, options = {}) {
 
     // ── Identity: picture and name ─────────────────────────────────────────
     const identity = document.createElement('div');
-    identity.className = 'profile-identity';
+    // In My settings each block sits on the light settings panel, as in App settings
+    const panel = mode === 'settings' ? ' bg-features p-3 rounded' : '';
+    identity.className = `profile-identity${panel}`;
 
     const avatarColumn = document.createElement('div');
     avatarColumn.className = 'profile-avatar-column';
@@ -166,7 +168,7 @@ function buildProfileEditor(container, data, options = {}) {
     let listedInput = null;
     if (data.community_enabled) {
         const section = document.createElement('div');
-        section.className = 'profile-community';
+        section.className = `profile-community${panel}`;
         const heading = document.createElement('h3');
         heading.className = 'h5 profile-community-title';
         DOMUtils.append(heading, DOMUtils.createIcon('bi bi-people-fill text-info icon-inline'), ` ${_pfT('profile.community_title', 'Community')}`);
@@ -221,7 +223,7 @@ function buildProfileEditor(container, data, options = {}) {
     let saveButton = null;
     if (mode === 'settings') {
         const actions = document.createElement('div');
-        actions.className = 'button-group mt-3 profile-actions';
+        actions.className = 'button-group mt-2 profile-actions';
         saveButton = document.createElement('button');
         saveButton.type = 'button';
         saveButton.className = 'btn btn-primary';

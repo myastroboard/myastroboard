@@ -176,6 +176,7 @@ from blueprints.community import community_bp
 from blueprints.connectors import connectors_bp
 from blueprints.connectors_allsky import connectors_allsky_bp
 from blueprints.connectors_mqtt import connectors_mqtt_bp
+from blueprints.connectors_myastrodisplay import connectors_myastrodisplay_bp
 from blueprints.connectors_myastroshine import connectors_myastroshine_bp
 from blueprints.equipment import equipment_bp
 from blueprints.locations import locations_bp
@@ -201,6 +202,7 @@ app.register_blueprint(connectors_bp)
 app.register_blueprint(connectors_allsky_bp)
 app.register_blueprint(connectors_myastroshine_bp)
 app.register_blueprint(connectors_mqtt_bp)
+app.register_blueprint(connectors_myastrodisplay_bp)
 app.register_blueprint(mqtt_connections_bp)
 app.register_blueprint(astrodex_stream_bp)
 app.register_blueprint(admin_bp)
