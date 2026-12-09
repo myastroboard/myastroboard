@@ -252,6 +252,8 @@ class TestBuildSummary:
         labels = summary.build_summary(CONFIG, _user(language='fr'), _device(), 300, now=NOW)['labels']
         assert set(labels) == set(summary.LABEL_KEYS)
         assert labels['tonight'] == 'Cette nuit'
+        assert labels['decimal_separator'] == ','
+        assert set(summary.SETUP_LABEL_KEYS) <= set(labels)  # a revoked screen pairs again in its user's language
         assert all(value and not value.startswith('myastrodisplay.') for value in labels.values())
 
     def test_no_coordinates_leave_the_server(self, caches):

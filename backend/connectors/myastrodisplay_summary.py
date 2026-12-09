@@ -57,6 +57,18 @@ ALERT_MINUTES: dict[str, int] = {
 }
 
 # Translated strings the firmware shows, so it ships no translations: label -> i18n key
+# What the screen shows before it has a token (setup, pairing): served by /info, unauthenticated,
+# and repeated in every summary so a screen sent back to pairing (revoked) keeps its user's language
+SETUP_LABEL_KEYS: dict[str, str] = {
+    'pairing_title': 'myastrodisplay.device_pairing_title',
+    'pairing_hint': 'myastrodisplay.device_pairing_hint',
+    'pairing_expired': 'myastrodisplay.device_pairing_expired',
+    'paired': 'myastrodisplay.device_paired',
+    'server_unreachable': 'myastrodisplay.device_server_unreachable',
+    'connector_disabled': 'myastrodisplay.device_connector_disabled',
+    'decimal_separator': 'myastrodisplay.device_decimal_separator',
+}
+
 LABEL_KEYS: dict[str, str] = {
     'verdict_go': 'myastrodisplay.device_verdict_go',
     'verdict_bof': 'myastrodisplay.device_verdict_bof',
@@ -76,7 +88,7 @@ LABEL_KEYS: dict[str, str] = {
     'moon': 'myastrodisplay.device_moon',
     'dusk': 'myastrodisplay.device_dusk',
     'dawn': 'myastrodisplay.device_dawn',
-    'server_unreachable': 'myastrodisplay.device_server_unreachable',
+    **SETUP_LABEL_KEYS,
 }
 
 
@@ -534,11 +546,12 @@ def _time_format(user: Any) -> str:
     return value if value in ('12h', '24h') else 'auto'
 
 
-def labels(language: str) -> dict[str, str]:
+def labels(language: str, keys: dict[str, str] | None = None) -> dict[str, str]:
+    """The screen's texts in ``language`` (English for a missing translation); every label by default."""
     from utils.i18n_utils import I18nManager
 
     manager = I18nManager(language)
-    return {label: manager.t(key) for label, key in LABEL_KEYS.items()}
+    return {label: manager.t(key) for label, key in (keys or LABEL_KEYS).items()}
 
 
 def build_summary(

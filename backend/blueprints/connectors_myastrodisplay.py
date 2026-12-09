@@ -21,8 +21,17 @@ from flask import Blueprint, Response, jsonify, request
 
 from connectors import myastrodisplay_devices as devices
 from connectors.myastrodisplay_connector import MyAstroDisplayConnector
-from connectors.myastrodisplay_summary import API_VERSION, SummaryNotReady, build_summary, etag, resolve_locations
+from connectors.myastrodisplay_summary import (
+    API_VERSION,
+    SETUP_LABEL_KEYS,
+    SummaryNotReady,
+    build_summary,
+    etag,
+    labels,
+    resolve_locations,
+)
 from utils.auth import admin_required, get_current_user, login_required, user_manager
+from utils.i18n_utils import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from utils.ingress import external_base_url
 from utils.logging_config import get_logger
 from utils.rate_limit import SlidingWindowCounter
@@ -80,6 +89,14 @@ def _bearer() -> str | None:
     return value.strip()
 
 
+def _requested_language() -> str:
+    """``?lang=`` first, then the best supported Accept-Language entry, then English."""
+    wanted = (request.args.get('lang') or '').split('-')[0].lower()
+    if wanted in SUPPORTED_LANGUAGES:
+        return wanted
+    return request.accept_languages.best_match(SUPPORTED_LANGUAGES) or DEFAULT_LANGUAGE
+
+
 def _server_version() -> str:
     try:
         from utils.txtconf_loader import get_repo_version
@@ -106,6 +123,7 @@ def device_info():
             'api_versions': SUPPORTED_API_VERSIONS,
             'enabled': True,
             'poll_interval_s': connector.settings()['poll_interval_s'],
+            'labels': labels(_requested_language(), SETUP_LABEL_KEYS),
         }
     )
 

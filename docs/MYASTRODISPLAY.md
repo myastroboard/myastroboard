@@ -86,10 +86,19 @@ A device token opens these routes only: the session-based API and the web interf
 ### `GET /info`
 
 ```json
-{"server": "myastroboard", "server_version": "1.10.0", "api": 1, "api_versions": [1], "enabled": true, "poll_interval_s": 300}
+{"server": "myastroboard", "server_version": "1.10.0", "api": 1, "api_versions": [1], "enabled": true, "poll_interval_s": 300,
+ "labels": {"pairing_title": "Code de jumelage", "pairing_hint": "...", "pairing_expired": "...", "paired": "...",
+            "server_unreachable": "...", "connector_disabled": "...", "decimal_separator": ","}}
 ```
 
 The firmware installs an OTA update only if the API version it expects is in `api_versions`.
+
+`labels` are the texts of the setup and pairing screens, shown before the screen has a token. They
+come in the language of `?lang=`, else the best supported `Accept-Language` entry (the web installer
+passes the browser's language to the screen), else English. They are fixed interface texts, nothing
+personal, so `/info` stays unauthenticated. While the connector is off, `/info` is a 404 like every
+other route: `connector_disabled` can only come from labels the screen saved earlier, else from its
+built-in English.
 
 ### Pairing
 
@@ -191,7 +200,7 @@ timezone. A value the caches do not have is `null`, never an invented number.
 | `rotation` | Rotation mode only: `[{location, now, tonight}]`, one per location, the main one first; `location` has the same shape as the top-level one. |
 | `events` | Up to 6 events from 30 minutes ago to 06:00, soonest first, titles in the user's language. `kind` is the event type in snake case (`iss_pass`, `aurora`, `planetary_opposition`...). `importance`: `critical`, `high`, `medium` or `low`. `alert_min`: minutes before `at` the screen plays its reminder; 10 for ISS/CSS passes and transits, 15 for eclipses, `null` for the rest. |
 | `plan` | Tonight's plan of the user (Plan My Night state `current`), whatever location the screen shows; `null` without one. `state`: `in_progress` inside the plan's night, `upcoming` before it. With several plans (one per equipment combination) the one running now wins, then the one ending last; `others` counts the rest ("+1"). `name` is the equipment combination's name. |
-| `labels` | Every string the firmware shows, translated server-side (`myastrodisplay.device_*` keys), so the firmware ships no translations. Accented letters occur (French, Spanish...): the firmware font needs Latin-1. |
+| `labels` | Every string the firmware shows, translated server-side (`myastrodisplay.device_*` keys), so the firmware ships no translations. They include the setup labels of `/info`, so a revoked screen goes back to pairing in its user's language, and `decimal_separator` (`.` or `,`) for numbers such as `seeing`. Accented letters occur (French, Spanish...): the firmware font needs Latin-1. |
 | `display` | The screen's display settings, set per screen in *My screens* (nothing is configured on the screen). `brightness_pct`: backlight, 5 to 100 (default 80). `dim`: `null` (default), or a window `start` / `end` (`HH:MM`, start included, end excluded, may cross midnight, never empty) during which the backlight drops to `dim.brightness_pct` (5 to 100, never above `brightness_pct`). The times are in the top-level `location` timezone (`tz_posix`) - in rotation mode the main location, never a rotation entry's - so the schedule does not jump while the screen shows another place. `rotation`: clockwise turn of the picture, `0`, `90`, `180` or `270` (default 0), for a screen set down or mounted another way round; the firmware turns the touch coordinates with it (the buttons keep their physical action) and keeps the last value received. The screen shows at 0 until its first summary; from then on every screen it draws, the Wi-Fi setup and the pairing code after a revocation or a Wi-Fi loss included, uses the last rotation received, kept across restarts until a factory reset. A change moves the ETag, so the screen gets it on its next poll. An older server sends no `display`: the firmware then uses its defaults (80, no dimming, 0). |
 
 ---

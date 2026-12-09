@@ -6,6 +6,7 @@ import pytest
 
 from blueprints import connectors_myastrodisplay as bp
 from connectors import myastrodisplay_devices as devices
+from connectors.myastrodisplay_summary import SETUP_LABEL_KEYS
 from db import settings_store
 
 HOME = {
@@ -130,6 +131,25 @@ class TestScreenSide:
         assert data['api'] == 1
         assert data['api_versions'] == [1]
         assert data['poll_interval_s'] == 300
+        assert set(data['labels']) == set(SETUP_LABEL_KEYS)
+        assert data['labels']['pairing_title'] == 'Pairing code'
+        assert data['labels']['decimal_separator'] == '.'
+
+    @pytest.mark.parametrize(
+        'url, headers, title, separator',
+        [
+            ('/api/myastrodisplay/v1/info', {'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8'}, 'Code de jumelage', ','),
+            ('/api/myastrodisplay/v1/info', {'Accept-Language': 'ja,de;q=0.5'}, 'Kopplungscode', ','),
+            ('/api/myastrodisplay/v1/info', {'Accept-Language': 'ja'}, 'Pairing code', '.'),
+            ('/api/myastrodisplay/v1/info?lang=it', {'Accept-Language': 'fr'}, 'Codice di abbinamento', ','),
+            ('/api/myastrodisplay/v1/info?lang=xx', {'Accept-Language': 'es-ES'}, 'Código de emparejamiento', ','),
+        ],
+    )
+    def test_info_labels_follow_the_requested_language(self, client, url, headers, title, separator):
+        """Setup texts come in ?lang=, else the best supported Accept-Language entry, else English."""
+        data = client.get(url, headers=headers).get_json()
+        assert data['labels']['pairing_title'] == title
+        assert data['labels']['decimal_separator'] == separator
 
     def test_pair_start_returns_code_and_secret(self, client):
         """The screen gets a code to display, a secret to poll with, and the poll pace."""
