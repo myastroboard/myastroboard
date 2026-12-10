@@ -257,6 +257,7 @@ exact commands.
 | [lovelace-myastroboard-card](https://github.com/myastroboard/lovelace-myastroboard-card) | Home Assistant Lovelace card | - |
 | [home-assistant-apps](https://github.com/myastroboard/home-assistant-apps) | Home Assistant apps wrapping the Docker Hub images | - |
 | [website](https://github.com/myastroboard/website) | Static showcase website | - |
+| [myastrodisplay](https://github.com/myastroboard/myastrodisplay) | ESP32-S3 desk screen showing MyAstroBoard at a glance (firmware) | - |
 
 - **Ports are shared across the family**: never reuse one listed here for another project, and
   add new projects to this table.
@@ -271,6 +272,7 @@ exact commands.
 | MQTT / Home Assistant entities | myastroboard | lovelace-myastroboard-card |
 | AstroDex photo round-trip | myastroboard, myastroshine | each other |
 | Docker Hub images and versions | myastroboard, myastroshine | home-assistant-apps |
+| MyAstroDisplay API (`/api/myastrodisplay/v1/`) | myastroboard | myastrodisplay |
 
 A change to a contract names the consumer repositories in its pull request and changelog entry,
 stays backward-compatible for at least one release, or is listed under `### Breaking changes`.
