@@ -17,10 +17,11 @@ sides; one summary per 30 s per device; a 429 carries ``Retry-After``.
 
 from typing import Any
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, current_app, jsonify, request
 
 from connectors import myastrodisplay_devices as devices
 from connectors.myastrodisplay_connector import MyAstroDisplayConnector
+from connectors.myastrodisplay_fixture import apply_fixture
 from connectors.myastrodisplay_summary import (
     API_VERSION,
     SETUP_LABEL_KEYS,
@@ -186,6 +187,8 @@ def device_summary():
 
     try:
         summary = build_summary(config, user, device, connector.settings()['poll_interval_s'])
+        # Development servers only (debug mode and a fixture file): made-up events and plan
+        summary = apply_fixture(summary, current_app.debug)
     except SummaryNotReady:
         response = jsonify({'error': 'not ready'})
         response.status_code = 503

@@ -80,11 +80,17 @@ LABEL_KEYS: dict[str, str] = {
     'events': 'myastrodisplay.device_events',
     'no_events': 'myastrodisplay.device_no_events',
     'plan': 'myastrodisplay.device_plan',
+    'plan_upcoming': 'myastrodisplay.device_plan_upcoming',
+    'starts': 'myastrodisplay.device_starts',
+    'targets': 'myastrodisplay.device_targets',
     'next': 'myastrodisplay.device_next',
     'ends': 'myastrodisplay.device_ends',
     'clouds': 'myastrodisplay.device_clouds',
     'seeing': 'myastrodisplay.device_seeing',
     'transparency': 'myastrodisplay.device_transparency',
+    'best_window': 'myastrodisplay.device_best_window',
+    'in_minutes': 'myastrodisplay.device_in_minutes',
+    'happening_now': 'myastrodisplay.device_happening_now',
     'moon': 'myastrodisplay.device_moon',
     'dusk': 'myastrodisplay.device_dusk',
     'dawn': 'myastrodisplay.device_dawn',
@@ -465,6 +471,13 @@ def _plan_end(payload: dict[str, Any]) -> str:
     return max(ends) if ends else str(plan.get('night_end') or '')
 
 
+def _plan_start(payload: dict[str, Any]) -> str:
+    plan = payload.get('plan') or {}
+    starts = [str(e.get('timeline_start')) for e in (plan.get('entries') or []) if isinstance(e, dict)]
+    starts = [s for s in starts if s and s != 'None']
+    return min(starts) if starts else str(plan.get('night_start') or '')
+
+
 def _combination_name(user_id: str, combination_id: Any) -> str | None:
     if not combination_id:
         return None
@@ -523,6 +536,7 @@ def _plan_block(user_id: str, username: str, config: dict[str, Any]) -> dict[str
         'target': current.get('name') if current else None,
         'target_ends': _hhmm(current.get('timeline_end'), tz) if current else None,
         'next': upcoming[0].get('name') if upcoming else None,
+        'starts': _hhmm(_plan_start(chosen), tz),
         'ends': _hhmm(_plan_end(chosen), tz),
         'progress_pct': int(progress) if progress is not None else 0,
         'targets_total': len(entries),

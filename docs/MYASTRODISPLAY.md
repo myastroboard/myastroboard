@@ -176,7 +176,7 @@ timezone. A value the caches do not have is `null`, never an invented number.
   "hourly": [{"t": "18:00", "score": 40, "night": false}, {"t": "19:00", "score": 72, "night": true}],
   "rotation": [],
   "events": [{"t": "22:42", "at": "2026-12-09T22:42:00+01:00", "kind": "iss_pass", "title": "Passage ISS", "importance": "high", "alert_min": 10}],
-  "plan": {"state": "in_progress", "name": "Lunette 72ED", "location_name": "Jardin", "target": "M 42", "target_ends": "23:10", "next": "NGC 2244", "ends": "02:30", "progress_pct": 35, "targets_total": 4, "targets_done": 1, "others": 0},
+  "plan": {"state": "in_progress", "name": "Lunette 72ED", "location_name": "Jardin", "target": "M 42", "target_ends": "23:10", "next": "NGC 2244", "starts": "21:30", "ends": "02:30", "progress_pct": 35, "targets_total": 4, "targets_done": 1, "others": 0},
   "labels": {"verdict_go": "GO", "tonight": "Cette nuit", "...": "..."},
   "display": {"brightness_pct": 80, "dim": {"start": "22:00", "end": "07:00", "brightness_pct": 10}, "rotation": 0}
 }
@@ -198,10 +198,60 @@ timezone. A value the caches do not have is `null`, never an invented number.
 | `night` | Astronomical dusk and dawn (`sun_report`), Moon illumination and next rise/set (`moon_report`). |
 | `hourly` | 12 bars, one per hour from 18:00 to 05:00 local, of the night ahead (or of the one running, before 06:00). `score` is `null` for an hour without forecast (already past); `night` is true between astronomical dusk and dawn. |
 | `rotation` | Rotation mode only: `[{location, now, tonight}]`, one per location, the main one first; `location` has the same shape as the top-level one. |
-| `events` | Up to 6 events from 30 minutes ago to 06:00, soonest first, titles in the user's language. `kind` is the event type in snake case (`iss_pass`, `aurora`, `planetary_opposition`...). `importance`: `critical`, `high`, `medium` or `low`. `alert_min`: minutes before `at` the screen plays its reminder; 10 for ISS/CSS passes and transits, 15 for eclipses, `null` for the rest. |
-| `plan` | Tonight's plan of the user (Plan My Night state `current`), whatever location the screen shows; `null` without one. `state`: `in_progress` inside the plan's night, `upcoming` before it. With several plans (one per equipment combination) the one running now wins, then the one ending last; `others` counts the rest ("+1"). `name` is the equipment combination's name. |
-| `labels` | Every string the firmware shows, translated server-side (`myastrodisplay.device_*` keys), so the firmware ships no translations. They include the setup labels of `/info`, so a revoked screen goes back to pairing in its user's language, and `decimal_separator` (`.` or `,`) for numbers such as `seeing`. Accented letters occur (French, Spanish...): the firmware font needs Latin-1. |
+| `events` | Up to 6 events from 30 minutes ago to 06:00, soonest first, titles in the user's language. `kind` is the event type in snake case, from the list below. `importance`: `critical`, `high`, `medium` or `low`. `alert_min`: minutes before `at` the screen plays its reminder; 10 for ISS/CSS passes and transits, 15 for eclipses, `null` for the rest. |
+| `plan` | Tonight's plan of the user (Plan My Night state `current`), whatever location the screen shows; `null` without one. `state`: `in_progress` inside the plan's night, `upcoming` before it. With several plans (one per equipment combination) the one running now wins, then the one ending last; `others` counts the rest ("+1"). `name` is the equipment combination's name. `starts` / `ends`: start of the first target and end of the last one (the night's start when no target has a time), `HH:MM` in the plan location's timezone. |
+| `labels` | Every string the firmware shows, translated server-side (`myastrodisplay.device_*` keys), so the firmware ships no translations. They include the setup labels of `/info`, so a revoked screen goes back to pairing in its user's language, and `decimal_separator` (`.` or `,`) for numbers such as `seeing`. Two carry placeholders the firmware replaces: `in_minutes` (`{n}`, "in {n} min"), `targets` (`{done}`, `{total}`, "{done}/{total} targets"). Accented letters occur (French, Spanish...): the firmware font needs Latin-1. |
 | `display` | The screen's display settings, set per screen in *My screens* (nothing is configured on the screen). `brightness_pct`: backlight, 5 to 100 (default 80). `dim`: `null` (default), or a window `start` / `end` (`HH:MM`, start included, end excluded, may cross midnight, never empty) during which the backlight drops to `dim.brightness_pct` (5 to 100, never above `brightness_pct`). The times are in the top-level `location` timezone (`tz_posix`) - in rotation mode the main location, never a rotation entry's - so the schedule does not jump while the screen shows another place. `rotation`: clockwise turn of the picture, `0`, `90`, `180` or `270` (default 0), for a screen set down or mounted another way round; the firmware turns the touch coordinates with it (the buttons keep their physical action) and keeps the last value received. The screen shows at 0 until its first summary; from then on every screen it draws, the Wi-Fi setup and the pairing code after a revocation or a Wi-Fi loss included, uses the last rotation received, kept across restarts until a factory reset. A change moves the ETag, so the screen gets it on its next poll. An older server sends no `display`: the firmware then uses its defaults (80, no dimming, 0). |
+
+### Event kinds
+
+Every `kind` the events aggregator can produce today. The list may grow (additively): a screen shows
+a generic picture for a kind it does not know.
+
+| Group | Kinds |
+|---|---|
+| Space stations | `iss_pass`, `iss_solar_transit`, `iss_lunar_transit`, `css_pass`, `css_solar_transit`, `css_lunar_transit` |
+| Eclipses | `solar_eclipse`, `lunar_eclipse` |
+| Moon | `moon_phase`, `moon_conjunction` |
+| Planets | `planetary_conjunction`, `planetary_opposition`, `planetary_elongation`, `planetary_retrograde` |
+| Sky phenomena | `aurora`, `meteor_shower`, `comet_appearance`, `milky_way_core_visibility`, `zodiacal_light_window` |
+| Seasons | `equinox`, `solstice` |
+| Fallbacks | `planetary_event`, `special_phenomenon` (a source event without a type), `custom_event` (no type at all) |
+
+---
+
+## Testing the firmware
+
+A development server can send made-up events and a made-up plan, to build and check the screen's
+animations without waiting for an ISS pass. Two conditions, both required:
+
+- Flask runs in **debug mode** (`FLASK_DEBUG=1`, the dev container). The production image runs
+  gunicorn, never debug: there the file below is never read.
+- The file **`$DATA_DIR/myastrodisplay_fixture.json`** exists (`data/` is not versioned).
+
+Its `events` and/or `plan` then replace those blocks in **every** summary the server sends; a key
+left out keeps the real block, `"plan": null` hides the plan. Times are minutes relative to the
+file's modification time: save the file again (or `touch` it) to replay the scenario from now.
+Delete it to get real data back.
+
+```json
+{
+  "events": [
+    {"in_min": -10, "kind": "meteor_shower", "title": "Geminides (pic)", "importance": "low"},
+    {"in_min": 2, "kind": "aurora", "title": "Aurore possible (Kp 6)", "importance": "medium"},
+    {"in_min": 15, "kind": "iss_pass", "title": "Passage ISS", "importance": "high", "alert_min": 10}
+  ],
+  "plan": {"name": "Lunette 72ED", "location_name": "Jardin", "targets": ["M 42", "NGC 2244", "M 1"],
+           "target_min": 8, "start_in_min": -5, "others": 0}
+}
+```
+
+- **Events** are sent as written (no 6-event cap, no window filter), times in the top-level
+  location's timezone.
+- **Plan**: one target every `target_min` minutes from `start_in_min` (default 15 and 0). Before the
+  start it is `upcoming`, then `in_progress` with the current target, `targets_done` and
+  `progress_pct` moving with the clock, and it disappears (`null`) after its last target, as a
+  finished real plan does. A positive `start_in_min` gives an upcoming plan.
 
 ---
 
@@ -232,6 +282,7 @@ timezone. A value the caches do not have is `null`, never an invented number.
 | `backend/connectors/myastrodisplay_connector.py` | Connector declaration (`CONFIG_FIELDS`, bounds). |
 | `backend/connectors/myastrodisplay_devices.py` | Pairing codes, device records, token lookup, export filter. |
 | `backend/connectors/myastrodisplay_summary.py` | The summary payload and its ETag. |
+| `backend/connectors/myastrodisplay_fixture.py` | Made-up events and plan, development servers only ([Testing the firmware](#testing-the-firmware)). |
 | `backend/blueprints/connectors_myastrodisplay.py` | The routes (screen side and browser side). |
 | `static/js/myastrodisplay.js` | *My settings -> My screens*. |
 | `tests/connectors/test_myastrodisplay_*.py`, `tests/blueprints/test_connectors_myastrodisplay.py` | Tests. |

@@ -295,6 +295,77 @@ class TestBuildSummary:
         assert now == {'score': None, 'verdict': 'unknown', 'clouds_pct': None, 'seeing': None, 'transparency': None}
 
 
+class TestPlanBlock:
+    @staticmethod
+    def _payload(inside_night, done=(False, False, False), current='e2'):
+        entries = [
+            {
+                'id': f'e{i + 1}',
+                'name': name,
+                'done': done[i],
+                'timeline_start': f'2026-12-09T{19 + i}:30:00+00:00',
+                'timeline_end': f'2026-12-09T{20 + i}:30:00+00:00',
+            }
+            for i, name in enumerate(('M 42', 'NGC 2244', 'M 1'))
+        ]
+        return {
+            'state': 'current',
+            'plan': {'location_id': 'home', 'combination_id': 'c1', 'entries': entries},
+            'timeline': {
+                'is_inside_night': inside_night,
+                'current_target_id': current if inside_night else None,
+                'progress_percent': 42.7 if inside_night else 0,
+            },
+            'current_banner': {'name': 'NGC 2244', 'timeline_end': '2026-12-09T21:30:00+00:00'} if inside_night else {},
+        }
+
+    def _block(self, monkeypatch, payloads):
+        from observation import plan_my_night
+
+        monkeypatch.setattr(plan_my_night, 'list_user_plan_combination_ids', lambda _uid: list(payloads))
+        monkeypatch.setattr(
+            plan_my_night, 'get_plan_with_timeline', lambda _uid, _name, combination_id: payloads[combination_id]
+        )
+        monkeypatch.setattr(summary, '_combination_name', lambda _uid, _cid: 'Lunette 72ED')
+        return summary._plan_block('u1', 'alice', CONFIG)
+
+    def test_an_upcoming_plan_says_when_it_starts(self, monkeypatch):
+        """Before its night, the plan gives its first target's start and its last target's end, local time."""
+        plan = self._block(monkeypatch, {'c1': self._payload(inside_night=False)})
+        assert plan['state'] == 'upcoming'
+        assert (plan['starts'], plan['ends']) == ('20:30', '23:30')
+        assert (plan['target'], plan['next']) == (None, 'M 42')
+        assert (plan['name'], plan['location_name'], plan['targets_total'], plan['others']) == (
+            'Lunette 72ED',
+            'Garden',
+            3,
+            0,
+        )
+
+    def test_a_running_plan(self, monkeypatch):
+        """Inside its night: current target, the next one, progress and the done count."""
+        plan = self._block(monkeypatch, {'c1': self._payload(inside_night=True, done=(True, False, False))})
+        assert plan['state'] == 'in_progress'
+        assert (plan['target'], plan['target_ends'], plan['next']) == ('NGC 2244', '22:30', 'M 1')
+        assert (plan['progress_pct'], plan['targets_done'], plan['starts']) == (43, 1, '20:30')  # 42.7 rounded
+
+    def test_the_running_plan_wins_and_the_others_are_counted(self, monkeypatch):
+        """With two plans tonight the running one is shown, the other counted in ``others``."""
+        plan = self._block(
+            monkeypatch, {'c1': self._payload(inside_night=False), 'c2': self._payload(inside_night=True)}
+        )
+        assert (plan['state'], plan['others']) == ('in_progress', 1)
+
+    def test_no_plan_tonight(self, monkeypatch):
+        """A plan that is not tonight's (state other than current) gives no block."""
+        assert self._block(monkeypatch, {'c1': {**self._payload(inside_night=False), 'state': 'past'}}) is None
+
+    def test_start_falls_back_to_the_night_start(self):
+        """Without target times, the start is the plan's night start."""
+        payload = {'plan': {'entries': [{'id': 'e1'}], 'night_start': '2026-12-09T18:41:00+00:00'}}
+        assert summary._plan_start(payload) == '2026-12-09T18:41:00+00:00'
+
+
 class TestEtag:
     def test_generated_at_does_not_change_the_etag(self, caches):
         """Two summaries differing only by their generation time share an ETag (304)."""

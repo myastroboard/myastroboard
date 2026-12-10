@@ -205,6 +205,16 @@ class TestScreenSide:
         assert second.status_code == 304
         assert second.headers['ETag'] == tag
 
+    def test_summary_test_fixture_follows_debug_mode(self, client, client_user, monkeypatch):
+        """The summary goes through the dev test fixture, told whether the app runs in debug mode."""
+        monkeypatch.setattr(bp, 'build_summary', _fake_summary)
+        seen = []
+        monkeypatch.setattr(bp, 'apply_fixture', lambda summary, debug: seen.append(debug) or {**summary, 'plan': 'x'})
+        token = _pair_through_routes(client, client_user)
+        resp = client.get('/api/myastrodisplay/v1/summary', headers={'Authorization': f'Bearer {token}'})
+        assert resp.get_json()['plan'] == 'x'
+        assert seen == [False]
+
     def test_summary_records_the_visit_and_firmware(self, client, client_user, real_user, monkeypatch):
         """The firmware the screen reports shows up in My screens."""
         monkeypatch.setattr(bp, 'build_summary', _fake_summary)
