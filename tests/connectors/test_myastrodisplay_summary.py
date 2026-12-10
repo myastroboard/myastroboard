@@ -65,7 +65,18 @@ def _caches(location_id='home'):
             'hourly_data': hourly,
         },
         'weather_forecast': {'hourly': [{'date': '2026-12-09T20:00:00+00:00', 'cloud_cover': 12.4}]},
-        'sun_report': {'sun': {'astronomical_dusk': '2026-12-09 18:41', 'astronomical_dawn': '2026-12-10 06:52'}},
+        'sun_report': {
+            'sun': {
+                'sunset': '2026-12-09 16:55',
+                'civil_dusk': '2026-12-09 17:30',
+                'nautical_dusk': '2026-12-09 18:05',
+                'astronomical_dusk': '2026-12-09 18:41',
+                'astronomical_dawn': '2026-12-10 06:52',
+                'nautical_dawn': '2026-12-10 07:28',
+                'civil_dawn': '2026-12-10 08:03',
+                'sunrise': '2026-12-10 08:38',
+            }
+        },
         'moon_report': {
             'moon': {
                 'illumination_percent': 61.2,
@@ -216,6 +227,30 @@ class TestBuildSummary:
         assert result['language'] == 'fr'
         assert result['time_format'] == '24h'
 
+    def test_night_carries_every_twilight(self, caches):
+        """Sunset, three dusks, three dawns and sunrise, as local HH:MM, so the screen names the sky phase."""
+        night = summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)['night']
+        assert {field: night[field] for field in summary.TWILIGHT_FIELDS} == {
+            'sunset': '16:55',
+            'civil_dusk': '17:30',
+            'nautical_dusk': '18:05',
+            'astro_dusk': '18:41',
+            'astro_dawn': '06:52',
+            'nautical_dawn': '07:28',
+            'civil_dawn': '08:03',
+            'sunrise': '08:38',
+        }
+
+    def test_twilight_the_sun_never_reaches_is_null(self, caches):
+        """In polar summer the sun report has no astronomical or nautical twilight: those times are null."""
+        sun = caches['home']['sun_report']['sun']
+        for field in ('nautical_dusk', 'astronomical_dusk', 'astronomical_dawn', 'nautical_dawn'):
+            sun[field] = 'Not found'
+        night = summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)['night']
+        assert night['nautical_dusk'] is None and night['astro_dusk'] is None
+        assert night['astro_dawn'] is None and night['nautical_dawn'] is None
+        assert night['civil_dusk'] == '17:30' and night['civil_dawn'] == '08:03'
+
     def test_display_settings(self, caches):
         """The screen gets its display settings, the defaults when the user never set them."""
         assert summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)['display'] == {
@@ -268,6 +303,13 @@ class TestBuildSummary:
         assert result['location_mode'] == 'rotation'
         assert [block['location']['id'] for block in result['rotation']] == ['dark', 'home']
         assert result['rotation'][0]['now']['verdict'] == 'go'
+
+    def test_rotation_entries_carry_their_own_night(self, caches):
+        """Each rotated location gets the twilight of its own sun report."""
+        caches['dark']['sun_report']['sun']['astronomical_dusk'] = '2026-12-09 18:50'
+        result = summary.build_summary(CONFIG, _user(), _device('rotation', ['home', 'dark']), 300, now=NOW)
+        assert [block['night']['astro_dusk'] for block in result['rotation']] == ['18:41', '18:50']
+        assert result['rotation'][0]['night'] == result['night']
 
     def test_a_stale_cache_gives_null_now(self, caches):
         """After a restart on a days-old cache, "now" is unknown rather than old conditions shown as current."""

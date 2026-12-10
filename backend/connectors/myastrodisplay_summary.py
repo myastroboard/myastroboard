@@ -76,6 +76,11 @@ LABEL_KEYS: dict[str, str] = {
     'verdict_unknown': 'myastrodisplay.device_verdict_unknown',
     'now': 'myastrodisplay.device_now',
     'tonight': 'myastrodisplay.device_tonight',
+    'sky_day': 'myastrodisplay.device_sky_day',
+    'sky_civil': 'myastrodisplay.device_sky_civil',
+    'sky_nautical': 'myastrodisplay.device_sky_nautical',
+    'sky_astro': 'myastrodisplay.device_sky_astro',
+    'sky_night': 'myastrodisplay.device_sky_night',
     'hourly': 'myastrodisplay.device_hourly',
     'events': 'myastrodisplay.device_events',
     'no_events': 'myastrodisplay.device_no_events',
@@ -372,13 +377,26 @@ def _tonight_block(location_id: str, tz: tzinfo, hourly: list[dict[str, Any]]) -
     }
 
 
+# Summary field -> sun report field, evening first then morning; all from the same night.
+TWILIGHT_FIELDS = {
+    'sunset': 'sunset',
+    'civil_dusk': 'civil_dusk',
+    'nautical_dusk': 'nautical_dusk',
+    'astro_dusk': 'astronomical_dusk',
+    'astro_dawn': 'astronomical_dawn',
+    'nautical_dawn': 'nautical_dawn',
+    'civil_dawn': 'civil_dawn',
+    'sunrise': 'sunrise',
+}
+
+
 def _night_block(location_id: str, tz: tzinfo) -> dict[str, Any]:
-    dusk, dawn = _night_bounds(location_id, tz)
+    """Sun and twilight times (``None`` when the Sun does not reach that altitude) and the Moon."""
+    sun = (_cache('sun_report', location_id) or {}).get('sun') or {}
     moon = (_cache('moon_report', location_id) or {}).get('moon') or {}
     illumination = num(moon.get('illumination_percent'), 0)
     return {
-        'astro_dusk': dusk.strftime('%H:%M') if dusk else None,
-        'astro_dawn': dawn.strftime('%H:%M') if dawn else None,
+        **{field: _hhmm(sun.get(source), tz) for field, source in TWILIGHT_FIELDS.items()},
         'moon': {
             'phase_pct': int(illumination) if illumination is not None else None,
             'rise': _hhmm(moon.get('next_moonrise'), tz),
@@ -609,6 +627,7 @@ def build_summary(
                     'location': _location_block(location),
                     'now': _now_block(location_id, now),
                     'tonight': _tonight_block(location_id, location_tz, _hourly_block(location_id, location_tz, now)),
+                    'night': _night_block(location_id, location_tz),
                 }
             )
     return summary
