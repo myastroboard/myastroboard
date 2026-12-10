@@ -40,6 +40,12 @@
     border-top: 1px solid var(--surface-border);
 }
 
+/* My settings: the community block is a panel of its own, no separator line needed */
+.profile-editor-settings .profile-community {
+    margin-top: var(--space-3);
+    border-top: none;
+}
+
 .profile-community-title {
     margin-bottom: var(--space-3);
 }
@@ -269,29 +275,22 @@
 
 /* ── Directory ──────────────────────────────────────────────────────────── */
 
-.community-members {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
-    gap: var(--space-3);
-}
-
+/* A Bootstrap .card (the theme's card surface) used as a button: the whole card opens the profile */
 .community-member-card {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    width: 100%;
-    padding: var(--space-3);
-    border: 1px solid var(--surface-border);
-    border-radius: var(--border-radius-card);
-    background: var(--surface-card);
+    padding: 0;
     color: var(--text-color);
     text-align: left;
-    transition: border-color 0.15s ease;
 }
 
 .community-member-card:hover,
 .community-member-card:focus-visible {
-    border-color: var(--accent-1);
+    border-color: var(--accent-1) !important;
+}
+
+.community-member-inner {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
 }
 
 .community-member-body {
@@ -373,13 +372,11 @@
     white-space: nowrap;
 }
 
-.community-equipment {
-    margin: 0;
-    padding-left: 1.2rem;
+.community-equipment-part {
+    overflow-wrap: anywhere;
 }
 
 @media (max-width: 420px) {
-    .community-members,
     .community-catalogues,
     .community-badges {
         grid-template-columns: 1fr;

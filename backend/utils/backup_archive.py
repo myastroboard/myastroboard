@@ -41,6 +41,7 @@ _DOCUMENT_FOLDER_KINDS = {
     'equipments': tuple(f'equipment.{equipment_type}' for equipment_type in EQUIPMENT_TYPES),
     'observation_sessions': ('observation_sessions',),
     'wishlist': ('wishlist',),
+    'myastrodisplay': ('myastrodisplay',),
 }
 
 

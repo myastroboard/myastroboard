@@ -54,7 +54,7 @@ class TestListConnectors:
         assert resp.status_code == 200
         data = resp.get_json()
         assert isinstance(data, list)
-        assert [c['name'] for c in data] == ['allsky', 'myastroshine', 'mqtt', 'astrodex_stream']
+        assert [c['name'] for c in data] == ['allsky', 'myastroshine', 'mqtt', 'astrodex_stream', 'myastrodisplay']
 
     def test_every_registered_connector_is_listed(self, client_user):
         """The listing is the registry - a connector is not special-cased out of it."""

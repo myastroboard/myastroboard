@@ -235,6 +235,21 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 - `GET /api/astrodex/stream/shared/<token>/current.jpg` - **No session cookie.** Current frame of the slideshow of every user's pictures; 404 while the Astrodex is private
 - `POST /api/connectors/astrodex_stream/rotate` (admin) - Rotate the signing secret: every stream URL handed out so far stops working
 
+## MyAstroDisplay (see docs/MYASTRODISPLAY_API.md)
+
+Every route answers 404 while the connector is off (its default).
+
+- `GET /api/myastrodisplay/v1/info` - **No session cookie.** Discovery: server and API versions, poll interval
+- `POST /api/myastrodisplay/v1/pair/start` - **No session cookie.** Open a pairing: 6-digit code to display and a pairing secret; 429 past 5 per minute per address, 503 when too many pairings are pending
+- `GET /api/myastrodisplay/v1/pair/poll` - **No session cookie.** `Authorization: Bearer <pairing secret>`: 202 pending, 200 with the device token once, 410 expired
+- `GET /api/myastrodisplay/v1/summary` - **No session cookie.** `Authorization: Bearer <device token>`: everything the screen shows; ETag / 304, 401 unknown or revoked token, 429 past one per 30 s per screen, 503 before the location's first cache run
+- `GET /api/myastrodisplay/devices` - The caller's screens, the locations they can show, the per-user cap and the server address to enter on a screen
+- `POST /api/myastrodisplay/devices/pair` - Claim the code a screen displays (`code`, `name`); 400 invalid code, 409 at the cap, 429 past 5 per minute per address
+- `PATCH /api/myastrodisplay/devices/<device_id>` - Rename one of the caller's screens and/or set `location_mode` (`default`, `fixed`, `rotation`) and `location_ids`, and/or `display` (brightness and night dimming, see [MYASTRODISPLAY_API.md](MYASTRODISPLAY_API.md#the-summary-payload))
+- `DELETE /api/myastrodisplay/devices/<device_id>` - Revoke one of the caller's screens
+- `GET /api/myastrodisplay/admin/devices` (admin) - Every screen of the instance with its owner's display name
+- `DELETE /api/myastrodisplay/admin/devices/<user_id>/<device_id>` (admin) - Revoke anybody's screen
+
 ## MyAstroShine integration (see docs/MYASTROSHINE.md)
 
 Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives under `config.connectors.myastroshine` but the routes and UI are Astrodex-side.

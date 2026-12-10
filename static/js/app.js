@@ -401,6 +401,8 @@ function switchMainTab(tabName, options = {}) {
         loadObservatory();
     } else if (tabName === 'forecast-weather') {
         loadWeather();
+    } else if (tabName === 'my-settings') {
+        if (typeof refreshMyScreensNav === 'function') refreshMyScreensNav();
     }
 }
 
@@ -567,6 +569,9 @@ function switchSubTab(parentTab, subtabName, options = {}) {
         case 'profile':
             if (typeof loadProfileSettings === 'function') loadProfileSettings();
             break; // My Settings tab
+        case 'my-screens':
+            if (typeof loadMyScreens === 'function') loadMyScreens();
+            break; // My Settings tab (MyAstroDisplay connector)
         case 'community-activity':
             if (typeof loadCommunityActivity === 'function') loadCommunityActivity();
             break; // Community tab

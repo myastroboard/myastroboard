@@ -1133,7 +1133,11 @@
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
                         <i class="bi bi-people text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="community.members_title">Members</span>
+                        <span id="community-members-count" class="badge bg-secondary ms-2 align-middle d-none"></span>
                     </h2>
+                    <div id="community-members-info" class="alert alert-info" role="alert" data-i18n="community.members_info">
+                        The members who joined the Community, in alphabetical order. Open a card to see the profile they chose to share.
+                    </div>
                     <div id="community-members-content"></div>
                 </div>
             </div>
@@ -1343,6 +1347,12 @@
                         </a>
                     </li>
                     {% endif %}
+                    <!-- Shown by myastrodisplay.js only while the MyAstroDisplay connector is on -->
+                    <li class="nav-item d-none" id="my-screens-nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="my-screens">
+                            <i class="bi bi-display text-info icon-inline" aria-hidden="true"></i> <span data-i18n="myastrodisplay.tab">My screens</span>
+                        </a>
+                    </li>
                     <li class="nav-item">
                         <a class="nav-link sub-tab-btn" aria-current="page" href="#" data-subtab="security">
                             <i class="bi bi-shield-lock text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="settings.security">Security</span>
@@ -1364,6 +1374,38 @@
                 </div>
             </div>
 
+            <!-- My screens Sub-tab: MyAstroDisplay desk screens (myastrodisplay.js) -->
+            <div id="my-screens-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-display text-info icon-inline" aria-hidden="true"></i> <span data-i18n="myastrodisplay.title">MyAstroDisplay screens</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="myastrodisplay.info">
+                        Pair a MyAstroDisplay desk screen with your account. Once on Wi-Fi, the screen shows a 6-digit code: type it below. A screen only ever shows your own data, for the location you pick.
+                    </div>
+                    <div id="my-screens-content"></div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-collection text-info icon-inline" aria-hidden="true"></i> <span data-i18n="myastrodisplay.devices_title">My screens</span>
+                        <span id="my-screens-count" class="badge bg-secondary ms-2 align-middle"></span>
+                    </h2>
+                    <div id="my-screens-devices"></div>
+                </div>
+
+                <!-- Admins only: every screen of the instance, to revoke a lost one -->
+                <div id="my-screens-admin" class="shadow p-2 mb-3 rounded bg-sub-container d-none">
+                    <h2>
+                        <i class="bi bi-people text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="myastrodisplay.all_devices_title">All screens on this instance</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="myastrodisplay.all_devices_info">
+                        As an administrator you can revoke any screen, for example one that was lost.
+                    </div>
+                    <div id="my-screens-admin-list"></div>
+                </div>
+            </div>
+
             <!-- My Location Sub-tab (per-user location preferences, v1.2) -->
             <div id="location-subtab" class="sub-tab-content">
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
@@ -1377,18 +1419,20 @@
 
                     <div id="my-location-message" class="alert" role="alert" style="display: none;"></div>
 
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label for="pref-default-location" class="form-label" data-i18n="settings.my_location_default">Default location (shown when you connect)</label>
-                            <select id="pref-default-location" class="form-select"></select>
+                    <div class="bg-features p-3 rounded">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label for="pref-default-location" class="form-label" data-i18n="settings.my_location_default">Default location (shown when you connect)</label>
+                                <select id="pref-default-location" class="form-select"></select>
+                            </div>
                         </div>
+
+                        <h6 data-i18n="settings.my_location_order">Location order</h6>
+                        <div class="form-text mb-2" data-i18n="settings.my_location_order_info">Order used in the quick switcher of the sky widget.</div>
+                        <ul id="my-location-order-list" class="list-group mb-0 max-w-420"></ul>
                     </div>
 
-                    <h6 data-i18n="settings.my_location_order">Location order</h6>
-                    <div class="form-text mb-2" data-i18n="settings.my_location_order_info">Order used in the quick switcher of the sky widget.</div>
-                    <ul id="my-location-order-list" class="list-group mb-3 max-w-420"></ul>
-
-                    <div class="mt-2">
+                    <div class="button-group mt-2">
                         <button type="button" class="btn btn-primary" id="save-my-location-btn">
                             <i class="bi bi-save icon-inline" aria-hidden="true"></i>
                             <span data-i18n="settings.my_location_save">Save location preferences</span>
@@ -1411,98 +1455,100 @@
                     <div id="customize-message" class="alert" role="alert" style="display: none;"></div>
 
                     <form id="customize-preferences-form" novalidate>
-                        <div class="row g-3">
-                            <div class="col-md-4">
-                                <label for="pref-startup-main-tab" class="form-label" data-i18n="settings.pref_startup_main_tab">Startup main tab</label>
-                                <select id="pref-startup-main-tab" class="form-select">
-                                    <option value="forecast-astro" data-i18n="navbar.astrophotography">Astrophotography</option>
-                                    <option value="forecast-weather" data-i18n="navbar.weather">Weather</option>
-                                    <option value="skytonight" data-i18n="navbar.skytonight">SkyTonight</option>
-                                    <option value="spaceflight" data-i18n="navbar.spaceflight">Spaceflight</option>
-                                    <option value="astrodex" data-i18n="navbar.astrodex">Astrodex</option>
-                                    <option value="equipment" data-i18n="navbar.equipment">Equipment</option>
-                                    <option value="my-settings" data-i18n="navbar.my_settings">My settings</option>
-                                </select>
-                            </div>
-
-                            <div class="col-md-4">
-                                <label for="pref-startup-subtab" class="form-label" data-i18n="settings.pref_startup_subtab">Startup sub-tab</label>
-                                <select id="pref-startup-subtab" class="form-select"></select>
-                            </div>
-
-                            <div class="col-md-4">
-                                <label for="pref-time-format" class="form-label" data-i18n="settings.pref_time_format">Time format</label>
-                                <select id="pref-time-format" class="form-select">
-                                    <option value="auto" data-i18n="settings.pref_time_format_auto">Automatic (locale)</option>
-                                    <option value="24h" data-i18n="settings.pref_time_format_24h">24-hour</option>
-                                    <option value="12h" data-i18n="settings.pref_time_format_12h">12-hour</option>
-                                </select>
-                            </div>
-
-                            <div class="col-md-4">
-                                <label for="pref-density" class="form-label" data-i18n="settings.pref_density">Display density</label>
-                                <select id="pref-density" class="form-select">
-                                    <option value="comfortable" data-i18n="settings.pref_density_comfortable">Comfortable</option>
-                                    <option value="compact" data-i18n="settings.pref_density_compact">Compact</option>
-                                </select>
-                            </div>
-
-                            <div class="col-md-4">
-                                <label for="pref-theme-mode" class="form-label" data-i18n="settings.pref_theme">Theme</label>
-                                <select id="pref-theme-mode" class="form-select">
-                                    <option value="auto" data-i18n="settings.pref_theme_auto">Auto</option>
-                                    <option value="light" data-i18n="settings.pref_theme_light">Light</option>
-                                    <option value="dark" data-i18n="settings.pref_theme_dark">Dark</option>
-                                    <option value="red" data-i18n="settings.pref_theme_red">Red Light</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="pref-first-day-of-week" class="form-label" data-i18n="settings.pref_first_day_of_week">First day of week</label>
-                                <select id="pref-first-day-of-week" class="form-select">
-                                    <option value="monday" data-i18n="settings.pref_first_dow_monday">Monday</option>
-                                    <option value="sunday" data-i18n="settings.pref_first_dow_sunday">Sunday</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="pref-experience-level" class="form-label" data-i18n="settings.experience_level">Experience level</label>
-                                <select id="pref-experience-level" class="form-select">
-                                    <option value="beginner" data-i18n="settings.experience_level_beginner">Beginner</option>
-                                    <option value="intermediate" data-i18n="settings.experience_level_intermediate">Intermediate</option>
-                                    <option value="advanced" data-i18n="settings.experience_level_advanced">Advanced</option>
-                                </select>
-                                <div class="form-text" data-i18n="settings.experience_level_info">Controls which SkyTonight targets are highlighted as recommended for you. Beginner shows only easy targets; Advanced shows everything.</div>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="form-check form-switch mt-4">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="pref-beginner-catalog-enabled" checked>
-                                    <label class="form-check-label" for="pref-beginner-catalog-enabled" data-i18n="settings.pref_beginner_catalog_enabled">Show Beginner Catalog tab</label>
+                        <div class="bg-features p-3 rounded">
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <label for="pref-startup-main-tab" class="form-label" data-i18n="settings.pref_startup_main_tab">Startup main tab</label>
+                                    <select id="pref-startup-main-tab" class="form-select">
+                                        <option value="forecast-astro" data-i18n="navbar.astrophotography">Astrophotography</option>
+                                        <option value="forecast-weather" data-i18n="navbar.weather">Weather</option>
+                                        <option value="skytonight" data-i18n="navbar.skytonight">SkyTonight</option>
+                                        <option value="spaceflight" data-i18n="navbar.spaceflight">Spaceflight</option>
+                                        <option value="astrodex" data-i18n="navbar.astrodex">Astrodex</option>
+                                        <option value="equipment" data-i18n="navbar.equipment">Equipment</option>
+                                        <option value="my-settings" data-i18n="navbar.my_settings">My settings</option>
+                                    </select>
                                 </div>
-                                <div class="form-text" data-i18n="settings.pref_beginner_catalog_enabled_info">Adds a "Beginner" tab to SkyTonight with a curated list of easy targets.</div>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="form-check form-switch mt-4">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="pref-recommendations-enabled" checked>
-                                    <label class="form-check-label" for="pref-recommendations-enabled" data-i18n="settings.pref_recommendations_enabled">Show "Tonight for you" panel</label>
+
+                                <div class="col-md-4">
+                                    <label for="pref-startup-subtab" class="form-label" data-i18n="settings.pref_startup_subtab">Startup sub-tab</label>
+                                    <select id="pref-startup-subtab" class="form-select"></select>
                                 </div>
-                                <div class="form-text" data-i18n="settings.pref_recommendations_enabled_info">Shows a "Tonight for you" panel of recommended targets at the top of the SkyTonight Deep Sky Objects tab.</div>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="form-check form-switch mt-4">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="pref-achievements-enabled" checked>
-                                    <label class="form-check-label" for="pref-achievements-enabled" data-i18n="settings.pref_achievements_enabled">Show badges and challenges</label>
+
+                                <div class="col-md-4">
+                                    <label for="pref-time-format" class="form-label" data-i18n="settings.pref_time_format">Time format</label>
+                                    <select id="pref-time-format" class="form-select">
+                                        <option value="auto" data-i18n="settings.pref_time_format_auto">Automatic (locale)</option>
+                                        <option value="24h" data-i18n="settings.pref_time_format_24h">24-hour</option>
+                                        <option value="12h" data-i18n="settings.pref_time_format_12h">12-hour</option>
+                                    </select>
                                 </div>
-                                <div class="form-text" data-i18n="settings.pref_achievements_enabled_info">Adds a "Progress" tab to Astrodex with badges earned from your log, seasonal challenges and the Messier marathon.</div>
-                            </div>
-                            <div class="col-md-4 d-none" id="pref-mqtt-publish-wrapper">
-                                <div class="form-check form-switch mt-4">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="pref-mqtt-publish-enabled">
-                                    <label class="form-check-label" for="pref-mqtt-publish-enabled" data-i18n="settings.pref_mqtt_publish_enabled">Publish my activity to Home Assistant (MQTT)</label>
+
+                                <div class="col-md-4">
+                                    <label for="pref-density" class="form-label" data-i18n="settings.pref_density">Display density</label>
+                                    <select id="pref-density" class="form-select">
+                                        <option value="comfortable" data-i18n="settings.pref_density_comfortable">Comfortable</option>
+                                        <option value="compact" data-i18n="settings.pref_density_compact">Compact</option>
+                                    </select>
                                 </div>
-                                <div class="form-text" data-i18n="settings.pref_mqtt_publish_enabled_info">Creates a device for you in Home Assistant with your Astrodex counters, tonight's plan and its equipment, your observation log totals and (if the administrator enabled it) your latest picture. Only your own data, only while this is on.</div>
+
+                                <div class="col-md-4">
+                                    <label for="pref-theme-mode" class="form-label" data-i18n="settings.pref_theme">Theme</label>
+                                    <select id="pref-theme-mode" class="form-select">
+                                        <option value="auto" data-i18n="settings.pref_theme_auto">Auto</option>
+                                        <option value="light" data-i18n="settings.pref_theme_light">Light</option>
+                                        <option value="dark" data-i18n="settings.pref_theme_dark">Dark</option>
+                                        <option value="red" data-i18n="settings.pref_theme_red">Red Light</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="pref-first-day-of-week" class="form-label" data-i18n="settings.pref_first_day_of_week">First day of week</label>
+                                    <select id="pref-first-day-of-week" class="form-select">
+                                        <option value="monday" data-i18n="settings.pref_first_dow_monday">Monday</option>
+                                        <option value="sunday" data-i18n="settings.pref_first_dow_sunday">Sunday</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="pref-experience-level" class="form-label" data-i18n="settings.experience_level">Experience level</label>
+                                    <select id="pref-experience-level" class="form-select">
+                                        <option value="beginner" data-i18n="settings.experience_level_beginner">Beginner</option>
+                                        <option value="intermediate" data-i18n="settings.experience_level_intermediate">Intermediate</option>
+                                        <option value="advanced" data-i18n="settings.experience_level_advanced">Advanced</option>
+                                    </select>
+                                    <div class="form-text" data-i18n="settings.experience_level_info">Controls which SkyTonight targets are highlighted as recommended for you. Beginner shows only easy targets; Advanced shows everything.</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="pref-beginner-catalog-enabled" checked>
+                                        <label class="form-check-label" for="pref-beginner-catalog-enabled" data-i18n="settings.pref_beginner_catalog_enabled">Show Beginner Catalog tab</label>
+                                    </div>
+                                    <div class="form-text" data-i18n="settings.pref_beginner_catalog_enabled_info">Adds a "Beginner" tab to SkyTonight with a curated list of easy targets.</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="pref-recommendations-enabled" checked>
+                                        <label class="form-check-label" for="pref-recommendations-enabled" data-i18n="settings.pref_recommendations_enabled">Show "Tonight for you" panel</label>
+                                    </div>
+                                    <div class="form-text" data-i18n="settings.pref_recommendations_enabled_info">Shows a "Tonight for you" panel of recommended targets at the top of the SkyTonight Deep Sky Objects tab.</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="pref-achievements-enabled" checked>
+                                        <label class="form-check-label" for="pref-achievements-enabled" data-i18n="settings.pref_achievements_enabled">Show badges and challenges</label>
+                                    </div>
+                                    <div class="form-text" data-i18n="settings.pref_achievements_enabled_info">Adds a "Progress" tab to Astrodex with badges earned from your log, seasonal challenges and the Messier marathon.</div>
+                                </div>
+                                <div class="col-md-4 d-none" id="pref-mqtt-publish-wrapper">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="pref-mqtt-publish-enabled">
+                                        <label class="form-check-label" for="pref-mqtt-publish-enabled" data-i18n="settings.pref_mqtt_publish_enabled">Publish my activity to Home Assistant (MQTT)</label>
+                                    </div>
+                                    <div class="form-text" data-i18n="settings.pref_mqtt_publish_enabled_info">Creates a device for you in Home Assistant with your Astrodex counters, tonight's plan and its equipment, your observation log totals and (if the administrator enabled it) your latest picture. Only your own data, only while this is on.</div>
+                                </div>
                             </div>
                         </div>
 
-                        <div class="mt-3 d-flex gap-2">
+                        <div class="button-group mt-2 d-flex flex-wrap gap-2">
                             <button type="submit" class="btn btn-primary">
                                 <i class="bi bi-save icon-inline" aria-hidden="true"></i>
                                 <span data-i18n="settings.save_customize">Save Preferences</span>
@@ -1513,13 +1559,18 @@
                             </button>
                         </div>
                     </form>
+                </div>
 
-                    <div class="mt-3">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" id="customize-redo-wizard-btn">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="wizard.redo_wizard">Redo Setup Wizard</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="wizard.redo_wizard_info">Run the guided setup wizard again from the beginning.</div>
+                    <div class="button-group">
+                        <button type="button" class="btn btn-outline-secondary" id="customize-redo-wizard-btn">
                             <i class="bi bi-stars icon-inline" aria-hidden="true"></i>
                             <span data-i18n="wizard.redo_wizard">Redo Setup Wizard</span>
                         </button>
-                        <div class="form-text" data-i18n="wizard.redo_wizard_info">Run the guided setup wizard again from the beginning.</div>
                     </div>
                 </div>
             </div>
@@ -1546,7 +1597,7 @@
                     </div>
 
                     <!-- Master toggle + enable button -->
-                    <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
+                    <div class="bg-features p-3 rounded d-flex flex-wrap align-items-center gap-3 mb-2">
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox" id="notif-master-toggle" role="switch">
                             <label class="form-check-label fw-semibold" for="notif-master-toggle" data-i18n="settings.notifications_master_toggle">Enable all notifications</label>
@@ -1563,7 +1614,7 @@
                         <!-- N1 - Plan My Night session starts -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N1" data-trigger="N1" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N1">
                                         <i class="bi bi-calendar-check text-success icon-inline" aria-hidden="true"></i>
@@ -1588,7 +1639,7 @@
                         <!-- N2 - Next target -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N2" data-trigger="N2" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N2">
                                         <i class="bi bi-star text-info icon-inline" aria-hidden="true"></i>
@@ -1610,7 +1661,7 @@
                         <!-- N3 - ISS transit -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N3" data-trigger="N3" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N3">
                                         <i class="bi bi-rocket text-warning icon-inline" aria-hidden="true"></i>
@@ -1633,7 +1684,7 @@
                         <!-- N8 - CSS transit -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N8" data-trigger="N8" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N8">
                                         <i class="bi bi-rocket text-danger icon-inline" aria-hidden="true"></i>
@@ -1656,7 +1707,7 @@
                         <!-- N4 - Lunar eclipse -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N4" data-trigger="N4" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N4">
                                         <i class="bi bi-moon-stars text-info icon-inline" aria-hidden="true"></i>
@@ -1679,7 +1730,7 @@
                         <!-- N5 - Solar eclipse -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N5" data-trigger="N5" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N5">
                                         <i class="bi bi-sun text-warning icon-inline" aria-hidden="true"></i>
@@ -1702,7 +1753,7 @@
                         <!-- N6 - Astronomical darkness -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N6" data-trigger="N6" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N6">
                                         <i class="bi bi-moon text-primary icon-inline" aria-hidden="true"></i>
@@ -1726,7 +1777,7 @@
                         <!-- N7 - Aurora Kp -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N7" data-trigger="N7" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N7">
                                         <i class="bi bi-activity text-success icon-inline" aria-hidden="true"></i>
@@ -1751,7 +1802,7 @@
                         <!-- N9 - Solar system event peak (meteor shower, comet visibility window) -->
                         <div class="col-12">
                             <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
-                                <div class="form-check form-switch mb-0 flex-shrink-0">
+                                <div class="form-check form-switch mb-0">
                                     <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N9" data-trigger="N9" role="switch">
                                     <label class="form-check-label" for="notif-trigger-N9">
                                         <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i>
@@ -1770,14 +1821,14 @@
                     </div>
 
                     <!-- Per-location mute (only shown when the user has >1 attributed location, v1.2) -->
-                    <div id="notif-locations-block" class="mb-4" style="display:none;">
+                    <div id="notif-locations-block" class="bg-features p-3 rounded mb-4" style="display:none;">
                         <h6 data-i18n="settings.notifications_locations_title">Locations</h6>
                         <div class="form-text mb-2" data-i18n="settings.notifications_locations_info">Disable notifications for specific observing locations. Muted locations no longer trigger location-based alerts (darkness, ISS/CSS, aurora, eclipses).</div>
                         <div id="notif-locations-list" class="d-flex flex-column gap-1"></div>
                     </div>
 
                     <!-- Actions -->
-                    <div class="d-flex flex-wrap gap-2">
+                    <div class="button-group d-flex flex-wrap gap-2">
                         <button type="button" class="btn btn-primary" id="notif-save-btn">
                             <i class="bi bi-save icon-inline" aria-hidden="true"></i>
                             <span data-i18n="settings.notifications_save_btn">Save preferences</span>
@@ -1794,21 +1845,23 @@
 
                 <!-- Active subscriptions card -->
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
-                    <div class="d-flex align-items-center justify-content-between mb-2">
-                        <h2 class="mb-0">
-                            <i class="bi bi-phone text-info icon-inline" aria-hidden="true"></i>
-                            <span data-i18n="settings.notif_subscriptions_title">Active subscriptions</span>
-                            <span id="notif-sub-count" class="badge bg-secondary ms-1 fs-6" style="display:none;"></span>
-                        </h2>
-                        <button type="button" class="btn btn-sm btn-outline-danger" id="notif-unsub-all-btn" style="display:none;">
+                    <h2>
+                        <i class="bi bi-phone text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.notif_subscriptions_title">Active subscriptions</span>
+                        <span id="notif-sub-count" class="badge bg-secondary ms-2 align-middle" style="display:none;"></span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="settings.notif_subscriptions_info">
+                        Each device that enables notifications registers a separate subscription. Removing all clears stale entries - your current device will automatically re-register on the next page load.
+                    </div>
+                    <div class="bg-features p-3 rounded">
+                        <div id="notif-sub-list" class="list-group list-group-flush small"></div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" class="btn btn-outline-danger" id="notif-unsub-all-btn" style="display:none;">
                             <i class="bi bi-trash icon-inline" aria-hidden="true"></i>
                             <span data-i18n="settings.notif_unsubscribe_all">Remove all</span>
                         </button>
                     </div>
-                    <div class="alert alert-info small mb-2" role="alert" data-i18n="settings.notif_subscriptions_info">
-                        Each device that enables notifications registers a separate subscription. Removing all clears stale entries - your current device will automatically re-register on the next page load.
-                    </div>
-                    <div id="notif-sub-list" class="list-group list-group-flush small"></div>
                 </div>
 
             </div>
@@ -1829,24 +1882,26 @@
                     <form id="security-change-password-form" autocomplete="on" novalidate>
                         <input type="text" id="security-username" name="username" class="visually-hidden" autocomplete="username" readonly>
 
-                        <div class="row g-3">
-                            <div class="col-md-4">
-                                <label for="security-current-password" class="form-label" data-i18n="users.current_password">Current password</label>
-                                <input type="password" id="security-current-password" name="current-password" class="form-control" required minlength="6" autocomplete="current-password" data-i18n-placeholder="users.current_password_placeholder" placeholder="Enter your current password">
-                            </div>
+                        <div class="bg-features p-3 rounded">
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <label for="security-current-password" class="form-label" data-i18n="users.current_password">Current password</label>
+                                    <input type="password" id="security-current-password" name="current-password" class="form-control" required minlength="6" autocomplete="current-password" data-i18n-placeholder="users.current_password_placeholder" placeholder="Enter your current password">
+                                </div>
 
-                            <div class="col-md-4">
-                                <label for="security-new-password" class="form-label" data-i18n="users.new_password">New password</label>
-                                <input type="password" id="security-new-password" name="new-password" class="form-control" required minlength="6" autocomplete="new-password" data-i18n-placeholder="users.new_password_placeholder" placeholder="Minimum 6 characters">
-                            </div>
+                                <div class="col-md-4">
+                                    <label for="security-new-password" class="form-label" data-i18n="users.new_password">New password</label>
+                                    <input type="password" id="security-new-password" name="new-password" class="form-control" required minlength="6" autocomplete="new-password" data-i18n-placeholder="users.new_password_placeholder" placeholder="Minimum 6 characters">
+                                </div>
 
-                            <div class="col-md-4">
-                                <label for="security-confirm-password" class="form-label" data-i18n="users.confirm_password">Confirm new password</label>
-                                <input type="password" id="security-confirm-password" name="new-password-confirm" class="form-control" required minlength="6" autocomplete="new-password" data-i18n-placeholder="users.confirm_password_placeholder" placeholder="Re-enter new password">
+                                <div class="col-md-4">
+                                    <label for="security-confirm-password" class="form-label" data-i18n="users.confirm_password">Confirm new password</label>
+                                    <input type="password" id="security-confirm-password" name="new-password-confirm" class="form-control" required minlength="6" autocomplete="new-password" data-i18n-placeholder="users.confirm_password_placeholder" placeholder="Re-enter new password">
+                                </div>
                             </div>
                         </div>
 
-                        <div class="mt-3">
+                        <div class="button-group mt-2">
                             <button type="submit" class="btn btn-primary">
                                 <i class="bi bi-shield-check icon-inline" aria-hidden="true"></i>
                                 <span data-i18n="users.save_password">Save Password</span>
@@ -1874,7 +1929,7 @@
                         <div id="security-2fa-message" class="alert" role="alert" style="display:none;"></div>
 
                         <!-- 2FA not yet active for this account -->
-                        <div id="security-2fa-inactive" style="display:none;">
+                        <div id="security-2fa-inactive" class="button-group" style="display:none;">
                             <button type="button" id="security-2fa-enable-btn" class="btn btn-primary">
                                 <i class="bi bi-shield-plus icon-inline" aria-hidden="true"></i>
                                 <span data-i18n="settings.security_2fa_enable_btn">Enable two-factor authentication</span>
@@ -1890,17 +1945,19 @@
                             </div>
 
                             <form id="security-2fa-disable-form" autocomplete="off" novalidate>
-                                <div class="row g-3 align-items-end">
-                                    <div class="col-md-4">
-                                        <label for="security-2fa-password" class="form-label" data-i18n="settings.2fa_disable_confirm_password">Confirm with your current password</label>
-                                        <input type="password" id="security-2fa-password" name="current-password" class="form-control" required minlength="6" autocomplete="current-password" data-i18n-placeholder="users.current_password_placeholder" placeholder="Enter your current password">
+                                <div class="bg-features p-3 rounded">
+                                    <div class="row g-3">
+                                        <div class="col-md-4">
+                                            <label for="security-2fa-password" class="form-label" data-i18n="settings.2fa_disable_confirm_password">Confirm with your current password</label>
+                                            <input type="password" id="security-2fa-password" name="current-password" class="form-control" required minlength="6" autocomplete="current-password" data-i18n-placeholder="users.current_password_placeholder" placeholder="Enter your current password">
+                                        </div>
                                     </div>
-                                    <div class="col-md-4">
-                                        <button type="submit" class="btn btn-danger">
-                                            <i class="bi bi-shield-slash icon-inline" aria-hidden="true"></i>
-                                            <span data-i18n="settings.security_2fa_disable_btn">Disable two-factor authentication</span>
-                                        </button>
-                                    </div>
+                                </div>
+                                <div class="button-group mt-2">
+                                    <button type="submit" class="btn btn-danger">
+                                        <i class="bi bi-shield-slash icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.security_2fa_disable_btn">Disable two-factor authentication</span>
+                                    </button>
                                 </div>
                             </form>
                         </div>
@@ -1914,10 +1971,12 @@
                     <div class="alert alert-info" role="alert" data-i18n="settings.my_data_desc">
                         Download a ZIP archive of everything this instance stores about you: account, preferences, Astrodex and pictures, observation log, equipment, plans and wishlist.
                     </div>
-                    <button type="button" id="my-data-export-btn" class="btn btn-primary">
-                        <i class="bi bi-download icon-inline" aria-hidden="true"></i>
-                        <span data-i18n="settings.my_data_export_btn">Download my data</span>
-                    </button>
+                    <div class="button-group">
+                        <button type="button" id="my-data-export-btn" class="btn btn-primary">
+                            <i class="bi bi-download icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.my_data_export_btn">Download my data</span>
+                        </button>
+                    </div>
                     {% if privacy_notice_link %}
                     <p class="mt-3 mb-0">
                         <i class="bi bi-shield-check icon-inline" aria-hidden="true"></i>
@@ -3991,6 +4050,7 @@
     <script src="{{ base }}/static/js/progress.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/year_review.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/profile.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/myastrodisplay.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/community.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/config.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/locations.js?v={{ version }}"></script>

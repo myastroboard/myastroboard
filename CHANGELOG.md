@@ -13,6 +13,9 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md)).
 - Astrodex Photo Map: Leaflet.markercluster 2.0.0, with smoother cluster animations and photo bubbles reachable by
   keyboard and named for screen readers; MapLibre GL JS 6.21.0 for the map backgrounds.
+- MyAstroDisplay connector (off by default): pair a desk screen with a 6-digit code in My settings -> My screens; it
+  polls a pre-computed summary of tonight through the versioned API `/api/myastrodisplay/v1/`. Each screen's orientation, brightness and night dimming are
+  set from its card. Setup guide: [MYASTRODISPLAY.md](docs/MYASTRODISPLAY.md); API: [MYASTRODISPLAY_API.md](docs/MYASTRODISPLAY_API.md).
 
 ### Fixes
 
@@ -24,6 +27,12 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Astrophotography: the "Your astro year is ready" banner is a dismissible alert, its close button stays in the
   top-right corner on a phone (#297).
 - Footer: changing the language on a phone no longer leaves a blank screen until the next touch (#298).
+- Language: after login, the account's language now applies to the whole page; static titles and tabs (My settings among
+  them) could stay in the browser's language.
+- My settings and Community -> Members: every sub-tab follows the App settings layout (light panel for the fields, buttons below it); the
+  notification rows show their "Notify before" picker on the right again, as designed.
+- Community: a member's pictures open in the Astrodex slideshow instead of a bare image page; their equipment shows
+  as tiles like their badges.
 
 ### Breaking changes
 

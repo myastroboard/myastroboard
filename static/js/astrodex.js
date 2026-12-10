@@ -2433,7 +2433,7 @@ function showPictureSlideshow(itemId) {
  *
  * @param {Array<Object>} pictures - Picture-like objects, each carrying at least
  *   `filename` plus the usual info fields (date, device, etc.) and `item_name`.
- * @param {{title?: string}} [options]
+ * @param {{title?: string, startIndex?: number}} [options] - startIndex: the picture shown first
  */
 function showPictureSlideshowFromPictures(pictures, options = {}) {
     const slideshowPictures = Array.isArray(pictures) ? pictures : [];
@@ -2444,6 +2444,7 @@ function showPictureSlideshowFromPictures(pictures, options = {}) {
     _mountPictureSlideshow(slideshowPictures, {
         title: options.title || i18n.t('astrodex.photos'),
         showItemNameTile: true,
+        startIndex: options.startIndex,
     });
 }
 
@@ -2453,12 +2454,13 @@ function showPictureSlideshowFromPictures(pictures, options = {}) {
  * showPictureSlideshowFromPictures() (arbitrary picture list, e.g. a map cluster).
  *
  * @param {Array<Object>} slideshowPictures - Non-empty array of picture objects.
- * @param {{title: string, objectInfoName?: string, showItemNameTile?: boolean}} opts
+ * @param {{title: string, objectInfoName?: string, showItemNameTile?: boolean, startIndex?: number}} opts
  */
 function _mountPictureSlideshow(slideshowPictures, opts) {
     const showItemNameTile = !!opts.showItemNameTile;
 
-    let currentIndex = 0;
+    const start = Number.isInteger(opts.startIndex) ? opts.startIndex : 0;
+    let currentIndex = Math.min(Math.max(start, 0), slideshowPictures.length - 1);
     let keyHandler = null; // Store the handler reference for cleanup
 
     function updateModalContent() {

@@ -1563,6 +1563,11 @@ textarea.form-control:focus {
     width: 100%;
 }
 
+/* .bg-features forces display: block; a panel that is also a flex row keeps its flex layout */
+.bg-features.d-flex {
+    display: flex !important;
+}
+
 .bg-features .form-check {
     margin-bottom: 1.5rem;
 }

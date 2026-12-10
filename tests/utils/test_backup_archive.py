@@ -194,3 +194,20 @@ def test_backup_without_accounts_has_no_users_file(media_dirs):
         conn.execute(delete(schema.users))
     with zipfile.ZipFile(io.BytesIO(_backup_bytes())) as archive:
         assert 'users.json' not in archive.namelist()
+
+
+def test_myastrodisplay_screens_survive_a_backup_round_trip(populated):
+    """Paired screens are backed up with their token hashes, so a restored instance keeps them working."""
+    device = {'id': 'd1', 'name': 'Desk', 'token_hash': 'a' * 64}
+    documents.put_document(BOB, 'myastrodisplay', {'devices': [device]})
+    settings_store.put_setting('myastrodisplay_pairings', {'x': {'code': '123456'}})
+    blob = _backup_bytes()
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        names = set(archive.namelist())
+    assert f'myastrodisplay/{BOB}_devices.json' in names
+    # Pending pairing codes are short-lived and never backed up
+    assert not any('pairing' in name for name in names)
+
+    documents.delete_document(BOB, 'myastrodisplay')
+    _restore(blob)
+    assert documents.get_document(BOB, 'myastrodisplay') == {'devices': [device]}

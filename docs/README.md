@@ -54,6 +54,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Home Assistant](HOME_ASSISTANT.md) - sky conditions, targets, events and your activity as Home Assistant devices
 - [Astrodex Stream](ASTRODEX_STREAM.md) - your Astrodex as a Home Assistant camera
 - [MyAstroShine](MYASTROSHINE.md) - send a picture out for re-processing, get the result back
+- [MyAstroDisplay](MYASTRODISPLAY.md) - a desk screen showing tonight's verdict and your running plan
 
 ## Running an instance
 
@@ -77,6 +78,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Organization](5.ORGANIZATION.md) - architecture, source tree, runtime data
 - [Extending MyAstroBoard](EXTENDING.md) - extension points and the no-new-dependency-cycles rule
 - [API Endpoints](API_ENDPOINTS.md) - every HTTP route
+- [MyAstroDisplay API](MYASTRODISPLAY_API.md) - the contract the desk screen's firmware talks to
 - [Cache System](CACHE_SYSTEM.md) - background cache, per-job TTLs, per-location slots, map tiles
 - [Translations](7.TRANSLATIONS.md) - adding or improving a language
 - [Release Guide](4.RELEASE.md) - publishing a version
