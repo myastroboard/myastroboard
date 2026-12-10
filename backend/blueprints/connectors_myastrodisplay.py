@@ -4,7 +4,7 @@ Two audiences, one switch: while the connector is disabled (its default) every r
 answers 404, so an instance that does not use the screens exposes nothing more.
 
 - **The screen** (no session cookie) - ``/api/myastrodisplay/v1/*``, the versioned contract
-  of docs/MYASTRODISPLAY.md: ``info`` (discovery), ``pair/start`` and ``pair/poll`` (pairing),
+  of docs/MYASTRODISPLAY_API.md: ``info`` (discovery), ``pair/start`` and ``pair/poll`` (pairing),
   ``summary`` (the one regular call, with its device token in ``Authorization: Bearer``,
   never in the URL). A device token opens these routes only: the session-based API ignores it.
 - **The browser** (signed in) - ``/api/myastrodisplay/devices*``: each user claims a pairing

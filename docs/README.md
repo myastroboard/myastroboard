@@ -78,6 +78,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Organization](5.ORGANIZATION.md) - architecture, source tree, runtime data
 - [Extending MyAstroBoard](EXTENDING.md) - extension points and the no-new-dependency-cycles rule
 - [API Endpoints](API_ENDPOINTS.md) - every HTTP route
+- [MyAstroDisplay API](MYASTRODISPLAY_API.md) - the contract the desk screen's firmware talks to
 - [Cache System](CACHE_SYSTEM.md) - background cache, per-job TTLs, per-location slots, map tiles
 - [Translations](7.TRANSLATIONS.md) - adding or improving a language
 - [Release Guide](4.RELEASE.md) - publishing a version

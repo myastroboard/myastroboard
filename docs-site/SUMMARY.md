@@ -53,6 +53,7 @@
 - [Organization](5.ORGANIZATION.md)
 - [Extending MyAstroBoard](EXTENDING.md)
 - [API Endpoints](API_ENDPOINTS.md)
+- [MyAstroDisplay API](MYASTRODISPLAY_API.md)
 - [Cache System](CACHE_SYSTEM.md)
 - [Translations](7.TRANSLATIONS.md)
 - [Release Guide](4.RELEASE.md)

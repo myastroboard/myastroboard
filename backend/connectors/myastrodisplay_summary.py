@@ -3,7 +3,7 @@ The one payload a MyAstroDisplay screen polls (``GET /api/myastrodisplay/v1/summ
 
 Built only from what MyAstroBoard already computes - the per-location caches, the events
 aggregator, the user's Plan My Night - so a poll never runs an astronomy calculation. The
-wire format (API v1) is documented field by field in docs/MYASTRODISPLAY.md; adding a field
+wire format (API v1) is documented field by field in docs/MYASTRODISPLAY_API.md; adding a field
 keeps v1, removing one or changing its meaning needs v2.
 
 Every feature package is imported lazily inside the functions that need it: ``cache/`` and
@@ -67,6 +67,8 @@ SETUP_LABEL_KEYS: dict[str, str] = {
     'server_unreachable': 'myastrodisplay.device_server_unreachable',
     'connector_disabled': 'myastrodisplay.device_connector_disabled',
     'decimal_separator': 'myastrodisplay.device_decimal_separator',
+    'update_title': 'myastrodisplay.device_update_title',
+    'update_restarting': 'myastrodisplay.device_update_restarting',
 }
 
 LABEL_KEYS: dict[str, str] = {

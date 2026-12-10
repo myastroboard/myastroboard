@@ -3635,6 +3635,8 @@
     "device_paired": "Gekoppelt",
     "device_connector_disabled": "MyAstroDisplay ist auf diesem Server ausgeschaltet",
     "device_decimal_separator": ",",
+    "device_update_title": "Aktualisierung",
+    "device_update_restarting": "Neustart...",
     "tab": "Meine Bildschirme",
     "title": "MyAstroDisplay-Bildschirme",
     "info": "Koppeln Sie einen MyAstroDisplay-Schreibtischbildschirm mit Ihrem Konto. Sobald er im WLAN ist, zeigt er einen 6-stelligen Code an: Geben Sie ihn unten ein. Ein Bildschirm zeigt nur Ihre eigenen Daten, für den gewählten Standort.",

@@ -3635,6 +3635,8 @@
     "device_paired": "Emparelhado",
     "device_connector_disabled": "O MyAstroDisplay está desativado neste servidor",
     "device_decimal_separator": ",",
+    "device_update_title": "Atualizando",
+    "device_update_restarting": "Reiniciando...",
     "tab": "Os meus ecrãs",
     "title": "Ecrãs MyAstroDisplay",
     "info": "Associe um ecrã de secretária MyAstroDisplay à sua conta. Depois de ligado ao Wi-Fi, o ecrã mostra um código de 6 dígitos: introduza-o abaixo. Um ecrã só mostra os seus próprios dados, para o local que escolher.",

@@ -3635,6 +3635,8 @@
     "device_paired": "Emparejado",
     "device_connector_disabled": "MyAstroDisplay está desactivado en este servidor",
     "device_decimal_separator": ",",
+    "device_update_title": "Actualizando",
+    "device_update_restarting": "Reiniciando...",
     "tab": "Mis pantallas",
     "title": "Pantallas MyAstroDisplay",
     "info": "Vincule una pantalla de escritorio MyAstroDisplay a su cuenta. Una vez conectada al Wi-Fi, la pantalla muestra un código de 6 cifras: introdúzcalo abajo. Una pantalla solo muestra sus propios datos, para la ubicación que elija.",

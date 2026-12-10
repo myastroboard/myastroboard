@@ -3,7 +3,7 @@ MyAstroDisplay connector - a small desk screen (ESP32-S3, 240x240) that answers 
 worth it?" at a glance and follows a running Plan My Night from the house.
 
 The firmware lives in its own repository (myastroboard/myastrodisplay); this connector is
-the server side of the contract documented in docs/MYASTRODISPLAY.md:
+the server side of the contract documented in docs/MYASTRODISPLAY_API.md:
 
 - the admin enables it for the instance (off by default: disabled, every
   ``/api/myastrodisplay/*`` route answers 404, so an instance that does not use it exposes

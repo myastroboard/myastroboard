@@ -14,8 +14,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Astrodex Photo Map: Leaflet.markercluster 2.0.0, with smoother cluster animations and photo bubbles reachable by
   keyboard and named for screen readers; MapLibre GL JS 6.21.0 for the map backgrounds.
 - MyAstroDisplay connector (off by default): pair a desk screen with a 6-digit code in My settings -> My screens; it
-  polls a pre-computed summary of tonight through the versioned API `/api/myastrodisplay/v1/` ([MYASTRODISPLAY.md](docs/MYASTRODISPLAY.md)).
-  Each screen's orientation, brightness and night dimming are set from its card.
+  polls a pre-computed summary of tonight through the versioned API `/api/myastrodisplay/v1/`. Each screen's orientation, brightness and night dimming are
+  set from its card. Setup guide: [MYASTRODISPLAY.md](docs/MYASTRODISPLAY.md); API: [MYASTRODISPLAY_API.md](docs/MYASTRODISPLAY_API.md).
 
 ### Fixes
 

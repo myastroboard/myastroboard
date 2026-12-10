@@ -137,7 +137,7 @@ Optional integrations send data only when an administrator enables them:
 - **Astrodex Stream** - a signed URL that exposes one user's pictures to whoever holds it
   ([details](ASTRODEX_STREAM.md)).
 - **MyAstroDisplay** - a paired desk screen fetches its own user's summary (location name and timezone, scores,
-  tonight's events, running plan); never coordinates nor account data ([details](MYASTRODISPLAY.md#privacy-and-security)).
+  tonight's events, running plan); never coordinates nor account data ([details](MYASTRODISPLAY.md#privacy)).
 - **AllSky** and other connectors - the application reads from them; it does not send user data.
 
 Transfers outside the EU: 7Timer (China) receives location coordinates, and the OpenStreetMap Foundation

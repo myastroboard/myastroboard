@@ -375,7 +375,7 @@ class MyAstroDisplayConnector(BaseConnector):
 
 `validate_config()` refuses a refresh interval under 60 s and a cap outside 1-10. Unlike the other
 connectors, it has a versioned API of its own (`/api/myastrodisplay/v1/`), consumed by the firmware:
-its contract, pairing protocol and payload are in [MYASTRODISPLAY.md](MYASTRODISPLAY.md).
+its contract, pairing protocol and payload are in [MYASTRODISPLAY_API.md](MYASTRODISPLAY_API.md).
 
 ---
 

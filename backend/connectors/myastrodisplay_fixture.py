@@ -7,7 +7,7 @@ Development servers only. ``apply_fixture()`` does nothing unless Flask runs in 
 ``plan`` blocks of every summary the server sends, for every screen.
 
 Times are minutes relative to the file's modification time, so saving the file again (or
-``touch``-ing it) replays the scenario from "now". The format is in docs/MYASTRODISPLAY.md
+``touch``-ing it) replays the scenario from "now". The format is in docs/MYASTRODISPLAY_API.md
 ("Testing the firmware").
 """
 

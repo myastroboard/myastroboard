@@ -3635,6 +3635,8 @@
     "device_paired": "Abbinato",
     "device_connector_disabled": "MyAstroDisplay è disattivato su questo server",
     "device_decimal_separator": ",",
+    "device_update_title": "Aggiornamento",
+    "device_update_restarting": "Riavvio...",
     "tab": "I miei schermi",
     "title": "Schermi MyAstroDisplay",
     "info": "Associa uno schermo da scrivania MyAstroDisplay al tuo account. Una volta connesso al Wi-Fi, lo schermo mostra un codice di 6 cifre: inseriscilo qui sotto. Uno schermo mostra solo i tuoi dati, per il luogo che scegli.",

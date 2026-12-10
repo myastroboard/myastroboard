@@ -3635,6 +3635,8 @@
     "device_paired": "Jumelé",
     "device_connector_disabled": "MyAstroDisplay est désactivé sur ce serveur",
     "device_decimal_separator": ",",
+    "device_update_title": "Mise à jour",
+    "device_update_restarting": "Redémarrage...",
     "tab": "Mes écrans",
     "title": "Écrans MyAstroDisplay",
     "info": "Associez un écran de bureau MyAstroDisplay à votre compte. Une fois connecté au Wi-Fi, l'écran affiche un code à 6 chiffres : saisissez-le ci-dessous. Un écran n'affiche que vos propres données, pour le lieu que vous choisissez.",

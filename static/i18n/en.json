@@ -3635,6 +3635,8 @@
     "device_paired": "Paired",
     "device_connector_disabled": "MyAstroDisplay is turned off on this server",
     "device_decimal_separator": ".",
+    "device_update_title": "Updating",
+    "device_update_restarting": "Restarting...",
     "tab": "My screens",
     "title": "MyAstroDisplay screens",
     "info": "Pair a MyAstroDisplay desk screen with your account. Once on Wi-Fi, the screen shows a 6-digit code: type it below. A screen only ever shows your own data, for the location you pick.",

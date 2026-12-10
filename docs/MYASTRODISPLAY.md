@@ -1,288 +1,265 @@
 # MyAstroDisplay
 
-MyAstroDisplay is a small desk screen (Waveshare ESP32-S3-Touch-LCD-1.54, 240x240) that answers
-"is tonight worth it?" at a glance and follows a running Plan My Night from the house. Its firmware,
-web installer and 3D-printed enclosure live in their own repository,
-[myastroboard/myastrodisplay](https://github.com/myastroboard/myastrodisplay); this page covers the
-server side: the `myastrodisplay` connector and the API v1 the firmware talks to.
+MyAstroDisplay is a small desk screen that answers "is tonight worth it?" at a glance and follows a
+running Plan My Night from the house: the current verdict and score, the night hour by hour,
+tonight's events with an animation when they come, and the target your telescope is on. It shows
+your own MyAstroBoard data, for the location you pick, and refreshes itself every few minutes.
 
-- [Setting it up](#setting-it-up)
+Its firmware and web installer live in their own repository,
+[myastroboard/myastrodisplay](https://github.com/myastroboard/myastrodisplay). This page covers
+everything from the box to the desk; the API the screen talks to is in
+[MYASTRODISPLAY_API.md](MYASTRODISPLAY_API.md).
+
+- [What you need](#what-you-need)
+- [For the administrator: enable the connector](#for-the-administrator-enable-the-connector)
+- [Install the screen](#install-the-screen)
+- [Pair it with your account](#pair-it-with-your-account)
+- [Screen settings](#screen-settings)
 - [Which location a screen shows](#which-location-a-screen-shows)
-- [API v1 (firmware contract)](#api-v1-firmware-contract)
-- [The summary payload](#the-summary-payload)
-- [Privacy and security](#privacy-and-security)
-- [Implementation](#implementation)
+- [What the screen shows](#what-the-screen-shows)
+- [Buttons and touch](#buttons-and-touch)
+- [Updates](#updates)
+- [Troubleshooting](#troubleshooting)
+- [Privacy](#privacy)
 
 ---
 
-## Setting it up
+## What you need
 
-**1. The administrator enables the connector** - *App settings -> Connectors -> MyAstroDisplay*.
-It is **off by default**: while it is off, every `/api/myastrodisplay/*` route answers 404, so an
-instance that does not use screens exposes no extra API (this matters for public instances).
+- **The board**: a Waveshare ESP32-S3-Touch-LCD-1.54 (240x240 touch screen, three buttons, USB-C).
+  Hardware details are in the firmware repository's
+  [hardware notes](https://github.com/myastroboard/myastrodisplay/blob/main/docs/hardware.md).
+- **Power**: the screen is meant to sit on a desk on USB-C power. A battery is optional: a 3.7 V
+  single-cell LiPo on the board's MX1.25 connector (the board charges it).
+- **A USB-C data cable.** A charge-only cable is the most common reason the installer finds nothing.
+- **A computer with Chrome or Edge** (version 89 or later) on Windows 10/11, macOS, Linux or ChromeOS,
+  for the first installation. Firefox, Safari and phones cannot install it (no Web Serial). No driver
+  is needed.
+- **A 2.4 GHz Wi-Fi network** (the board has no 5 GHz radio), WPA2 or WPA3 personal, or open.
+  Enterprise networks (802.1X) are not supported.
+- **A MyAstroBoard server the screen can reach** from that Wi-Fi, with the MyAstroDisplay connector
+  enabled by an administrator (below):
+  - on the same home network, a plain `http://` address works (a private address or a `.local` name);
+  - anywhere else, the server must be on **HTTPS with a valid certificate** (a self-signed certificate
+    is refused): see [Reverse Proxy & HTTPS](6.REVERSE_PROXY.md).
+
+**Cloudflare Access (Zero Trust login page) is not supported yet.** A MyAstroBoard behind Cloudflare
+Access answers the screen with its login page, which a screen cannot pass: it shows "Server
+unreachable". The firmware can send a Cloudflare service token, but there is no way to enter one yet.
+Two workarounds:
+
+- give the screen the server's **local address** (`http://192.168.x.x:5000` or a `.local` name), if
+  the screen is on the same network;
+- or add a Cloudflare Access **Bypass** policy for the path `/api/myastrodisplay/v1/` only, on the
+  same hostname. Those routes are built to face the Internet: a screen reads data only with its own
+  device token, pairing needs a code typed by a signed-in user, and attempts are rate limited
+  ([security](MYASTRODISPLAY_API.md#security)). Keep the bypass to that path: anything wider exposes
+  the web interface without Cloudflare's login, and keep *Trust proxy headers* on
+  ([above](#for-the-administrator-enable-the-connector)) so the rate limits see each client's address.
+
+A 3D-printed enclosure is planned; its files will be in the firmware repository.
+
+---
+
+## For the administrator: enable the connector
+
+*App settings -> Connectors -> MyAstroDisplay*. It is **off by default**: while it is off, the
+screens' API does not exist on the server (every route answers 404), so an instance without screens
+exposes nothing more.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | Screens per user (maximum) | 3 | How many screens one account may pair (1 to 10). |
-| Refresh interval | 300 s | How often a screen fetches its summary (60 s minimum). Sent to the screen as `next_poll_s`. |
+| Refresh interval | 300 s | How often a screen fetches its data (60 s minimum). |
 
-Nothing else is configured: device tokens are generated by the server, like the VAPID keys and the
-Astrodex Stream secret.
+Nothing else to configure: the server generates the screens' tokens itself.
 
-**2. The user pairs the screen** - *My settings -> My screens* (the sub-tab only shows while the
-connector is on).
+- **Behind a reverse proxy**, turn on *Trust proxy headers* ([Reverse Proxy & HTTPS](6.REVERSE_PROXY.md)).
+  Otherwise every screen and browser seems to come from the proxy's address and they share one
+  pairing rate limit.
+- **Under Home Assistant ingress**, set *App settings -> Configuration -> External base URL* first: a
+  screen cannot sign in to Home Assistant, so it needs the server's own address.
 
-1. Flash the firmware from the web installer and give the screen its Wi-Fi.
-2. In the screen's setup portal, enter this server's address. *My screens* shows it ("Server address
-   to enter..."); under Home Assistant ingress, set *App settings -> Configuration -> External base URL*
-   first, as for Astrodex Stream - the ingress address needs a Home Assistant login a screen cannot do.
-3. The screen displays a 6-digit code, valid 10 minutes. Type it in *My screens* with a name for the
-   screen and press **Pair**. The screen finishes on its own within a few seconds.
+As an administrator you also see *All screens on this instance* in *My settings -> My screens*, and can
+revoke any of them (a lost or sold screen).
 
-**3. Manage the screens** - each card in *My screens* shows the firmware version and the last contact,
-and lets the user rename the screen, change the location it shows, set its orientation, its brightness and an optional
-night dimming window (see `display` below), or **revoke** it: its token stops
-working at once and the screen goes back to pairing. An administrator also sees *All screens on this
-instance* and can revoke any of them (a lost or sold screen).
+---
 
-The server does not advertise itself over mDNS: in Docker's default bridge network, multicast does not
-leave the container. The address is entered in the screen's portal instead.
+## Install the screen
+
+1. Plug the screen into the computer with the USB-C data cable.
+2. Open [myastroboard.org/myastrodisplay](https://myastroboard.org/myastrodisplay) in Chrome or Edge
+   and follow the page: it installs the latest firmware, gives the screen your Wi-Fi, then sends it
+   your MyAstroBoard address. *My settings -> My screens* shows the address to enter ("Server address
+   to enter in the screen's setup portal").
+3. The screen shows "Server OK - Pairing comes next", then a 6-digit code: go on to
+   [pairing](#pair-it-with-your-account).
+
+The installer erases the board first: installing again is also a full reset.
+
+**Without a computer** (a screen already installed, a new Wi-Fi, another server), use the screen's
+own Wi-Fi portal from a phone:
+
+1. Hold **PLUS** for 3 seconds. The portal also opens by itself at start when no known Wi-Fi works,
+   and after 2 minutes without Wi-Fi.
+2. The screen shows a network name (`MyAstroDisplay-xxxx`), a password and a QR code. Scan the QR code,
+   or join the network with that password; the setup page usually opens by itself (otherwise open
+   `http://192.168.4.1`).
+3. Fill in the Wi-Fi name and password and the MyAstroBoard address, and save. The page says whether
+   the screen found the server (`MyAstroBoard <version> found.`) or what went wrong
+   ([Troubleshooting](#troubleshooting)).
+
+Holding PLUS 3 s again closes the portal; opened by hand, it also closes by itself after 10 minutes
+unused. A screen moved to another server pairs again with that server.
+
+---
+
+## Pair it with your account
+
+1. The screen shows a 6-digit code, valid 10 minutes (it gets a new one by itself when it expires).
+2. In MyAstroBoard, open *My settings -> My screens* (the sub-tab only shows while the connector is
+   on), type the code and a name for the screen ("Office"), and press **Pair**.
+3. The screen finishes on its own within a few seconds and shows *Now*.
+
+Each account can pair up to the number of screens the administrator allows. A screen only ever shows
+its own user's data.
+
+---
+
+## Screen settings
+
+Everything is set from the screen's card in *My settings -> My screens*, nothing on the screen itself.
+A change reaches the screen at its next refresh. Each card shows the firmware version and when the
+screen was last seen, and lets you:
+
+![A screen's card in My screens: name, location, orientation, brightness and night dimming](img/myastrodisplay_my_screens.png)
+
+
+- **rename** the screen;
+- choose the **location** it shows ([below](#which-location-a-screen-shows));
+- set its **orientation** (0, 90, 180 or 270 degrees, for a screen set down or mounted another way
+  round; touch follows the picture, the buttons keep their action);
+- set its **brightness** (5 to 100 %) and an optional **night dimming** window: between two times, in
+  the time zone of the location it shows, the screen drops to a lower brightness;
+- **revoke** it: it stops working at once and goes back to its pairing code.
 
 ---
 
 ## Which location a screen shows
 
-Chosen per screen in *My screens*; nothing is set on the screen itself.
-
-| Mode | Behaviour |
+| Choice | Behaviour |
 |---|---|
-| Follow my default location (default) | The user's default location (*My settings -> Location*), else the instance's default location. |
-| A fixed location | One location among those the user can see. |
-| Rotate between locations | 2 to 4 locations: the summary carries a *Now* block per location (`rotation`). |
+| Follow my default location (default) | Your default location (*My settings -> Location*), else the instance's default location. |
+| A fixed location | One location among those you can see. |
+| Rotate between locations | 2 to 4 locations: *Now* shows each of them in turn. |
 
-A fixed or rotation choice the user can no longer see (an administrator removed the attribution)
-falls back to *Follow my default location* without touching the stored choice; *My screens* shows a
-warning on that card. No scheduler change is needed for any mode: every location a user can see is
-already kept warm by the cache scheduler (`repo_config.get_scheduler_locations`).
+If an administrator takes away a location the screen was set to, the screen follows your default
+location instead, and its card shows a warning; your choice comes back if the location does.
 
-The running plan is the user's own, whatever location the screen shows (see `plan` below).
+The plan on the screen is always your own running plan, whatever location the screen shows.
 
 ---
 
-## API v1 (firmware contract)
+## What the screen shows
 
-All routes answer **404 while the connector is off**, pairing included.
+| Now | Hour by hour |
+|---|---|
+| ![Now: score 86, GO, full night, clouds 4 %, Moon 22 %](img/myastrodisplay_now.png) | ![Hour by hour: twelve bars from 18:00](img/myastrodisplay_hourly.png) |
+| **Tonight** | **Plan** |
+| ![Tonight: the night's events by time](img/myastrodisplay_tonight.png) | ![Plan: current target, progress and next target](img/myastrodisplay_plan.png) |
 
-| Method | Route | Auth | Purpose |
-|---|---|---|---|
-| GET | `/api/myastrodisplay/v1/info` | none | Discovery: server and API versions, poll interval. |
-| POST | `/api/myastrodisplay/v1/pair/start` | none | Open a pairing: code to display + pairing secret. |
-| GET | `/api/myastrodisplay/v1/pair/poll` | `Bearer <pairing_secret>` | Wait for the user; collect the device token once. |
-| GET | `/api/myastrodisplay/v1/summary` | `Bearer <device token>` | Everything the screen shows. `ETag` / `If-None-Match`. |
-
-Tokens always travel in the `Authorization` header, never in the URL (URLs end up in logs and proxies).
-A device token opens these routes only: the session-based API and the web interface ignore it.
-
-### `GET /info`
-
-```json
-{"server": "myastroboard", "server_version": "1.10.0", "api": 1, "api_versions": [1], "enabled": true, "poll_interval_s": 300,
- "labels": {"pairing_title": "Code de jumelage", "pairing_hint": "...", "pairing_expired": "...", "paired": "...",
-            "server_unreachable": "...", "connector_disabled": "...", "decimal_separator": ","}}
-```
-
-The firmware installs an OTA update only if the API version it expects is in `api_versions`.
-
-`labels` are the texts of the setup and pairing screens, shown before the screen has a token. They
-come in the language of `?lang=`, else the best supported `Accept-Language` entry (the web installer
-passes the browser's language to the screen), else English. They are fixed interface texts, nothing
-personal, so `/info` stays unauthenticated. While the connector is off, `/info` is a 404 like every
-other route: `connector_disabled` can only come from labels the screen saved earlier, else from its
-built-in English.
-
-### Pairing
-
-```
-screen                                server                                 browser (signed in)
-  | POST /pair/start {firmware, hardware} |                                         |
-  |-------------------------------------->|                                         |
-  | 201 {code, pairing_secret,            |                                         |
-  |      expires_in: 600, poll_interval_s: 5}                                       |
-  | shows the code                        |   POST /api/myastrodisplay/devices/pair |
-  |                                       |<----------------------------------------|
-  | GET /pair/poll  (Bearer secret)       |       {code, name}  -> 201 claimed      |
-  |-------------------------------------->|                                         |
-  | 202 pending ... then 200 {token, device} (once)                                 |
-```
-
-- `pair/poll` answers **202** `{"status": "pending"}` until a user claims the code, then **200**
-  `{"status": "paired", "token": "mad_...", "device": {...}}` exactly once (the pairing is consumed and
-  the device created in one transaction), then **410** `{"status": "expired"}`. 410 also means an
-  expired or unknown pairing, or a claim that can no longer complete: start again.
-- The poll is authenticated by the **pairing secret**, not by the code: the code is shown on a screen
-  anyone in the room can read, so knowing it must not be enough to collect the token. (The original
-  specification polled `?code=`; the secret replaces it for that reason.)
-- The server keeps only the SHA-256 of the device token (and of the pairing secret). A screen that
-  loses its token pairs again.
-
-### `GET /summary`
-
-Send `Authorization: Bearer <token>`, `If-None-Match: <last ETag>` and, optionally,
-`X-MyAstroDisplay-Firmware: <version>` (shown in *My screens*). A **304** means nothing changed: keep
-the current display. The ETag ignores `generated_at`.
-
-### Status codes
-
-| Code | Meaning | What the screen does |
+| Screen | Content | When |
 |---|---|---|
-| 401 | Unknown or revoked token | Back to pairing. |
-| 404 | Connector off (or not a MyAstroBoard) | Show "server unreachable", retry later. |
-| 410 | Pairing expired or consumed | Start a new pairing. |
-| 429 | Rate limited | Wait `Retry-After` seconds. |
-| 503 | `/summary`: the location's caches are not computed yet (fresh install); `/pair/start`: too many pairings pending (`{"error": "busy"}`) | Wait `Retry-After` (60 s, sent by both). |
+| Now | The verdict (GO, MAYBE or NO-GO) as the background colour, the score in a ring, clouds, the Moon, and where the Sun is (day, civil / nautical / astronomical twilight, full night). In rotation, each location in turn. | Always, the default screen |
+| Hour by hour | 12 bars from 18:00 to 06:00, coloured by verdict, night hours marked; tonight's score and best observing window. | Always |
+| Tonight | Tonight's events by time, with a countdown before the important ones. | When there is at least one event |
+| Plan | The current target, progress, the next target and the end; or the start time of an upcoming plan. | While a plan is upcoming or running (the default screen while it runs) |
 
-### Rate limits
+The figures are the ones of the web interface: the **score** is the observation score on 0 to 100
+(GO from 60, MAYBE from 40), **seeing** runs from 1 (worst) to 10 (best), **transparency** from 0
+(opaque) to 100. All texts come in the language you picked in MyAstroBoard (the language picker in the footer).
 
-Per address: 5 `pair/start` per minute, 30 `pair/poll` per minute, and 5 code claims per minute in the
-browser. Per screen: one `summary` per 30 seconds. Counters live in each gunicorn worker, so with two
-workers the effective ceiling doubles - still bounded, the trade-off every limiter of the app accepts.
+**Event animations**: when an event comes (ISS or Chinese station pass, transit, eclipse, aurora,
+meteor shower, comet, planet, Moon, equinox...), the screen plays an animation drawn for it, with a
+live countdown, until the event is over or a tap closes it. Passes and transits start 10 minutes
+before, eclipses 15 minutes before. A long press on *Tonight* replays the next event's animation.
 
-### Versioning
-
-Fields are **added** without changing `v1`; the firmware ignores what it does not know. Removing a field
-or changing its meaning requires `/api/myastrodisplay/v2/`, and the server keeps serving `v1` for at
-least two minor releases after that.
-
----
-
-## The summary payload
-
-Built from what MyAstroBoard already computes (per-location caches, the events aggregator, Plan My
-Night): a poll never starts a calculation. Times the screen shows are `HH:MM`, 24 h, in the location's
-timezone. A value the caches do not have is `null`, never an invented number.
-
-```json
-{
-  "api": 1,
-  "generated_at": "2026-12-09T21:30:00+01:00",
-  "next_poll_s": 300,
-  "language": "fr",
-  "time_format": "24h",
-  "location_mode": "default",
-  "location": {"id": "a1b2", "name": "Jardin", "tz": "Europe/Paris", "tz_posix": "CET-1CEST,M3.5.0,M10.5.0/3"},
-  "now": {"score": 78, "verdict": "go", "clouds_pct": 12, "seeing": 6.0, "transparency": 72.0},
-  "tonight": {"score": 82, "verdict": "go", "best_start": "22:00", "best_end": "03:30"},
-  "night": {"sunset": "16:55", "civil_dusk": "17:30", "nautical_dusk": "18:05", "astro_dusk": "18:41", "astro_dawn": "06:52", "nautical_dawn": "07:28", "civil_dawn": "08:03", "sunrise": "08:38", "moon": {"phase_pct": 61, "rise": "12:10", "set": "23:58"}},
-  "hourly": [{"t": "18:00", "score": 40, "night": false}, {"t": "19:00", "score": 72, "night": true}],
-  "rotation": [],
-  "events": [{"t": "22:42", "at": "2026-12-09T22:42:00+01:00", "kind": "iss_pass", "title": "Passage ISS", "importance": "high", "alert_min": 10}],
-  "plan": {"state": "in_progress", "name": "Lunette 72ED", "location_name": "Jardin", "target": "M 42", "target_ends": "23:10", "next": "NGC 2244", "starts": "21:30", "ends": "02:30", "progress_pct": 35, "targets_total": 4, "targets_done": 1, "others": 0},
-  "labels": {"verdict_go": "GO", "tonight": "Cette nuit", "...": "..."},
-  "display": {"brightness_pct": 80, "dim": {"start": "22:00", "end": "07:00", "brightness_pct": 10}, "rotation": 0}
-}
-```
-
-| Field | Source and meaning |
+| ISS pass | Moon conjunction |
 |---|---|
-| `next_poll_s` | The admin's refresh interval. |
-| `language`, `time_format` | The user's preferences (`time_format`: `auto`, `12h` or `24h`; every time is sent as 24 h `HH:MM`). |
-| `location_mode` | The mode in effect (after a fallback, see above). |
-| `now.score` | Current observation score, 0-100 (`astro_weather` cache, the 0-10 score of the web interface x 10). `now` reads the forecast hour running now: on a cache more than 90 minutes old (a server restarted after days off) every `now` value is `null` until the next refresh. |
-| `now.verdict` / `tonight.verdict` | `go` from 60, `bof` from 40, `nogo` below, `unknown` without a score - the thresholds of the web sky widget. |
-| `now.clouds_pct` | Cloud cover of the nearest forecast hour (`weather_forecast` cache). |
-| `location` | `id`, `name`, `tz` (IANA name) and `tz_posix`: the same zone as a POSIX TZ rule (`CET-1CEST,M3.5.0,M10.5.0/3`) for the ESP32's `setenv("TZ")`, taken from the server's zone data; `null` for a zone the server does not know. |
-| `now.seeing` | Pickering seeing of the current conditions, 1 (worst) to 10 (best), one decimal. |
-| `now.transparency` | Transparency score of the current conditions, 0 (opaque) to 100 (perfect), one decimal. |
-| `tonight.score` | Best hourly score among the dark hours of the window below. |
-| `tonight.best_start` / `best_end` | Best observing window (`best_window_practical` cache). |
-| `night` | Sun and twilight times of the location (`sun_report`), `HH:MM` local: `sunset`, `civil_dusk` (Sun at -6 deg), `nautical_dusk` (-12), `astro_dusk` (-18), then `astro_dawn`, `nautical_dawn`, `civil_dawn`, `sunrise`, all of the same night; `null` when the Sun does not reach that altitude (polar summer, polar night for sunset/sunrise). The firmware tells the sky phase from them and its clock (labels `sky_day`, `sky_civil`, `sky_nautical`, `sky_astro`, `sky_night`; one label per phase, dusk and dawn alike), so the phase changing moves no ETag. Moon illumination and next rise/set (`moon_report`). An older server sends only `astro_dusk` / `astro_dawn`. |
-| `hourly` | 12 bars, one per hour from 18:00 to 05:00 local, of the night ahead (or of the one running, before 06:00). `score` is `null` for an hour without forecast (already past); `night` is true between astronomical dusk and dawn. |
-| `rotation` | Rotation mode only: `[{location, now, tonight, night}]`, one per location, the main one first; `location` and `night` have the same shape as the top-level ones, `night` in that location's timezone. |
-| `events` | Up to 6 events from 30 minutes ago to 06:00, soonest first, titles in the user's language. `kind` is the event type in snake case, from the list below. `importance`: `critical`, `high`, `medium` or `low`. `alert_min`: minutes before `at` the screen plays its reminder; 10 for ISS/CSS passes and transits, 15 for eclipses, `null` for the rest. |
-| `plan` | Tonight's plan of the user (Plan My Night state `current`), whatever location the screen shows; `null` without one. `state`: `in_progress` inside the plan's night, `upcoming` before it. With several plans (one per equipment combination) the one running now wins, then the one ending last; `others` counts the rest ("+1"). `name` is the equipment combination's name. `starts` / `ends`: start of the first target and end of the last one (the night's start when no target has a time), `HH:MM` in the plan location's timezone. |
-| `labels` | Every string the firmware shows, translated server-side (`myastrodisplay.device_*` keys), so the firmware ships no translations. They include the setup labels of `/info`, so a revoked screen goes back to pairing in its user's language, and `decimal_separator` (`.` or `,`) for numbers such as `seeing`. Two carry placeholders the firmware replaces: `in_minutes` (`{n}`, "in {n} min"), `targets` (`{done}`, `{total}`, "{done}/{total} targets"). Accented letters occur (French, Spanish...): the firmware font needs Latin-1. |
-| `display` | The screen's display settings, set per screen in *My screens* (nothing is configured on the screen). `brightness_pct`: backlight, 5 to 100 (default 80). `dim`: `null` (default), or a window `start` / `end` (`HH:MM`, start included, end excluded, may cross midnight, never empty) during which the backlight drops to `dim.brightness_pct` (5 to 100, never above `brightness_pct`). The times are in the top-level `location` timezone (`tz_posix`) - in rotation mode the main location, never a rotation entry's - so the schedule does not jump while the screen shows another place. `rotation`: clockwise turn of the picture, `0`, `90`, `180` or `270` (default 0), for a screen set down or mounted another way round; the firmware turns the touch coordinates with it (the buttons keep their physical action) and keeps the last value received. The screen shows at 0 until its first summary; from then on every screen it draws, the Wi-Fi setup and the pairing code after a revocation or a Wi-Fi loss included, uses the last rotation received, kept across restarts until a factory reset. A change moves the ETag, so the screen gets it on its next poll. An older server sends no `display`: the firmware then uses its defaults (80, no dimming, 0). |
+| ![ISS pass animation, with its countdown](img/myastrodisplay_event_iss.png) | ![Moon conjunction animation](img/myastrodisplay_event_moon.png) |
 
-### Event kinds
-
-Every `kind` the events aggregator can produce today. The list may grow (additively): a screen shows
-a generic picture for a kind it does not know.
-
-| Group | Kinds |
-|---|---|
-| Space stations | `iss_pass`, `iss_solar_transit`, `iss_lunar_transit`, `css_pass`, `css_solar_transit`, `css_lunar_transit` |
-| Eclipses | `solar_eclipse`, `lunar_eclipse` |
-| Moon | `moon_phase`, `moon_conjunction` |
-| Planets | `planetary_conjunction`, `planetary_opposition`, `planetary_elongation`, `planetary_retrograde` |
-| Sky phenomena | `aurora`, `meteor_shower`, `comet_appearance`, `milky_way_core_visibility`, `zodiacal_light_window` |
-| Seasons | `equinox`, `solstice` |
-| Fallbacks | `planetary_event`, `special_phenomenon` (a source event without a type), `custom_event` (no type at all) |
+The screenshots use made-up data.
 
 ---
 
-## Testing the firmware
+## Buttons and touch
 
-A development server can send made-up events and a made-up plan, to build and check the screen's
-animations without waiting for an ISS pass. Two conditions, both required:
+| Control | Short press | Long press |
+|---|---|---|
+| PWR | Sleep: the screen goes dark; press again to wake it | 3 s: power off on battery, sleep on USB |
+| PLUS | Next screen | 3 s: open the Wi-Fi portal (again: close it) |
+| BOOT (MINUS) | Previous screen | 10 s: factory reset |
 
-- Flask runs in **debug mode** (`FLASK_DEBUG=1`, the dev container). The production image runs
-  gunicorn, never debug: there the file below is never read.
-- The file **`$DATA_DIR/myastrodisplay_fixture.json`** exists (`data/` is not versioned).
+Swipe left or tap for the next screen, swipe right for the previous one. After a minute without input
+the default screen comes back.
 
-Its `events` and/or `plan` then replace those blocks in **every** summary the server sends; a key
-left out keeps the real block, `"plan": null` hides the plan. Times are minutes relative to the
-file's modification time: save the file again (or `touch` it) to replay the scenario from now.
-Delete it to get real data back.
-
-```json
-{
-  "events": [
-    {"in_min": -10, "kind": "meteor_shower", "title": "Geminides (pic)", "importance": "low"},
-    {"in_min": 2, "kind": "aurora", "title": "Aurore possible (Kp 6)", "importance": "medium"},
-    {"in_min": 15, "kind": "iss_pass", "title": "Passage ISS", "importance": "high", "alert_min": 10}
-  ],
-  "plan": {"name": "Lunette 72ED", "location_name": "Jardin", "targets": ["M 42", "NGC 2244", "M 1"],
-           "target_min": 8, "start_in_min": -5, "others": 0}
-}
-```
-
-- **Events** are sent as written (no 6-event cap, no window filter), times in the top-level
-  location's timezone.
-- **Plan**: one target every `target_min` minutes from `start_in_min` (default 15 and 0). Before the
-  start it is `upcoming`, then `in_progress` with the current target, `targets_done` and
-  `progress_pct` moving with the clock, and it disappears (`null`) after its last target, as a
-  finished real plan does. A positive `start_in_min` gives an upcoming plan.
+**Factory reset** (BOOT held 10 s) erases everything the screen stored: Wi-Fi, server address, its
+pairing, orientation, language. Not the firmware. The screen then shows "Setup - Plug me into a
+computer and open myastroboard.org/myastrodisplay" and opens its Wi-Fi portal; it has to be paired
+again (revoke the old entry in *My screens*).
 
 ---
 
-## Privacy and security
+## Updates
 
-- **What a screen receives**: its user's summary only - the location's name and timezone, scores,
-  tonight's events, the running plan. Never coordinates, never account data.
-- **Stored per user** (database, `user_documents`, kind `myastrodisplay`): screen name, firmware and
-  hardware strings, pairing date, last contact, location choice, SHA-256 of the token. Deleted with
-  the account; included in "Download my data" **without** the token hashes; included in the admin
-  backup **with** them, so screens keep working after a restore. Pending codes (10 minutes) are in the
-  `myastrodisplay_pairings` setting and never backed up. See [PRIVACY.md](PRIVACY.md).
-- **Revocation** is immediate: every request reads the device records from the database, in whichever
-  worker serves it.
-- **Instances exposed to the Internet**: the code alone cannot collect a token (pairing secret), codes
-  expire after 10 minutes, attempts are rate limited, and the connector is off until an admin turns it
-  on. The firmware validates HTTPS certificates (Mozilla CA bundle of ESP-IDF) and accepts plain HTTP
-  only for private (RFC 1918) or `.local` addresses. Behind Cloudflare Access, the firmware can send a
-  service token (`CF-Access-Client-Id` / `CF-Access-Client-Secret`): a screen cannot log in
-  interactively.
+The screen updates itself over the air. It checks for a new release 30 seconds after it starts, then
+once a day:
+
+- found right after a start, the update installs at once (unplug and plug the screen back in to update
+  now);
+- found later, it waits until no plan is running and no event is on screen.
+
+The screen shows "Updating", the new version and "Restarting..." for a moment, then restarts. If the
+new version cannot reach your server within 2 minutes, the screen goes back to the previous one by
+itself. An update is only installed when your MyAstroBoard speaks the API version it needs, so keep
+the server up to date too. The firmware version shows at the bottom of the start screen ("v0.2.0")
+and on the screen's card in *My screens*.
 
 ---
 
-## Implementation
+## Troubleshooting
 
-| File | Role |
-|---|---|
-| `backend/connectors/myastrodisplay_connector.py` | Connector declaration (`CONFIG_FIELDS`, bounds). |
-| `backend/connectors/myastrodisplay_devices.py` | Pairing codes, device records, token lookup, export filter. |
-| `backend/connectors/myastrodisplay_summary.py` | The summary payload and its ETag. |
-| `backend/connectors/myastrodisplay_fixture.py` | Made-up events and plan, development servers only ([Testing the firmware](#testing-the-firmware)). |
-| `backend/blueprints/connectors_myastrodisplay.py` | The routes (screen side and browser side). |
-| `static/js/myastrodisplay.js` | *My settings -> My screens*. |
-| `tests/connectors/test_myastrodisplay_*.py`, `tests/blueprints/test_connectors_myastrodisplay.py` | Tests. |
+| What you see | Why | What to do |
+|---|---|---|
+| The installer finds no device | Charge-only cable, or a browser without Web Serial | Use a data cable, Chrome or Edge on a computer. |
+| "Could not connect to this Wi-Fi network" (portal page) | Wrong name or password, or a 5 GHz-only network | Check both; the network must offer 2.4 GHz. |
+| "No answer at this address" (portal page) | Wrong address, or the server is not reachable from the screen's Wi-Fi | Check the address shown in *My screens*, and that the screen and MyAstroBoard are on the same network or the server is on HTTPS. |
+| "No MyAstroBoard screen service at this address" (portal page) | The connector is off | An administrator enables it ([above](#for-the-administrator-enable-the-connector)). |
+| "This MyAstroBoard is too old or too new for this screen" | API versions do not match | Update MyAstroBoard; the screen updates itself. |
+| "Server unreachable" under the code or on *Now* | Server down, address changed, Wi-Fi lost, or an HTTPS certificate the screen refuses (self-signed, expired) | Check the server from a browser; fix the address in the portal (PLUS 3 s). |
+| "Server unreachable", and the server sits behind Cloudflare Access | The screen cannot pass Cloudflare's login page (not supported yet) | Use the local address, or bypass Access for `/api/myastrodisplay/v1/` only ([how](#what-you-need)). |
+| "MyAstroDisplay is turned off on this server" | An administrator turned MyAstroDisplay off | Turn it back on; the screen resumes by itself. |
+| "Code expired, getting a new one..." | The code was not typed within 10 minutes | Type the new code. |
+| "This code is unknown or expired" (*My screens*) | Typo, or the code changed meanwhile | Type the code the screen shows now. |
+| "Too many attempts" (*My screens*) | More than 5 tries in a minute | Wait a minute. Behind a reverse proxy, see [Trust proxy headers](#for-the-administrator-enable-the-connector). |
+| The screen is back on a pairing code | It was revoked, or the server lost its record (restored from an older backup) | Pair it again. |
+| The data does not change for a while after the server restarts | The server is recomputing; the screen keeps the last data quietly | Nothing: it refreshes on its own. |
+| The version did not change after a release | The update waits for a quiet moment, or it failed and rolled back | Unplug and plug the screen back in. |
+
+---
+
+## Privacy
+
+- **What the screen receives**: your data only, for the location it shows - the location's name and
+  time zone, scores, tonight's events, your running plan. Never the location's coordinates, never
+  account data.
+- **What the server stores** per screen: its name, firmware and hardware versions, pairing date, last
+  contact, location and display choices, and a fingerprint (SHA-256) of its token, never the token
+  itself. Deleted with your account; in "Download my data" without the token fingerprints; in the
+  administrator's backup with them, so screens keep working after a restore. Pending codes last 10
+  minutes and are never backed up.
+- **What the screen contacts**: your MyAstroBoard server, and once a day GitHub Pages (United States)
+  to look for a firmware update, which shows GitHub the screen's public IP address.
+
+Details: [PRIVACY.md](PRIVACY.md) for the server, and the firmware's
+[PRIVACY.md](https://github.com/myastroboard/myastrodisplay/blob/main/docs/PRIVACY.md) for the screen.
