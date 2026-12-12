@@ -402,6 +402,14 @@ class TestCacheLogic:
 class TestErrorHandling:
     """Tests for error handling and edge cases."""
 
+    def test_parse_extended_data_without_hourly_block_raises(self):
+        """A response with no hourly block is rejected with a ValueError instead of parsed."""
+        analyzer = _build_analyzer()
+        response = MagicMock()
+        response.Hourly.return_value = None
+        with pytest.raises(ValueError, match="no hourly block"):
+            analyzer._parse_extended_data(response, ["temperature_2m"])
+
     def test_is_openmeteo_concurrency_error(self):
         error1 = Exception("Too many concurrent requests from your IP")
         error2 = Exception("Some other error")

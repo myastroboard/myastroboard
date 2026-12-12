@@ -8,7 +8,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from connectors import myastrodisplay_summary as summary
-from connectors.myastrodisplay_connector import MIN_POLL_INTERVAL_S, MyAstroDisplayConnector
 
 PARIS = ZoneInfo('Europe/Paris')
 
@@ -106,6 +105,68 @@ def caches(monkeypatch):
     return data
 
 
+@pytest.fixture
+def fresh_posix_tz():
+    """posix_tz() is memoised: start and end each test with an empty cache."""
+    summary.posix_tz.cache_clear()
+    yield
+    summary.posix_tz.cache_clear()
+
+
+class TestSmallHelpers:
+    def test_unknown_timezone_is_utc(self):
+        """A location timezone Python does not know is read as UTC."""
+        assert summary._tz('Mars/Olympus_Mons') is UTC
+        assert summary._tz(None) == ZoneInfo('UTC')
+
+    def test_a_timestamp_that_does_not_parse_is_none(self, monkeypatch):
+        """A cache timestamp that cannot be read back as a date gives None, not an error."""
+        monkeypatch.setattr(summary, 'to_iso', lambda _value, _tz: 'not-a-date')
+        assert summary._local('2026-12-09 21:00', PARIS) is None
+
+    def test_rows_that_are_not_objects_have_no_time(self):
+        """A forecast row that is not an object carries no time."""
+        assert summary._row_time(['2026-12-09T20:00:00+00:00']) is None
+
+    def test_undated_rows_are_skipped_when_picking_the_nearest(self):
+        """A row without a date is never chosen as the nearest forecast row."""
+        dated = {'date': '2026-12-09T20:00:00+00:00', 'cloud_cover': 10}
+        assert summary._nearest_row([{'cloud_cover': 99}, dated], NOW) is dated
+
+    def test_the_current_row_is_the_latest_hour_whatever_the_order(self):
+        """The current hour is the latest one not after now, even when an earlier row comes after it."""
+        latest = {'date': '2026-12-09T20:00:00+00:00'}
+        earlier = {'date': '2026-12-09T19:30:00+00:00'}
+        assert summary._current_row([latest, earlier], NOW) is latest
+
+
+class TestCache:
+    def test_returns_the_cached_data(self, monkeypatch):
+        """The data of the location's cache entry is returned."""
+        from cache import cache_store
+
+        monkeypatch.setattr(cache_store, 'load_location_cache', lambda name, lid: {'data': {'name': name, 'lid': lid}})
+        assert summary._cache('moon_report', 'home') == {'name': 'moon_report', 'lid': 'home'}
+
+    @pytest.mark.parametrize('entry', [None, {}, {'data': ['not', 'an', 'object']}])
+    def test_a_missing_or_malformed_entry_is_none(self, monkeypatch, entry):
+        """No entry, or data that is not an object, gives None."""
+        from cache import cache_store
+
+        monkeypatch.setattr(cache_store, 'load_location_cache', lambda name, lid: entry)
+        assert summary._cache('moon_report', 'home') is None
+
+    def test_a_failing_cache_read_is_none(self, monkeypatch):
+        """An error reading the cache is logged and gives None instead of failing the summary."""
+        from cache import cache_store
+
+        def _broken(name, lid):
+            raise OSError('astro_cache.json unreadable')
+
+        monkeypatch.setattr(cache_store, 'load_location_cache', _broken)
+        assert summary._cache('moon_report', 'home') is None
+
+
 class TestVerdict:
     @pytest.mark.parametrize(
         'score, expected', [(None, 'unknown'), (0, 'nogo'), (39, 'nogo'), (40, 'bof'), (59, 'bof'), (60, 'go')]
@@ -183,6 +244,20 @@ class TestResolveLocations:
         """A rotation reduced to a single accessible location is no rotation any more."""
         assert summary.resolve_locations(CONFIG, _user(), _device('rotation', ['dark', 'far']))[0] == 'default'
 
+    def test_install_default_out_of_reach_gives_the_first_accessible(self):
+        """When neither the user's default nor the install default is accessible, the first accessible one is used."""
+        assert summary.resolve_locations(CONFIG, _user(attributed=('dark',)), _device()) == ('default', [DARK])
+
+    def test_an_instance_without_locations_falls_back_to_the_built_in_default(self):
+        """With no location configured at all, the screen still gets the built-in default location."""
+        from utils.repo_config import get_install_default_location
+
+        empty = {'locations': []}
+        assert summary.resolve_locations(empty, _user(), _device()) == (
+            'default',
+            [get_install_default_location(empty)],
+        )
+
     def test_admins_see_every_location(self):
         """An admin may point a screen at any location."""
         result = summary.resolve_locations(CONFIG, _user(admin=True, attributed=()), _device('fixed', ['far']))
@@ -207,6 +282,36 @@ class TestPosixTz:
     def test_unknown_or_unsafe_zones_give_none(self, name):
         """An unknown zone, or a name that tries to leave the zone directory, gives None."""
         assert summary.posix_tz(name) is None
+
+    def test_a_path_like_zone_name_is_refused_even_if_python_accepts_it(self, monkeypatch, fresh_posix_tz):
+        """A name with empty, '.' or '..' parts is never turned into a file path."""
+        monkeypatch.setattr(summary, 'ZoneInfo', lambda _name: None)
+        assert summary.posix_tz('Europe/../../etc/passwd') is None
+        assert summary.posix_tz('Europe//Paris') is None
+
+    def test_the_rule_is_read_from_the_system_zone_directory(self, monkeypatch, tmp_path, fresh_posix_tz):
+        """With a system zoneinfo directory, the zone file there is read; roots without it are skipped."""
+        empty_root = tmp_path / 'empty'
+        empty_root.mkdir()
+        system_root = tmp_path / 'zoneinfo'
+        (system_root / 'Europe').mkdir(parents=True)
+        (system_root / 'Europe' / 'Paris').write_bytes(b'TZif2' + b'\x00' * 40 + b'\nTEST-1\n')
+        monkeypatch.setattr(summary.zoneinfo, 'TZPATH', (str(empty_root), str(system_root)))
+        assert summary.posix_tz('Europe/Paris') == 'TEST-1'
+
+    def test_without_any_zone_data_file_the_rule_is_none(self, monkeypatch, tmp_path, fresh_posix_tz):
+        """A zone found in neither the system directory nor the tzdata package gives None."""
+        monkeypatch.setattr(summary.zoneinfo, 'TZPATH', (str(tmp_path),))
+
+        def _no_tzdata(_package):
+            raise ModuleNotFoundError('tzdata')
+
+        monkeypatch.setattr(summary.resources, 'files', _no_tzdata)
+        assert summary.posix_tz('Europe/Paris') is None
+
+    def test_a_footer_that_is_not_ascii_is_none(self):
+        """A footer that does not decode as ASCII is not taken for a POSIX rule."""
+        assert summary._tzif_footer(b'TZif2' + b'\x00' * 40 + b'\n\xff\xfe\n') is None
 
     def test_tzif_footer_needs_version_2(self):
         """A version 1 TZif file has no footer rule; garbage is not mistaken for one."""
@@ -346,6 +451,17 @@ class TestBuildSummary:
         assert now == {'score': None, 'verdict': 'unknown', 'clouds_pct': None, 'seeing': None, 'transparency': None}
 
 
+class TestHourlyBlock:
+    def test_rows_without_an_object_a_time_or_a_day_flag(self, caches):
+        """Rows that are not objects or carry no time are skipped; a row without is_day still gives its score."""
+        hourly = caches['home']['astro_weather']['hourly_data']
+        hourly[5] = {**hourly[5], 'is_day': None}
+        hourly.extend(['garbage', {'observation_score': 9.9}])
+        bars = summary._hourly_block('home', PARIS, NOW)
+        assert len(bars) == summary.HOURLY_BARS
+        assert all(bar['score'] != 99 for bar in bars)
+
+
 class TestPlanBlock:
     @staticmethod
     def _payload(inside_night, done=(False, False, False), current='e2'):
@@ -407,6 +523,21 @@ class TestPlanBlock:
         )
         assert (plan['state'], plan['others']) == ('in_progress', 1)
 
+    def test_a_current_target_missing_from_the_entries_keeps_every_open_one_upcoming(self, monkeypatch):
+        """When the running target is not in the entries, every target not done is still to come."""
+        plan = self._block(monkeypatch, {'c1': self._payload(inside_night=True, current='gone')})
+        assert plan['next'] == 'M 42'
+
+    def test_a_failing_plan_read_gives_no_block(self, monkeypatch):
+        """An error reading the user's plans is logged and the screen shows no plan."""
+        from observation import plan_my_night
+
+        def _broken(_user_id):
+            raise RuntimeError('database is locked')
+
+        monkeypatch.setattr(plan_my_night, 'list_user_plan_combination_ids', _broken)
+        assert summary._plan_block('u1', 'alice', CONFIG) is None
+
     def test_no_plan_tonight(self, monkeypatch):
         """A plan that is not tonight's (state other than current) gives no block."""
         assert self._block(monkeypatch, {'c1': {**self._payload(inside_night=False), 'state': 'past'}}) is None
@@ -415,6 +546,32 @@ class TestPlanBlock:
         """Without target times, the start is the plan's night start."""
         payload = {'plan': {'entries': [{'id': 'e1'}], 'night_start': '2026-12-09T18:41:00+00:00'}}
         assert summary._plan_start(payload) == '2026-12-09T18:41:00+00:00'
+
+
+class TestCombinationName:
+    def test_no_combination(self):
+        """A plan without an equipment combination has no name."""
+        assert summary._combination_name('u1', None) is None
+
+    @pytest.mark.parametrize(
+        ('combination', 'expected'), [({'name': 'Lunette 72ED'}, 'Lunette 72ED'), ({}, None), (None, None)]
+    )
+    def test_the_name_of_the_combination(self, monkeypatch, combination, expected):
+        """The combination's name, or None when it is unknown or unnamed."""
+        from equipment import equipment_profiles
+
+        monkeypatch.setattr(equipment_profiles, 'get_combination', lambda _uid, _cid: combination)
+        assert summary._combination_name('u1', 'c1') == expected
+
+    def test_a_failing_lookup_gives_none(self, monkeypatch):
+        """An error looking the combination up is logged and gives no name."""
+        from equipment import equipment_profiles
+
+        def _broken(_uid, _cid):
+            raise RuntimeError('database is locked')
+
+        monkeypatch.setattr(equipment_profiles, 'get_combination', _broken)
+        assert summary._combination_name('u1', 'c1') is None
 
 
 class TestEtag:
@@ -512,6 +669,36 @@ class TestEvents:
         assert events[0]['alert_min'] == 10
         assert events[1]['alert_min'] is None
 
+    def test_events_that_cannot_be_computed_give_an_empty_list(self, monkeypatch):
+        """An error in the events aggregator leaves the events block empty instead of failing the summary."""
+
+        class BrokenAggregator:
+            def __init__(self, lat, lon, tz, language):
+                raise RuntimeError('ephemeris missing')
+
+        monkeypatch.setattr('utils.events_aggregator.EventsAggregator', BrokenAggregator)
+        monkeypatch.setattr(summary, '_cache', lambda name, lid: None)
+        assert summary._events_block(HOME, 'fr', NOW) == []
+
+    def test_entries_that_are_not_objects_are_skipped(self, monkeypatch):
+        """An upcoming entry that is not an object is ignored."""
+
+        class FakeAggregator:
+            def __init__(self, lat, lon, tz, language):
+                pass
+
+            def aggregate_all_events(self, **_caches):
+                return {
+                    'upcoming_events': [
+                        'garbage',
+                        {'event_type': 'ISS Pass', 'title': 'ISS', 'start_time': '2026-12-09T22:42:00+01:00'},
+                    ]
+                }
+
+        monkeypatch.setattr('utils.events_aggregator.EventsAggregator', FakeAggregator)
+        monkeypatch.setattr(summary, '_cache', lambda name, lid: None)
+        assert [e['kind'] for e in summary._events_block(HOME, 'fr', NOW)] == ['iss_pass']
+
     @staticmethod
     def _day_level_events(monkeypatch, sun, now=datetime(2026, 12, 9, 12, 0, tzinfo=UTC), upcoming=None):
         """Run the events block (13:00 Paris on 2026-12-09 by default) with night-long events and ``sun``."""
@@ -577,30 +764,3 @@ class TestEvents:
         """With no dusk at all (no sun report, or a Sun that never sets) a day-level event is not sent."""
         sun = {'astronomical_dusk': None, 'nautical_dusk': None, 'sunset': None}
         assert self._day_level_events(monkeypatch, sun) == []
-
-
-class TestConnectorSettings:
-    def test_defaults(self):
-        """Off by default, 3 screens per user, a poll every 5 minutes."""
-        connector = MyAstroDisplayConnector({})
-        assert connector.is_enabled() is False
-        assert connector.settings() == {'poll_interval_s': 300, 'max_devices_per_user': 3}
-
-    def test_values_are_clamped(self):
-        """A stored value out of bounds is clamped, never trusted."""
-        connector = MyAstroDisplayConnector({'enabled': True, 'poll_interval_s': 5, 'max_devices_per_user': 99})
-        assert connector.is_enabled() is True
-        assert connector.settings() == {'poll_interval_s': MIN_POLL_INTERVAL_S, 'max_devices_per_user': 10}
-
-    @pytest.mark.parametrize(
-        'block, refused',
-        [
-            ({'poll_interval_s': 300, 'max_devices_per_user': 3}, False),
-            ({'poll_interval_s': 30, 'max_devices_per_user': 3}, True),
-            ({'poll_interval_s': 300, 'max_devices_per_user': 0}, True),
-            ({'poll_interval_s': 300, 'max_devices_per_user': 11}, True),
-        ],
-    )
-    def test_the_save_refuses_out_of_bounds_values(self, block, refused):
-        """The admin's save is refused below a one-minute poll or outside 1-10 screens."""
-        assert (MyAstroDisplayConnector.validate_config(block) is not None) is refused

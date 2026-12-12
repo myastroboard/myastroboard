@@ -26,6 +26,11 @@ def write(tmp_path, monkeypatch):
     return _write
 
 
+def test_fixture_file_lives_in_the_data_directory():
+    """The fixture is read from the data directory, under its fixed file name."""
+    assert fixture.fixture_path() == os.path.join(fixture.DATA_DIR, fixture.FIXTURE_FILE)
+
+
 class TestGate:
     def test_nothing_changes_outside_debug_mode(self, write):
         """A production server (no debug) never reads the fixture, even when the file exists."""
@@ -53,6 +58,14 @@ class TestGate:
 
 
 class TestEvents:
+    def test_unknown_timezone_falls_back_to_utc(self, write):
+        """A summary whose location carries an unknown timezone shows the event times in UTC."""
+        write({'events': [{'in_min': 15, 'kind': 'iss_pass'}]})
+        summary = {**SUMMARY, 'location': {'tz': 'Not/AZone'}}
+        events = fixture.apply_fixture(summary, debug=True, now=ANCHOR)['events']
+        assert events[0]['t'] == '20:45'
+        assert events[0]['at'] == '2026-12-09T20:45:00+00:00'
+
     def test_times_are_relative_to_the_file(self, write):
         """Each event lands ``in_min`` minutes after the file was saved, in the location's timezone."""
         write(

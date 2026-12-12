@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from astronomy import SearchMoonPhase, Time
 
+from astroweather import full_moons
 from astroweather.full_moons import describe_full_moon, upcoming_full_moons
 
 PARIS = "Europe/Paris"
@@ -24,6 +25,19 @@ def _full_moon_after(year: int, month: int, day: int, timezone: str = PARIS) -> 
 
 class TestDescribeFullMoon:
     """describe_full_moon() - one Full Moon instant."""
+
+    def test_no_previous_full_moon_found_is_not_a_blue_moon(self, monkeypatch):
+        """When the search for the previous Full Moon finds nothing, the Full Moon is not a Blue Moon."""
+        t = SearchMoonPhase(180, Time.Make(2026, 10, 1, 0, 0, 0), 32)
+        assert t is not None
+        real_search = full_moons.SearchMoonPhase
+
+        def search_without_previous(longitude, start, limit_days):
+            """Only the 30-day look-back for the previous Full Moon finds nothing."""
+            return None if limit_days == 30 else real_search(longitude, start, limit_days)
+
+        monkeypatch.setattr(full_moons, "SearchMoonPhase", search_without_previous)
+        assert describe_full_moon(t, PARIS)["blue_moon"] is False
 
     def test_shape(self):
         """Every documented key is present with the right type."""
@@ -124,3 +138,8 @@ class TestUpcomingFullMoons:
     def test_zero_count_returns_empty_list(self):
         """No search is made for count 0."""
         assert upcoming_full_moons(datetime.datetime(2026, 1, 1, tzinfo=ZoneInfo(PARIS)), 0, PARIS) == []
+
+    def test_search_failure_stops_the_list(self, monkeypatch):
+        """A Full Moon search that finds nothing ends the list early instead of failing."""
+        monkeypatch.setattr(full_moons, "SearchMoonPhase", lambda *_args: None)
+        assert upcoming_full_moons(datetime.datetime(2026, 1, 1, tzinfo=ZoneInfo(PARIS)), 3, PARIS) == []

@@ -1,6 +1,7 @@
 """Route tests for the MyAstroDisplay blueprint (/api/myastrodisplay/*)."""
 
 import uuid
+from unittest.mock import patch
 
 import pytest
 
@@ -121,6 +122,7 @@ class TestDisabledConnector:
         """The admin list is not there either."""
         monkeypatch.setattr(bp, 'load_config', lambda: _config(enabled=False))
         assert client_admin.get('/api/myastrodisplay/admin/devices').status_code == 404
+        assert client_admin.delete('/api/myastrodisplay/admin/devices/a/b').status_code == 404
 
 
 class TestScreenSide:
@@ -167,6 +169,48 @@ class TestScreenSide:
         resp = client.post('/api/myastrodisplay/v1/pair/start', json={})
         assert resp.status_code == 429
         assert int(resp.headers['Retry-After']) >= 1
+
+    def test_info_without_a_readable_version_sends_an_empty_one(self, client, monkeypatch):
+        """A server whose version cannot be read still answers discovery, with an empty version."""
+        from utils import txtconf_loader
+
+        def _unreadable():
+            raise OSError('VERSION file missing')
+
+        monkeypatch.setattr(txtconf_loader, 'get_repo_version', _unreadable)
+        resp = client.get('/api/myastrodisplay/v1/info')
+        assert resp.status_code == 200
+        assert resp.get_json()['server_version'] == ''
+
+    def test_pair_poll_is_rate_limited_per_ip(self, client):
+        """Thirty pairing polls a minute per address, then 429 with Retry-After."""
+        headers = {'Authorization': 'Bearer unknown-secret'}
+        for _ in range(30):
+            assert client.get('/api/myastrodisplay/v1/pair/poll', headers=headers).status_code == 410
+        resp = client.get('/api/myastrodisplay/v1/pair/poll', headers=headers)
+        assert resp.status_code == 429
+        assert int(resp.headers['Retry-After']) >= 1
+
+    def test_summary_of_a_vanished_account_is_401(self, client, client_user):
+        """A valid token whose owner no longer exists is refused like an unknown one."""
+        token = _pair_through_routes(client, client_user)
+        # Scoped to the request: the fixture's teardown still needs the real lookup to delete the user.
+        with patch.object(bp.user_manager, 'get_user_by_id', return_value=None):
+            resp = client.get('/api/myastrodisplay/v1/summary', headers={'Authorization': f'Bearer {token}'})
+        assert resp.status_code == 401
+        assert resp.get_json() == {'error': 'unauthorized'}
+
+    def test_summary_failure_is_500_without_details(self, client, client_user, monkeypatch):
+        """An unexpected error while building the summary is logged and answered with a generic 500."""
+
+        def _broken(*_args, **_kwargs):
+            raise RuntimeError('cache file corrupt at /app/data')
+
+        monkeypatch.setattr(bp, 'build_summary', _broken)
+        token = _pair_through_routes(client, client_user)
+        resp = client.get('/api/myastrodisplay/v1/summary', headers={'Authorization': f'Bearer {token}'})
+        assert resp.status_code == 500
+        assert resp.get_json() == {'error': 'Internal server error'}
 
     def test_poll_states(self, client, client_user):
         """202 while waiting, 200 with the token once, 410 afterwards."""
@@ -280,6 +324,19 @@ class TestBrowserSide:
         assert data['max_devices'] == 3
         assert all(set(loc) == {'id', 'name'} for loc in data['locations'])
 
+    def test_list_still_shows_a_device_whose_locations_cannot_be_resolved(self, client, client_user, monkeypatch):
+        """A failure resolving a screen's locations drops the effective location, not the screen."""
+        _pair_through_routes(client, client_user, name='Office')
+
+        def _unresolvable(*_args, **_kwargs):
+            raise KeyError('home')
+
+        monkeypatch.setattr(bp, 'resolve_locations', _unresolvable)
+        listed = client_user.get('/api/myastrodisplay/devices').get_json()['devices']
+        assert [d['name'] for d in listed] == ['Office']
+        assert 'effective_location_mode' not in listed[0]
+        assert 'display' in listed[0]
+
     def test_claim_errors(self, client_user, monkeypatch):
         """A wrong code is 400; a user at the cap gets 409."""
         assert client_user.post('/api/myastrodisplay/devices/pair', json={'code': 'abc'}).status_code == 400
@@ -392,6 +449,10 @@ class TestAdminSide:
         resp = client_admin.delete(f"/api/myastrodisplay/admin/devices/{real_user.user_id}/{mine[0]['id']}")
         assert resp.status_code == 200
         assert devices.list_devices(real_user.user_id) == []
+
+    def test_admin_revoking_an_unknown_screen_is_404(self, client_admin, real_user):
+        """Revoking a screen that does not exist answers 404."""
+        assert client_admin.delete(f'/api/myastrodisplay/admin/devices/{real_user.user_id}/nope').status_code == 404
 
     def test_plain_users_cannot_use_the_admin_routes(self, client_user):
         """The admin routes are admin-only."""
