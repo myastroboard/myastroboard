@@ -159,6 +159,12 @@ class TestOwnProfile:
         _login(client, _new_user())
         assert client.put('/api/profile', json=['x']).status_code == 400
 
+    def test_fresh_payload_of_a_vanished_account_raises(self, monkeypatch):
+        """Re-reading the profile of an account deleted in the meantime raises LookupError."""
+        monkeypatch.setattr(community_module.user_manager, 'get_user_by_id', lambda _user_id: None)
+        with pytest.raises(LookupError, match='no longer exists'):
+            community_module._fresh_own_profile_payload('gone-user')
+
     def test_display_name_cannot_take_another_members_name(self, client):
         other = _new_user()
         user = _new_user()

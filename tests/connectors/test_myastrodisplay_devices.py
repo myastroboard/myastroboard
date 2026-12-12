@@ -125,6 +125,32 @@ class TestPairing:
             devices.start_pairing()
         assert err.value.code == 'busy'
 
+    def test_a_corrupt_pairings_setting_counts_as_none(self):
+        """A pairings setting that is not an object is read as no pending pairing."""
+        settings_store.put_setting(devices.PAIRINGS_SETTING, ['junk'])
+        started = devices.start_pairing()
+        assert devices.poll_pairing(started['pairing_secret']) == {'status': 'pending'}
+
+    def test_a_code_already_pending_is_drawn_again(self, monkeypatch):
+        """Two pending pairings never share a code: a drawn code already in use is redrawn."""
+        draws = iter([111111, 111111, 222222])
+        monkeypatch.setattr(devices.secrets, 'randbelow', lambda _bound: next(draws))
+        assert devices.start_pairing()['code'] == '111111'
+        assert devices.start_pairing()['code'] == '222222'
+
+    def test_a_device_that_cannot_be_stored_expires_the_pairing(self, user, monkeypatch):
+        """When the claiming account vanished before the poll, the screen is told the pairing expired."""
+        started = devices.start_pairing()
+        devices.confirm_pairing(user.user_id, started['code'], 'Desk', 3)
+
+        def refuse(*_args, **_kwargs):
+            raise RuntimeError('FOREIGN KEY constraint failed')
+
+        monkeypatch.setattr(devices.documents, 'put_document', refuse)
+        assert devices.poll_pairing(started['pairing_secret']) == {'status': 'expired'}
+        monkeypatch.undo()
+        assert devices.list_devices(user.user_id) == []
+
     def test_a_bogus_secret_finds_nothing(self):
         """A poll without the right secret never learns anything."""
         devices.start_pairing()
@@ -182,6 +208,13 @@ class TestAuthenticate:
         """Revoking nothing returns False."""
         assert devices.revoke_device(user.user_id, 'nope') is False
 
+    def test_each_screen_of_a_user_is_found_by_its_own_token(self, user):
+        """With several screens, each token finds its own device, not the first one listed."""
+        first = _pair(user.user_id, name='Desk')
+        second = _pair(user.user_id, name='Office')
+        assert devices.authenticate(second['token'])[1]['id'] == second['device']['id']
+        assert devices.authenticate(first['token'])[1]['id'] == first['device']['id']
+
 
 class TestUpdate:
     def test_rename_and_location(self, user):
@@ -197,6 +230,22 @@ class TestUpdate:
     def test_unknown_device_is_none(self, user):
         """Updating a device that does not exist changes nothing."""
         assert devices.update_device(user.user_id, 'nope', name='x') is None
+
+    def test_updating_the_second_device_leaves_the_first_alone(self, user):
+        """Only the device with the given id changes."""
+        first = _pair(user.user_id, name='Desk')
+        second = _pair(user.user_id, name='Office')
+        devices.update_device(user.user_id, second['device']['id'], name='Garden')
+        names = {d['id']: d['name'] for d in devices.list_devices(user.user_id)}
+        assert names == {first['device']['id']: 'Desk', second['device']['id']: 'Garden'}
+
+    def test_an_update_that_changes_nothing_writes_nothing(self, user):
+        """Saving the same values returns the device without a database write."""
+        result = _pair(user.user_id, name='Desk')
+        revision = documents_revision()
+        updated = devices.update_device(user.user_id, result['device']['id'], name='Desk')
+        assert updated['name'] == 'Desk'
+        assert documents_revision() == revision
 
     @pytest.mark.parametrize(
         'mode, ids, expected',
@@ -289,6 +338,25 @@ class TestTouch:
         revision = documents_revision()
         devices.touch_device(user.user_id, device, None, now=now + timedelta(seconds=10))
         assert documents_revision() == revision
+
+    def test_an_unreadable_last_visit_is_overwritten(self, user):
+        """A stored last visit that is not a date counts as stale and is replaced."""
+        _pair(user.user_id)
+        device = {**devices.list_devices(user.user_id)[0], 'last_seen_at': 'yesterday'}
+        now = datetime(2026, 12, 12, 21, 0, tzinfo=UTC)
+        devices.touch_device(user.user_id, device, None, now=now)
+        assert devices.list_devices(user.user_id)[0]['last_seen_at'] == '2026-12-12T21:00:00+00:00'
+
+    def test_a_failed_visit_record_does_not_fail_the_request(self, user, monkeypatch):
+        """A database error while recording the visit is logged, never raised to the screen."""
+        _pair(user.user_id)
+        device = devices.list_devices(user.user_id)[0]
+
+        def broken(*_args, **_kwargs):
+            raise RuntimeError('database is locked')
+
+        monkeypatch.setattr(devices, '_modify_device', broken)
+        devices.touch_device(user.user_id, device, '0.3.0')
 
 
 def documents_revision():

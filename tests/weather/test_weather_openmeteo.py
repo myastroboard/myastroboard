@@ -411,7 +411,21 @@ class TestFetchWeather:
 
 
 class TestParseHourly:
-    """Tests for parse_hourly — covers ."""
+    """Tests for parse_hourly."""
+
+    def test_response_without_hourly_block_raises(self):
+        """A response with no hourly block is rejected instead of producing an empty frame."""
+        response = MagicMock()
+        response.Hourly.return_value = None
+        with pytest.raises(ValueError, match="hourly weather variable"):
+            wom.parse_hourly(response, _FULL_HOURLY_VARS)
+
+    def test_hourly_values_missing_variable_raises(self):
+        """A requested hourly variable absent from the response raises a ValueError naming its index."""
+        hourly = MagicMock()
+        hourly.Variables.return_value = None
+        with pytest.raises(ValueError, match="#4"):
+            wom.hourly_values(hourly, 4)
 
     def test_returns_dataframe(self):
         import pandas as pd

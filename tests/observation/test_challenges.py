@@ -220,6 +220,7 @@ class TestDefensivePaths:
 
     def test_unknown_latitude_counts_as_northern(self):
         assert challenges._latitude({'latitude': 'abc'}) is None
+        assert challenges._latitude({}) is None
         assert challenges.current_season(datetime.date(2026, 7, 1), None)['name'] == 'summer'
 
     def test_without_a_dark_new_moon_the_darkest_night_is_kept(self, monkeypatch):
