@@ -85,6 +85,15 @@ def _caches(location_id='home'):
             }
         },
         'best_window_practical': {'best_window': {'start': '2026-12-09 22:00', 'end': '2026-12-10 03:30'}},
+        # 48 h from the noon before, every 30 min; sample i holds i + 0.4 (Sun) and -i - 0.4 (Moon)
+        'horizon_graph': {
+            'sky_track': {
+                'start': '2026-12-08T12:00:00+01:00',
+                'step_min': 30,
+                'sun': [i + 0.4 for i in range(97)],
+                'moon': [-i - 0.4 for i in range(97)],
+            }
+        },
     }
 
 
@@ -422,6 +431,57 @@ class TestEtag:
         assert summary.etag(first) != summary.etag(second)
 
 
+class TestSkyTrack:
+    def test_the_noon_to_noon_window_of_tonight(self, caches):
+        """At 21:30 the screen gets the 24 h from today's noon, 49 whole-degree samples."""
+        track = summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)['sky_track']
+        start = datetime(2026, 12, 9, 12, tzinfo=PARIS)
+        assert track['start'] == '2026-12-09T12:00:00+01:00'
+        assert track['start_at'] == int(start.timestamp())
+        assert track['step_min'] == 30
+        assert track['sun'] == list(range(48, 97))
+        assert track['moon'] == [-i for i in range(48, 97)]
+
+    def test_before_noon_the_window_of_the_night_running(self, caches):
+        """At 05:00 the next morning it is still the window opened yesterday at noon."""
+        morning = datetime(2026, 12, 10, 4, 0, tzinfo=UTC)
+        assert summary._sky_track_block('home', PARIS, morning)['start'] == '2026-12-09T12:00:00+01:00'
+        assert summary._sky_track_block('home', PARIS, NOW) == summary._sky_track_block('home', PARIS, morning)
+
+    def test_only_the_main_location_carries_it(self, caches):
+        """Rotation entries have no sky_track: it is a top-level block."""
+        result = summary.build_summary(CONFIG, _user(), _device('rotation', ['home', 'dark']), 300, now=NOW)
+        assert result['sky_track'] is not None
+        assert all('sky_track' not in entry for entry in result['rotation'])
+
+    def test_a_sample_that_is_not_a_number_is_null(self, caches):
+        """A missing altitude is sent as null, the rest of the curve stays."""
+        caches['home']['horizon_graph']['sky_track']['moon'][50] = None
+        track = summary._sky_track_block('home', PARIS, NOW)
+        assert track['moon'][2] is None
+        assert track['moon'][3] == -51
+
+    @pytest.mark.parametrize(
+        'change',
+        [
+            {'start': '2026-12-10T12:00:00+01:00'},  # opens after the window
+            {'start': '2026-12-08T12:10:00+01:00'},  # off the 30-minute grid
+            {'sun': [1.0] * 60},  # too short to cover the window
+            {'step_min': 0},
+            {'start': None},
+        ],
+    )
+    def test_null_when_the_cache_does_not_cover_the_window(self, caches, change):
+        """An unusable track gives a null block, never a partial or shifted curve."""
+        caches['home']['horizon_graph']['sky_track'].update(change)
+        assert summary._sky_track_block('home', PARIS, NOW) is None
+
+    def test_null_without_the_cache(self, caches):
+        """No horizon_graph cache yet: the block is null."""
+        del caches['home']['horizon_graph']
+        assert summary._sky_track_block('home', PARIS, NOW) is None
+
+
 class TestEvents:
     def test_tonights_events_with_their_reminder(self, monkeypatch):
         """Events between now and 06:00 are listed soonest first, ISS passes with a 10-minute reminder."""
@@ -451,6 +511,72 @@ class TestEvents:
         assert events[0]['t'] == '22:42'
         assert events[0]['alert_min'] == 10
         assert events[1]['alert_min'] is None
+
+    @staticmethod
+    def _day_level_events(monkeypatch, sun, now=datetime(2026, 12, 9, 12, 0, tzinfo=UTC), upcoming=None):
+        """Run the events block (13:00 Paris on 2026-12-09 by default) with night-long events and ``sun``."""
+        if upcoming is None:
+            upcoming = [
+                # A shower's real maximum, in the afternoon: tonight is the nearest night
+                {'event_type': 'Meteor Shower', 'title': 'Geminides', 'peak_time': '2026-12-09T14:49:00+01:00'},
+                # A comet's noon-UTC marker of its perihelion day
+                {'event_type': 'Comet Appearance', 'title': 'Comete', 'peak_time': '2026-12-09T13:00:00+01:00'},
+                {'event_type': 'Meteor Shower', 'title': 'Demain', 'peak_time': '2026-12-10T13:00:00+01:00'},
+            ]
+
+        class FakeAggregator:
+            def __init__(self, lat, lon, tz, language):
+                pass
+
+            def aggregate_all_events(self, **_caches):
+                return {'upcoming_events': upcoming}
+
+        monkeypatch.setattr('utils.events_aggregator.EventsAggregator', FakeAggregator)
+        monkeypatch.setattr(summary, '_cache', lambda name, lid: {'sun': sun} if name == 'sun_report' else None)
+        return summary._events_block(HOME, 'fr', now)
+
+    @pytest.mark.parametrize(
+        'peak, listed',
+        [
+            ('2026-12-09T12:00:00+01:00', True),  # local noon opens tonight's span
+            ('2026-12-10T03:30:00+01:00', True),  # inside the night
+            ('2026-12-10T11:59:00+01:00', True),  # the next morning, still nearer tonight
+            ('2026-12-10T12:00:00+01:00', False),  # tomorrow night's
+            ('2026-12-09T11:00:00+01:00', False),  # last night's
+        ],
+    )
+    def test_a_shower_belongs_to_the_night_nearest_its_maximum(self, monkeypatch, peak, listed):
+        """A shower is tonight's when its maximum falls between local noon today and noon tomorrow."""
+        upcoming = [{'event_type': 'Meteor Shower', 'title': 'Geminides', 'peak_time': peak}]
+        events = self._day_level_events(monkeypatch, _caches()['sun_report']['sun'], upcoming=upcoming)
+        assert [e['at'] for e in events] == (['2026-12-09T18:41:00+01:00'] if listed else [])
+
+    @pytest.mark.parametrize('hour_utc, day', [(20, 9), (4, 10)])
+    def test_day_level_events_stay_listed_all_night(self, monkeypatch, hour_utc, day):
+        """Long past dusk (21:00, then 05:00 the next morning) tonight's shower is still listed, at dusk."""
+        now = datetime(2026, 12, day, hour_utc, 0, tzinfo=UTC)
+        events = self._day_level_events(monkeypatch, _caches()['sun_report']['sun'], now)
+        assert [e['title'] for e in events] == ['Geminides', 'Comete']
+        assert {e['at'] for e in events} == {'2026-12-09T18:41:00+01:00'}
+
+    def test_day_level_events_are_sent_at_astronomical_dusk(self, monkeypatch):
+        """Tonight's meteor shower or comet is sent at astronomical dusk, not at its maximum or date marker."""
+        events = self._day_level_events(monkeypatch, _caches()['sun_report']['sun'])
+        assert [e['title'] for e in events] == ['Geminides', 'Comete']
+        assert all(e['t'] == '18:41' and e['at'] == '2026-12-09T18:41:00+01:00' for e in events)
+        assert [e['kind'] for e in events] == ['meteor_shower', 'comet_appearance']
+
+    def test_day_level_events_fall_back_to_a_shallower_dusk(self, monkeypatch):
+        """Without astronomical dusk (summer at high latitude) the nautical dusk is used, then the sunset."""
+        sun = dict(_caches()['sun_report']['sun'], astronomical_dusk=None)
+        assert {e['t'] for e in self._day_level_events(monkeypatch, sun)} == {'18:05'}
+        sun['nautical_dusk'] = None
+        assert {e['t'] for e in self._day_level_events(monkeypatch, sun)} == {'16:55'}
+
+    def test_day_level_events_are_skipped_without_any_dusk(self, monkeypatch):
+        """With no dusk at all (no sun report, or a Sun that never sets) a day-level event is not sent."""
+        sun = {'astronomical_dusk': None, 'nautical_dusk': None, 'sunset': None}
+        assert self._day_level_events(monkeypatch, sun) == []
 
 
 class TestConnectorSettings:

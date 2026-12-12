@@ -101,6 +101,9 @@ LABEL_KEYS: dict[str, str] = {
     'moon': 'myastrodisplay.device_moon',
     'dusk': 'myastrodisplay.device_dusk',
     'dawn': 'myastrodisplay.device_dawn',
+    'sun_moon': 'myastrodisplay.device_sun_moon',
+    'rise': 'myastrodisplay.device_rise',
+    'set': 'myastrodisplay.device_set',
     **SETUP_LABEL_KEYS,
 }
 
@@ -315,6 +318,15 @@ def _night_bounds(location_id: str, tz: tzinfo) -> tuple[datetime | None, dateti
     return _local(sun.get('astronomical_dusk'), tz), _local(sun.get('astronomical_dawn'), tz)
 
 
+def _aligned_dusk(dusk: datetime, start: datetime, end: datetime) -> datetime:
+    """A dusk moved by whole days onto the evening of the 18:00 -> 06:00 window."""
+    while dusk > end:
+        dusk -= timedelta(days=1)
+    while dusk < start - timedelta(hours=HOURLY_BARS):
+        dusk += timedelta(days=1)
+    return dusk
+
+
 def _aligned_night(
     dusk: datetime | None, dawn: datetime | None, start: datetime, end: datetime
 ) -> tuple[datetime | None, datetime | None]:
@@ -325,10 +337,7 @@ def _aligned_night(
     """
     if dusk is None or dawn is None:
         return None, None
-    while dusk > end:
-        dusk -= timedelta(days=1)
-    while dusk < start - timedelta(hours=HOURLY_BARS):
-        dusk += timedelta(days=1)
+    dusk = _aligned_dusk(dusk, start, end)
     while dawn <= dusk:
         dawn += timedelta(days=1)
     while dawn - dusk > timedelta(days=1):
@@ -407,11 +416,74 @@ def _night_block(location_id: str, tz: tzinfo) -> dict[str, Any]:
     }
 
 
+def sky_track_start(now: datetime, tz: tzinfo) -> datetime:
+    """Local noon opening the 24 h holding the coming (or running) night: today's, or yesterday's before noon."""
+    local = now.astimezone(tz)
+    day = local.date() if local.hour >= 12 else local.date() - timedelta(days=1)
+    return datetime(day.year, day.month, day.day, 12, tzinfo=tz)
+
+
+def _altitudes(values: Any, first: int, count: int) -> list[int | None] | None:
+    if not isinstance(values, list) or len(values) < first + count:
+        return None
+    return [
+        round(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
+        for v in values[first : first + count]
+    ]
+
+
+def _sky_track_block(location_id: str, tz: tzinfo, now: datetime) -> dict[str, Any] | None:
+    """Sun and Moon altitude, whole degrees, every 30 min over 24 h from local noon (``horizon_graph``).
+
+    Sliced out of the 48 h the cache job computes, so a poll runs no calculation and the block only
+    changes at noon. ``None`` when the cache is missing or does not cover the window.
+    """
+    track = (_cache('horizon_graph', location_id) or {}).get('sky_track') or {}
+    cached_start = _local(track.get('start'), tz)
+    step = track.get('step_min')
+    if cached_start is None or not isinstance(step, int) or isinstance(step, bool) or step <= 0:
+        return None
+    start = sky_track_start(now, tz)
+    offset_min = (start - cached_start).total_seconds() / 60
+    if offset_min < 0 or offset_min % step:
+        return None
+    first, count = int(offset_min // step), 24 * 60 // step + 1
+    sun = _altitudes(track.get('sun'), first, count)
+    moon = _altitudes(track.get('moon'), first, count)
+    if sun is None or moon is None:
+        return None
+    return {
+        'start': start.isoformat(timespec='seconds'),
+        'start_at': int(start.timestamp()),
+        'step_min': step,
+        'sun': sun,
+        'moon': moon,
+    }
+
+
 def _ready(location_id: str) -> bool:
     return bool(_cache('astro_weather', location_id) or _cache('sun_report', location_id))
 
 
 # --- Events -------------------------------------------------------------------------------------
+
+# Kinds that last the whole night, sent at that evening's dusk and listed until 06:00. A meteor
+# shower belongs to the night nearest its maximum (the local noon-to-noon span holding it); a
+# comet's time is only a date (a noon-UTC marker of its perihelion day), so it is that evening's.
+NIGHT_LONG_KINDS = frozenset({'meteor_shower', 'comet_appearance'})
+
+# Sun report fields tried in turn for that dusk, when the Sun does not get low enough for the first.
+EVENT_DUSK_FIELDS = ('astronomical_dusk', 'nautical_dusk', 'sunset')
+
+
+def _evening_dusk(location_id: str, tz: tzinfo, start: datetime, end: datetime) -> datetime | None:
+    """Dusk of the window's evening: astronomical, else nautical, else sunset; ``None`` without any."""
+    sun = (_cache('sun_report', location_id) or {}).get('sun') or {}
+    for field in EVENT_DUSK_FIELDS:
+        dusk = _local(sun.get(field), tz)
+        if dusk is not None:
+            return _aligned_dusk(dusk, start, end)
+    return None
 
 
 def _events_block(location: dict[str, Any], language: str, now: datetime) -> list[dict[str, Any]]:
@@ -455,15 +527,26 @@ def _events_block(location: dict[str, Any], language: str, now: datetime) -> lis
         return []
 
     local_now = now.astimezone(tz)
-    _start, window_end = hourly_window(local_now)
+    window_start, window_end = hourly_window(local_now)
     result: list[tuple[datetime, dict[str, Any]]] = []
     for event in events.get('upcoming_events') or []:
         if not isinstance(event, dict):
             continue
         when = _local(event.get('peak_time') or event.get('start_time'), tz)
-        if when is None or when < local_now - timedelta(minutes=30) or when > window_end:
-            continue
         kind = str(event.get('event_type') or 'custom_event').strip().lower().replace(' ', '_')
+        if when is not None and kind in NIGHT_LONG_KINDS:
+            if kind == 'meteor_shower':
+                tonight = window_start - timedelta(hours=6) <= when < window_end + timedelta(hours=6)
+            else:
+                tonight = when.astimezone(UTC).date() == window_start.date()
+            if not tonight:
+                continue
+            when = _evening_dusk(location_id, tz, window_start, window_end)
+            # It lasts the whole night: listed until 06:00, not only 30 minutes past dusk
+            if when is None or when > window_end:
+                continue
+        elif when is None or when < local_now - timedelta(minutes=30) or when > window_end:
+            continue
         result.append(
             (
                 when,
@@ -613,6 +696,7 @@ def build_summary(
         'now': _now_block(main_id, now),
         'tonight': _tonight_block(main_id, tz, hourly),
         'night': _night_block(main_id, tz),
+        'sky_track': _sky_track_block(main_id, tz, now),
         'hourly': hourly,
         'rotation': [],
         'events': _events_block(main, language, now),

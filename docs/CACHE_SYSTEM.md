@@ -53,7 +53,7 @@ Each cache job has an individual TTL defined in `backend/utils/constants.py`:
 | `best_window` | 3 hours | "Best window for tonight" |
 | `solar_eclipse` | 24 hours | Next event is months away |
 | `lunar_eclipse` | 24 hours | Next event is months away |
-| `horizon_graph` | 6 hours | Daily arc of sun/moon |
+| `horizon_graph` | 6 hours | Daily arc of sun/moon; also the 48 h Sun/Moon track (30 min) the MyAstroDisplay screen slices its noon-to-noon window from |
 | `aurora` | 1 hour | Geomagnetic forecast updates hourly |
 | `iss_passes` | 6 hours | 20-day prediction window, stable |
 | `css_passes` | 6 hours | 20-day prediction window, stable (CSS NORAD 48274) |

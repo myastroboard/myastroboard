@@ -23,11 +23,17 @@ Example output:
 
 import datetime
 from dataclasses import dataclass
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import astropy.units as u
+import numpy as np
 from astropy.coordinates import AltAz, EarthLocation, SkyCoord, get_body, get_sun
 from astropy.time import Time as AstroTime
+
+# Sun and Moon track for the MyAstroDisplay screen: 48 h from the last local noon, every 30 min
+SKY_TRACK_HOURS = 48
+SKY_TRACK_STEP_MIN = 30
 
 # =============================
 # Data structures
@@ -83,6 +89,30 @@ class HorizonGraphService:
 
         return HorizonGraphInfo(date=today.isoformat(), sun_data=sun_data, moon_data=moon_data)
 
+    def get_sky_track(self, now: datetime.datetime | None = None) -> dict[str, Any]:
+        """Sun and Moon altitude every 30 minutes for 48 h from the last local noon.
+
+        Feeds the MyAstroDisplay "Sun and Moon" screen, which slices the noon-to-noon window of
+        the coming night out of it: 48 h keep that window covered until the next refresh. Apparent
+        altitude of the centre (Moon topocentric), no refraction, in degrees with one decimal.
+        """
+        now_local = (now or datetime.datetime.now(datetime.UTC)).astimezone(self.timezone)
+        day = now_local.date() if now_local.hour >= 12 else now_local.date() - datetime.timedelta(days=1)
+        start = datetime.datetime.combine(day, datetime.time(12, 0), tzinfo=self.timezone)
+        count = SKY_TRACK_HOURS * 60 // SKY_TRACK_STEP_MIN + 1
+        times = AstroTime(start.astimezone(datetime.UTC)) + np.arange(count) * SKY_TRACK_STEP_MIN * u.min
+        frame = AltAz(obstime=times, location=self.location)
+        tracks: dict[str, list[float]] = {}
+        for body, coord in (('sun', get_sun(times)), ('moon', get_body('moon', times, self.location))):
+            altitudes = self._coord_attribute_array(coord.transform_to(frame), 'alt')
+            tracks[body] = [round(float(value), 1) for value in altitudes]
+        return {
+            'start': start.isoformat(timespec='seconds'),
+            'step_min': SKY_TRACK_STEP_MIN,
+            'sun': tracks['sun'],
+            'moon': tracks['moon'],
+        }
+
     # =============================
     # Core calculations
     # =============================
@@ -137,6 +167,11 @@ class HorizonGraphService:
             points.append(HorizonPoint(hour=hour, time=time_str, altitude_deg=round(alt, 1), azimuth_deg=round(az, 1)))
 
         return points
+
+    @staticmethod
+    def _coord_attribute_array(coord: SkyCoord, attr_name: str) -> np.ndarray:
+        """Altitude or azimuth of a time series of coordinates, in degrees."""
+        return np.atleast_1d(np.asarray(getattr(coord, attr_name).to_value(u.deg), dtype=float))
 
     def _coord_attribute(self, coord: SkyCoord, attr_name: str) -> float | None:
         """Safely extract altitude or azimuth from transformed coordinate"""
