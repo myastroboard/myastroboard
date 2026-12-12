@@ -567,6 +567,13 @@ def update_horizon_graph_cache(config: dict[str, Any] | None = None, location: d
                 "units": {"altitude": "degrees", "azimuth": "degrees", "time": "HH:MM local timezone"},
             }
 
+        try:
+            response["sky_track"] = horizon_service.get_sky_track()
+        except Exception as exc:
+            # The horizon chart stays usable without it; only the MyAstroDisplay screen loses its curves
+            logger.warning(f"Sky track not computed for location {location['id']}: {exc}")
+            response["sky_track"] = None
+
         cache_store.update_location_cache("horizon_graph", location["id"], response)
 
         logger.info(f"Horizon Graph cache updated at {datetime.now().isoformat()}")

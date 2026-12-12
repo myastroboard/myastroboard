@@ -4,7 +4,7 @@ Covers pure-logic rating methods, constants, and mocked event finders.
 """
 
 import math
-from datetime import UTC
+from datetime import UTC, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -70,8 +70,11 @@ class TestMeteorShowerConstants:
     def test_each_shower_has_required_keys(self):
         required = {
             "peak_month",
-            "peak_day_start",
-            "peak_day_end",
+            "peak_solar_longitude",
+            "activity_start_month",
+            "activity_start_day",
+            "activity_end_month",
+            "activity_end_day",
             "radiant_ra",
             "radiant_dec",
             "zenith_hourly_rate",
@@ -279,8 +282,11 @@ class TestFindMeteorShowerPeaksEdgeCases:
         svc.METEOR_SHOWERS = {
             'TestSouthern': {
                 'peak_month': 6,
-                'peak_day_start': 1,
-                'peak_day_end': 10,
+                'peak_solar_longitude': 80.0,
+                'activity_start_month': 6,
+                'activity_start_day': 1,
+                'activity_end_month': 6,
+                'activity_end_day': 20,
                 'radiant_ra': 0,
                 'radiant_dec': -60,
                 'zenith_hourly_rate': 10,
@@ -928,3 +934,66 @@ class TestBuildCometEventUsesBrightnessPeak:
         assert event['altitude_limited'] is False
         # Curated fallback comets have no SkyTonight target_id (no altitude graph button).
         assert event['target_id'] is None
+
+
+class TestMeteorShowerMaximum:
+    """The maximum is computed from the IMO solar longitude, not taken as the middle of a date range."""
+
+    # Maximum dates of Table 5 of the IMO Meteor Shower Calendar 2026
+    IMO_2026_MAXIMA = {
+        'Quadrantids': (1, 3),
+        'Lyrids': (4, 22),
+        'Eta Aquariids': (5, 6),
+        'Delta Aquariids': (7, 31),
+        'Perseids': (8, 13),
+        'Draconids': (10, 9),
+        'Orionids': (10, 21),
+        'Leonids': (11, 17),
+        'Geminids': (12, 14),
+        'Ursids': (12, 22),
+    }
+
+    def test_every_2026_maximum_falls_on_the_imo_date(self):
+        """Each shower's computed 2026 maximum is on the date the IMO calendar gives (UT)."""
+        for name, data in SolarSystemEventsService.METEOR_SHOWERS.items():
+            peak = SolarSystemEventsService._solar_longitude_time(
+                2026, data['peak_month'], data['peak_solar_longitude']
+            )
+            assert (peak.month, peak.day) == self.IMO_2026_MAXIMA[name], name
+
+    def test_geminids_2026_maximum_matches_the_imo_time(self):
+        """The IMO gives the 2026 Geminid maximum as December 14, 14h UT; the computation agrees within the hour."""
+        from datetime import datetime
+
+        peak = SolarSystemEventsService._solar_longitude_time(2026, 12, 262.2)
+        assert abs(peak - datetime(2026, 12, 14, 14, 0, tzinfo=UTC)) < timedelta(hours=1)
+
+    def test_the_maximum_moves_with_the_year(self):
+        """The same solar longitude gives a different instant each year (no stored date to go stale)."""
+        first = SolarSystemEventsService._solar_longitude_time(2026, 1, 283.15)
+        second = SolarSystemEventsService._solar_longitude_time(2027, 1, 283.15)
+        assert first.year == 2026 and second.year == 2027
+        assert timedelta(hours=1) < abs((second - first) - timedelta(days=365)) < timedelta(days=1)
+
+    def test_events_carry_the_computed_maximum(self):
+        """The Geminid event's peak_time is the computed maximum in local time, not a noon marker."""
+        from datetime import date, datetime
+
+        svc = SolarSystemEventsService(48.85, 2.35, timezone="Europe/Paris")
+        events = svc._find_meteor_shower_peaks(date(2026, 12, 1), 30)
+        geminids = next(e for e in events if e["raw_data"]["shower"] == "Geminids")
+        peak = datetime.fromisoformat(geminids["peak_time"])
+        assert (peak.month, peak.day) == (12, 14)
+        assert (peak.hour, peak.minute) != (13, 0)
+        assert geminids["raw_data"]["peak_day"] == 14
+
+    def test_peak_night_evening(self):
+        """A maximum in the afternoon or evening is that night's; one in the morning, the night before's."""
+        from datetime import date, datetime
+        from zoneinfo import ZoneInfo
+
+        paris = ZoneInfo("Europe/Paris")
+        evening = SolarSystemEventsService._peak_night_evening
+        assert evening(datetime(2026, 12, 14, 14, 49, tzinfo=paris)) == date(2026, 12, 14)
+        assert evening(datetime(2026, 12, 14, 3, 0, tzinfo=paris)) == date(2026, 12, 13)
+        assert evening(datetime(2026, 12, 14, 12, 0, tzinfo=paris)) == date(2026, 12, 14)

@@ -1202,6 +1202,41 @@ class TestUpdateHorizonGraphCache:
         assert stored["horizon_data"]["sun_data"] == [{"time": "12:00", "altitude": 60.0}]
         assert stored["horizon_data"]["moon_data"] == [{"time": "22:00", "altitude": 30.0}]
 
+    @patch("cache.cache_updater.cache_store")
+    @patch("cache.cache_updater.HorizonGraphService")
+    @patch("cache.cache_updater.load_config")
+    def test_horizon_graph_stores_the_sky_track(self, mock_load_config, mock_service, mock_cache_store, mock_config):
+        """The Sun and Moon track for MyAstroDisplay is stored next to the horizon data."""
+        from cache.cache_updater import update_horizon_graph_cache
+
+        mock_load_config.return_value = mock_config
+        mock_service.return_value.get_horizon_data.return_value = None
+        track = {"start": "2026-12-12T12:00:00+01:00", "step_min": 30, "sun": [17.4], "moon": [4.1]}
+        mock_service.return_value.get_sky_track.return_value = track
+
+        update_horizon_graph_cache()
+
+        assert _loc_payload(mock_cache_store, "horizon_graph")["sky_track"] == track
+
+    @patch("cache.cache_updater.cache_store")
+    @patch("cache.cache_updater.HorizonGraphService")
+    @patch("cache.cache_updater.load_config")
+    def test_horizon_graph_survives_a_sky_track_failure(
+        self, mock_load_config, mock_service, mock_cache_store, mock_config
+    ):
+        """A failing sky track leaves it null and still stores the horizon chart data."""
+        from cache.cache_updater import update_horizon_graph_cache
+
+        mock_load_config.return_value = mock_config
+        mock_service.return_value.get_horizon_data.return_value = types.SimpleNamespace(sun_data=[], moon_data=[])
+        mock_service.return_value.get_sky_track.side_effect = RuntimeError("ephemeris error")
+
+        update_horizon_graph_cache()
+
+        stored = _loc_payload(mock_cache_store, "horizon_graph")
+        assert stored["sky_track"] is None
+        assert stored["horizon_data"] == {"sun_data": [], "moon_data": []}
+
     @patch("cache.cache_updater.load_config")
     def test_horizon_graph_missing_location(self, mock_load_config):
         """Missing location config is handled gracefully."""

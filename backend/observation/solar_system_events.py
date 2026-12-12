@@ -11,13 +11,13 @@ Provides detailed visibility information for each event.
 """
 
 import math
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import numpy as np
 from astropy import units as u
-from astropy.coordinates import ICRS, AltAz, EarthLocation, SkyCoord
+from astropy.coordinates import ICRS, AltAz, EarthLocation, GeocentricMeanEcliptic, SkyCoord, get_sun
 from astropy.time import Time
 
 from utils import distant_epoch_precision_warnings_muted, parse_iso_to_utc
@@ -26,6 +26,9 @@ from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+# Mean daily motion of the Sun along the ecliptic, degrees per day
+SUN_DEGREES_PER_DAY = 360.0 / 365.2422
+
 
 class SolarSystemEventsService:
     """
@@ -33,34 +36,34 @@ class SolarSystemEventsService:
     Includes meteor showers, comet appearances, and asteroid occultations.
     """
 
-    # Known meteor showers with peak dates and full IMO activity periods. The
-    # activity window (start/end month+day) is what the shower is genuinely "on"
-    # for - weeks around the peak - and drives the "happening now" display; these
-    # values are annually stable (the Earth recrosses the same debris stream), so
-    # they are curated rather than fetched.
+    # Annual meteor showers, from Table 5 (Working List of Visual Meteor Showers) of the IMO
+    # Meteor Shower Calendar 2026 (https://www.imo.net/files/meteor-shower/cal2026.pdf).
+    # The maximum is the solar longitude (J2000) at which it occurs, the same every year: its
+    # date and time are computed for each year (_solar_longitude_time), never stored, so they
+    # do not drift. ``peak_month`` only seeds that search. The activity period (start/end
+    # month+day) drives the "happening now" display; ZHR, radiant (degrees) as in the table.
+    # To refresh: compare with the latest IMO calendar's Table 5.
     METEOR_SHOWERS = {
         'Quadrantids': {
             'peak_month': 1,
-            'peak_day_start': 1,
-            'peak_day_end': 5,
+            'peak_solar_longitude': 283.15,
             'activity_start_month': 12,
             'activity_start_day': 28,
             'activity_end_month': 1,
             'activity_end_day': 12,
-            'radiant_ra': 230,  # degrees
-            'radiant_dec': 49,  # degrees
-            'zenith_hourly_rate': 40,
+            'radiant_ra': 230,
+            'radiant_dec': 49,
+            'zenith_hourly_rate': 80,
             'parent_body': '2003 EH1 (asteroid)',
             'hemisphere': 'both',
         },
         'Lyrids': {
             'peak_month': 4,
-            'peak_day_start': 16,
-            'peak_day_end': 25,
+            'peak_solar_longitude': 32.32,
             'activity_start_month': 4,
-            'activity_start_day': 16,
+            'activity_start_day': 14,
             'activity_end_month': 4,
-            'activity_end_day': 25,
+            'activity_end_day': 30,
             'radiant_ra': 271,
             'radiant_dec': 34,
             'zenith_hourly_rate': 18,
@@ -69,64 +72,59 @@ class SolarSystemEventsService:
         },
         'Eta Aquariids': {
             'peak_month': 5,
-            'peak_day_start': 1,
-            'peak_day_end': 10,
+            'peak_solar_longitude': 45.5,
             'activity_start_month': 4,
             'activity_start_day': 19,
             'activity_end_month': 5,
             'activity_end_day': 28,
-            'radiant_ra': 336,
+            'radiant_ra': 338,
             'radiant_dec': -1,
-            'zenith_hourly_rate': 40,
+            'zenith_hourly_rate': 50,
             'parent_body': '1P/Halley (comet)',
             'hemisphere': 'both',
         },
         'Delta Aquariids': {
             'peak_month': 7,
-            'peak_day_start': 12,
-            'peak_day_end': 20,
+            'peak_solar_longitude': 128.0,
             'activity_start_month': 7,
             'activity_start_day': 12,
             'activity_end_month': 8,
             'activity_end_day': 23,
-            'radiant_ra': 339,
+            'radiant_ra': 340,
             'radiant_dec': -16,
-            'zenith_hourly_rate': 20,
+            'zenith_hourly_rate': 25,
             'parent_body': '96P/Machholz 1',
             'hemisphere': 'both',
         },
         'Perseids': {
             'peak_month': 8,
-            'peak_day_start': 10,
-            'peak_day_end': 14,
+            'peak_solar_longitude': 140.0,
             'activity_start_month': 7,
             'activity_start_day': 17,
             'activity_end_month': 8,
             'activity_end_day': 24,
             'radiant_ra': 48,
             'radiant_dec': 58,
-            'zenith_hourly_rate': 80,
+            'zenith_hourly_rate': 100,
             'parent_body': '109P/Swift-Tuttle',
             'hemisphere': 'Northern',
         },
         'Draconids': {
             'peak_month': 10,
-            'peak_day_start': 6,
-            'peak_day_end': 10,
+            'peak_solar_longitude': 195.4,
             'activity_start_month': 10,
             'activity_start_day': 6,
             'activity_end_month': 10,
             'activity_end_day': 10,
             'radiant_ra': 262,
             'radiant_dec': 54,
-            'zenith_hourly_rate': 10,
+            'zenith_hourly_rate': 5,
             'parent_body': '21P/Giacobini-Zinner',
             'hemisphere': 'Northern',
         },
         'Orionids': {
             'peak_month': 10,
-            'peak_day_start': 15,
-            'peak_day_end': 29,
+            'peak_solar_longitude': 208.0,
             'activity_start_month': 10,
             'activity_start_day': 2,
             'activity_end_month': 11,
@@ -137,30 +135,41 @@ class SolarSystemEventsService:
             'parent_body': '1P/Halley (comet)',
             'hemisphere': 'both',
         },
+        'Leonids': {
+            'peak_month': 11,
+            'peak_solar_longitude': 235.27,
+            'activity_start_month': 11,
+            'activity_start_day': 6,
+            'activity_end_month': 11,
+            'activity_end_day': 30,
+            'radiant_ra': 152,
+            'radiant_dec': 22,
+            'zenith_hourly_rate': 15,
+            'parent_body': '55P/Tempel-Tuttle',
+            'hemisphere': 'both',
+        },
         'Geminids': {
             'peak_month': 12,
-            'peak_day_start': 7,
-            'peak_day_end': 17,
+            'peak_solar_longitude': 262.2,
             'activity_start_month': 12,
             'activity_start_day': 4,
             'activity_end_month': 12,
             'activity_end_day': 20,
             'radiant_ra': 112,
             'radiant_dec': 33,
-            'zenith_hourly_rate': 100,
+            'zenith_hourly_rate': 150,
             'parent_body': '3200 Phaethon (asteroid)',
             'hemisphere': 'both',
         },
         'Ursids': {
             'peak_month': 12,
-            'peak_day_start': 17,
-            'peak_day_end': 26,
+            'peak_solar_longitude': 270.7,
             'activity_start_month': 12,
             'activity_start_day': 17,
             'activity_end_month': 12,
             'activity_end_day': 26,
             'radiant_ra': 217,
-            'radiant_dec': 75,
+            'radiant_dec': 76,
             'zenith_hourly_rate': 10,
             'parent_body': '8P/Tuttle',
             'hemisphere': 'Northern',
@@ -293,6 +302,32 @@ class SolarSystemEventsService:
         end_dt = datetime(end_year, end_month, end_day, 23, 59, 0, tzinfo=ZoneInfo("UTC"))
         return start_dt, end_dt
 
+    @staticmethod
+    def _solar_longitude_time(year: int, month: int, solar_longitude: float) -> datetime:
+        """UTC instant, in ``year`` and around ``month``, when the Sun reaches ``solar_longitude``.
+
+        The IMO gives each shower's maximum as a solar longitude (J2000.0 ecliptic). The Sun
+        moves about 0.9856 degree a day, so a few Newton steps from mid-month land within
+        seconds of the crossing.
+        """
+        when = Time(datetime(year, month, 15, tzinfo=UTC))
+        for _ in range(5):
+            sun = get_sun(when).transform_to(GeocentricMeanEcliptic(equinox='J2000', obstime=when))
+            # astropy SkyCoord attributes are untyped (inferred as SkyCoord | Any | None)
+            longitude = float(sun.lon.deg)  # pyright: ignore[reportArgumentType, reportOptionalMemberAccess]
+            gap = (solar_longitude - longitude + 180.0) % 360.0 - 180.0
+            when = when + (gap / SUN_DEGREES_PER_DAY) * u.day
+            if abs(gap) < 1e-5:
+                break
+        # astropy Time accessors are untyped (inferred as Masked | ndarray | None)
+        peak: datetime = when.to_datetime(timezone=UTC)  # pyright: ignore[reportAssignmentType]
+        return peak.replace(microsecond=0)
+
+    @staticmethod
+    def _peak_night_evening(peak_local: datetime) -> date:
+        """Evening date of the observer's night nearest a maximum (local noon to next noon)."""
+        return peak_local.date() if peak_local.hour >= 12 else peak_local.date() - timedelta(days=1)
+
     def _find_meteor_shower_peaks(self, start_date: date, days_ahead: int) -> list[dict[str, Any]]:
         """Find meteor shower peak events.
 
@@ -313,24 +348,26 @@ class SolarSystemEventsService:
                 elif shower_data['hemisphere'] == 'Southern' and self.hemisphere == 'Northern':
                     continue
 
-                peak_month = shower_data['peak_month']
-                peak_day_start = shower_data['peak_day_start']
-                peak_day_end = shower_data['peak_day_end']
-                peak_day = (peak_day_start + peak_day_end) // 2
-
                 for year in years_to_check:
-                    peak_date = datetime(year, peak_month, peak_day, 12, 0, 0, tzinfo=ZoneInfo("UTC"))
+                    peak_date = self._solar_longitude_time(
+                        year, shower_data['peak_month'], shower_data['peak_solar_longitude']
+                    )
+                    peak_local = peak_date.astimezone(self.timezone)
 
-                    if not (start_date <= peak_date.date() <= end_date):
+                    if not (start_date <= peak_local.date() <= end_date):
                         continue
 
                     peak_time = Time(peak_date)
                     activity_start, activity_end = self._shower_activity_window(peak_date, shower_data)
                     # Evaluate radiant visibility at a representative deep-night hour
-                    # (02:00 observer-local), when meteors are actually watched, rather
-                    # than at the noon-UTC peak marker which bears no relation to the
-                    # observer's night.
-                    visibility_dt = datetime(year, peak_month, peak_day, 2, 0, 0, tzinfo=self.timezone)
+                    # (02:00 observer-local) of the night nearest the maximum, when
+                    # meteors are actually watched, rather than at the maximum itself,
+                    # which often falls in daylight for the observer.
+                    visibility_dt = datetime.combine(
+                        self._peak_night_evening(peak_local) + timedelta(days=1),
+                        datetime.min.time().replace(hour=2),
+                        tzinfo=self.timezone,
+                    )
                     is_visible = self._is_radiant_visible(
                         shower_data['radiant_ra'], shower_data['radiant_dec'], Time(visibility_dt)
                     )
@@ -371,8 +408,9 @@ class SolarSystemEventsService:
                             'score': score,
                             'raw_data': {
                                 'shower': shower_name,
-                                'peak_month': peak_month,
-                                'peak_day': peak_day,
+                                'peak_month': peak_local.month,
+                                'peak_day': peak_local.day,
+                                'peak_solar_longitude': shower_data['peak_solar_longitude'],
                                 'radiant_ra': shower_data['radiant_ra'],
                                 'radiant_dec': shower_data['radiant_dec'],
                             },

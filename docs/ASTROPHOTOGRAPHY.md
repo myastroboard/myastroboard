@@ -332,21 +332,28 @@ Events are computed over a **365-day rolling window** from today using `astropy`
 
 **Cache TTL**: 24 hours (`CACHE_TTL_SOLAR_SYSTEM_EVENTS`).
 
-Contains a curated database of annual meteor showers with:
+Contains the annual meteor showers of the IMO Working List (Table 5 of the
+[IMO Meteor Shower Calendar 2026](https://www.imo.net/files/meteor-shower/cal2026.pdf)), each with:
 
 | Field | Description |
 |-------|-------------|
 | `name` | Shower name |
-| `peak_date` | Date of peak activity |
-| `zenith_hourly_rate` | ZHR at peak |
+| `peak_solar_longitude` | Solar longitude (J2000) of the maximum, from the IMO |
+| `activity_start_*` / `activity_end_*` | IMO activity period, shown as "happening now" |
+| `zenith_hourly_rate` | ZHR at the maximum (IMO) |
 | `parent_body` | Comet or asteroid producing the shower |
-| `radiant_ra` / `radiant_dec` | Radiant position |
-| `radiant_altitude` | Radiant altitude at peak local midnight from configured location |
-| `hemisphere` | `north`, `south`, or `both` |
+| `radiant_ra` / `radiant_dec` | Radiant position (IMO) |
+| `hemisphere` | `Northern`, `Southern`, or `both` |
 
-Major showers included: Quadrantids, Lyrids, Eta Aquariids, Delta Aquariids, Perseids, Orionids, Leonids, Geminids, Ursids.
+The maximum (`peak_time`) is not stored as a date: each year it is computed as the instant the Sun
+reaches the shower's solar longitude (astropy), so it stays right from year to year. For 2026 it
+lands on the IMO calendar's dates, within minutes of its times (Geminids: December 14, about 14h UT).
+To refresh the table, compare it with the latest IMO calendar's Table 5.
 
-Radiant altitude is computed using `astropy` AltAz transforms - a shower with a radiant below the horizon is flagged as not visible from the configured location.
+Showers included: Quadrantids, Lyrids, Eta Aquariids, Delta Aquariids (Southern), Perseids,
+Draconids, Orionids, Leonids, Geminids, Ursids.
+
+Radiant altitude is computed using `astropy` AltAz transforms at 02:00 local of the night nearest the maximum - a shower with a radiant below the horizon then is flagged as not visible from the configured location.
 
 **API**: `GET /api/events/solarsystem`
 

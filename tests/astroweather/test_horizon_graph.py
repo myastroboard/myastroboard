@@ -86,3 +86,29 @@ def test_get_horizon_data_uses_local_date(monkeypatch):
     assert data.date == "2026-03-11"
     assert data.sun_data == ["sun"]
     assert data.moon_data == ["moon"]
+
+
+class TestSkyTrack:
+    """The 48 h Sun and Moon track the MyAstroDisplay screen slices its noon-to-noon window from."""
+
+    PARIS = datetime.timezone(datetime.timedelta(hours=1))
+
+    def _track(self, now):
+        return module.HorizonGraphService(48.85, 2.35, "Europe/Paris").get_sky_track(now)
+
+    def test_starts_at_the_last_local_noon(self):
+        """After noon the track opens at today's noon, before noon at yesterday's."""
+        afternoon = datetime.datetime(2026, 12, 12, 15, 0, tzinfo=self.PARIS)
+        morning = datetime.datetime(2026, 12, 13, 9, 0, tzinfo=self.PARIS)
+        assert self._track(afternoon)["start"] == "2026-12-12T12:00:00+01:00"
+        assert self._track(morning)["start"] == "2026-12-12T12:00:00+01:00"
+
+    def test_holds_48_hours_every_30_minutes_of_real_altitudes(self):
+        """97 samples per body; the Sun peaks near 18 deg and sinks near -64 deg in Paris in mid-December."""
+        track = self._track(datetime.datetime(2026, 12, 12, 15, 0, tzinfo=self.PARIS))
+        assert track["step_min"] == 30
+        assert len(track["sun"]) == len(track["moon"]) == 97
+        # Upper culmination: 90 - 48.85 - 23.1 ~ 18.0 deg; lower: 48.85 - 23.1 - 90 ~ -64.3 deg
+        assert 17.0 < max(track["sun"]) < 18.5
+        assert -65.0 < min(track["sun"]) < -62.0
+        assert all(-90.0 <= value <= 90.0 for value in track["moon"])
