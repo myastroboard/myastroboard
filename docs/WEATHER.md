@@ -68,6 +68,12 @@ The three cloud-cover layers help astrophotographers distinguish:
 
 Total cloud cover is shown as the primary go/no-go indicator.
 
+The astro analysis turns the three layers into `cloud_discrimination`, the share of sky left clear
+(`clear_sky_percent()`). The layers stack, so their clear fractions multiply; each layer blocks its
+cover times its opacity (`CLOUD_LAYER_OPACITY`: low 1.0, mid 0.6, high 0.3). An overcast low
+layer gives 0 whatever the layers above it, and 100 % cirrus alone gives 70. The transparency
+score uses the same clear-sky share for its cloud term.
+
 ### Rate-limiting behaviour
 
 Open-Meteo free tier allows a limited number of concurrent requests. `weather/weather_openmeteo.py` implements two protections:
@@ -91,14 +97,26 @@ This module transforms raw Open-Meteo variables into astrophotography-specific m
 
 ### The observation score (single source of truth)
 
-`observation_score` (0-10) is the one overall astrophotography-quality number in the app:
+`observation_score` (0-10) is the one overall astrophotography-quality number in the app. It is
+computed in one place, `weather_astro.observation_scores()`:
 
 ```
-observation_score = (seeing_pickering*10 + transparency_score + cloud_discrimination + tracking_stability_score) / 4 / 10 * precipitation_factor
+components = [seeing_pickering*10, transparency_score, cloud_discrimination, tracking_stability_score]   # each 0-100
+blended    = 0.5 * average(components) + 0.5 * min(components)
+observation_score = blended * dew_factor(dew_risk_score) * precipitation_factor / 10
 ```
 
+- **The weakest component weighs half** (`OBSERVATION_SCORE_WEAKEST_WEIGHT`). A night is only as
+  good as its worst factor: with a plain average, three fair components (seeing 6, clear sky 76 %,
+  tracking 60) hid a poor transparency and the hour read "good".
 - `seeing_pickering` is 1-10; the other three components are **0-100** (so `transparency_score`, `cloud_discrimination` and `tracking_stability_score` must all stay on that scale - a component accidentally left on a 0-1 scale silently contributes almost nothing).
+- `dew_factor` lowers the score by up to 20 % (`DEW_PENALTY_MAX`) when the dew risk score is
+  below 50: 0.92 at a high risk (score 30), 0.84 at a critical one (score 10). Dew is handled with a
+  heater band, so it is a penalty, not a veto.
 - `precipitation_factor` (0-1) is a multiplicative veto, not an averaged component.
+
+The label every screen puts on it is the same: 8 and up excellent, 6 good, 4 fair, 2 poor, below
+that bad. The "best observation periods" are the night hours with a score of 7 or more.
 
 It is shown, unchanged, by the navbar sky widget pill, the location switcher, the Weather tab's hourly cards (served on `/api/weather/forecast` as `condition`, x10 to a 0-100 range) and the "Score de la Nuit" hourly cards. `weather/weather_openmeteo.py` no longer derives its own overall score.
 

@@ -17,6 +17,9 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with IMO ZHRs, radiants and activity periods, and the Leonids added ([details](docs/ASTROPHOTOGRAPHY.md)).
 - MyAstroDisplay: meteor showers and comets reach the screen at dusk of their night and stay listed until
   06:00, not at midday ([API](docs/MYASTRODISPLAY_API.md)).
+- Night score: no longer "good" when one factor is poor - the weakest factor weighs half, dew risk lowers it,
+  and an overcast low layer counts as fully cloudy; same value on every screen and on MQTT / MyAstroDisplay
+  ([formula](docs/WEATHER.md#the-observation-score-single-source-of-truth)).
 
 ### Breaking changes
 

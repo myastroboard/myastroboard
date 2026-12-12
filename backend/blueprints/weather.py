@@ -10,6 +10,7 @@ import time as _time
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import pandas as pd
 from flask import Blueprint, jsonify, request
 
 from astroweather import moon_calendar
@@ -20,6 +21,7 @@ from utils.i18n_utils import I18nManager
 from utils.logging_config import get_logger
 from utils.repo_config import load_config
 from utils.route_helpers import _active_location_cache, _resolve_active_location
+from weather.weather_astro import blend_observation_components
 from weather.weather_openmeteo import get_hourly_forecast
 
 logger = get_logger(__name__)
@@ -33,8 +35,9 @@ def _local_condition_score(record: dict[str, Any]):
     ``astro_weather`` score cannot cover.
 
     A cold or partial astro cache would otherwise leave every hour with no ``condition``,
-    blanking the Weather tab's quality column. This mirrors the component weighting
-    ``weather_openmeteo`` applied before the app-wide observation score was unified.
+    blanking the Weather tab's quality column. The components are blended like the
+    observation score's (``blend_observation_components``: the weakest one weighs half), so
+    a cloudy hour does not read as good here either.
     Returns ``None`` when a component is missing or not a finite number.
     """
     try:
@@ -45,7 +48,7 @@ def _local_condition_score(record: dict[str, Any]):
         return None
     if not all(math.isfinite(v) for v in (cloudless, seeing, transparency)):
         return None
-    blended = cloudless * 0.5 + seeing * 0.25 + transparency * 0.25
+    blended = float(blend_observation_components(pd.DataFrame([[cloudless, seeing, transparency]])).iloc[0])
     return round(min(100.0, max(0.0, blended)), 1)
 
 

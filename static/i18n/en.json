@@ -168,7 +168,7 @@
     "temperature_spread": "Temperature Spread",
     "wind_stability": "Wind Stability",
     "night_score_title": "Tonight's Score",
-    "night_score_description": "Hourly astrophotography score from sunset to sunrise - combining seeing, transparency, sky clarity and tracking stability.",
+    "night_score_description": "Hourly astrophotography score from sunset to sunrise - combining seeing, transparency, sky clarity and tracking stability. The weakest factor weighs most; dew risk and rain lower it.",
     "night_score_no_night": "No nighttime hours available in the current forecast.",
     "best_periods_subtitle": "Consecutive hours during astronomical night where the combined quality score exceeds 70%.",
     "no_observation_periods": "No optimal observation periods found in the next 24 hours",
