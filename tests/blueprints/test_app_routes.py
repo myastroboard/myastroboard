@@ -10329,7 +10329,7 @@ class TestForecastObservationScoreMerge:
 
     @staticmethod
     def _components(cloudless=80.0, seeing=60.0, transparency=40.0):
-        # Local fallback: cloudless * 0.5 + seeing * 0.25 + transparency * 0.25.
+        # Local fallback: half the average (60), half the weakest component (40) -> 50.
         return {'cloudless': cloudless, 'seeing': seeing, 'transparency': transparency}
 
     def test_condition_set_from_matching_hour(self, monkeypatch):
@@ -10361,7 +10361,7 @@ class TestForecastObservationScoreMerge:
         )
         record = {'date': '2026-09-03T21:00:00+02:00', **self._components()}
         out = _weather_mod._forecast_with_observation_score({'hourly': [record]}, 'l')
-        assert out['hourly'][0]['condition'] == pytest.approx(63.0)  # not the 65.0 local blend
+        assert out['hourly'][0]['condition'] == pytest.approx(63.0)  # not the 50.0 local blend
 
     def test_unmatched_hour_without_components_has_no_condition(self, monkeypatch):
         monkeypatch.setattr(
@@ -10380,7 +10380,7 @@ class TestForecastObservationScoreMerge:
         )
         record = {'date': '2026-09-03T23:00:00+02:00', **self._components()}
         out = _weather_mod._forecast_with_observation_score({'hourly': [record]}, 'l')
-        assert out['hourly'][0]['condition'] == pytest.approx(65.0)
+        assert out['hourly'][0]['condition'] == pytest.approx(50.0)
 
     def test_stale_condition_is_replaced(self, monkeypatch):
         monkeypatch.setattr(
@@ -10397,7 +10397,7 @@ class TestForecastObservationScoreMerge:
         monkeypatch.setattr(_weather_mod.cache_store, 'load_location_cache', lambda name, loc: {'data': None})
         record = {'date': '2026-09-03T21:00:00+02:00', 'condition': 88.0, **self._components()}
         out = _weather_mod._forecast_with_observation_score({'hourly': [record]}, 'l')
-        assert out['hourly'][0]['condition'] == pytest.approx(65.0)  # stale 88.0 replaced by local blend
+        assert out['hourly'][0]['condition'] == pytest.approx(50.0)  # stale 88.0 replaced by local blend
 
     def test_cold_astro_cache_without_components_drops_condition(self, monkeypatch):
         monkeypatch.setattr(_weather_mod.cache_store, 'load_location_cache', lambda name, loc: {'data': None})
@@ -10419,7 +10419,7 @@ class TestForecastObservationScoreMerge:
         monkeypatch.setattr(_weather_mod.cache_store, 'load_location_cache', _boom)
         record = {'date': '2026-09-03T21:00:00+02:00', **self._components()}
         out = _weather_mod._forecast_with_observation_score({'hourly': [record]}, 'l')
-        assert out['hourly'][0]['condition'] == pytest.approx(65.0)
+        assert out['hourly'][0]['condition'] == pytest.approx(50.0)
 
     def test_non_numeric_astro_score_falls_back_to_local_blend(self, monkeypatch):
         monkeypatch.setattr(
@@ -10431,7 +10431,7 @@ class TestForecastObservationScoreMerge:
         )
         record = {'date': '2026-09-03T21:00:00+02:00', **self._components()}
         out = _weather_mod._forecast_with_observation_score({'hourly': [record]}, 'l')
-        assert out['hourly'][0]['condition'] == pytest.approx(65.0)
+        assert out['hourly'][0]['condition'] == pytest.approx(50.0)
 
 
 class TestCachedAstroAnalysisIfDefault:

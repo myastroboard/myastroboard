@@ -47,6 +47,80 @@ DEW_POINT_WARNING_THRESHOLD = 2.0  # °C difference from ambient
 JET_STREAM_ALTITUDE = 9000  # meters (typical jet stream altitude)
 PRECIPITATION_VETO_MM = 2.0  # mm/h of forecast precipitation that fully zeroes the observation score
 
+# Share of a cloud layer's cover that blocks the sky: low and mid clouds are opaque,
+# high cirrus lets part of the light through.
+CLOUD_LAYER_OPACITY = {"low": 1.0, "mid": 0.6, "high": 0.3}
+
+# Weight of the weakest component in the observation score; the rest is the plain average.
+# A night is only as good as its worst factor: three fair components must not hide a bad one.
+OBSERVATION_SCORE_WEAKEST_WEIGHT = 0.5
+
+# Largest share of the observation score a critical dew risk takes away. Dew is a nuisance a
+# heater band handles, not a veto like rain, so it costs at most this much.
+DEW_PENALTY_MAX = 0.2
+# Dew risk score (0-100, higher = less risk) from which dew no longer lowers the score.
+DEW_PENALTY_FREE_SCORE = 50.0
+
+
+def clear_sky_percent(low: pd.Series, mid: pd.Series, high: pd.Series) -> pd.Series:
+    """Share of the sky (0-100) left clear by three cloud layers.
+
+    The layers stack: a line of sight is clear only when every layer lets it through, so the
+    clear fractions multiply (random-overlap assumption). Each layer blocks its cover times
+    its ``CLOUD_LAYER_OPACITY``. A sky fully covered by low cloud is 0, whatever the others.
+    """
+    clear = (
+        (1 - low.clip(0, 100) / 100 * CLOUD_LAYER_OPACITY["low"])
+        * (1 - mid.clip(0, 100) / 100 * CLOUD_LAYER_OPACITY["mid"])
+        * (1 - high.clip(0, 100) / 100 * CLOUD_LAYER_OPACITY["high"])
+    )
+    return (clear * 100).clip(0, 100)
+
+
+def blend_observation_components(components: pd.DataFrame) -> pd.Series:
+    """Combine 0-100 quality components (one column each) into one 0-100 value per row.
+
+    Half the plain average, half the weakest component (``OBSERVATION_SCORE_WEAKEST_WEIGHT``):
+    the average alone let three fair components hide a bad one.
+    """
+    weight = OBSERVATION_SCORE_WEAKEST_WEIGHT
+    return components.mean(axis=1) * (1 - weight) + components.min(axis=1) * weight
+
+
+def dew_factor(dew_risk_score: pd.Series) -> pd.Series:
+    """Multiplier (``1 - DEW_PENALTY_MAX`` to 1) from the 0-100 dew risk score.
+
+    No penalty from ``DEW_PENALTY_FREE_SCORE`` up; below it the penalty grows linearly
+    to ``DEW_PENALTY_MAX`` at a score of 0.
+    """
+    shortfall = ((DEW_PENALTY_FREE_SCORE - dew_risk_score) / DEW_PENALTY_FREE_SCORE).clip(0, 1)
+    return 1 - shortfall * DEW_PENALTY_MAX
+
+
+def observation_scores(df: pd.DataFrame) -> pd.Series:
+    """0-10 observation score per row of an analysed forecast (canonical definition).
+
+    Components on 0-100: seeing (Pickering x10), transparency, clear sky, tracking stability,
+    blended by ``blend_observation_components``; then lowered by the dew risk
+    (``dew_factor``) and vetoed by rain (``precipitation_factor``, see
+    ``analyze_precipitation_impact``). A missing dew or rain column means no penalty.
+    """
+    components = pd.DataFrame(
+        {
+            "seeing": df["seeing_pickering"].fillna(0) * 10,
+            "transparency": df["transparency_score"].fillna(0),
+            "cloud": df["cloud_discrimination"].fillna(0),
+            "tracking": df["tracking_stability_score"].fillna(0),
+        }
+    )
+    score = blend_observation_components(components)
+    if "dew_risk_score" in df.columns:
+        score = score * dew_factor(cast(pd.Series, df["dew_risk_score"]).fillna(100))
+    if "precipitation_factor" in df.columns:
+        score = score * df["precipitation_factor"].fillna(1.0)
+    return score / 10
+
+
 _ASTRO_ANALYSIS_LOCK = threading.Lock()
 _ASTRO_ANALYSIS_LAST_SUCCESS: dict[tuple[int, str, str], dict[str, Any]] = {}
 _ASTRO_ANALYSIS_LAST_SUCCESS_TS: dict[tuple[int, str, str], float] = {}
@@ -265,15 +339,10 @@ class AstroWeatherAnalyzer:
         mid_clouds = cast(pd.Series, result["cloud_cover_mid"])
         low_clouds = cast(pd.Series, result["cloud_cover_low"])
 
-        # Cloud discrimination score (0-100%)
-        # High clouds have least impact, low clouds have most impact.
-        # Weighted average: result = sum(w_i * x_i) / sum(w_i), so each weight
-        # is divided by 1.3 (= 0.3 + 0.4 + 0.6) to normalize to sum to 1.0.
-        cloud_discrimination = (
-            (100 - high_clouds) * (0.3 / 1.3)  # High clouds less problematic
-            + (100 - mid_clouds) * (0.4 / 1.3)  # Mid clouds moderate impact
-            + (100 - low_clouds) * (0.6 / 1.3)  # Low clouds worst for astronomy
-        ).clip(0, 100)
+        # Cloud discrimination score (0-100%): the share of sky the stacked layers leave clear.
+        # Not a weighted average of the layers: an overcast low layer blocks the whole sky
+        # even when the layers above it are clear.
+        cloud_discrimination = clear_sky_percent(low_clouds.fillna(0), mid_clouds.fillna(0), high_clouds.fillna(0))
 
         # Individual cloud layer impacts
         high_cloud_impact = self._calculate_cloud_impact(high_clouds, "high")
@@ -289,13 +358,7 @@ class AstroWeatherAnalyzer:
 
     def _calculate_cloud_impact(self, cloud_cover: pd.Series, layer_type: str) -> pd.Series:
         """Calculate specific impact of cloud layer on astrophotography"""
-        impact_factors = {
-            "high": 0.3,  # High clouds - cirrus, less impact
-            "mid": 0.6,  # Mid clouds - altostratus, moderate impact
-            "low": 1.0,  # Low clouds - cumulus/stratus, major impact
-        }
-
-        factor = impact_factors.get(layer_type, 1.0)
+        factor = CLOUD_LAYER_OPACITY.get(layer_type, 1.0)
 
         # Convert cloud cover percentage to impact score
         impact = (cloud_cover * factor).clip(0, 100)
@@ -411,12 +474,16 @@ class AstroWeatherAnalyzer:
         # Visibility impact
         visibility_factor = self._visibility_to_transparency(visibility_m)
 
-        # Atmospheric clarity (inverse of cloud cover)
-        cloud_total = (
-            result["cloud_cover_high"] * 0.3 + result["cloud_cover_mid"] * 0.6 + result["cloud_cover_low"] * 1.0
-        ) / 1.9  # Normalize
-
-        clarity_factor = (100 - cloud_total) / 100
+        # Atmospheric clarity: the share of sky the cloud layers leave clear (same model as
+        # analyze_cloud_layers)
+        clarity_factor = (
+            clear_sky_percent(
+                cast(pd.Series, result["cloud_cover_low"]).fillna(0),
+                cast(pd.Series, result["cloud_cover_mid"]).fillna(0),
+                cast(pd.Series, result["cloud_cover_high"]).fillna(0),
+            )
+            / 100
+        )
 
         # Combined transparency score. humidity_factor, visibility_factor and clarity_factor are
         # each 0-1, so the weighted average is 0-1 too - scale it to the 0-100 range that the
@@ -610,19 +677,7 @@ class AstroWeatherAnalyzer:
             df_json = df.copy()
             dt_series = pd.to_datetime(df_json["datetime"], errors="coerce")
             df_json["datetime"] = dt_series.map(lambda x: x.strftime("%Y-%m-%dT%H:%M:%S%z") if pd.notna(x) else None)
-            df_json["observation_score"] = (
-                (
-                    (
-                        df_json["seeing_pickering"].fillna(0) * 10
-                        + df_json["transparency_score"].fillna(0)
-                        + df_json["cloud_discrimination"].fillna(0)
-                        + df_json["tracking_stability_score"].fillna(0)
-                    )
-                    / 4
-                    / 10
-                )
-                * df_json["precipitation_factor"].fillna(1.0)
-            ).round(1)
+            df_json["observation_score"] = observation_scores(df_json).round(1)
 
             # Create summary statistics
             current_conditions = self._generate_current_summary(df.iloc[0] if len(df) > 0 else None)
@@ -645,15 +700,25 @@ class AstroWeatherAnalyzer:
 
     @staticmethod
     def _observation_score(
-        seeing: float, transparency: float, cloud: float, tracking: float, precipitation_factor: float = 1.0
+        seeing: float,
+        transparency: float,
+        cloud: float,
+        tracking: float,
+        precipitation_factor: float = 1.0,
+        dew_risk_score: float = 100.0,
     ) -> float:
-        """0–10 composite observation quality score (canonical definition of the formula).
-
-        ``precipitation_factor`` (0-1) multiplies the whole score - rain is a hard
-        go/no-go signal, not just another averaged component. See
-        ``analyze_precipitation_impact``.
-        """
-        return (((seeing * 10 + transparency + cloud + tracking) / 4) / 10) * precipitation_factor
+        """0-10 observation score of a single hour, through ``observation_scores``."""
+        row = pd.DataFrame(
+            {
+                "seeing_pickering": [seeing],
+                "transparency_score": [transparency],
+                "cloud_discrimination": [cloud],
+                "tracking_stability_score": [tracking],
+                "dew_risk_score": [dew_risk_score],
+                "precipitation_factor": [precipitation_factor],
+            }
+        )
+        return float(observation_scores(row).iloc[0])
 
     def _generate_current_summary(self, current_row: pd.Series | None) -> dict[str, Any]:
         """Generate summary of current conditions"""
@@ -665,6 +730,7 @@ class AstroWeatherAnalyzer:
         cloud = float(cast(Any, current_row.get("cloud_discrimination", 0)))
         tracking = float(cast(Any, current_row.get("tracking_stability_score", 0)))
         precipitation_factor = float(cast(Any, current_row.get("precipitation_factor", 1.0)))
+        dew_risk_score = float(cast(Any, current_row.get("dew_risk_score", 100.0)))
 
         return {
             "seeing_pickering": seeing,
@@ -677,7 +743,8 @@ class AstroWeatherAnalyzer:
             "tracking_stability_score": tracking,
             "precipitation_factor": precipitation_factor,
             "observation_score": round(
-                self._observation_score(seeing, transparency, cloud, tracking, precipitation_factor), 1
+                self._observation_score(seeing, transparency, cloud, tracking, precipitation_factor, dew_risk_score),
+                1,
             ),
         }
 
@@ -735,21 +802,9 @@ class AstroWeatherAnalyzer:
         if len(working_df) == 0:
             return []
 
-        # Calculate overall quality score. Precipitation is a multiplicative veto (see
-        # analyze_precipitation_impact) rather than a fifth averaged component - active
-        # rain shouldn't be masked by otherwise-clear metrics when picking "best" periods.
-        precipitation_factor = (
-            working_df["precipitation_factor"] if "precipitation_factor" in working_df.columns else 1.0
-        )
-        working_df["overall_quality"] = (
-            (
-                working_df["seeing_pickering"] * 10  # Convert to percentage scale
-                + working_df["transparency_score"]
-                + working_df["cloud_discrimination"]
-                + working_df["tracking_stability_score"]
-            )
-            / 4
-        ) * precipitation_factor
+        # Overall quality on 0-100: the observation score itself, so a "best period" is never
+        # an hour the score cards call worse than good.
+        working_df["overall_quality"] = observation_scores(cast(pd.DataFrame, working_df)) * 10
 
         # Filter to only nighttime hours (is_day == 0)
         # This ensures we only consider periods when astronomical observation is possible

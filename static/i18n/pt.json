@@ -168,7 +168,7 @@
     "temperature_spread": "Propagação de temperatura",
     "wind_stability": "Estabilidade do Vento",
     "night_score_title": "Pontuação Noturna",
-    "night_score_description": "Pontuação de astrofotografia hora a hora do pôr ao nascer do sol - combinando seeing, transparência, clareza do céu e estabilidade de rastreamento.",
+    "night_score_description": "Pontuação de astrofotografia hora a hora do pôr ao nascer do sol - combinando seeing, transparência, clareza do céu e estabilidade de rastreamento. O fator mais fraco pesa mais; o risco de orvalho e a chuva o reduzem.",
     "night_score_no_night": "Nenhuma hora noturna disponível na previsão atual.",
     "best_periods_subtitle": "Horas consecutivas durante a noite astronômica onde a pontuação de qualidade combinada supera 70%.",
     "no_observation_periods": "Nenhum período de observação ideal encontrado nas próximas 24 horas",

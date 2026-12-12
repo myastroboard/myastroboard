@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from weather import weather_astro
 
@@ -244,6 +245,83 @@ class TestWeatherAnalysisMetrics:
         )
         assert score >= 8.0
 
+    def test_clear_sky_percent_stacks_the_layers(self):
+        """An overcast low layer blocks the whole sky whatever the layers above it; a clear
+        sky is 100; thin cirrus alone only partly blocks it."""
+        low = pd.Series([100.0, 0.0, 0.0, 36.0])
+        mid = pd.Series([0.0, 0.0, 0.0, 0.0])
+        high = pd.Series([0.0, 0.0, 100.0, 31.0])
+        clear = weather_astro.clear_sky_percent(low, mid, high)
+        assert clear.iloc[0] == 0.0
+        assert clear.iloc[1] == 100.0
+        assert clear.iloc[2] == pytest.approx(70.0)
+        # 64 % clear under the low layer, then 90.7 % of that under the cirrus
+        assert clear.iloc[3] == pytest.approx(58.0, abs=0.1)
+
+    def test_overcast_fog_scores_bad_not_good(self):
+        """Regression: an hour fully covered by low cloud, in fog, with calm air scored 6.6
+        ("good") because the cloud layers were averaged. It must read as bad."""
+        analyzer = _build_analyzer()
+        df = pd.DataFrame(
+            {
+                "datetime": pd.date_range("2026-12-12T20:00:00", periods=1, freq="h"),
+                "relative_humidity_2m": [96.0],
+                "visibility": [980.0],
+                "cloud_cover": [100.0],
+                "cloud_cover_high": [0.0],
+                "cloud_cover_mid": [0.0],
+                "cloud_cover_low": [100.0],
+                "wind_speed_10m": [1.0],
+                "wind_speed_80m": [2.0],
+                "lifted_index": [4.0],
+                "wind_speed_500hPa": [20.0],
+                "temperature_2m": [2.0],
+                "dew_point_2m": [1.5],
+                "precipitation": [0.0],
+                "is_day": [0],
+            }
+        )
+        df = analyzer.analyze_cloud_layers(df)
+        df = analyzer.calculate_seeing_forecast(df)
+        df = analyzer.calculate_transparency_forecast(df)
+        df = analyzer.analyze_dew_point_alerts(df)
+        df = analyzer.analyze_wind_tracking_impact(df)
+        df = analyzer.analyze_precipitation_impact(df)
+        assert df["cloud_discrimination"].iloc[0] == 0.0
+        assert weather_astro.observation_scores(df).iloc[0] < 4.0
+
+    def test_weakest_component_drags_the_score_below_good(self):
+        """Regression: three fair components (seeing 6.2, clear sky 76, tracking 60) and a poor
+        transparency (55) with a critical dew risk averaged to 6.3 "good". With the weakest
+        component weighing half and the dew penalty, the hour reads below good (< 6)."""
+        row = pd.DataFrame(
+            {
+                "seeing_pickering": [6.2],
+                "transparency_score": [55.2],
+                "cloud_discrimination": [76.2],
+                "tracking_stability_score": [60.0],
+                "dew_risk_score": [10],
+                "precipitation_factor": [1.0],
+            }
+        )
+        assert weather_astro.observation_scores(row).iloc[0] < 6.0
+
+    def test_blend_weighs_the_weakest_component(self):
+        """Half the plain average, half the weakest component."""
+        components = pd.DataFrame([[80.0, 80.0, 80.0, 40.0], [70.0, 70.0, 70.0, 70.0]])
+        blended = weather_astro.blend_observation_components(components)
+        assert blended.iloc[0] == pytest.approx((70.0 + 40.0) / 2)
+        assert blended.iloc[1] == pytest.approx(70.0)
+
+    def test_dew_factor_only_penalizes_a_real_dew_risk(self):
+        """No penalty from a dew risk score of 50 up; the penalty grows to its maximum at 0."""
+        factor = weather_astro.dew_factor(pd.Series([90.0, 50.0, 30.0, 10.0, 0.0]))
+        assert factor.iloc[0] == 1.0
+        assert factor.iloc[1] == 1.0
+        assert factor.iloc[2] == pytest.approx(0.92)
+        assert factor.iloc[3] == pytest.approx(0.84)
+        assert factor.iloc[4] == pytest.approx(1 - weather_astro.DEW_PENALTY_MAX)
+
     def test_dew_point_analysis(self):
         analyzer = _build_analyzer()
         df = pd.DataFrame(
@@ -345,15 +423,30 @@ class TestErrorHandling:
             "dew_risk_level": "LOW",
             "dew_point_spread": 5.0,
             "wind_tracking_impact": "GOOD",
-            "tracking_stability_score": 75.0,
+            "tracking_stability_score": 70.0,
         }
         row = pd.Series(row_data)
         result = analyzer._generate_current_summary(row)
         assert result["seeing_pickering"] == 7.5
         assert result["dew_risk_level"] == "LOW"
         assert result["wind_tracking_impact"] == "GOOD"
-        # (7.5*10 + 80 + 82 + 75) / 4 / 10 = 312/40 = 7.8
-        assert result["observation_score"] == 7.8
+        # Average (75 + 80 + 82 + 70) / 4 = 76.75, weakest 70 -> half each = 73.375 -> 7.3;
+        # no dew score in the row means no dew penalty
+        assert result["observation_score"] == 7.3
+
+    def test_generate_current_summary_applies_the_dew_risk(self):
+        """The current summary's score includes the dew penalty of the row's dew risk score."""
+        analyzer = _build_analyzer()
+        base = {
+            "seeing_pickering": 8.0,
+            "transparency_score": 80.0,
+            "cloud_discrimination": 80.0,
+            "tracking_stability_score": 80.0,
+        }
+        dry = analyzer._generate_current_summary(pd.Series({**base, "dew_risk_score": 90}))
+        wet = analyzer._generate_current_summary(pd.Series({**base, "dew_risk_score": 10}))
+        assert dry["observation_score"] == 8.0
+        assert wet["observation_score"] == 6.7
 
     def test_infer_forecast_slot_hours_with_regular_intervals(self):
         analyzer = _build_analyzer()
