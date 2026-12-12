@@ -8,6 +8,20 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Features
 
+- None.
+
+### Fixes
+
+- None.
+
+### Breaking changes
+
+- None.
+
+## 1.9.4 (2026-12-12)
+
+### Features
+
 - MyAstroDisplay: the summary carries the Sun and Moon altitude over 24 h (`sky_track`) and its labels, for the
   screen's new "Sun and Moon" page ([API](docs/MYASTRODISPLAY_API.md)).
 
