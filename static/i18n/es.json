@@ -3617,7 +3617,7 @@
     "device_plan_upcoming": "Plan previsto",
     "device_starts": "Inicio",
     "device_targets": "{done}/{total} objetivos",
-    "device_best_window": "Mejor ventana",
+    "device_best_window": "Ventana",
     "device_in_minutes": "en {n} min",
     "device_happening_now": "En curso",
     "device_next": "Siguiente",

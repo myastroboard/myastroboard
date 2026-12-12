@@ -3600,7 +3600,7 @@
   },
   "myastrodisplay": {
     "device_verdict_go": "GO",
-    "device_verdict_bof": "BOF",
+    "device_verdict_bof": "MOYEN",
     "device_verdict_nogo": "NO-GO",
     "device_verdict_unknown": "?",
     "device_now": "Maintenant",
@@ -3617,7 +3617,7 @@
     "device_plan_upcoming": "Plan prévu",
     "device_starts": "Début",
     "device_targets": "{done}/{total} cibles",
-    "device_best_window": "Meilleure fenêtre",
+    "device_best_window": "Créneau",
     "device_in_minutes": "dans {n} min",
     "device_happening_now": "En cours",
     "device_next": "Ensuite",

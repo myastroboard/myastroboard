@@ -3617,7 +3617,7 @@
     "device_plan_upcoming": "Anstehender Plan",
     "device_starts": "Beginn",
     "device_targets": "{done}/{total} Ziele",
-    "device_best_window": "Bestes Zeitfenster",
+    "device_best_window": "Zeitfenster",
     "device_in_minutes": "in {n} Min.",
     "device_happening_now": "Läuft gerade",
     "device_next": "Danach",
