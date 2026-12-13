@@ -2702,3 +2702,28 @@ def test_unreadable_equipment_loads_as_empty(temp_data_dir, test_user_id, monkey
 
     monkeypatch.setattr(equipment_profiles.documents, 'get_document', failing_get)
     assert equipment_profiles._load_equipment_document(test_user_id, 'telescopes') is None
+
+
+def test_active_combinations_for_user_keeps_enabled_valid_own_then_shared(monkeypatch):
+    """Own combinations come first; disabled or invalid ones are left out, own and shared alike."""
+    from equipment import equipment_profiles as profiles
+
+    own = [{'id': 'own-ok'}, {'id': 'own-off', 'is_disabled': True}, {'id': 'own-bad'}]
+    shared = [{'id': 'sh-ok'}, {'id': 'sh-off', 'is_disabled': True}, {'id': 'sh-bad', 'is_valid': False}]
+    monkeypatch.setattr(profiles, 'load_user_combinations', lambda user_id: {'items': own})
+    monkeypatch.setattr(
+        profiles, 'compute_combination_validity_status', lambda combo, user_id: {'is_valid': combo['id'] != 'own-bad'}
+    )
+    monkeypatch.setattr(profiles, 'load_all_shared_combinations', lambda user_id: shared)
+
+    assert [c['id'] for c in profiles.active_combinations_for_user('u1')] == ['own-ok', 'sh-ok']
+
+
+def test_active_combinations_for_user_tolerates_a_malformed_document(monkeypatch):
+    """A combinations document that is not a dict yields only the shared combinations."""
+    from equipment import equipment_profiles as profiles
+
+    monkeypatch.setattr(profiles, 'load_user_combinations', lambda user_id: None)
+    monkeypatch.setattr(profiles, 'load_all_shared_combinations', lambda user_id: [])
+
+    assert profiles.active_combinations_for_user('u1') == []

@@ -372,7 +372,7 @@
     "face_south": "south",
     "data_note": "Magnitudes follow the model of The Astronomical Almanac (Mallama & Hilton 2018). Rise and set are for a flat horizon, with refraction. A planet counts as observable once it is 10° high with the Sun 6° below the horizon.",
     "jupiter_moons": "Jupiter's moons",
-    "moons_at": "Positions at {time}, when Jupiter is highest. Jupiter's equator is drawn level, its north pole up and east on the left, as seen with the naked eye or binoculars (a telescope may flip the view).",
+    "moons_at": "Positions at {time}, when Jupiter is highest, with Jupiter's equator drawn level.",
     "east": "East",
     "west": "West",
     "moon_io": "Io",
@@ -395,7 +395,14 @@
     "jupiter_altitudes": "{start}° to {end}°",
     "jupiter_low": "Jupiter below 10°",
     "jupiter_altitude_line": "Jupiter {start}° to {end}° high",
-    "events_note": "Times are the first and last contact, limb to limb, as in the JPL Horizons ephemeris. Greyed rows happen while Jupiter is below 10°."
+    "events_note": "Times are the first and last contact, limb to limb, as in the JPL Horizons ephemeris. Greyed rows happen while Jupiter is below 10°.",
+    "orientation": "View",
+    "orientation_normal": "Normal",
+    "orientation_diagonal": "Diagonal",
+    "orientation_newton": "Newton",
+    "orientation_normal_hint": "North up, east on the left: as with the naked eye or binoculars.",
+    "orientation_diagonal_hint": "Mirror image, east on the right: as through a star diagonal (refractor, SCT).",
+    "orientation_newton_hint": "Upside down, south up and east on the right: as in a Newtonian or a straight-through telescope."
   },
   "sun": {
     "tab_description": "Astronomical night starts once the Sun drops below -18° altitude (the darkest twilight stage) and ends when it climbs back above it - that window is when the sky is dark enough for deep-sky imaging.",
@@ -3817,5 +3824,33 @@
     "all_devices_title": "All screens on this instance",
     "all_devices_info": "As an administrator you can revoke any screen, for example one that was lost.",
     "owner": "Owner: {name}"
+  },
+  "planetary_imaging": {
+    "title": "Planetary imaging",
+    "description": "What your equipment gives on each planet tonight: sampling, disc size, how long one video can last, and the capture area.",
+    "combination": "Equipment",
+    "barlow": "Extra Barlow",
+    "barlow_none": "None",
+    "barlow_value": "x{value}",
+    "no_combination": "Add an active equipment combination with a telescope (aperture and focal length) and a camera with its pixel size, in the Equipment tab, to see what it gives on the planets.",
+    "optics": "Focal length {focal} mm (f/{ratio}) - {scale}\"/px - resolution {resolution}\" (Rayleigh, 550 nm)",
+    "sampling": "Full sampling: f/{f550} at 550 nm (Barlow x{b550}), f/{f400} at 400 nm (Barlow x{b400}).",
+    "verdict_under": "Below full sampling: a longer focal length would record finer detail.",
+    "verdict_ok": "Within the full sampling range.",
+    "verdict_over": "Beyond full sampling at 400 nm: a shorter focal length gives a brighter image with the same detail.",
+    "col_planet": "Planet",
+    "col_disc": "Disc",
+    "col_rotation": "Rotation limit",
+    "col_roi": "Capture area",
+    "px": "{value} px",
+    "roi_value": "{value} x {value} px",
+    "seconds": "{value} s",
+    "minutes": "{minutes} min {seconds} s",
+    "not_limiting": "Not limiting",
+    "moon_title": "Moon",
+    "moon_line": "Diameter {diameter}' - {disc} px across - field {fov_h}' x {fov_v}'",
+    "moon_one_frame": "The whole Moon fits in one frame.",
+    "moon_mosaic": "Mosaic of {columns} x {rows} = {panels} panels, 15% overlap, covering the Moon's bounding square.",
+    "note": "Image scale = 206.265 x pixel / focal length. Full sampling: f/D = 2 x pixel / wavelength (Nyquist, at the optical cutoff). Rotation limit: the time the centre of the disc takes to move by the resolution; derotation (WinJUPOS) lifts it. Capture area: the planet, with Saturn's rings, plus 50%, rounded up to 16 px."
   }
 }

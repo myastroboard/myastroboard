@@ -18,6 +18,9 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with whether you can see them ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#the-moon-tonight-astroweathermoon_physicalpy)).
 - Astrophotography: a new Planets tab, with each planet tonight (best time, height, rise and set, magnitude,
   phase, size, Saturn's rings) and Jupiter's moons and their transits ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#planets)).
+- Planets: a planetary imaging calculator for your equipment (sampling, disc size, rotation limit per video,
+  capture area, Moon mosaic) and Normal / Diagonal / Newton views of Jupiter's moons
+  ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#planetary-imaging-equipmentplanetary_imagingpy)).
 - SkyTonight: the calculation log leaves the SkyTonight sub-tab bar for *App settings -> Logs*, next to the system
   logs ([CONFIGURATION.md](docs/CONFIGURATION.md)).
 

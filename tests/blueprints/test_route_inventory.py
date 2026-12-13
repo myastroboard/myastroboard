@@ -112,6 +112,7 @@ EXPECTED_ROUTES = {
     ('/api/moon/phase-calendar', ('GET',)),
     ('/api/moon/tonight', ('GET',)),
     ('/api/planets/tonight', ('GET',)),
+    ('/api/planets/imaging', ('GET',)),
     ('/api/moon/report', ('GET',)),
     ('/api/object/<path:identifier>', ('GET',)),
     ('/api/seeing-forecast', ('GET',)),

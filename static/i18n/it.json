@@ -372,7 +372,7 @@
     "face_south": "sud",
     "data_note": "Le magnitudini seguono il modello dell'Astronomical Almanac (Mallama e Hilton 2018). Sorgere e tramonto per un orizzonte piatto, rifrazione inclusa. Un pianeta è osservabile quando è a 10° di altezza con il Sole 6° sotto l'orizzonte.",
     "jupiter_moons": "Le lune di Giove",
-    "moons_at": "Posizioni alle {time}, quando Giove è più alto. L'equatore di Giove è disegnato orizzontale, con il polo nord in alto e l'est a sinistra, come a occhio nudo o con il binocolo (un telescopio può invertire l'immagine).",
+    "moons_at": "Posizioni alle {time}, quando Giove culmina, con l'equatore di Giove disegnato orizzontale.",
     "east": "Est",
     "west": "Ovest",
     "moon_io": "Io",
@@ -395,7 +395,14 @@
     "jupiter_altitudes": "da {start}° a {end}°",
     "jupiter_low": "Giove sotto 10°",
     "jupiter_altitude_line": "Giove da {start}° a {end}° di altezza",
-    "events_note": "Gli orari sono il primo e l'ultimo contatto, bordo a bordo, come nelle effemeridi JPL Horizons. Le righe in grigio avvengono con Giove sotto 10°."
+    "events_note": "Gli orari sono il primo e l'ultimo contatto, bordo a bordo, come nelle effemeridi JPL Horizons. Le righe in grigio avvengono con Giove sotto 10°.",
+    "orientation": "Vista",
+    "orientation_normal": "Normale",
+    "orientation_diagonal": "Diagonale",
+    "orientation_newton": "Newton",
+    "orientation_normal_hint": "Nord in alto, est a sinistra: come a occhio nudo o con il binocolo.",
+    "orientation_diagonal_hint": "Immagine speculare, est a destra: come con un diagonale (rifrattore, SCT).",
+    "orientation_newton_hint": "Capovolta, sud in alto ed est a destra: come in un Newton o in un telescopio a visione diretta."
   },
   "sun": {
     "tab_description": "La notte astronomica inizia quando il Sole scende sotto i -18° di altitudine (la fase di crepuscolo più buia) e termina quando risale sopra di essa - questa è la finestra in cui il cielo è abbastanza scuro per la ripresa del cielo profondo.",
@@ -3817,5 +3824,33 @@
     "all_devices_title": "Tutti gli schermi di questa istanza",
     "all_devices_info": "Come amministratore puoi revocare qualsiasi schermo, ad esempio uno smarrito.",
     "owner": "Proprietario: {name}"
+  },
+  "planetary_imaging": {
+    "title": "Ripresa planetaria",
+    "description": "Ciò che la tua attrezzatura offre su ogni pianeta stanotte: campionamento, dimensione del disco, quanto può durare un video e l'area di cattura.",
+    "combination": "Attrezzatura",
+    "barlow": "Barlow aggiuntiva",
+    "barlow_none": "Nessuna",
+    "barlow_value": "x{value}",
+    "no_combination": "Aggiungi nella scheda Attrezzatura una combinazione attiva con un telescopio (apertura e focale) e una camera con la dimensione dei pixel per vedere cosa offre sui pianeti.",
+    "optics": "Focale {focal} mm (f/{ratio}) - {scale}\"/px - risoluzione {resolution}\" (Rayleigh, 550 nm)",
+    "sampling": "Campionamento completo: f/{f550} a 550 nm (Barlow x{b550}), f/{f400} a 400 nm (Barlow x{b400}).",
+    "verdict_under": "Sotto il campionamento completo: una focale più lunga registrerebbe dettagli più fini.",
+    "verdict_ok": "Nell'intervallo di campionamento completo.",
+    "verdict_over": "Oltre il campionamento completo a 400 nm: una focale più corta dà un'immagine più luminosa con gli stessi dettagli.",
+    "col_planet": "Pianeta",
+    "col_disc": "Disco",
+    "col_rotation": "Limite di rotazione",
+    "col_roi": "Area di cattura",
+    "px": "{value} px",
+    "roi_value": "{value} x {value} px",
+    "seconds": "{value} s",
+    "minutes": "{minutes} min {seconds} s",
+    "not_limiting": "Non limitante",
+    "moon_title": "Luna",
+    "moon_line": "Diametro {diameter}' - {disc} px di larghezza - campo {fov_h}' x {fov_v}'",
+    "moon_one_frame": "L'intera Luna sta in una sola immagine.",
+    "moon_mosaic": "Mosaico di {columns} x {rows} = {panels} pannelli, sovrapposizione del 15 %, sul quadrato che racchiude la Luna.",
+    "note": "Scala = 206,265 x pixel / focale. Campionamento completo: f/D = 2 x pixel / lunghezza d'onda (Nyquist, alla frequenza di taglio ottica). Limite di rotazione: il tempo in cui il centro del disco si sposta della risoluzione; la derotazione (WinJUPOS) lo elimina. Area di cattura: il pianeta, con gli anelli di Saturno, più il 50 %, arrotondata a 16 px."
   }
 }

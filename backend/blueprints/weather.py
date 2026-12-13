@@ -15,7 +15,8 @@ from flask import Blueprint, jsonify, request
 
 from astroweather import moon_calendar, moon_physical, planets_tonight
 from cache import cache_store
-from utils.auth import login_required
+from equipment import equipment_profiles, planetary_imaging
+from utils.auth import get_current_user, login_required
 from utils.constants import CACHE_TTL, CACHE_TTL_ASTRO_WEATHER, WEATHER_CACHE_TTL
 from utils.i18n_utils import I18nManager
 from utils.logging_config import get_logger
@@ -454,6 +455,21 @@ _planets_tonight_cache = LruCache(16)
 _PLANETS_TONIGHT_BUCKET_S = 900
 
 
+def _planets_tonight_payload(location: dict[str, Any]) -> dict[str, Any]:
+    """Tonight's planet ephemeris for ``location``, computed once per quarter-hour."""
+    latitude = float(location.get("latitude", 0.0))
+    longitude = float(location.get("longitude", 0.0))
+    elevation = float(location.get("elevation", 0.0) or 0.0)
+    bucket = int(_time.time() // _PLANETS_TONIGHT_BUCKET_S)
+    key = (round(latitude, 4), round(longitude, 4), round(elevation), bucket)
+    payload = _planets_tonight_cache.get(key)
+    if payload is None:
+        now = datetime.datetime.fromtimestamp(bucket * _PLANETS_TONIGHT_BUCKET_S, datetime.UTC).replace(tzinfo=None)
+        payload = planets_tonight.build_planets_tonight(latitude, longitude, elevation, now=now)
+        _planets_tonight_cache.put(key, payload)
+    return payload
+
+
 @weather_bp.route("/api/planets/tonight", methods=["GET"])
 @login_required
 def get_planets_tonight_api():
@@ -462,16 +478,7 @@ def get_planets_tonight_api():
     Pure ephemeris - always available."""
     try:
         location = _resolve_active_location()
-        latitude = float(location.get("latitude", 0.0))
-        longitude = float(location.get("longitude", 0.0))
-        elevation = float(location.get("elevation", 0.0) or 0.0)
-        bucket = int(_time.time() // _PLANETS_TONIGHT_BUCKET_S)
-        key = (round(latitude, 4), round(longitude, 4), round(elevation), bucket)
-        payload = _planets_tonight_cache.get(key)
-        if payload is None:
-            now = datetime.datetime.fromtimestamp(bucket * _PLANETS_TONIGHT_BUCKET_S, datetime.UTC).replace(tzinfo=None)
-            payload = planets_tonight.build_planets_tonight(latitude, longitude, elevation, now=now)
-            _planets_tonight_cache.put(key, payload)
+        payload = _planets_tonight_payload(location)
         return jsonify(
             {
                 **payload,
@@ -481,6 +488,62 @@ def get_planets_tonight_api():
         )
     except Exception as e:
         logger.error(f"Error computing the planets tonight panel: {e}")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+# Barlow factors offered by the planetary imaging calculator (1 = none).
+PLANETARY_BARLOW_CHOICES = (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)
+
+
+@weather_bp.route("/api/planets/imaging", methods=["GET"])
+@login_required
+def get_planetary_imaging_api():
+    """Sampling, disc size, rotation limit and Moon mosaic of tonight's planets for one of the
+    user's equipment combinations (``combination_id``, default the first usable one) with an
+    optional extra Barlow (``barlow``, one of PLANETARY_BARLOW_CHOICES)."""
+    try:
+        barlow = float(request.args.get("barlow", "1"))
+    except ValueError:
+        return jsonify({"error": "Invalid barlow"}), 400
+    if barlow not in PLANETARY_BARLOW_CHOICES:
+        return jsonify({"error": "Invalid barlow"}), 400
+    requested_id = (request.args.get("combination_id") or "").strip()
+    try:
+        user = get_current_user()
+        if user is None:  # pragma: no cover - login_required guarantees a user
+            return jsonify({"error": "User not authenticated"}), 401
+        telescopes_by_id, cameras_by_id = equipment_profiles.index_telescopes_and_cameras(user.user_id)
+        usable: list[tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]] = []
+        for combination in equipment_profiles.active_combinations_for_user(user.user_id):
+            telescope = telescopes_by_id.get(combination.get("telescope_id") or "")
+            camera = cameras_by_id.get(combination.get("camera_id") or "")
+            if planetary_imaging.resolve_optics(combination, telescope, camera, 1.0) is not None:
+                usable.append((combination, telescope, camera))
+        choices = [{"id": str(c.get("id") or ""), "name": str(c.get("name") or "")} for c, _t, _c in usable]
+        selected = next((entry for entry in usable if str(entry[0].get("id")) == requested_id), None)
+        if requested_id and selected is None:
+            return jsonify({"error": "Unknown combination"}), 404
+        if selected is None and usable:
+            selected = usable[0]
+        plan = None
+        if selected is not None:
+            optics = planetary_imaging.resolve_optics(selected[0], selected[1], selected[2], barlow)
+            if optics is not None:
+                payload = _planets_tonight_payload(_resolve_active_location())
+                plan = planetary_imaging.build_imaging_plan(
+                    optics, payload.get("planets", []), payload.get("moon_diameter_arcsec")
+                )
+        return jsonify(
+            {
+                "combinations": choices,
+                "combination_id": str(selected[0].get("id") or "") if selected else None,
+                "barlow": barlow,
+                "barlow_choices": list(PLANETARY_BARLOW_CHOICES),
+                "plan": plan,
+            }
+        )
+    except Exception as e:
+        logger.error(f"Error computing the planetary imaging plan: {e}")
         return jsonify({"error": "Internal server error"}), 500
 
 

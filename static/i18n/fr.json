@@ -372,7 +372,7 @@
     "face_south": "sud",
     "data_note": "Les magnitudes suivent le modèle de l'Astronomical Almanac (Mallama et Hilton 2018). Lever et coucher pour un horizon plat, réfraction comprise. Une planète est observable dès qu'elle est à 10° de hauteur avec le Soleil à 6° sous l'horizon.",
     "jupiter_moons": "Les lunes de Jupiter",
-    "moons_at": "Positions à {time}, quand Jupiter est au plus haut. L'équateur de Jupiter est horizontal, son pôle nord en haut et l'est à gauche, comme à l'œil nu ou aux jumelles (un télescope peut inverser l'image).",
+    "moons_at": "Positions à {time}, quand Jupiter culmine, l'équateur de Jupiter tracé à l'horizontale.",
     "east": "Est",
     "west": "Ouest",
     "moon_io": "Io",
@@ -395,7 +395,14 @@
     "jupiter_altitudes": "{start}° à {end}°",
     "jupiter_low": "Jupiter sous 10°",
     "jupiter_altitude_line": "Jupiter de {start}° à {end}° de hauteur",
-    "events_note": "Les heures sont celles du premier et du dernier contact, bord à bord, comme dans les éphémérides JPL Horizons. Les lignes grisées ont lieu quand Jupiter est sous 10°."
+    "events_note": "Les heures sont celles du premier et du dernier contact, bord à bord, comme dans les éphémérides JPL Horizons. Les lignes grisées ont lieu quand Jupiter est sous 10°.",
+    "orientation": "Vue",
+    "orientation_normal": "Normale",
+    "orientation_diagonal": "Renvoi coudé",
+    "orientation_newton": "Newton",
+    "orientation_normal_hint": "Nord en haut, est à gauche : comme à l'œil nu ou aux jumelles.",
+    "orientation_diagonal_hint": "Image miroir, est à droite : comme avec un renvoi coudé (lunette, SCT).",
+    "orientation_newton_hint": "Image retournée, sud en haut et est à droite : comme dans un Newton ou un télescope à vision directe."
   },
   "sun": {
     "tab_description": "La nuit astronomique commence lorsque le Soleil descend sous -18° d'altitude (le stade de crépuscule le plus sombre) et se termine lorsqu'il remonte au-dessus - c'est durant cette fenêtre que le ciel est assez sombre pour l'imagerie du ciel profond.",
@@ -3817,5 +3824,33 @@
     "all_devices_title": "Tous les écrans de cette instance",
     "all_devices_info": "En tant qu'administrateur, vous pouvez révoquer n'importe quel écran, par exemple un écran perdu.",
     "owner": "Propriétaire : {name}"
+  },
+  "planetary_imaging": {
+    "title": "Imagerie planétaire",
+    "description": "Ce que donne votre matériel sur chaque planète ce soir : échantillonnage, taille du disque, durée maximale d'une vidéo et zone de capture.",
+    "combination": "Matériel",
+    "barlow": "Barlow en plus",
+    "barlow_none": "Aucune",
+    "barlow_value": "x{value}",
+    "no_combination": "Ajoutez, dans l'onglet Équipement, une combinaison active avec un télescope (diamètre et focale) et une caméra dont la taille de pixel est connue pour voir ce qu'elle donne sur les planètes.",
+    "optics": "Focale {focal} mm (f/{ratio}) - {scale}\"/px - résolution {resolution}\" (Rayleigh, 550 nm)",
+    "sampling": "Échantillonnage complet : f/{f550} à 550 nm (Barlow x{b550}), f/{f400} à 400 nm (Barlow x{b400}).",
+    "verdict_under": "Sous l'échantillonnage complet : une focale plus longue enregistrerait des détails plus fins.",
+    "verdict_ok": "Dans la plage d'échantillonnage complet.",
+    "verdict_over": "Au-delà de l'échantillonnage complet à 400 nm : une focale plus courte donne une image plus lumineuse avec les mêmes détails.",
+    "col_planet": "Planète",
+    "col_disc": "Disque",
+    "col_rotation": "Limite de rotation",
+    "col_roi": "Zone de capture",
+    "px": "{value} px",
+    "roi_value": "{value} x {value} px",
+    "seconds": "{value} s",
+    "minutes": "{minutes} min {seconds} s",
+    "not_limiting": "Non limitante",
+    "moon_title": "Lune",
+    "moon_line": "Diamètre {diameter}' - {disc} px de large - champ {fov_h}' x {fov_v}'",
+    "moon_one_frame": "La Lune entière tient dans une seule image.",
+    "moon_mosaic": "Mosaïque de {columns} x {rows} = {panels} panneaux, recouvrement de 15 %, couvrant le carré qui entoure la Lune.",
+    "note": "Échelle = 206,265 x pixel / focale. Échantillonnage complet : f/D = 2 x pixel / longueur d'onde (Nyquist, à la fréquence de coupure optique). Limite de rotation : temps mis par le centre du disque pour se déplacer de la résolution ; la dérotation (WinJUPOS) la lève. Zone de capture : la planète, anneaux de Saturne compris, plus 50 %, arrondie à 16 px."
   }
 }

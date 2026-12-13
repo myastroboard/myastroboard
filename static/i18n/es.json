@@ -372,7 +372,7 @@
     "face_south": "sur",
     "data_note": "Las magnitudes siguen el modelo del Astronomical Almanac (Mallama y Hilton 2018). Salida y puesta para un horizonte plano, con refracción. Un planeta es observable desde que está a 10° de altura con el Sol 6° bajo el horizonte.",
     "jupiter_moons": "Las lunas de Júpiter",
-    "moons_at": "Posiciones a las {time}, cuando Júpiter está más alto. El ecuador de Júpiter se dibuja horizontal, con su polo norte arriba y el este a la izquierda, como a simple vista o con prismáticos (un telescopio puede invertir la imagen).",
+    "moons_at": "Posiciones a las {time}, cuando Júpiter culmina, con el ecuador de Júpiter dibujado horizontal.",
     "east": "Este",
     "west": "Oeste",
     "moon_io": "Ío",
@@ -395,7 +395,14 @@
     "jupiter_altitudes": "de {start}° a {end}°",
     "jupiter_low": "Júpiter por debajo de 10°",
     "jupiter_altitude_line": "Júpiter de {start}° a {end}° de altura",
-    "events_note": "Las horas son el primer y el último contacto, borde con borde, como en las efemérides JPL Horizons. Las filas en gris ocurren con Júpiter por debajo de 10°."
+    "events_note": "Las horas son el primer y el último contacto, borde con borde, como en las efemérides JPL Horizons. Las filas en gris ocurren con Júpiter por debajo de 10°.",
+    "orientation": "Vista",
+    "orientation_normal": "Normal",
+    "orientation_diagonal": "Diagonal",
+    "orientation_newton": "Newton",
+    "orientation_normal_hint": "Norte arriba, este a la izquierda: como a simple vista o con prismáticos.",
+    "orientation_diagonal_hint": "Imagen especular, este a la derecha: como con un diagonal (refractor, SCT).",
+    "orientation_newton_hint": "Invertida, sur arriba y este a la derecha: como en un Newton o un telescopio de visión directa."
   },
   "sun": {
     "tab_description": "La noche astronómica comienza cuando el Sol desciende por debajo de -18° de altitud (la fase de crepúsculo más oscura) y termina cuando vuelve a subir por encima - esa ventana es cuando el cielo está lo bastante oscuro para la astrofotografía de cielo profundo.",
@@ -3817,5 +3824,33 @@
     "all_devices_title": "Todas las pantallas de esta instancia",
     "all_devices_info": "Como administrador puede revocar cualquier pantalla, por ejemplo una perdida.",
     "owner": "Propietario: {name}"
+  },
+  "planetary_imaging": {
+    "title": "Imagen planetaria",
+    "description": "Lo que da su equipo en cada planeta esta noche: muestreo, tamaño del disco, cuánto puede durar un vídeo y la zona de captura.",
+    "combination": "Equipo",
+    "barlow": "Barlow adicional",
+    "barlow_none": "Ninguna",
+    "barlow_value": "x{value}",
+    "no_combination": "Añada en la pestaña Equipo una combinación activa con un telescopio (apertura y focal) y una cámara con su tamaño de píxel para ver lo que da en los planetas.",
+    "optics": "Focal {focal} mm (f/{ratio}) - {scale}\"/px - resolución {resolution}\" (Rayleigh, 550 nm)",
+    "sampling": "Muestreo completo: f/{f550} a 550 nm (Barlow x{b550}), f/{f400} a 400 nm (Barlow x{b400}).",
+    "verdict_under": "Por debajo del muestreo completo: una focal más larga registraría detalles más finos.",
+    "verdict_ok": "Dentro del rango de muestreo completo.",
+    "verdict_over": "Por encima del muestreo completo a 400 nm: una focal más corta da una imagen más luminosa con los mismos detalles.",
+    "col_planet": "Planeta",
+    "col_disc": "Disco",
+    "col_rotation": "Límite de rotación",
+    "col_roi": "Zona de captura",
+    "px": "{value} px",
+    "roi_value": "{value} x {value} px",
+    "seconds": "{value} s",
+    "minutes": "{minutes} min {seconds} s",
+    "not_limiting": "No limitante",
+    "moon_title": "Luna",
+    "moon_line": "Diámetro {diameter}' - {disc} px de ancho - campo {fov_h}' x {fov_v}'",
+    "moon_one_frame": "La Luna entera cabe en una sola imagen.",
+    "moon_mosaic": "Mosaico de {columns} x {rows} = {panels} paneles, 15 % de solapamiento, cubriendo el cuadrado que rodea la Luna.",
+    "note": "Escala = 206,265 x píxel / focal. Muestreo completo: f/D = 2 x píxel / longitud de onda (Nyquist, en la frecuencia de corte óptica). Límite de rotación: el tiempo que tarda el centro del disco en moverse la resolución; la derrotación (WinJUPOS) lo elimina. Zona de captura: el planeta, con los anillos de Saturno, más un 50 %, redondeada a 16 px."
   }
 }

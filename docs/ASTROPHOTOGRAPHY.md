@@ -255,8 +255,16 @@ sees about 0.24° lower: rises a minute or two earlier, sets a minute or two lat
 
 ### Jupiter's moons (`astroweather/jupiter_moons.py`)
 
-A strip shows Io, Europa, Ganymede and Callisto beside Jupiter at its best moment: Jupiter's equator
-level, its north pole up and east on the left, as seen with the naked eye or binoculars. The table below
+A strip shows Io, Europa, Ganymede and Callisto beside Jupiter at its best moment, Jupiter's equator
+level. Three buttons turn it to match the instrument, and the choice is kept in the browser:
+
+| View | Drawn | Matches |
+|------|-------|---------|
+| Normal | North up, east on the left | Naked eye, binoculars |
+| Diagonal | Mirror image: north up, east on the right | A star diagonal (refractor, SCT) |
+| Newton | Turned 180°: south up, east on the right | A Newtonian, any straight-through telescope |
+
+The table below
 lists the night's phenomena: a moon crossing the disc (transit), its shadow on the disc, a moon hidden
 behind Jupiter (occultation) or in its shadow (eclipse), with Jupiter's altitude; rows while Jupiter is
 below 10° are greyed.
@@ -269,6 +277,27 @@ transit (Horizons seen from the Sun, moved to the Earth's light time), within it
 the moons' distances from Jupiter within 0.6".
 
 The Great Red Spot is not shown: its longitude drifts and no maintained public source publishes it.
+
+### Planetary imaging (`equipment/planetary_imaging.py`)
+
+What one of the user's equipment combinations gives on each planet tonight, with an optional extra
+Barlow (x1.5 to x5). A combination is offered when it has a telescope with aperture and focal length (or
+a camera lens with focal length and focal ratio) and a camera with its pixel size; the field of view
+also needs the sensor size.
+
+| Line | Formula |
+|------|---------|
+| Image scale | 206.265 x pixel (µm) / focal length (mm), in arcsec per pixel |
+| Resolution | Rayleigh limit 1.22 λ / D at 550 nm, the middle of the visible band |
+| Full sampling | f/D = 2 p / λ: a pixel covers half the period of the optical cutoff frequency D / λ (Nyquist). Given at 550 nm and at 400 nm, with the Barlow that reaches it. The current focal ratio is reported below, within or beyond that range (5 % margin) |
+| Disc | Apparent equatorial diameter / image scale |
+| Rotation limit | Resolution / (2π R cos B / P): the time a feature at the disc centre takes to move by the resolution, with R the apparent radius, B the latitude of the sub-Earth point and P the IAU rotation period. Past it, one video blurs what the optics resolve; derotation (WinJUPOS) lifts the limit. Above one hour it is shown as not limiting |
+| Capture area | The planet (Saturn with its A ring, 136,775 km) plus 50 % for seeing and drift, rounded up to 16 px, at most the sensor's short side. A suggestion, not a measurement |
+| Moon | Topocentric diameter of the Moon (Astronomy Engine distance, IAU radius 1737.4 km), its size in pixels, the field of view and the mosaic of panels with the framing simulator's 15 % overlap |
+
+The full-sampling condition comes from the cutoff frequency of an incoherent optical system
+(Goodman, *Introduction to Fourier Optics*, ch. 6). The Moon's diameter was checked against JPL Horizons
+at Greenwich within 0.25".
 
 ## Sun
 

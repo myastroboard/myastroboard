@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from astronomy import (
+    KM_PER_AU,
     Body,
     Direction,
     Elongation,
@@ -95,6 +96,16 @@ def night_window(observer: Observer, now: Time) -> tuple[Time, Time] | None:
     if end.ut - start.ut > _MAX_NIGHT_DAYS:
         end = start.AddDays(_MAX_NIGHT_DAYS)
     return start, end
+
+
+# IAU mean radius of the Moon, the one JPL Horizons uses for its apparent diameter.
+MOON_RADIUS_KM = 1737.4
+
+
+def moon_diameter_arcsec(observer: Observer, t: Time) -> float:
+    """Apparent (topocentric) diameter of the Moon seen by ``observer`` at ``t``."""
+    distance_km = Equator(Body.Moon, t, observer, True, True).dist * KM_PER_AU
+    return math.degrees(2.0 * math.asin(MOON_RADIUS_KM / distance_km)) * 3600.0
 
 
 def _samples(start: Time, end: Time) -> list[Time]:
@@ -186,6 +197,9 @@ def build_planets_tonight(
             'illuminated_percent': round(physical['illuminated_percent'], 1),
             'diameter_arcsec': round(physical['diameter_arcsec'], 2),
             'distance_au': round(physical['distance_au'], 3),
+            # Sidereal rotation period from the IAU rotation rate (negative: retrograde rotation).
+            'rotation_period_h': round(360.0 / model.prime_meridian[1] * 24.0, 4),
+            'sub_earth_lat_deg': round(physical['sub_earth_lat_deg'], 2),
             'elongation_deg': round(elongation.elongation, 1),
             'elongation_side': 'morning' if elongation.visibility == Visibility.Morning else 'evening',
             **rise_transit_set(model.body, observer, anchor),
@@ -208,4 +222,6 @@ def build_planets_tonight(
         'night': {'start': _iso(window[0]), 'end': _iso(window[1])} if window is not None else None,
         'planets': planets,
         'jupiter': jupiter,
+        # For the Moon mosaic of the planetary imaging calculator: at the reference instant.
+        'moon_diameter_arcsec': round(moon_diameter_arcsec(observer, reference), 1),
     }

@@ -1094,3 +1094,14 @@
 .jm-axis {
     opacity: 0.6;
 }
+
+.jupiter-orientation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+}
+
+.planetary-imaging-table td + td {
+    white-space: nowrap;
+}

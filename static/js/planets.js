@@ -146,8 +146,33 @@ function svgElement(tag, attributes) {
     return element;
 }
 
-/** Jupiter and its four moons on a line, north up and east on the left (as seen in the sky). */
-function buildJupiterMoonsDiagram(moons, widthPx) {
+// How the moons strip is turned: as in the sky, mirrored by a star diagonal, or upside down
+// (Newtonian or straight-through telescope): [sign of east-west, sign of north-south] on screen.
+const JUPITER_ORIENTATIONS = { normal: [-1, -1], diagonal: [1, -1], newton: [1, 1] };
+const JUPITER_ORIENTATION_KEY = 'myastroboard_jupiter_orientation';
+
+let _jupiterOrientationChoice = null;
+
+/** The chosen view, remembered in this browser; the sky view until one is picked. */
+function jupiterOrientation() {
+    if (_jupiterOrientationChoice === null) {
+        let stored = null;
+        try {
+            stored = localStorage.getItem(JUPITER_ORIENTATION_KEY);
+        } catch (_error) {
+            stored = null;  // storage disabled: the sky view
+        }
+        _jupiterOrientationChoice = Object.hasOwn(JUPITER_ORIENTATIONS, stored) ? stored : 'normal';
+    }
+    return _jupiterOrientationChoice;
+}
+
+/**
+ * Jupiter and its four moons on a line, Jupiter's equator level. ``orientation`` picks the view:
+ * north up and east on the left as in the sky, mirrored, or turned upside down.
+ */
+function buildJupiterMoonsDiagram(moons, widthPx, orientation = 'normal') {
+    const [signX, signY] = JUPITER_ORIENTATIONS[orientation] || JUPITER_ORIENTATIONS.normal;
     const reach = Math.max(8, ...moons.map(moon => Math.abs(moon.x) + 1.5));
     // The strip spans the container: sizes in screen pixels convert to drawing units at that scale.
     const unitsPerPx = (2 * reach) / Math.max(widthPx || 0, 280);
@@ -164,9 +189,7 @@ function buildJupiterMoonsDiagram(moons, widthPx) {
     svg.appendChild(svgElement('ellipse', { cx: 0, cy: 0, rx: 1, ry: 0.935, class: 'jm-disc' }));
     // Left to right on screen; a label that would touch its left neighbour's goes under its moon instead.
     let previousAbove = null;
-    [...moons].sort((a, b) => b.x - a.x).forEach(moon => {
-        const x = -moon.x;
-        const y = -moon.y;
+    moons.map(moon => ({ moon, x: signX * moon.x, y: signY * moon.y })).sort((a, b) => a.x - b.x).forEach(({ moon, x, y }) => {
         const hidden = !moon.in_front && Math.hypot(moon.x, moon.y) < 1;
         svg.appendChild(svgElement('circle', {
             cx: x, cy: y, r: dot, class: hidden ? 'jm-moon jm-moon--hidden' : 'jm-moon',
@@ -183,7 +206,8 @@ function buildJupiterMoonsDiagram(moons, widthPx) {
         svg.appendChild(text);
         if (!crowded) previousAbove = x;
     });
-    [['planets_tonight.east', -reach + label * 0.3, 'start'], ['planets_tonight.west', reach - label * 0.3, 'end']]
+    const [leftKey, rightKey] = signX < 0 ? ['east', 'west'] : ['west', 'east'];
+    [[`planets_tonight.${leftKey}`, -reach + label * 0.3, 'start'], [`planets_tonight.${rightKey}`, reach - label * 0.3, 'end']]
         .forEach(([key, x, anchor]) => {
             const text = svgElement('text', {
                 x, y: height / 2 - label * 0.3, 'font-size': label, 'text-anchor': anchor, class: 'jm-axis',
@@ -288,6 +312,7 @@ function buildJupiterEvents(events, timezone) {
 }
 
 let _jupiterDiagramObserver = null;
+let _jupiterDiagramRedraw = null;
 
 /**
  * Draw the moons strip in ``host`` and redraw it whenever the host changes width (window resize,
@@ -295,19 +320,65 @@ let _jupiterDiagramObserver = null;
  */
 function watchJupiterMoonsDiagram(host, moons) {
     if (_jupiterDiagramObserver) _jupiterDiagramObserver.disconnect();
-    let drawnWidth = -1;
+    let drawn = '';
     const draw = () => {
         const width = Math.round(host.clientWidth);
-        if (width === 0 || width === drawnWidth) return;  // hidden, or nothing changed
-        drawnWidth = width;
+        const orientation = jupiterOrientation();
+        const key = `${width}:${orientation}`;
+        if (width === 0 || key === drawn) return;  // hidden, or nothing changed
+        drawn = key;
         DOMUtils.clear(host);
-        host.appendChild(buildJupiterMoonsDiagram(moons, width));
+        host.appendChild(buildJupiterMoonsDiagram(moons, width, orientation));
     };
+    _jupiterDiagramRedraw = draw;
     draw();
     if (typeof ResizeObserver === 'function') {
         _jupiterDiagramObserver = new ResizeObserver(() => draw());
         _jupiterDiagramObserver.observe(host);
     }
+}
+
+/** Normal / Diagonal / Newton buttons and the line saying what the chosen view shows. */
+function buildJupiterOrientationToggle() {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'jupiter-orientation mb-1';
+    const group = document.createElement('div');
+    group.className = 'btn-group btn-group-sm';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', i18n.t('planets_tonight.orientation'));
+    const hint = document.createElement('span');
+    hint.className = 'text-muted small';
+    const update = () => {
+        const current = jupiterOrientation();
+        group.querySelectorAll('button').forEach(button => {
+            const active = button.dataset.orientation === current;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        hint.textContent = i18n.t(`planets_tonight.orientation_${current}_hint`);
+    };
+    Object.keys(JUPITER_ORIENTATIONS).forEach(orientation => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-outline-secondary';
+        button.dataset.orientation = orientation;
+        button.textContent = i18n.t(`planets_tonight.orientation_${orientation}`);
+        button.addEventListener('click', () => {
+            _jupiterOrientationChoice = orientation;
+            try {
+                localStorage.setItem(JUPITER_ORIENTATION_KEY, orientation);
+            } catch (_error) {
+                // storage disabled: the choice lasts until the next reload
+            }
+            update();
+            if (_jupiterDiagramRedraw) _jupiterDiagramRedraw();
+        });
+        group.appendChild(button);
+    });
+    wrapper.appendChild(group);
+    wrapper.appendChild(hint);
+    update();
+    return wrapper;
 }
 
 function renderJupiterMoons(container, jupiter, timezone) {
@@ -317,6 +388,7 @@ function renderJupiterMoons(container, jupiter, timezone) {
     intro.className = 'text-muted small mb-1';
     intro.textContent = i18n.t('planets_tonight.moons_at', { time: planetsTime(jupiter.moons_time, timezone) });
     container.appendChild(intro);
+    container.appendChild(buildJupiterOrientationToggle());
     const diagramHost = document.createElement('div');
     container.appendChild(diagramHost);
     watchJupiterMoonsDiagram(diagramHost, jupiter.moons || []);
@@ -369,4 +441,204 @@ async function loadPlanetsTonight() {
     container.appendChild(note);
 
     if (moonsContainer) renderJupiterMoons(moonsContainer, data.jupiter, timezone);
+    loadPlanetaryImaging();
+}
+
+// ---------------------------------------------------------------------------
+// Planetary imaging calculator
+// ---------------------------------------------------------------------------
+
+const _planetaryImagingState = { combinationId: null, barlow: 1 };
+
+function imagingSelect(id, labelKey, options, selected, onChange) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'col-12 col-sm-auto';
+    const label = document.createElement('label');
+    label.className = 'form-label small mb-1';
+    label.htmlFor = id;
+    label.textContent = i18n.t(labelKey);
+    const select = document.createElement('select');
+    select.className = 'form-select form-select-sm';
+    select.id = id;
+    options.forEach(({ value, text }) => {
+        const option = document.createElement('option');
+        option.value = String(value);
+        option.textContent = text;
+        option.selected = String(value) === String(selected);
+        select.appendChild(option);
+    });
+    select.addEventListener('change', () => onChange(select.value));
+    wrapper.appendChild(label);
+    wrapper.appendChild(select);
+    return wrapper;
+}
+
+function imagingRotationText(seconds) {
+    if (seconds === null || seconds === undefined) return i18n.t('planetary_imaging.not_limiting');
+    if (seconds < 120) return i18n.t('planetary_imaging.seconds', { value: seconds });
+    return i18n.t('planetary_imaging.minutes', { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
+}
+
+/** Where the current focal ratio sits against full sampling at 550 nm and at 400 nm. */
+function imagingSamplingVerdict(plan) {
+    const [green, blue] = plan.sampling;
+    if (plan.focal_ratio < green.focal_ratio * 0.95) return 'under';
+    if (plan.focal_ratio > blue.focal_ratio * 1.05) return 'over';
+    return 'ok';
+}
+
+function buildImagingSummary(plan) {
+    const box = document.createElement('div');
+    box.className = 'mb-2';
+    const optics = document.createElement('p');
+    optics.className = 'mb-1';
+    optics.textContent = i18n.t('planetary_imaging.optics', {
+        focal: plan.focal_length_mm.toFixed(0),
+        ratio: plan.focal_ratio.toFixed(1),
+        scale: plan.image_scale_arcsec_per_px.toFixed(3),
+        resolution: plan.resolution_arcsec.toFixed(2),
+    });
+    const [green, blue] = plan.sampling;
+    const sampling = document.createElement('p');
+    sampling.className = 'mb-1';
+    sampling.textContent = i18n.t('planetary_imaging.sampling', {
+        f550: green.focal_ratio.toFixed(1),
+        b550: green.barlow.toFixed(2),
+        f400: blue.focal_ratio.toFixed(1),
+        b400: blue.barlow.toFixed(2),
+    });
+    const verdict = imagingSamplingVerdict(plan);
+    const verdictLine = document.createElement('p');
+    verdictLine.className = verdict === 'ok' ? 'mb-0 text-success' : 'mb-0 text-warning-emphasis';
+    verdictLine.textContent = i18n.t(`planetary_imaging.verdict_${verdict}`);
+    DOMUtils.append(box, optics, sampling, verdictLine);
+    return box;
+}
+
+function buildImagingTable(rows) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'table-responsive';
+    const table = document.createElement('table');
+    table.className = 'table table-sm align-middle mb-2 planetary-imaging-table';
+    const head = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    ['col_planet', 'col_disc', 'col_rotation', 'col_roi'].forEach(key => {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = i18n.t(`planetary_imaging.${key}`);
+        headRow.appendChild(th);
+    });
+    head.appendChild(headRow);
+    const body = document.createElement('tbody');
+    rows.forEach(row => {
+        const tr = document.createElement('tr');
+        if (!row.visible) tr.className = 'text-muted';
+        const name = document.createElement('td');
+        name.textContent = i18n.t(`planets.${row.id}`);
+        if (!row.visible) {
+            const low = document.createElement('div');
+            low.className = 'small';
+            low.textContent = i18n.t('planets_tonight.not_visible');
+            name.appendChild(low);
+        }
+        const disc = document.createElement('td');
+        disc.textContent = i18n.t('planetary_imaging.px', { value: Math.round(row.disc_px) });
+        const rotation = document.createElement('td');
+        rotation.textContent = imagingRotationText(row.rotation_limit_s);
+        const roi = document.createElement('td');
+        roi.textContent = i18n.t('planetary_imaging.roi_value', { value: row.roi_px });
+        DOMUtils.append(tr, name, disc, rotation, roi);
+        body.appendChild(tr);
+    });
+    DOMUtils.append(table, head, body);
+    wrapper.appendChild(table);
+    return wrapper;
+}
+
+function buildImagingMoon(moon) {
+    const box = document.createElement('div');
+    box.className = 'mb-2';
+    const title = document.createElement('h3');
+    title.className = 'h6 mb-1';
+    title.textContent = i18n.t('planetary_imaging.moon_title');
+    const line = document.createElement('p');
+    line.className = 'mb-1';
+    line.textContent = i18n.t('planetary_imaging.moon_line', {
+        diameter: moon.diameter_arcmin.toFixed(1),
+        disc: moon.disc_px,
+        fov_h: moon.fov_h_arcmin.toFixed(1),
+        fov_v: moon.fov_v_arcmin.toFixed(1),
+    });
+    const mosaic = document.createElement('p');
+    mosaic.className = 'mb-0';
+    mosaic.textContent = moon.columns * moon.rows === 1
+        ? i18n.t('planetary_imaging.moon_one_frame')
+        : i18n.t('planetary_imaging.moon_mosaic', {
+            columns: moon.columns, rows: moon.rows, panels: moon.columns * moon.rows,
+        });
+    DOMUtils.append(box, title, line, mosaic);
+    return box;
+}
+
+function renderPlanetaryImaging(container, data) {
+    DOMUtils.clear(container);
+    if (!data.combinations || data.combinations.length === 0 || !data.plan) {
+        const empty = document.createElement('p');
+        empty.className = 'text-muted mb-0';
+        empty.textContent = i18n.t('planetary_imaging.no_combination');
+        container.appendChild(empty);
+        return;
+    }
+    _planetaryImagingState.combinationId = data.combination_id;
+    _planetaryImagingState.barlow = data.barlow;
+
+    const controls = document.createElement('div');
+    controls.className = 'row g-2 mb-2';
+    controls.appendChild(imagingSelect(
+        'planetary-imaging-combination',
+        'planetary_imaging.combination',
+        data.combinations.map(combo => ({ value: combo.id, text: combo.name })),
+        data.combination_id,
+        value => {
+            _planetaryImagingState.combinationId = value;
+            loadPlanetaryImaging();
+        },
+    ));
+    controls.appendChild(imagingSelect(
+        'planetary-imaging-barlow',
+        'planetary_imaging.barlow',
+        (data.barlow_choices || [1]).map(value => ({
+            value,
+            text: value === 1 ? i18n.t('planetary_imaging.barlow_none') : i18n.t('planetary_imaging.barlow_value', { value }),
+        })),
+        data.barlow,
+        value => {
+            _planetaryImagingState.barlow = Number(value);
+            loadPlanetaryImaging();
+        },
+    ));
+    container.appendChild(controls);
+    container.appendChild(buildImagingSummary(data.plan));
+    container.appendChild(buildImagingTable(data.plan.planets || []));
+    if (data.plan.moon) container.appendChild(buildImagingMoon(data.plan.moon));
+    const note = document.createElement('p');
+    note.className = 'text-muted small mb-0';
+    note.textContent = i18n.t('planetary_imaging.note');
+    container.appendChild(note);
+}
+
+async function loadPlanetaryImaging() {
+    const container = document.getElementById('planetary-imaging-display');
+    if (!container) return;
+    const params = new URLSearchParams({ barlow: String(_planetaryImagingState.barlow) });
+    if (_planetaryImagingState.combinationId) params.set('combination_id', _planetaryImagingState.combinationId);
+    let data = await fetchJSONWithUI(`/api/planets/imaging?${params}`, container, i18n.t('common.loading'));
+    if (!data && _planetaryImagingState.combinationId) {
+        // The remembered combination was removed or disabled meanwhile: fall back to the default.
+        _planetaryImagingState.combinationId = null;
+        data = await fetchJSONWithUI(`/api/planets/imaging?barlow=${_planetaryImagingState.barlow}`, container,
+            i18n.t('common.loading'));
+    }
+    if (!data) return;
+    renderPlanetaryImaging(container, data);
 }

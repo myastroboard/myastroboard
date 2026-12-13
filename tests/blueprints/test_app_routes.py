@@ -1271,6 +1271,87 @@ class TestMoonExtendedEndpoints:
         monkeypatch.setattr(_weather_mod.planets_tonight, 'build_planets_tonight', _boom)
         assert client_admin.get('/api/planets/tonight').status_code == 500
 
+    @staticmethod
+    def _imaging_equipment(monkeypatch, combinations):
+        """Plant a telescope, a camera and ``combinations`` for the imaging calculator."""
+        telescopes = {'tel': {'id': 'tel', 'aperture_mm': 200, 'focal_length_mm': 2000}}
+        cameras = {
+            'cam': {'id': 'cam', 'pixel_size_um': 2.9, 'sensor_width_mm': 5.61, 'sensor_height_mm': 3.18},
+            'bare': {'id': 'bare'},
+        }
+        profiles = _weather_mod.equipment_profiles
+        monkeypatch.setattr(profiles, 'active_combinations_for_user', lambda user_id: combinations)
+        monkeypatch.setattr(profiles, 'index_telescopes_and_cameras', lambda user_id: (telescopes, cameras))
+        monkeypatch.setattr(_route_helpers_mod, 'load_config', _v12_config)
+        monkeypatch.setattr(_weather_mod, '_planets_tonight_cache', _weather_mod.LruCache(4))
+        monkeypatch.setattr(
+            _weather_mod.planets_tonight,
+            'build_planets_tonight',
+            lambda *a, **k: {
+                'planets': [{'id': 'jupiter', 'diameter_arcsec': 40.0, 'visible': True, 'rotation_period_h': 9.925}],
+                'moon_diameter_arcsec': 1860.0,
+            },
+        )
+
+    _COMBOS = [
+        {'id': 'incomplete', 'name': 'No pixel size', 'telescope_id': 'tel', 'camera_id': 'bare'},
+        {'id': 'c1', 'name': 'SCT', 'telescope_id': 'tel', 'camera_id': 'cam'},
+        {'id': 'c2', 'name': 'SCT bis', 'telescope_id': 'tel', 'camera_id': 'cam'},
+    ]
+
+    def test_planetary_imaging_unauthenticated_returns_401(self, client):
+        """The calculator reads the user's equipment, so it needs a session."""
+        assert client.get('/api/planets/imaging').status_code == 401
+
+    def test_planetary_imaging_defaults_to_the_first_usable_combination(self, client_admin, monkeypatch):
+        """Combinations the calculator cannot use are not offered; the first usable one is chosen."""
+        self._imaging_equipment(monkeypatch, self._COMBOS)
+        resp = client_admin.get('/api/planets/imaging')
+        assert resp.status_code == 200
+        body = resp.get_json()
+        assert [c['id'] for c in body['combinations']] == ['c1', 'c2']
+        assert body['combination_id'] == 'c1'
+        assert body['barlow'] == 1.0
+        assert body['plan']['focal_length_mm'] == 2000.0
+        assert body['plan']['planets'][0]['id'] == 'jupiter'
+        assert (body['plan']['moon']['columns'], body['plan']['moon']['rows']) == (4, 7)
+
+    def test_planetary_imaging_applies_the_chosen_combination_and_barlow(self, client_admin, monkeypatch):
+        """The requested combination and Barlow drive the plan."""
+        self._imaging_equipment(monkeypatch, self._COMBOS)
+        body = client_admin.get('/api/planets/imaging?combination_id=c2&barlow=2.5').get_json()
+        assert body['combination_id'] == 'c2'
+        assert body['plan']['focal_length_mm'] == 5000.0
+
+    def test_planetary_imaging_without_usable_equipment_has_no_plan(self, client_admin, monkeypatch):
+        """With no usable combination the answer is an empty list and no plan, not an error."""
+        self._imaging_equipment(monkeypatch, self._COMBOS[:1])
+        body = client_admin.get('/api/planets/imaging').get_json()
+        assert body['combinations'] == []
+        assert body['combination_id'] is None
+        assert body['plan'] is None
+
+    @pytest.mark.parametrize('barlow', ['abc', '7', '0', '-2', 'nan'])
+    def test_planetary_imaging_rejects_an_unknown_barlow(self, client_admin, monkeypatch, barlow):
+        """Only the listed Barlow factors are accepted."""
+        self._imaging_equipment(monkeypatch, self._COMBOS)
+        assert client_admin.get(f'/api/planets/imaging?barlow={barlow}').status_code == 400
+
+    def test_planetary_imaging_unknown_combination_returns_404(self, client_admin, monkeypatch):
+        """A combination id the user cannot use is reported, never replaced silently."""
+        self._imaging_equipment(monkeypatch, self._COMBOS)
+        assert client_admin.get('/api/planets/imaging?combination_id=incomplete').status_code == 404
+
+    def test_planetary_imaging_failure_returns_500(self, client_admin, monkeypatch):
+        """An error while computing is logged and answered with a 500."""
+        self._imaging_equipment(monkeypatch, self._COMBOS)
+
+        def _boom(user_id):
+            raise RuntimeError('store down')
+
+        monkeypatch.setattr(_weather_mod.equipment_profiles, 'active_combinations_for_user', _boom)
+        assert client_admin.get('/api/planets/imaging').status_code == 500
+
 
 # ---------------------------------------------------------------------------
 # Config export

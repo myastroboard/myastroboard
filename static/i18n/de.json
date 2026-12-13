@@ -372,7 +372,7 @@
     "face_south": "Süd",
     "data_note": "Die Helligkeiten folgen dem Modell des Astronomical Almanac (Mallama und Hilton 2018). Auf- und Untergang gelten für einen flachen Horizont, mit Refraktion. Ein Planet gilt als beobachtbar, sobald er 10° hoch steht und die Sonne 6° unter dem Horizont ist.",
     "jupiter_moons": "Die Jupitermonde",
-    "moons_at": "Positionen um {time}, wenn Jupiter am höchsten steht. Jupiters Äquator ist waagerecht gezeichnet, sein Nordpol oben und Osten links, wie mit bloßem Auge oder Fernglas (ein Teleskop kann das Bild spiegeln).",
+    "moons_at": "Positionen um {time}, wenn Jupiter am höchsten steht, mit waagerecht gezeichnetem Jupiteräquator.",
     "east": "Ost",
     "west": "West",
     "moon_io": "Io",
@@ -395,7 +395,14 @@
     "jupiter_altitudes": "{start}° bis {end}°",
     "jupiter_low": "Jupiter unter 10°",
     "jupiter_altitude_line": "Jupiter {start}° bis {end}° hoch",
-    "events_note": "Die Zeiten sind erster und letzter Kontakt, Rand an Rand, wie in den JPL-Horizons-Ephemeriden. Grau dargestellte Zeilen fallen in eine Zeit, in der Jupiter unter 10° steht."
+    "events_note": "Die Zeiten sind erster und letzter Kontakt, Rand an Rand, wie in den JPL-Horizons-Ephemeriden. Grau dargestellte Zeilen fallen in eine Zeit, in der Jupiter unter 10° steht.",
+    "orientation": "Ansicht",
+    "orientation_normal": "Normal",
+    "orientation_diagonal": "Zenitspiegel",
+    "orientation_newton": "Newton",
+    "orientation_normal_hint": "Norden oben, Osten links: wie mit bloßem Auge oder Fernglas.",
+    "orientation_diagonal_hint": "Spiegelbild, Osten rechts: wie durch einen Zenitspiegel (Refraktor, SCT).",
+    "orientation_newton_hint": "Auf dem Kopf, Süden oben und Osten rechts: wie im Newton oder in einem Teleskop mit geradem Durchblick."
   },
   "sun": {
     "tab_description": "Die astronomische Nacht beginnt, sobald die Sonne unter -18° Höhe sinkt (die dunkelste Dämmerungsstufe), und endet, wenn sie wieder darüber steigt - in diesem Zeitfenster ist der Himmel dunkel genug für Deep-Sky-Astrofotografie.",
@@ -3817,5 +3824,33 @@
     "all_devices_title": "Alle Bildschirme dieser Instanz",
     "all_devices_info": "Als Administrator können Sie jeden Bildschirm widerrufen, zum Beispiel einen verlorenen.",
     "owner": "Besitzer: {name}"
+  },
+  "planetary_imaging": {
+    "title": "Planetenfotografie",
+    "description": "Was Ihre Ausrüstung heute Nacht an jedem Planeten leistet: Abtastung, Scheibengröße, wie lange ein Video dauern darf und der Aufnahmebereich.",
+    "combination": "Ausrüstung",
+    "barlow": "Zusätzliche Barlow",
+    "barlow_none": "Keine",
+    "barlow_value": "x{value}",
+    "no_combination": "Legen Sie im Tab Ausrüstung eine aktive Kombination mit einem Teleskop (Öffnung und Brennweite) und einer Kamera mit bekannter Pixelgröße an, um zu sehen, was sie an den Planeten leistet.",
+    "optics": "Brennweite {focal} mm (f/{ratio}) - {scale}\"/px - Auflösung {resolution}\" (Rayleigh, 550 nm)",
+    "sampling": "Volle Abtastung: f/{f550} bei 550 nm (Barlow x{b550}), f/{f400} bei 400 nm (Barlow x{b400}).",
+    "verdict_under": "Unter der vollen Abtastung: eine längere Brennweite würde feinere Details aufzeichnen.",
+    "verdict_ok": "Im Bereich der vollen Abtastung.",
+    "verdict_over": "Über der vollen Abtastung bei 400 nm: eine kürzere Brennweite liefert ein helleres Bild mit denselben Details.",
+    "col_planet": "Planet",
+    "col_disc": "Scheibe",
+    "col_rotation": "Rotationsgrenze",
+    "col_roi": "Aufnahmebereich",
+    "px": "{value} px",
+    "roi_value": "{value} x {value} px",
+    "seconds": "{value} s",
+    "minutes": "{minutes} min {seconds} s",
+    "not_limiting": "Nicht begrenzend",
+    "moon_title": "Mond",
+    "moon_line": "Durchmesser {diameter}' - {disc} px breit - Feld {fov_h}' x {fov_v}'",
+    "moon_one_frame": "Der ganze Mond passt in ein Bild.",
+    "moon_mosaic": "Mosaik aus {columns} x {rows} = {panels} Feldern, 15 % Überlappung, über das Quadrat um den Mond.",
+    "note": "Abbildungsmaßstab = 206,265 x Pixel / Brennweite. Volle Abtastung: f/D = 2 x Pixel / Wellenlänge (Nyquist, an der optischen Grenzfrequenz). Rotationsgrenze: die Zeit, in der sich die Scheibenmitte um die Auflösung bewegt; Derotation (WinJUPOS) hebt sie auf. Aufnahmebereich: der Planet, mit Saturns Ringen, plus 50 %, auf 16 px aufgerundet."
   }
 }
