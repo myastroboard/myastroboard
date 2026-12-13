@@ -59,8 +59,8 @@ The sky-widget switcher panel opens on click/tap only (never hover - a hover-ope
 
 ## SkyTonight per location
 
-The nightly SkyTonight calculation runs **once per scheduler location** (install
-default + attributed/active presets, bounded by `MAX_LOCATIONS`). Two opposite
+The nightly SkyTonight calculation runs **once per scheduler location** (in practice every preset - see
+[Active-location resolution](#active-location-resolution); bounded by `MAX_LOCATIONS`). Two opposite
 locations therefore get genuinely different night tables, and the alt-time graph
 overlays the right site's horizon.
 
@@ -167,7 +167,9 @@ attribution entirely (every preset is implicitly theirs).
 The set of locations the cache scheduler keeps warm is
 `repo_config.get_scheduler_locations(config)`: the install default + every preset
 attributed to at least one user + any preset currently selected as someone's
-active/default. An unattributed, unused preset costs nothing until someone selects it.
+active/default + **every preset as soon as an admin account exists**: admins see every preset, so
+each one stays warm. Since an install always has an admin, in practice every preset is computed
+(at most `MAX_LOCATIONS = 5`).
 
 ---
 
@@ -199,7 +201,7 @@ calls_per_hour_per_location(job) = 3600 / TTL_seconds(job)
 
 Open-Meteo, per location, per hour:
   scheduled hourly-forecast job     (TTL 3600s)  -> 1.0 call/h
-  astro-analysis job                (TTL 1800s)  -> 2.0 call/h  [only while viewed]
+  astro-analysis job                (TTL 1800s)  -> 2.0 call/h  [scheduled `astro_weather` cache job]
   live-conditions fetch             (debounced)  -> ≤ 12 call/h worst case
       (SKYTONIGHT_LIVE_CONDITIONS_DEBOUNCE_SECONDS = 300, per-location server-side)
   ⇒ steady state ≈ 3 calls/h/location; bounded worst case ≈ 15 calls/h/location

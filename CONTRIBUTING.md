@@ -273,7 +273,8 @@ logger.exception("Critical error with stack trace")
 #### Tooling
 
 Formatting is handled by **VSCode's built-in JS formatter** (no Node.js required).
-Open the project in VSCode and formatting applies automatically on save via `.vscode/settings.json`.
+Copy `.vscode/settings.json.example` to `.vscode/settings.json` (git-ignored), then open the project in
+VSCode: formatting applies automatically on save.
 The `.editorconfig` file enforces the same rules (indent, line endings, encoding) in any other editor.
 
 There is no standalone JS linter today. Keep the code clean manually and follow the conventions below.

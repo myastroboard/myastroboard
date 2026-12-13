@@ -70,7 +70,7 @@ These values live under `skytonight.constraints` in the configuration. They defi
 | `size_constraint_max` | 300 arcmin | Maximum angular size |
 | `moon_separation_min` | 45° | Minimum angular distance from the Moon |
 | `moon_separation_use_illumination` | `true` | When `true`, overrides `moon_separation_min` with Moon illumination % -> degrees (e.g. 60 % full Moon -> 60° separation required) |
-| `fraction_of_time_observable_threshold` | 0.50 | DSOs must be within all constraints for ≥ 50 % of the night to appear in results |
+| `fraction_of_time_observable_threshold` | 0.50 | DSOs must be within all constraints for ≥ 50 % of the night, or for at least 1 hour, to appear in results |
 | `north_to_east_ccw` | `false` | Azimuth convention: `false` = clockwise from North (standard); `true` = counter-clockwise |
 
 ---
@@ -214,10 +214,11 @@ layout as 1.6 backups:
 | `equipments/` | All equipment profiles (one JSON per user per equipment type) |
 | `observation_sessions/` | All observation logs (one JSON per user + `attachments/` subdirectory) |
 | `wishlist/` | All wishlists (one JSON per user) |
+| `myastrodisplay/` | MyAstroDisplay screens (one JSON per user) |
 
 The archive is named `myastroboard_backup_<timestamp>.zip`.
 
-**Not included**: the security settings (trusted networks, instance-wide 2FA switch) are
+**Not included**: Plan My Night plans (they last one night), the connector secrets, the session secret key and the VAPID keys (host-specific or secret), and the security settings (trusted networks, instance-wide 2FA switch) are
 deliberately excluded from both the backup ZIP and `/api/config/export`, for the same reason as
 `trust_proxy_headers`: a LAN CIDR block from one install is meaningless - or actively wrong - on a
 restored host. Re-configure trusted networks by hand after a restore on a different machine. See

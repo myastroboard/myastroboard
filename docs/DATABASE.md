@@ -9,7 +9,7 @@ backup, recovery) and contributors (schema changes, tests).
 | In the database (`data/myastroboard.db`) | Still files under `data/` |
 |---|---|
 | Accounts, preferences, 2FA, push subscriptions | Astrodex pictures (`astrodex/images/`) |
-| Astrodex, observation log, wishlist, equipment, Plan My Night plans | Session attachments (`observation_sessions/attachments/`) |
+| Astrodex, observation log, wishlist, equipment, Plan My Night plans, MyAstroDisplay screens | Session attachments (`observation_sessions/attachments/`) |
 | Configuration (locations, SkyTonight, connectors) | Caches (`cache/`) and SkyTonight results (`skytonight/`) |
 | App settings, security settings, connector secrets, VAPID keys, session secret key | Logs |
 

@@ -89,7 +89,7 @@ placeholder is shown and the image is fetched again later ([SKYTONIGHT.md](SKYTO
 
 ### A card says the data is not ready yet
 
-Forecasts are computed in the background, every 25 minutes for the jobs whose time-to-live ran out.
+Forecasts are computed in the background, every 5 minutes for the jobs whose time-to-live ran out.
 After a restart or a location change, the first values take a few minutes. App settings -> Metrics
 -> *Cache Jobs* shows each job's state and last run ([CACHE_SYSTEM.md](CACHE_SYSTEM.md#troubleshooting)).
 

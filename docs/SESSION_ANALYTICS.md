@@ -4,8 +4,8 @@ Session Analytics (v1.5) answers two questions from data MyAstroBoard already st
 **"how am I progressing?"** and **"how am I optimizing?"**. The Wishlist that ships with it
 answers a third: **"what do I still want to capture?"**
 
-They live as two sub-tabs of the **Astrodex** main tab, alongside Astrodex, Plan My Night,
-the Observation Log, Photo Map and Catalogue Collection - so the whole
+They live as two sub-tabs of the **Astrodex** main tab (*Your Sky* and *Wishlist*), alongside
+Astrodex, Plan My Night, the Observation Log, Progress, Photo Map and Catalogue Collection - so the whole
 `Plan -> Observe -> Log -> Astrodex` loop and everything derived from it stays under one
 navigational roof.
 
@@ -144,12 +144,11 @@ backup ZIP.
 | Catalogue Collection cards | Browse a whole catalogue and queue what you want |
 | Beginner Catalog cards | The v1.1 tie-in the roadmap asks for |
 
-All three payloads carry an `in_wishlist` flag, computed from a preloaded index so
-annotating a thousand SkyTonight rows stays one file read.
+All three payloads carry an `in_wishlist` flag, computed from a wishlist index loaded once
+per request, so annotating a thousand SkyTonight rows stays one read.
 
-The SkyTonight result tables themselves are built as HTML strings - the legacy path the
-project style guide says not to extend - which is why the table's entry point is its
-per-row **More** popup rather than a new column.
+In the SkyTonight result tables the entry point is the per-row **More** popup rather than a
+new column, which keeps the tables narrow.
 
 ### Next visibility
 
@@ -182,8 +181,7 @@ accumulates a climatology. The chart therefore answers "when is it worth plannin
 here, and when have I actually been out" - never "when is it clear here".
 
 A weather climatology (multi-year cloud cover from an archive API, behind its own scheduler
-cache job) was specified and deliberately deferred; see `feature.md` for the full design if
-it is ever picked up.
+cache job) was specified and deliberately deferred.
 
 If the ephemeris cannot be computed for a location, the personal half still renders and the
 chart says the sky figures are missing, rather than showing a half-empty chart that looks
@@ -207,7 +205,7 @@ built on them are too. Read-only accounts may read every analytics route; only t
 wishlist's write routes require the `user` role.
 
 All the aggregation is pure: `backend/observation/session_analytics.py` takes already-loaded
-sessions and returns a payload. Loading files, resolving the request's active location and
+sessions and returns a payload. Loading the data, resolving the request's active location and
 reaching across feature packages is the blueprint layer's job
 (`backend/blueprints/session_analytics.py`), the same split the Observation Log uses.
 
@@ -279,7 +277,7 @@ which way a scale goes:
 | Field | Direction | Best band |
 |---|---|---|
 | `seeing` | 1 = best .. 8 = worst (7Timer ASTRO) | 1-3 |
-| `transparency` | 1 = worst .. 8 = best (7Timer ASTRO) | 6-8 |
+| `transparency` | 1 = worst .. 8 = best (7Timer ASTRO, flipped on reception, see [WEATHER.md](WEATHER.md#transparency-scale-7timer)) | 6-8 |
 | `sqm` | higher is darker, therefore better | >= 20.5 |
 | `moon_illumination_percent` | lower is better | 0-33 |
 | `rating` | 0-5 in 0.5 steps, higher is better | - |
@@ -291,7 +289,7 @@ A reversed seeing axis is a correctness bug, not a cosmetic one, and has its own
 ## Performance and caching
 
 No scheduler cache job is registered. The analytics are per-user aggregations over that
-user's own JSON files - a few milliseconds of dict work even for a heavy log.
+user's own database rows - a few milliseconds of dict work even for a heavy log.
 
 The only expensive part is the ephemeris, and it is cached the way v1.4 already caches this
 class of work, with bounded in-process LRUs:

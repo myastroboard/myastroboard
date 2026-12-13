@@ -11,7 +11,7 @@ The **Spaceflight** tab keeps you connected to what is happening above the atmos
 | **Launches** | Upcoming and recent rocket launches with details and video links |
 | **Astronauts** | Crew currently in orbit |
 | **Space Events** | Spacewalks, dockings, and mission milestones |
-| **ISS** | Real-time ISS position + pass predictions for your location |
+| **Orbital stations** | ISS and Tiangong (CSS) side by side: real-time position, pass predictions and solar/lunar transits for your location |
 
 ---
 
@@ -100,10 +100,13 @@ Pass prediction requires up-to-date Two-Line Element (TLE) data. The service tri
 | Priority | Source | Notes |
 |----------|--------|-------|
 | 1 | Celestrak GP catalog | Authoritative, NORAD #25544 |
-| 2 | api.wheretheiss.at | Independent aggregator |
-| 3 | tle.ivanstanojevic.me | Independent aggregator |
+| 2 | tle.ivanstanojevic.me | Independent aggregator |
+| 3 | api.wheretheiss.at | Independent aggregator |
 
-TLE data is cached locally in `data/cache/iss_tle_cache.json` for up to **6 hours**. (Skyfield's own ephemeris files are stored separately under `data/cache/skyfield/`.) If all sources fail, the last valid TLE is used for up to 3 hours before the prediction is considered unreliable.
+TLE data is cached locally in `data/cache/iss_tle_cache.json` and reused for up to **6 hours**
+(`ISS_TLE_MAX_AGE_SECONDS`) before a new fetch. (Skyfield's own ephemeris files are stored
+separately under `data/cache/skyfield/`.) If every source fails, or the fetch is in cooldown, the
+last cached TLE is used whatever its age, and a warning with that age is logged.
 
 When Celestrak answers anything but 200, Celestrak queries stop and the other sources are used:
 
@@ -123,12 +126,16 @@ For each pass:
 
 | Field | Description |
 |-------|-------------|
-| `start_time` / `end_time` | Rise and set in local timezone |
-| `duration_seconds` | Total pass duration |
-| `max_altitude_deg` | Maximum elevation above the horizon |
-| `start_azimuth_deg` / `end_azimuth_deg` | Direction at rise and set |
-| `visibility_class` | `visible` (ISS in sunlight, ground in darkness), `daylight`, `night_only`, `below_horizon` |
-| `visibility_score` | 0-100 quality score |
+| `start_time` / `peak_time` / `end_time` | Rise, highest point and set, in local timezone |
+| `start_altitude_deg` / `peak_altitude_deg` / `end_altitude_deg` | Elevation above the horizon |
+| `start_azimuth_deg` / `peak_azimuth_deg` / `end_azimuth_deg` | Direction, with `*_azimuth_cardinal` (N, NE...) |
+| `duration_minutes` | Visible duration |
+| `visibility_day_night` | Sky at the observer: `Astronomical Night`, `Nautical Twilight`, `Civil Twilight`, `Twilight` or `Daylight` |
+| `sun_altitude_deg` | Sun altitude at the pass |
+| `visibility_score` | 0-100 quality score (altitude, duration, sky darkness) |
+
+`passes` only lists **visible** passes (`pass_type: "visible"`): the station sunlit while the
+observer's sky is dark enough.
 
 Passes with max altitude < 10° (`MIN_EVENT_ALTITUDE_DEG`) are filtered out.
 
@@ -165,10 +172,23 @@ The `/api/iss/passes` response includes:
 | `passes` | List of predicted passes |
 | `solar_transits` | List of solar transit events |
 | `lunar_transits` | List of lunar transit events |
-| `next_visible_passage` | Next pass with `visibility_class = visible` |
+| `next_visible_passage` | Next visible pass |
 | `next_solar_transit` | Next solar transit |
 | `next_lunar_transit` | Next lunar transit |
 | `total_passes` / `total_solar_transits` / `total_lunar_transits` | Counts |
+
+---
+
+## Tiangong (CSS) passes
+
+**Module**: `backend/space/css_passes.py` (`CSSPassService`, NORAD 48274)
+
+**Cache TTL**: 6 hours (`CACHE_TTL_CSS_PASSES`).
+
+An independent mirror of the ISS service above: Celestrak then tle.ivanstanojevic.me for the TLE, the same Celestrak back-off (its own
+state and `css_tle_cache.json`), same pass, solar transit and lunar transit computation, same
+response shape with `station: "CSS"`. Endpoints: `GET /api/css/passes`, `GET /api/css/location`,
+`POST /api/css/celestrak/restart` (admin only).
 
 ---
 
@@ -177,5 +197,6 @@ The `/api/iss/passes` response includes:
 | Trigger | Event | Default lead |
 |---------|-------|-------------|
 | N3 | ISS solar or lunar transit | 10 min |
+| N8 | CSS solar or lunar transit | 10 min |
 
 See [NOTIFICATIONS.md](NOTIFICATIONS.md) for the full notification system.

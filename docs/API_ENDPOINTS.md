@@ -59,8 +59,8 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 ## Configuration
 
 - `GET /api/config`
-- `POST /api/config`
-- `GET /api/config/export`
+- `POST /api/config` (admin)
+- `GET /api/config/export` (admin)
 - `GET /api/skyquality`
 
 ## Locations (multi-location profiles, see docs/LOCATIONS.md)
@@ -76,8 +76,8 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 
 ## Backup & Restore
 
-- `GET /api/backup/download` - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/), built from the database
-- `POST /api/backup/restore` - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`)
+- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/), built from the database
+- `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`)
 - `POST /api/admin/database/integrity-check` (admin) - Run SQLite's integrity and foreign key checks (`{ok, problems}`)
 - `GET /api/admin/migration-backups` (admin) - What the 1.7 upgrade left in `data/backups/` (archive, reports, files set aside, size)
 - `GET /api/admin/migration-backups/report` (admin) - Download the newest import report
@@ -85,11 +85,11 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 
 ## Platform & Utility
 
-- `GET /api/metrics`
-- `GET /api/logs`
-- `GET /api/logs/level` - Active levels: `{"level": <log file>, "console_level": <console>}`. They are set through `POST /api/admin/app-settings` (`log_level`, `console_log_level`); the `LOG_LEVEL` / `CONSOLE_LOG_LEVEL` environment variables override them when set
-- `POST /api/logs/clear`
-- `GET /api/logs/export` - Download a ZIP archive of all log files (myastroboard.log + skytonight/logs/)
+- `GET /api/metrics` (admin)
+- `GET /api/logs` (admin)
+- `GET /api/logs/level` (admin) - Active levels: `{"level": <log file>, "console_level": <console>}`. They are set through `POST /api/admin/app-settings` (`log_level`, `console_log_level`); the `LOG_LEVEL` / `CONSOLE_LOG_LEVEL` environment variables override them when set
+- `POST /api/logs/clear` (admin)
+- `GET /api/logs/export` (admin) - Download a ZIP archive of all log files (myastroboard.log + skytonight/logs/)
 - `POST /api/convert-coordinates`
 - `GET /api/timezones`
 - `POST /api/translate/on-demand`
@@ -111,14 +111,14 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 ## Scheduler
 
 - `GET /api/scheduler/status` (legacy alias mapped to SkyTonight scheduler status)
-- `POST /api/scheduler/trigger` (legacy alias mapped to SkyTonight scheduler trigger)
+- `POST /api/scheduler/trigger` (admin) (legacy alias mapped to SkyTonight scheduler trigger)
 
 ## SkyTonight
 
 - `GET /api/skytonight/scheduler/status`
-- `POST /api/skytonight/scheduler/trigger`
+- `POST /api/skytonight/scheduler/trigger` (admin)
 - `GET /api/skytonight/dataset/status`
-- `POST /api/skytonight/dataset/rebuild`
+- `POST /api/skytonight/dataset/rebuild` (admin)
 - `GET /api/skytonight/log`
 - `GET /api/skytonight/reports`
 - `GET /api/skytonight/reports/<catalogue>`

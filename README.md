@@ -45,9 +45,9 @@ nothing you change is saved.
 - Observatory: live dashboard fed by external connectors
 - Connectors: AllSky all-sky camera integration (live image, keogram, startrails, timelapse, sensor data)
 - Home Assistant: publish sky conditions, weather, tonight's targets and your activity to an MQTT broker with automatic discovery ([details](https://docs.myastroboard.org/HOME_ASSISTANT.html))
-- Multi-user auth system with admin/user roles
+- Multi-user auth system with admin, user and read-only roles, optional two-factor authentication
 - Multi-location profiles: up to 5 admin-managed observing sites with per-user attribution, one-tap switching, and per-location caches ([details](https://docs.myastroboard.org/LOCATIONS.html))
-- i18n support (English/French plus community translations)
+- Six interface languages: English, French, Spanish, German, Italian and Portuguese
 
 ### A real observing logbook
 
@@ -87,7 +87,7 @@ the [Observation Log](https://docs.myastroboard.org/OBSERVATION_LOG.html) and [Y
 ### Also for space enthusiasts
 
 - **Spaceflight tracker**: upcoming and past rocket launches with video links (via Launch Library 2)
-- **ISS real-time tracking**: live ISS position and upcoming visible passes for your location
+- **ISS and Tiangong (CSS) tracking**: live position, upcoming visible passes and solar/lunar transits for your location
 - **Astronauts in space**: current ISS crew and all humans currently in orbit
 - **Space events**: upcoming spacewalks, dockings, and other spaceflight milestones
 

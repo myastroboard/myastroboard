@@ -26,8 +26,8 @@ MyAstroBoard combines weather analysis, automated sky calculations, and planning
 - **Astrodex** - Personal astrophotography catalog with image management
 - **Plan My Night** - Visual timeline builder with CSV/PDF export
 - **Equipment Profiles** - Field-of-view calculator per instrument
-- **Multi-user** - Authentication system with admin/user roles
-- **i18n** - English, French, and community translations
+- **Multi-user** - Authentication system with admin, user and read-only roles, optional two-factor authentication
+- **i18n** - English, French, Spanish, German, Italian and Portuguese
 
 ---
 

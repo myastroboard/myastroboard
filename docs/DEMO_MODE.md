@@ -27,8 +27,8 @@ separate instance with its own data, never your personal one.
   ([COMMUNITY.md](COMMUNITY.md)).
 - **No notifications.** No visitor is ever asked for notification permission, the
   *Notifications* settings tab is hidden, and the push notification scheduler does not run.
-- **No setup wizard**, no location switching, no on-demand translation (it would use your
-  DeepL / LibreTranslate quota).
+- **No setup wizard**, no location switching, no on-demand translation (it would spend the
+  server's free MyMemory translation quota).
 
 Only the demo account is restricted. Another account signed in on the same instance (yours,
 preparing the data) works normally.

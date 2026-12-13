@@ -1,13 +1,54 @@
 {
+    // Copy this file to .vscode/settings.json (git-ignored) and adjust it to your machine.
+
+    // VERSION is the app's plain-text version number, not the C++ <version> header
+    // (the C/C++ extension otherwise reports errors in it).
+    "files.associations": {
+        "VERSION": "plaintext"
+    },
+
     "python.testing.pytestArgs": [
         "tests"
     ],
     "python.testing.unittestEnabled": false,
     "python.testing.pytestEnabled": true,
     "python-envs.defaultEnvManager": "ms-python.python:venv",
+
+    "editor.formatOnSave": true,
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+
+    // JavaScript has no standalone formatter: VSCode's built-in one formats on save.
+    "[javascript]": {
+        "editor.defaultFormatter": "vscode.typescript-language-features",
+        "editor.formatOnSave": true,
+        "js/ts.preferences.quoteStyle": "single"
+    },
+
     "[python]": {
         "editor.defaultFormatter": "charliermarsh.ruff",
         "editor.formatOnSave": true
     },
+
+    // Templates are linted by djlint, not reformatted on save.
+    "[html]": {
+        "editor.formatOnSave": false
+    },
+
+    "files.trimTrailingWhitespace": true,
+    "files.insertFinalNewline": true,
+
+    // This project's formatter / linter / type checker are ruff + pyright (see CONTRIBUTING.md).
+    // ruff knows the sys.path-based backend/ layout through `src` in pyproject.toml, and pyright
+    // (and Pylance) through pyrightconfig.json (extraPaths). The mypy extensions know nothing about
+    // that layout and flag false positives on every file, so they are disabled here.
+    // "mypy.enabled" covers matangover.mypy. Microsoft's ms-python.mypy-type-checker has no enabled
+    // setting: turn it off in the Extensions panel > gear icon on "Mypy Type Checker" >
+    // Disable (Workspace).
+    "mypy.enabled": false,
+
+    // Run the ruff binary bundled with the extension instead of venv/Scripts/ruff.exe: on Windows
+    // the extension's language server keeps the venv's ruff.exe running and locked, so the venv
+    // could not be deleted or recreated without killing it first.
     "ruff.importStrategy": "useBundled"
 }

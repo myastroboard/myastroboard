@@ -35,16 +35,18 @@ SEEING_SCALE = {
     8: {"label": "Bad", "description": "> 2.5 arcsec", "conditions": "Unsuitable for planetary imaging"},
 }
 
-# Transparency scale mapping (ASTRO product) - 1=worst, 8=best (mag per air mass)
+# Transparency scale mapping - MyAstroBoard's 1=worst, 8=best, the reading the whole app uses.
+# 7Timer's raw ASTRO value is the atmospheric extinction class, the other way round
+# (1 = < 0.3 mag/airmass, the clearest air); _to_app_transparency() flips it on reception.
 TRANSPARENCY_SCALE = {
-    1: {"label": "Very Poor", "description": "< 0.3 mag/airmass"},
-    2: {"label": "Poor", "description": "0.3 - 0.4 mag/airmass"},
-    3: {"label": "Below Average", "description": "0.4 - 0.5 mag/airmass"},
-    4: {"label": "Average", "description": "0.5 - 0.6 mag/airmass"},
-    5: {"label": "Above Average", "description": "0.6 - 0.7 mag/airmass"},
-    6: {"label": "Good", "description": "0.7 - 0.85 mag/airmass"},
-    7: {"label": "Very Good", "description": "0.85 - 1 mag/airmass"},
-    8: {"label": "Excellent", "description": "> 1 mag/airmass"},
+    1: {"label": "Very Poor", "description": "> 1 mag/airmass"},
+    2: {"label": "Poor", "description": "0.85 - 1 mag/airmass"},
+    3: {"label": "Below Average", "description": "0.7 - 0.85 mag/airmass"},
+    4: {"label": "Average", "description": "0.6 - 0.7 mag/airmass"},
+    5: {"label": "Above Average", "description": "0.5 - 0.6 mag/airmass"},
+    6: {"label": "Good", "description": "0.4 - 0.5 mag/airmass"},
+    7: {"label": "Very Good", "description": "0.3 - 0.4 mag/airmass"},
+    8: {"label": "Excellent", "description": "< 0.3 mag/airmass"},
 }
 
 # Cloud cover scale mapping (ASTRO product) - 1=clearest, 9=fully overcast
@@ -115,12 +117,19 @@ def _decode_rh2m_percent(rh2m: int) -> float | None:
     return round(max(0.0, min(100.0, (code + 4) * 5 + 2.5)), 1)
 
 
+def _to_app_transparency(raw: int | None) -> int | None:
+    """Flip a raw 7Timer transparency class (1 = clearest air) onto MyAstroBoard's 1=worst, 8=best."""
+    if raw is None or raw < 1 or raw > 8:
+        return None
+    return 9 - raw
+
+
 def _quality_component(value: int | None, scale_size: int, higher_raw_is_better: bool = False) -> float:
     """Convert a 1..N 7Timer scale value to a 0-10 quality component (10=best).
 
     Most 7Timer scales are 1=best (seeing, cloudcover, wind speed class), but
-    ``transparency`` is the opposite (1=worst, N=best per 7Timer's own docs) - pass
-    ``higher_raw_is_better=True`` for those.
+    ``transparency`` is already on MyAstroBoard's 1=worst, N=best scale once
+    ``_to_app_transparency()`` has flipped it - pass ``higher_raw_is_better=True`` for it.
     """
     if value is None or value < 1 or value > scale_size:
         return 0.0
@@ -310,7 +319,7 @@ class SeeingForecastService:
         """Decode every ASTRO field for one timepoint and compute its composite quality_score."""
         seeing_info = SEEING_SCALE.get(seeing_value, {})
 
-        transparency_value = self._safe_int(point.get("transparency"))
+        transparency_value = _to_app_transparency(self._safe_int(point.get("transparency")))
         transparency_info = TRANSPARENCY_SCALE.get(transparency_value, {}) if transparency_value else {}
 
         cloudcover_value = self._safe_int(point.get("cloudcover"))
@@ -374,7 +383,7 @@ class SeeingForecastService:
         shouldn't be masked by otherwise-clear metrics.
         """
         seeing_quality = _quality_component(seeing, 8)
-        # 7Timer's transparency scale is inverted relative to its other scales: 1=worst, 8=best.
+        # Transparency arrives flipped onto MyAstroBoard's scale (1=worst, 8=best), unlike the raw others.
         transparency_quality = _quality_component(transparency, 8, higher_raw_is_better=True)
         cloud_quality = _quality_component(cloudcover, 9)
         wind_quality = _quality_component(wind_speed_class, 8)

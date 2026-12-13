@@ -43,7 +43,6 @@ logger = get_logger(__name__)
 PICKERING_SCALE_MAX = 10
 MAGNITUDE_LIMIT_ZENITH_MIN = 4.0  # Urban limit
 MAGNITUDE_LIMIT_ZENITH_MAX = 8.0  # Perfect dark sky
-DEW_POINT_WARNING_THRESHOLD = 2.0  # °C difference from ambient
 JET_STREAM_ALTITUDE = 9000  # meters (typical jet stream altitude)
 PRECIPITATION_VETO_MM = 2.0  # mm/h of forecast precipitation that fully zeroes the observation score
 
@@ -115,7 +114,7 @@ def observation_scores(df: pd.DataFrame) -> pd.Series:
     )
     score = blend_observation_components(components)
     if "dew_risk_score" in df.columns:
-        score = score * dew_factor(cast(pd.Series, df["dew_risk_score"]).fillna(100))
+        score = score * dew_factor(df["dew_risk_score"].fillna(100))
     if "precipitation_factor" in df.columns:
         score = score * df["precipitation_factor"].fillna(1.0)
     return score / 10
@@ -335,9 +334,9 @@ class AstroWeatherAnalyzer:
         result = df.copy()
 
         # Cloud layer analysis
-        high_clouds = cast(pd.Series, result["cloud_cover_high"])
-        mid_clouds = cast(pd.Series, result["cloud_cover_mid"])
-        low_clouds = cast(pd.Series, result["cloud_cover_low"])
+        high_clouds = result["cloud_cover_high"]
+        mid_clouds = result["cloud_cover_mid"]
+        low_clouds = result["cloud_cover_low"]
 
         # Cloud discrimination score (0-100%): the share of sky the stacked layers leave clear.
         # Not a weighted average of the layers: an overcast low layer blocks the whole sky
@@ -373,9 +372,9 @@ class AstroWeatherAnalyzer:
         result = df.copy()
 
         # Wind factor (surface and upper level)
-        surface_wind = cast(pd.Series, result["wind_speed_10m"])
+        surface_wind = result["wind_speed_10m"]
         if "wind_speed_80m" in result:
-            upper_wind_80m = cast(pd.Series, result["wind_speed_80m"]).fillna(surface_wind * 1.2)
+            upper_wind_80m = result["wind_speed_80m"].fillna(surface_wind * 1.2)
         else:
             upper_wind_80m = surface_wind * 1.2
 
@@ -383,12 +382,11 @@ class AstroWeatherAnalyzer:
         wind_seeing_score = self._wind_to_seeing_score(surface_wind, upper_wind_80m)
 
         # Atmospheric stability from lifted index
-        stability_score = self._stability_to_seeing_score(cast(pd.Series, result["lifted_index"]))
+        stability_score = self._stability_to_seeing_score(result["lifted_index"])
 
         # Jet stream impact
-        jet_stream_score = self._jet_stream_impact(
-            cast(pd.Series, result.get("wind_speed_500hPa", surface_wind * 2)),
-        )
+        wind_500hpa = result["wind_speed_500hPa"] if "wind_speed_500hPa" in result.columns else surface_wind * 2
+        jet_stream_score = self._jet_stream_impact(wind_500hpa)
 
         # Combined seeing score (Pickering scale 1-10)
         seeing_pickering = (wind_seeing_score * 0.4 + stability_score * 0.3 + jet_stream_score * 0.3).clip(1, 10)
@@ -465,8 +463,8 @@ class AstroWeatherAnalyzer:
         result = df.copy()
 
         # Base factors for transparency
-        humidity = cast(pd.Series, result["relative_humidity_2m"])
-        visibility_m = cast(pd.Series, result["visibility"])
+        humidity = result["relative_humidity_2m"]
+        visibility_m = result["visibility"]
 
         # Humidity impact on transparency
         humidity_factor = self._humidity_to_transparency(humidity)
@@ -478,9 +476,9 @@ class AstroWeatherAnalyzer:
         # analyze_cloud_layers)
         clarity_factor = (
             clear_sky_percent(
-                cast(pd.Series, result["cloud_cover_low"]).fillna(0),
-                cast(pd.Series, result["cloud_cover_mid"]).fillna(0),
-                cast(pd.Series, result["cloud_cover_high"]).fillna(0),
+                result["cloud_cover_low"].fillna(0),
+                result["cloud_cover_mid"].fillna(0),
+                result["cloud_cover_high"].fillna(0),
             )
             / 100
         )
@@ -641,7 +639,7 @@ class AstroWeatherAnalyzer:
         """
         result = df.copy()
 
-        precipitation_mm = cast(pd.Series, result["precipitation"]).fillna(0)
+        precipitation_mm = result["precipitation"].fillna(0)
 
         # 0 mm -> no penalty (factor 1.0); PRECIPITATION_VETO_MM+ -> fully vetoed (factor 0.0)
         precipitation_factor = (1.0 - (precipitation_mm / PRECIPITATION_VETO_MM).clip(0, 1)).round(2)
@@ -725,20 +723,20 @@ class AstroWeatherAnalyzer:
         if current_row is None:
             return {"status": "No current data available"}
 
-        seeing = float(cast(Any, current_row.get("seeing_pickering", 0)))
-        transparency = float(cast(Any, current_row.get("transparency_score", 0)))
-        cloud = float(cast(Any, current_row.get("cloud_discrimination", 0)))
-        tracking = float(cast(Any, current_row.get("tracking_stability_score", 0)))
-        precipitation_factor = float(cast(Any, current_row.get("precipitation_factor", 1.0)))
-        dew_risk_score = float(cast(Any, current_row.get("dew_risk_score", 100.0)))
+        seeing = float(current_row.get("seeing_pickering", 0))
+        transparency = float(current_row.get("transparency_score", 0))
+        cloud = float(current_row.get("cloud_discrimination", 0))
+        tracking = float(current_row.get("tracking_stability_score", 0))
+        precipitation_factor = float(current_row.get("precipitation_factor", 1.0))
+        dew_risk_score = float(current_row.get("dew_risk_score", 100.0))
 
         return {
             "seeing_pickering": seeing,
             "transparency_score": transparency,
-            "limiting_magnitude": float(cast(Any, current_row.get("limiting_magnitude", 0))),
+            "limiting_magnitude": float(current_row.get("limiting_magnitude", 0)),
             "cloud_discrimination": cloud,
             "dew_risk_level": current_row.get("dew_risk_level", "UNKNOWN"),
-            "dew_point_spread": float(cast(Any, current_row.get("dew_point_spread", 0))),
+            "dew_point_spread": float(current_row.get("dew_point_spread", 0)),
             "wind_tracking_impact": current_row.get("wind_tracking_impact", "UNKNOWN"),
             "tracking_stability_score": tracking,
             "precipitation_factor": precipitation_factor,
@@ -804,7 +802,7 @@ class AstroWeatherAnalyzer:
 
         # Overall quality on 0-100: the observation score itself, so a "best period" is never
         # an hour the score cards call worse than good.
-        working_df["overall_quality"] = observation_scores(cast(pd.DataFrame, working_df)) * 10
+        working_df["overall_quality"] = observation_scores(working_df) * 10
 
         # Filter to only nighttime hours (is_day == 0)
         # This ensures we only consider periods when astronomical observation is possible
@@ -821,13 +819,13 @@ class AstroWeatherAnalyzer:
             ].copy()
 
         # Find periods with quality > 70%
-        good_periods = cast(pd.DataFrame, nighttime_df[nighttime_df["overall_quality"] >= 70].copy())
+        good_periods = nighttime_df[nighttime_df["overall_quality"] >= 70].copy()
 
         if len(good_periods) == 0:
             return []
 
         good_periods = good_periods.sort_values("datetime")
-        slot_hours = self._infer_forecast_slot_hours(cast(pd.Series, good_periods["datetime"]))
+        slot_hours = self._infer_forecast_slot_hours(good_periods["datetime"])
         slot_delta = timedelta(hours=slot_hours)
 
         # Group consecutive good periods
@@ -855,7 +853,7 @@ class AstroWeatherAnalyzer:
 
         for _, row in good_periods.iterrows():
             row_dt = cast(pd.Timestamp, row["datetime"])
-            row_quality = float(cast(Any, row["overall_quality"]))
+            row_quality = float(row["overall_quality"])
 
             if current_period_start is None:
                 current_period_start = row_dt

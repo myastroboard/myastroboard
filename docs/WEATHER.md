@@ -19,17 +19,20 @@ The Weather tab provides atmospheric conditions specifically analysed for astron
 
 **Module**: `backend/weather/weather_astro.py` (alert generation)
 
-Alerts are generated from the Open-Meteo data and include:
+Alerts are generated from the astro analysis of the Open-Meteo data, for the **next 6 hours**
+(`AstroWeatherAnalyzer._generate_weather_alerts()`). Each alert carries the first hour that
+triggers it:
 
-| Alert | Trigger condition |
-|-------|-----------------|
-| High cloud cover | Cloud cover > 50 % during the observing window |
-| Dew risk | Dew point within 2 °C of ambient temperature |
-| Strong wind | Wind speed > 30 km/h |
-| High humidity | Relative humidity > 85 % |
-| Rain risk | Precipitation probability > 30 % |
+| Alert | Severity | Trigger condition |
+|-------|----------|-------------------|
+| Dew warning | high | Dew risk `CRITICAL`: temperature within 1 °C of the dew point |
+| Wind warning | high | Mount tracking impact `CRITICAL`: 10 m wind above 25 km/h |
+| Seeing warning | medium | Pickering seeing estimate 3 or less |
+| Transparency warning | medium | `transparency_score` 30 or less |
 
-Alerts are translated using the i18n system and displayed in the **Alerts** sub-tab.
+Alerts are translated using the i18n system (`?lang=`) and served by `GET /api/weather/alerts`. They
+show as a warning icon in the navbar (a click lists them) and in the *Weather Alerts* card of the
+Astrophotography tab.
 
 ---
 
@@ -149,7 +152,7 @@ $$m_\text{lim} = m_{\text{lim,zenith}} - \Delta(\text{cloud},\, \text{humidity},
 
 ### Dew point warning
 
-When the difference between ambient temperature and dew point is ≤ 2 °C (`DEW_POINT_WARNING_THRESHOLD`), a dew alert is raised. Dew on optics ends a session; plan dew heaters accordingly.
+Each hour gets a dew risk from the spread between temperature and dew point (`analyze_dew_point_alerts()`): `CRITICAL` at 1 °C or less, `HIGH` at 2 °C or less, `MODERATE` at 4 °C, `LOW` at 8 °C, `MINIMAL` above. A `CRITICAL` hour in the next 6 hours raises the dew alert ([Weather alerts](#weather-alerts)); `HIGH` and `CRITICAL` also lower the observation score (`dew_factor`). Dew on optics ends a session; plan dew heaters accordingly.
 
 ### Jet stream impact
 
@@ -157,11 +160,10 @@ Wind speed at 80 m and 120 m altitude is used as a proxy for jet-stream influenc
 
 ### Best astro period
 
-`AstroWeatherAnalyzer` identifies the **best consecutive window** within the forecast where:
-- Cloud cover is low
-- Humidity is acceptable
-- Wind is calm
-- Dew margin is safe
+`AstroWeatherAnalyzer._find_best_observation_periods()` keeps the night hours (inside the
+astronomical night computed by SkyTonight, when available) whose `observation_score` is 7 or more,
+groups consecutive ones into periods, drops the periods shorter than 2 hours
+(`ASTRO_BEST_PERIOD_MIN_DURATION_HOURS`) and returns at most five, best average score first.
 
 These "best period" cards are displayed in the Astrophotography tab.
 
@@ -200,19 +202,22 @@ single composite `quality_score` (0-10) per timeslot.
 
 ### Transparency scale (7Timer)
 
-7Timer's transparency field uses the same 1-8 shape as seeing (1 = worst, 8 = best), expressed
-as limiting magnitude per air mass:
+7Timer's transparency field is the atmospheric extinction, in magnitudes per air mass, on a 1-8
+scale where the lower the better (1 = less than 0.3 mag per air mass, the clearest air). So that the
+whole application reads transparency one way only, `_to_app_transparency()` flips it on reception
+(`9 - raw`): everywhere in MyAstroBoard - the forecast, the composite score, the icon colours, the
+Observation Log ("8 = best") and Session Analytics - transparency runs from **1 = worst to 8 = best**.
 
-| Value | Label | Mag per air mass |
-|-------|-------|-------------------|
-| 1 | Very Poor | < 0.3 |
-| 2 | Poor | 0.3 - 0.4 |
-| 3 | Below Average | 0.4 - 0.5 |
-| 4 | Average | 0.5 - 0.6 |
-| 5 | Above Average | 0.6 - 0.7 |
-| 6 | Good | 0.7 - 0.85 |
-| 7 | Very Good | 0.85 - 1 |
-| 8 | Excellent | > 1 |
+| Value | Label shown by MyAstroBoard | Mag per air mass | 7Timer raw value |
+|-------|-------|-------------------|---|
+| 1 | Very Poor | > 1 | 8 |
+| 2 | Poor | 0.85 - 1 | 7 |
+| 3 | Below Average | 0.7 - 0.85 | 6 |
+| 4 | Average | 0.6 - 0.7 | 5 |
+| 5 | Above Average | 0.5 - 0.6 | 4 |
+| 6 | Good | 0.4 - 0.5 | 3 |
+| 7 | Very Good | 0.3 - 0.4 | 2 |
+| 8 | Excellent | < 0.3 | 1 |
 
 ### Cloud cover scale (7Timer)
 

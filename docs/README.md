@@ -65,7 +65,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Configuration](CONFIGURATION.md) - the App settings tab: constraints, application settings, backup, logs, metrics
 - [Locations](LOCATIONS.md) - up to five location presets, attribution, per-user active location
 - [Users and authentication](AUTHENTICATION.md) - roles, sessions, trusted networks, two-factor authentication
-- [Connectors](CONNECTORS.md) - AllSky, MQTT, MyAstroShine and Astrodex Stream setup
+- [Connectors](CONNECTORS.md) - AllSky, MQTT, MyAstroShine, Astrodex Stream and MyAstroDisplay setup
 - [Notifications](NOTIFICATIONS.md) - browser and Web Push notifications (triggers N1-N9, VAPID, iOS)
 - [Database](DATABASE.md) - SQLite storage, upgrade from 1.6, recovery command line
 - [Privacy & GDPR](PRIVACY.md) - personal data inventory, third parties, retention, user rights

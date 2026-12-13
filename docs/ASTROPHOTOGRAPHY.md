@@ -43,31 +43,50 @@ Astronomical night begins when the Sun's altitude drops below **−18°** (astro
 | Mode | Moon constraint | Use case |
 |------|----------------|----------|
 | `strict` | Moon must be **below the horizon** | Maximum darkness; works well near full moon |
-| `practical` | Moon altitude **< 5°** | 30-min margin for moonrise/moonset |
+| `practical` | Moon altitude **< 5°** | Tolerates a Moon just above the horizon around moonrise/moonset |
 | `illumination` | Moon illumination **< 15%** | New moon neighbourhood; moon may be above horizon but is dim |
 
-All three modes use Sun < −18° as the primary constraint. The API returns all three simultaneously - the UI shows the one that gives the longest usable window.
+All three modes use Sun < −18° as the primary constraint. The scan steps through the night in 5-minute steps and keeps each mode's longest continuous block. The API returns all three simultaneously (`?mode=all`) and the UI shows one card per mode.
 
 ### Score
 
-The window score (0-100) reflects how good the dark window is:
+The window score (0-100) only reflects the length of the window found for that mode:
 
-- 100: No moon interference during full astronomical night.
-- 0: No dark window exists (full moon, high latitude in summer, polar day).
+| Window length | Score |
+|---|---|
+| 6 h or more | 100 |
+| 4 to 6 h | 85 |
+| 2 to 4 h | 65 |
+| under 2 h | 40 |
+| no window (full moon, high latitude in summer, polar day) | 0 |
 
 ### API endpoint
 
-`GET /api/tonight/best-window` returns:
+`GET /api/tonight/best-window?mode=strict|practical|illumination` (default `strict`) returns one
+mode, read from that mode's cache slot for the user's active location; `?mode=all` returns the
+three under `modes`:
 
 ```json
 {
-  "best_window": {
-    "strict": { "start": "22:15", "end": "04:40", "duration_hours": 6.4, "score": 100 },
-    "practical": { "start": "22:15", "end": "04:40", "duration_hours": 6.4, "score": 100 },
-    "illumination": { "start": "22:15", "end": "04:40", "duration_hours": 6.4, "score": 100 }
+  "modes": {
+    "strict": {
+      "location": { "id": "...", "name": "..." },
+      "mode": "strict",
+      "best_window": {
+        "start": "2026-01-30 22:15", "end": "2026-01-31 04:40",
+        "duration_hours": 6.42, "moon_condition": "strict", "score": 100
+      },
+      "units": { "times": "local timezone", "duration": "hours", "score": "0-100" }
+    },
+    "practical": { "...": "same shape" },
+    "illumination": { "...": "same shape" }
   }
 }
 ```
+
+With no window, `start` and `end` are `"Not found"`, `moon_condition` is `"unfavorable"` and
+`score` is 0. While a slot is not computed yet the mode answers `{"status": "pending", ...}` (202
+for a single mode).
 
 ---
 
@@ -191,13 +210,15 @@ glows brighter, and the tooltip gives the distance and apparent size.
 
 | Field | Description |
 |-------|-------------|
-| `type` | `Total`, `Annular`, `Partial`, or `Hybrid` |
-| `maximum_time` | Local time of maximum coverage |
+| `visible` | Whether the eclipse is visible from the location |
+| `type` | `Total`, `Annular` or `Partial` (a hybrid eclipse is reported by its local appearance) |
+| `start_time` / `peak_time` / `end_time` | Local times of first contact, maximum and last contact |
 | `obscuration_percent` | Fraction of solar disk covered at maximum |
-| `altitude_deg` | Sun altitude at maximum |
 | `magnitude` | Eclipse magnitude (fraction of solar diameter covered by Moon) |
+| `peak_altitude_deg` / `peak_azimuth_deg` | Sun position at maximum |
 | `duration_minutes` | Duration of partial phase |
-| `altitude_vs_time` | Alt/az array for chart display |
+| `astrophotography_score` / `score_classification` | 0-10 imaging value and its label (type: Total > Annular > Partial, altitude, obscuration, duration) |
+| `altitude_vs_time` | Alt/az array at 5-min resolution for chart display |
 
 **API**: `GET /api/sun/next-eclipse`
 
@@ -211,7 +232,7 @@ glows brighter, and the tooltip gives the distance and apparent size.
 
 The horizon graph displays the **altitude vs. time curves** for the Sun and Moon throughout the current day. This gives a quick visual of when targets are above the horizon and allows users to identify the dark window at a glance.
 
-`HorizonGraphService` samples altitude and azimuth at **1-hour resolution** using `astropy`'s `get_sun()` and `get_body('moon')` with AltAz transforms.
+`HorizonGraphService` samples altitude and azimuth at **1-hour resolution** for the day curve using `astropy`'s `get_sun()` and `get_body('moon')` with AltAz transforms. It also builds a 48 h Sun/Moon track at 30-minute steps (`SKY_TRACK_STEP_MIN`), from which the MyAstroDisplay screen slices its noon-to-noon window.
 
 **API**: `GET /api/astro/horizon-graph`
 
@@ -290,14 +311,14 @@ Three separate services feed the **Calendar** sub-tab.
 
 **Cache TTL**: 24 hours (`CACHE_TTL_PLANETARY_EVENTS`).
 
-Covers all seven naked-eye planets (Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune).
+Covers the seven planets other than Earth (Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune).
 
 | Event type | Description | Which planets |
 |------------|-------------|---------------|
 | **Opposition** | Planet is 180° from the Sun - closest approach, highest altitude at midnight | Outer planets only (Mars and beyond) |
-| **Conjunction** | Planet appears very close to another planet or the Sun | All |
+| **Conjunction** | Two planets, or the Moon and a planet, appear close together | All |
 | **Greatest elongation** | Maximum angular distance from the Sun - best for inner planets | Mercury (18°), Venus (46°) |
-| **Retrograde begin/end** | Apparent backward motion as Earth overtakes an outer planet | All outer planets |
+| **Retrograde begin/end** | Apparent backward motion against the stars | All seven |
 
 Events are computed over a **365-day rolling window** from today using `astropy` body positions.
 
@@ -324,7 +345,7 @@ Events are computed over a **365-day rolling window** from today using `astropy`
 
 **API**: `GET /api/events/phenomena`
 
-### Solar system events (meteor showers)
+### Solar system events (meteor showers, comets)
 
 **Module**: `backend/observation/solar_system_events.py`
 
@@ -353,6 +374,8 @@ To refresh the table, compare it with the latest IMO calendar's Table 5.
 Showers included: Quadrantids, Lyrids, Eta Aquariids, Delta Aquariids (Southern), Perseids,
 Draconids, Orionids, Leonids, Geminids, Ursids.
 
+The same service adds **comet visibility windows** around each comet's perihelion, read from the live SkyTonight comet dataset (MPC); a short curated list is used only while that dataset is not built yet.
+
 Radiant altitude is computed using `astropy` AltAz transforms at 02:00 local of the night nearest the maximum - a shower with a radiant below the horizon then is flagged as not visible from the configured location.
 
 **API**: `GET /api/events/solarsystem`
@@ -361,13 +384,13 @@ Radiant altitude is computed using `astropy` AltAz transforms at 02:00 local of 
 
 **Module**: `backend/utils/events_aggregator.py`
 
-`GET /api/events/upcoming` merges all three event sources and returns a single sorted list of events in the coming days/weeks - used for the Calendar sub-tab and for push notification triggers N4 and N5.
+`GET /api/events/upcoming` merges these three sources with the solar and lunar eclipses, aurora alerts, principal Moon phases (with the Full Moon details) and ISS / CSS passes and transits, and returns a single list sorted by date - used for the Calendar sub-tab. The push triggers N4 and N5 read the eclipse caches directly.
 
 ---
 
 ## Push notification triggers
 
-Two astrophotography events feed the push notification system (see [NOTIFICATIONS.md](NOTIFICATIONS.md)):
+Three astrophotography events feed the push notification system (see [NOTIFICATIONS.md](NOTIFICATIONS.md)):
 
 | Trigger | Event | Default lead |
 |---------|-------|-------------|

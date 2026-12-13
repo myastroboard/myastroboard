@@ -8,8 +8,8 @@ assumed prior knowledge: no onboarding, no skill-aware guidance, no starter targ
 |---|---|
 | [Guided Setup Wizard](#guided-setup-wizard) | Multi-step first-run modal: location, sky quality, equipment, profile, notifications, "tonight" preview |
 | [Difficulty model](#difficulty-model) | A static, per-target 0-100 difficulty score computed alongside AstroScore |
-| ["Tonight for you" recommendations](#tonight-for-you-recommendations) | 3-5 targets matched to the user's skill level, shown at the top of SkyTonight -> DSO |
-| [Beginner Catalog](#beginner-catalog) | A curated, hand-picked list of ~30 forgiving starter targets with explanations |
+| ["Tonight for you" recommendations](#tonight-for-you-recommendations) | Up to 5 targets (10 with `?limit=`) matched to the user's skill level, shown at the top of SkyTonight -> DSO |
+| [Beginner Catalog](#beginner-catalog) | A curated, hand-picked list of 34 forgiving starter targets with explanations |
 
 All of it is opt-out, not opt-in: existing users default to `experience_level: advanced`, which
 behaves exactly like before (all targets shown, no filtering).
@@ -85,7 +85,7 @@ descending, and returns the top N (default 5, max 10 via `?limit=`):
 
 Each card shows the target name, type badge, difficulty badge, estimated integration time, and an
 "Add to Plan" button. `estimated_integration_hours` comes from the Beginner Catalog when the
-target is one of its ~30 curated entries; otherwise it's a rough estimate derived from the
+target is one of its 34 curated entries; otherwise it's a rough estimate derived from the
 difficulty tier (`beginner -> 2h`, `intermediate -> 4h`, `advanced -> 8h`) and flagged as such via
 `estimated_integration_hours_is_estimate`.
 

@@ -13,7 +13,7 @@ services:
       - ./data:/app/data
 
     environment:
-      # Timezone (affects log timestamps only - set observation timezone in Parameters -> Configuration)
+      # Timezone (affects log timestamps only - set observation timezone in App settings -> Configuration)
       # UTC is recommended for server deployments
       - TZ=UTC
 

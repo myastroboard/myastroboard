@@ -142,9 +142,10 @@ flag, set from its own edit form.
   "Hidden" badge.
 - A combination that references a disabled (or no longer resolvable) piece of equipment is automatically
   flagged **invalid** - a computed status, independent of the combination's own `is_disabled` toggle - and
-  shown with a warning badge in the Equipment tab. Invalid/disabled combinations are not hidden or blocked
-  from further use here; other features (SkyTonight, Plan My Night, Astrodex) are expected to start
-  filtering on this status as each becomes combination-aware.
+  shown with a warning badge in the Equipment tab. Elsewhere, a disabled or invalid combination is left out
+  of the SkyTonight recommendations and cannot start a new Plan My Night plan (an existing plan on it stays
+  listed); the Astrodex and Observation Log pickers hide a disabled combination unless it is the one already
+  selected.
 
 ---
 
@@ -379,9 +380,9 @@ Exposure Calculator needs them), a telescope's `reducer_barlow_factor` (always 1
 | `meridian_flip_duration_min` | Dead time for the flip plus re-centre and re-guide (0-60, default 5). |
 
 The last three feed the Plan My Night **meridian flip** indicator - see
-[PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md#meridian-flip). Absent on older mount files, they are backfilled
+[PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md#meridian-flip). Absent on older mount records, they are backfilled
 to these defaults on every read (`equipment_profiles.normalize_mount_flip_fields`, applied by
-`get_mount`, the mounts list endpoint and `plan_my_night._resolve_plan_mount`); the stored file is
+`get_mount`, the mounts list endpoint and `plan_my_night._resolve_plan_mount`); the stored record is
 not rewritten.
 
 ---

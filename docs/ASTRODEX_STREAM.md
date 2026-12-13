@@ -49,7 +49,7 @@ with:
   shown anywhere else in the interface.
 - **The shared stream URL** - shown only when Astrodex is **not** set to private
   (App settings -> Configuration). Shows every user's photos merged, GPS coordinates stripped, with
-  an owner-name in the banner so a shared viewer (e.g. an astronomy club's screen) can tell whose
+  the owner's display name in the banner so a shared viewer (e.g. an astronomy club's screen) can tell whose
   photo is on display.
 
 Both are plain JPEG URLs (`.../current.jpg`) - paste either into a browser tab to see it work
@@ -123,7 +123,7 @@ refresh cadence reliably lands on each photo instead of mostly skipping between 
   already stripped for the shared/merged Astrodex view, and the same applies here: the rendering
   pipeline re-encodes every frame through Pillow without forwarding the source file's EXIF block,
   so the served JPEG carries no metadata beyond what the banner already shows on its face
-  (object name, date, and - shared feed only - the owner's username).
+  (object name, date, and - shared feed only - the owner's display name).
 
 ---
 
@@ -138,10 +138,10 @@ in the official `docker-compose.yml` for every install, whether the feature is u
 rejected as a permanent cost for an optional feature.
 
 A continuously pushed MJPEG stream avoids the new-port problem (it can ride the existing HTTP
-port), but the app runs `gunicorn` with **synchronous workers** and no thread pool: a long-lived
-streaming connection would pin a worker for as long as it stays open, and two simultaneous
-viewers (a browser tab plus one Home Assistant card is a very ordinary case) would starve the
-whole app for everyone else.
+port), but the app runs one or two `gunicorn` workers with a small, fixed pool of request threads
+(8 per worker, `gunicorn.conf.py`): a long-lived streaming connection would hold one of those
+threads for as long as it stays open, so a handful of viewers (browser tabs and Home Assistant
+cards add up quickly) would leave the rest of the app without threads to serve its own pages.
 
 So instead the server renders whichever photo is "current" as a **pure function of wall-clock
 time**, and a client just polls the same URL periodically, exactly like AllSky's `live_image`

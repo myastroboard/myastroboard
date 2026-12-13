@@ -54,7 +54,7 @@ otherwise.
 
 ## Implementation
 
-`static/js/share_card.js` holds the engine and the four card builders:
+`static/js/share_card.js` holds the engine and the four builders of the Astrodex, session, tonight and event cards; the badge card is built in `progress.js` and the year in review in `year_review.js`, both on the same engine:
 
 - `openShareCard(model)` - the modal: preview, options, download and share. A model is a plain
   object: `kicker`, `heading`, `subheading`, an optional same-origin `imageUrl`, an optional `hero`
@@ -72,4 +72,4 @@ otherwise.
   `/api/skytonight/recommendations`); a part that is unavailable is left out.
 - `createShareButton(onClick)` - the icon button used at each entry point.
 
-There is no backend part and no new route. Adding a card is one builder function and one button.
+The cards themselves need no backend part (the year in review reads its figures from `GET /api/session-analytics/year-review`). Adding a card is one builder function and one button.

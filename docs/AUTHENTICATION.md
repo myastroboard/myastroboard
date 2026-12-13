@@ -297,11 +297,11 @@ These are managed in **App settings -> Configuration** in the admin UI, or via `
 
 ## Sessions
 
-MyAstroBoard uses Flask server-side sessions (cookie-based, signed with a persistent `SECRET_KEY`).
+MyAstroBoard uses Flask's default sessions: the session lives in a cookie signed with a persistent `SECRET_KEY`, nothing is stored server-side.
 
 The `SECRET_KEY` is generated once on first startup and stored in the database. It persists across container restarts so existing sessions remain valid; deleting the database invalidates all active sessions.
 
-The session cookie name is `session`. Session expiry follows Flask defaults (browser session unless `SESSION_COOKIE_SECURE` is enabled).
+The session cookie name is `session` (`myastroboard_session` in the Home Assistant sidebar panel, where every app shares the Home Assistant origin). Without *Remember me* it is a browser session (gone when the browser closes); with it the session is permanent and lasts 30 days (`PERMANENT_SESSION_LIFETIME`). `SESSION_COOKIE_SECURE` (App settings) only restricts the cookie to HTTPS, it does not change its lifetime.
 
 A session is only valid while its account exists. When an admin deletes an account, or a backup restore
 replaces it, the next request from that browser is answered `401` and its session is cleared: the user is
@@ -321,11 +321,14 @@ Each user has a `preferences` object stored on their account. These are saved vi
 | `density` | `comfortable`, `compact` | `comfortable` | UI row density |
 | `theme_mode` | `auto`, `light`, `dark`, `red` | `auto` | Colour theme (`auto` follows OS preference) |
 | `first_day_of_week` | `monday`, `sunday` | `monday` | Calendar and date picker start day |
-| `language` | `en`, `fr`, plus community translations | `en` | Interface language |
+| `language` | `en`, `fr`, `es`, `de`, `it`, `pt` | `en` | Interface language |
 | `experience_level` | `beginner`, `intermediate`, `advanced` | `advanced` | Filters SkyTonight recommendations and the Beginner Catalog by difficulty (see [BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | `beginner_catalog_enabled` | boolean | `true` | Shows/hides the "Beginner" SkyTonight sub-tab |
 | `recommendations_enabled` | boolean | `true` | Shows the "Tonight for you" panel at the top of SkyTonight -> Deep Sky Objects |
 | `mqtt_publish_enabled` | boolean | `false` | The user's consent to publish their own activity (Astrodex counters, plan, log totals) through the MQTT connector (see [HOME_ASSISTANT.md](HOME_ASSISTANT.md)) |
+| `achievements_enabled` | boolean | `true` | Shows the My Progress badges (see [MY_PROGRESS.md](MY_PROGRESS.md)) |
+| `achievements_seen` | list of badge ids | `[]` | Badges already announced, so a new one is pointed out once |
+| `year_review_dismissed` | year (integer) or `null` | `null` | The year whose end-of-year review highlight the user dismissed |
 | `wizard` | Object (`completed`, `skipped` booleans) | both `false` | Guided setup wizard completion state (see [BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | `notifications` | Object (see [NOTIFICATIONS.md](NOTIFICATIONS.md)) | enabled, defaults per trigger | Push and in-browser notification settings; includes `disabled_location_ids` per-location mutes (v1.2) |
 | `location` | Object (see [LOCATIONS.md](LOCATIONS.md)) | empty attribution, install default | v1.2 multi-location block: `attributed_location_ids` (admin-set), `default_location_id` (user's "what I see when I connect"), `active_location_id` (session-scoped, reset to default at login), `order` |

@@ -125,4 +125,4 @@ $$n_\text{subs} = \text{round}\!\left(\frac{\text{total integration}}{t_\text{su
 The formula was validated against published empirical measurements:
 - ASI294MC Pro, f/7, 150 mm aperture, pixel = 4.63 µm, QE ≈ 75%, Bortle 5 (SQM 20.3)
 - Expected sky background from real data: ~0.83 e⁻/px/s
-- Formula result: ~1.0 e⁻/px/s - within the measurement uncertainty
+- Formula result: ~0.75 e⁻/px/s (plate scale 0.91 arcsec/px at 1050 mm) - within about 10 % of the measurement

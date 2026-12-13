@@ -1008,6 +1008,13 @@ class TestValidateUserPreferences:
     def test_default_notifications_includes_n8_trigger(self):
         assert 'N8' in auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']
 
+    def test_default_notifications_includes_n9_trigger_with_two_day_lead(self):
+        """N9 (meteor shower / comet heads-up) has a server-side default matching the browser's: on, 2 days."""
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']['N9'] == {
+            'enabled': True,
+            'lead_minutes': 2880,
+        }
+
 
 class TestSanitizeUserPreferences:
     def test_none_input_returns_defaults(self):
