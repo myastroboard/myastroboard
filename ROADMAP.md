@@ -486,6 +486,7 @@ and can be turned off.
 
 - A project is a target, an equipment combination and an integration goal, optionally per filter
   ("8 h H-alpha, 6 h OIII, 6 h SII")
+- Each project has a status: in preparation, in progress, paused, done, abandoned
 - Progress bars fed by the Observation Log; remaining time, next visibility window and end of
   season for the target
 - Projects in progress and visible tonight are proposed first in Plan My Night
