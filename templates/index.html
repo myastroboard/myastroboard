@@ -302,6 +302,12 @@
                         </a>
                     </li>
                     <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="planets">
+                            <i class="bi bi-globe-americas icon-inline text-info" aria-hidden="true"></i>
+                            <span data-i18n="navbar.planets">Planets</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
                         <a class="nav-link sub-tab-btn" href="#" data-subtab="sun">
                             <i class="bi bi-sun icon-inline text-warning" aria-hidden="true"></i>
                             <span data-i18n="navbar.sun">Sun</span>
@@ -481,6 +487,26 @@
                         <i class="bi bi-moon-stars icon-inline" aria-hidden="true"></i> <span data-i18n="moon.lunar_eclipse">Lunar Eclipse</span>
                     </h2>
                     <div id="lunar-eclipse-display" class="lunar-eclipse-info-card rounded"></div>
+                </div>
+            </div>
+
+            <!-- Planets Sub-tab -->
+            <div id="planets-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-globe-americas text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="planets_tonight.title">Planets tonight</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="planets_tonight.description">When each planet is up tonight, how high it climbs and what it looks like in the eyepiece.</p>
+                    <div id="planets-tonight-display"></div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-circle-fill text-warning icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="planets_tonight.jupiter_moons">Jupiter's moons</span>
+                    </h2>
+                    <div id="jupiter-moons-display"></div>
                 </div>
             </div>
 
@@ -4039,6 +4065,7 @@
     <script src="{{ base }}/static/js/notifications.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/skytonight_scheduler.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/moon.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/planets.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/sun.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/solar_eclipse.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/lunar_eclipse.js?v={{ version }}"></script>

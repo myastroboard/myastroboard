@@ -530,6 +530,9 @@ function switchSubTab(parentTab, subtabName, options = {}) {
             loadMoonPhaseCalendar();
             loadLunarEclipse();
             break; // Astro Forecast tab
+        case 'planets':
+            if (typeof loadPlanetsTonight === 'function') loadPlanetsTonight();
+            break; // Astro Forecast tab
         case 'sun':
             loadSun();
             loadSolarEclipse();

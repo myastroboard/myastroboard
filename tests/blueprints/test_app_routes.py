@@ -1219,6 +1219,58 @@ class TestMoonExtendedEndpoints:
         monkeypatch.setattr(_weather_mod.moon_physical, 'build_moon_tonight', _boom)
         assert client_admin.get('/api/moon/tonight').status_code == 500
 
+    def test_planets_tonight_unauthenticated_returns_401(self, client):
+        """The planets panel needs a session like every other ephemeris route."""
+        assert client.get('/api/planets/tonight').status_code == 401
+
+    def test_planets_tonight_serves_the_active_location(self, client_admin, monkeypatch):
+        """The payload is computed for the requester's location and labelled with it."""
+        monkeypatch.setattr(_route_helpers_mod, 'load_config', _v12_config)
+        monkeypatch.setattr(_weather_mod, '_planets_tonight_cache', _weather_mod.LruCache(4))
+        calls = []
+
+        def _fake(latitude, longitude, elevation, now=None):
+            calls.append((latitude, longitude, elevation, now))
+            return {'planets': [{'id': 'jupiter'}], 'night': None, 'jupiter': None}
+
+        monkeypatch.setattr(_weather_mod.planets_tonight, 'build_planets_tonight', _fake)
+        resp = client_admin.get('/api/planets/tonight')
+        assert resp.status_code == 200
+        body = resp.get_json()
+        assert body['planets'] == [{'id': 'jupiter'}]
+        assert body['location']['name']
+        assert 'timezone' in body
+        assert len(calls) == 1
+        assert calls[0][3] is not None  # computed for the cache bucket's instant
+
+    def test_planets_tonight_reuses_the_quarter_hour_result(self, client_admin, monkeypatch):
+        """Two requests in the same quarter-hour compute the ephemeris once."""
+        monkeypatch.setattr(_route_helpers_mod, 'load_config', _v12_config)
+        monkeypatch.setattr(_weather_mod, '_planets_tonight_cache', _weather_mod.LruCache(4))
+        # One bucket for the whole test, so the two requests cannot straddle a boundary.
+        monkeypatch.setattr(_weather_mod, '_PLANETS_TONIGHT_BUCKET_S', 10**12)
+        calls = []
+
+        def _fake(*args, **kwargs):
+            calls.append(args)
+            return {'planets': []}
+
+        monkeypatch.setattr(_weather_mod.planets_tonight, 'build_planets_tonight', _fake)
+        client_admin.get('/api/planets/tonight')
+        client_admin.get('/api/planets/tonight')
+        assert len(calls) == 1
+
+    def test_planets_tonight_computation_failure_returns_500(self, client_admin, monkeypatch):
+        """An ephemeris error is logged and answered with a 500, never a partial payload."""
+        monkeypatch.setattr(_route_helpers_mod, 'load_config', _v12_config)
+        monkeypatch.setattr(_weather_mod, '_planets_tonight_cache', _weather_mod.LruCache(4))
+
+        def _boom(*_a, **_k):
+            raise RuntimeError('ephemeris blew up')
+
+        monkeypatch.setattr(_weather_mod.planets_tonight, 'build_planets_tonight', _boom)
+        assert client_admin.get('/api/planets/tonight').status_code == 500
+
 
 # ---------------------------------------------------------------------------
 # Config export

@@ -34,7 +34,7 @@ const DEFAULT_USER_PREFERENCES = {
 };
 
 const startupSubtabsByMain = {
-    'forecast-astro': ['astro-weather', 'window', 'moon', 'sun', 'aurora', 'calendar'],
+    'forecast-astro': ['astro-weather', 'window', 'moon', 'planets', 'sun', 'aurora', 'calendar'],
     'forecast-weather': ['weather', 'seeing', 'trend'],
     'skytonight': [],
     'spaceflight': ['launches', 'astronauts', 'space-events', 'iss'],
@@ -290,6 +290,7 @@ function getSubtabLabelKey(subtabName) {
         'astro-weather': 'navbar.astro_weather',
         'window': 'navbar.best_window',
         'moon': 'navbar.moon',
+        'planets': 'navbar.planets',
         'sun': 'navbar.sun',
         'aurora': 'navbar.aurora',
         'seeing': 'navbar.seeing',

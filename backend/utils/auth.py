@@ -73,6 +73,7 @@ ALLOWED_STARTUP_SUBTABS = {
     'astro-weather',
     'window',
     'moon',
+    'planets',
     'sun',
     'aurora',
     'calendar',

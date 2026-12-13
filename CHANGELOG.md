@@ -16,6 +16,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one click ([SKYTONIGHT.md](docs/SKYTONIGHT.md#saved-filter-views)).
 - Moon: a "Moon tonight" panel with the formations near the terminator, the libration and the next Lunar X and V,
   with whether you can see them ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#the-moon-tonight-astroweathermoon_physicalpy)).
+- Astrophotography: a new Planets tab, with each planet tonight (best time, height, rise and set, magnitude,
+  phase, size, Saturn's rings) and Jupiter's moons and their transits ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#planets)).
 - SkyTonight: the calculation log leaves the SkyTonight sub-tab bar for *App settings -> Logs*, next to the system
   logs ([CONFIGURATION.md](docs/CONFIGURATION.md)).
 

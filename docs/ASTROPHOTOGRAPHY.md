@@ -11,6 +11,7 @@ The **Astrophotography** tab is the central planning dashboard. It consolidates 
 | **Astro weather** | Summary conditions card + best imaging window |
 | **Window** | Detailed best-window breakdown (3 modes) |
 | **Moon** | Lunar phase, position, the Moon tonight (terminator formations, libration, Lunar X and V), 7-night planner, monthly phase calendar |
+| **Planets** | Each planet tonight (best time, height, rise / transit / set, magnitude, phase, apparent diameter, Saturn's rings) and Jupiter's moons with their transits, shadows and eclipses |
 | **Sun** | Solar times, twilight windows, next eclipse |
 | **Aurora** | Kp index, geomagnetic forecast, visibility assessment |
 | **Calendar** | Upcoming celestial events (planetary, meteor showers, phenomena) |
@@ -217,6 +218,57 @@ glows brighter, and the tooltip gives the distance and apparent size.
 **API**: `GET /api/moon/next-eclipse`
 
 ---
+
+## Planets
+
+**Modules**: `backend/astroweather/planets_tonight.py`, `backend/astroweather/planet_physical.py`,
+`backend/astroweather/jupiter_moons.py`. Pure ephemeris: nothing is fetched, the tab works offline.
+
+### The planets tonight (`astroweather/planets_tonight.py`)
+
+One card per planet, Mercury to Neptune, for the active location.
+
+| Line | What it is |
+|------|------------|
+| Observing night | Civil dusk to civil dawn: the Sun's centre more than 6° below the horizon (geometric). Planets are bright enough to be observed in nautical twilight, Mercury and Venus often only then |
+| Highest at | The planet's highest point during that night (10-minute steps, standard refraction) |
+| Above 10° | The part of the night it spends above 10°; a planet that never gets there is marked "too low tonight" |
+| Rise / transit / set | The events nearest to the night, for the planet's centre at an apparent altitude of 0° over a flat horizon (the almanac convention: a location's elevation is above sea level, not above the land around it) |
+| Magnitude | Apparent V magnitude, Mallama and Hilton (2018), the model of *The Astronomical Almanac* and of JPL Horizons |
+| Apparent diameter | Equatorial diameter, from the IAU radius (`pck00010.tpc`) and the distance |
+| Illuminated | Mercury, Venus and Mars only: the others are always above 99 % |
+| Distance from the Sun | Elongation, and whether the planet is in the morning or the evening sky |
+| Rings | Saturn: the tilt of the rings seen from Earth (planetocentric latitude of the Earth over the ring plane, IAU pole) and which face is on view |
+
+**The magnitude model.** Mallama, A. and Hilton, J. L. (2018), *Computing apparent planetary magnitudes
+for The Astronomical Almanac*, Astronomy and Computing 25, 10-24. Mars adds the corrections for its
+effective central meridian and for its season (tables 6 and 8 of Mallama 2007, Icarus 192, 404-416),
+interpolated with Stirling's formula; Saturn includes its rings, through the tilt seen from the Earth
+and from the Sun; Uranus depends on the latitudes of its sub-Earth and sub-solar points. The
+orientation of each planet is the IAU 2009 model with the coefficients of NAIF's `pck00010.tpc`.
+
+**Checked against JPL Horizons** on 2026-12-13, 2027-03-14 and 2027-06-13: magnitudes within
+0.003 mag for every planet, illuminated fraction within 0.03 %, apparent diameter within 0.01", Saturn's
+ring tilt within 0.02°. Rise, transit and set match Horizons at Greenwich within its one-minute step once
+Horizons' horizon dip is applied (Horizons measures them against the ellipsoid horizon, which a 67 m site
+sees about 0.24° lower: rises a minute or two earlier, sets a minute or two later than the flat horizon).
+
+### Jupiter's moons (`astroweather/jupiter_moons.py`)
+
+A strip shows Io, Europa, Ganymede and Callisto beside Jupiter at its best moment: Jupiter's equator
+level, its north pole up and east on the left, as seen with the naked eye or binoculars. The table below
+lists the night's phenomena: a moon crossing the disc (transit), its shadow on the disc, a moon hidden
+behind Jupiter (occultation) or in its shadow (eclipse), with Jupiter's altitude; rows while Jupiter is
+below 10° are greyed.
+
+Positions come from Astronomy Engine (`JupiterMoons`, the E5 theory of Lieske 1998), seen with the
+light time. Times are first and last contact, limb to limb, with the equatorial radii and the true
+umbral cone of Jupiter, the definition of the JPL Horizons satellite visibility codes. Checked against
+Horizons from 2026-12-13 to 2026-12-16: every transit, occultation and eclipse contact, and every shadow
+transit (Horizons seen from the Sun, moved to the Earth's light time), within its one-minute step;
+the moons' distances from Jupiter within 0.6".
+
+The Great Red Spot is not shown: its longitude drifts and no maintained public source publishes it.
 
 ## Sun
 

@@ -1053,3 +1053,44 @@
     color: var(--success-500);
 }
 
+/* Planets tab (Astrophotography -> Planets) */
+.planet-card--hidden {
+    opacity: 0.75;
+}
+
+.planet-rise-set > div {
+    flex: 1 1 0;
+}
+
+.jupiter-moons-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    color: var(--text-color);
+}
+
+.jm-disc {
+    fill: var(--warning-500);
+    opacity: 0.85;
+}
+
+.jm-moon {
+    fill: currentColor;
+}
+
+.jm-moon--hidden {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 0.08;
+    stroke-dasharray: 0.15 0.1;
+}
+
+.jm-label,
+.jm-axis {
+    fill: currentColor;
+    letter-spacing: normal;
+}
+
+.jm-axis {
+    opacity: 0.6;
+}

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from flask import Blueprint, jsonify, request
 
-from astroweather import moon_calendar, moon_physical
+from astroweather import moon_calendar, moon_physical, planets_tonight
 from cache import cache_store
 from utils.auth import login_required
 from utils.constants import CACHE_TTL, CACHE_TTL_ASTRO_WEATHER, WEATHER_CACHE_TTL
@@ -447,6 +447,40 @@ def get_moon_tonight_api():
         )
     except Exception as e:
         logger.error(f"Error computing the Moon tonight panel: {e}")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+_planets_tonight_cache = LruCache(16)
+_PLANETS_TONIGHT_BUCKET_S = 900
+
+
+@weather_bp.route("/api/planets/tonight", methods=["GET"])
+@login_required
+def get_planets_tonight_api():
+    """Return each planet's visibility tonight (rise, transit, set, best time and altitude) with its
+    magnitude, phase and apparent diameter, plus Jupiter's moons, for the active location.
+    Pure ephemeris - always available."""
+    try:
+        location = _resolve_active_location()
+        latitude = float(location.get("latitude", 0.0))
+        longitude = float(location.get("longitude", 0.0))
+        elevation = float(location.get("elevation", 0.0) or 0.0)
+        bucket = int(_time.time() // _PLANETS_TONIGHT_BUCKET_S)
+        key = (round(latitude, 4), round(longitude, 4), round(elevation), bucket)
+        payload = _planets_tonight_cache.get(key)
+        if payload is None:
+            now = datetime.datetime.fromtimestamp(bucket * _PLANETS_TONIGHT_BUCKET_S, datetime.UTC).replace(tzinfo=None)
+            payload = planets_tonight.build_planets_tonight(latitude, longitude, elevation, now=now)
+            _planets_tonight_cache.put(key, payload)
+        return jsonify(
+            {
+                **payload,
+                "timezone": location.get("timezone", "UTC"),
+                "location": {"id": location.get("id"), "name": location.get("name")},
+            }
+        )
+    except Exception as e:
+        logger.error(f"Error computing the planets tonight panel: {e}")
         return jsonify({"error": "Internal server error"}), 500
 
 
