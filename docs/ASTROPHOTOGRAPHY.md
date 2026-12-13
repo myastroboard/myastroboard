@@ -10,7 +10,8 @@ The **Astrophotography** tab is the central planning dashboard. It consolidates 
 |---------|---------|
 | **Astro weather** | Summary conditions card + best imaging window |
 | **Window** | Detailed best-window breakdown (3 modes) |
-| **Moon** | Lunar phase, position, 7-night planner, monthly phase calendar |
+| **Moon** | Lunar phase, position, the Moon tonight (terminator formations, libration, Lunar X and V), 7-night planner, monthly phase calendar |
+| **Planets** | Each planet tonight (best time, height, rise / transit / set, magnitude, phase, apparent diameter, Saturn's rings) and Jupiter's moons with their transits, shadows and eclipses |
 | **Sun** | Solar times, twilight windows, next eclipse |
 | **Aurora** | Kp index, geomagnetic forecast, visibility assessment |
 | **Calendar** | Upcoming celestial events (planetary, meteor showers, phenomena) |
@@ -92,7 +93,7 @@ for a single mode).
 
 ## Moon
 
-**Modules**: `backend/astroweather/moon_phases.py`, `backend/astroweather/moon_planner.py`, `backend/astroweather/moon_eclipse.py`
+**Modules**: `backend/astroweather/moon_phases.py`, `backend/astroweather/moon_physical.py`, `backend/astroweather/moon_planner.py`, `backend/astroweather/moon_eclipse.py`
 
 **Cache TTL**: 2 hours (`CACHE_TTL_MOON_REPORT`).
 
@@ -118,6 +119,42 @@ for a single mode).
 7-night forecast table. For each night it computes moonrise, moonset, illumination, and whether there is a usable dark window. This lets astrophotographers pick the best night within the coming week.
 
 **API**: `GET /api/moon/next-7-nights`
+
+### The Moon tonight (`astroweather/moon_physical.py`)
+
+A panel under the Moon report, for whoever points a telescope at the Moon itself. It is described
+at one instant: now if the Moon is at least 10° high with the Sun below -6°, otherwise the first
+such moment of the next 24 hours (the panel says when, or that the Moon is not well placed).
+
+| Line | What it is |
+|------|------------|
+| Sun colongitude | Selenographic colongitude of the Sun, `c0 = 90 - l0` (Meeus, *Astronomical Algorithms*, ch. 53): the sunrise line lies at longitude `-c0`, so c0 is about 0° at First Quarter, 90° at Full Moon, 180° at Last Quarter |
+| Terminator | Sunrise (waxing, c0 from 270° to 90°) or sunset (waning) |
+| Libration | Selenographic longitude and latitude of the sub-Earth point (geocentric): the limb turned towards us |
+| Near the terminator | The 12 largest named formations where the local Sun is between 0° and 12° high, and at most 80° from the disc centre (the limb hides relief), with the Sun's altitude and whether it is rising or setting there |
+| Lunar X and V | The next two appearances, the best moment to see each from the active location (Moon at least 10° high, Sun below -6°), or "not visible from here" |
+
+**How it is computed.** The orientation of the Moon is the IAU 2009 rotation model (Archinal et al.
+2011), with the coefficients NAIF publishes in `pck00010.tpc`; positions of the Sun, the Earth and the
+Moon come from astropy's built-in ephemeris. The local Sun altitude at a point is
+`sin h = sin b0 sin lat + cos b0 cos lat sin(c0 + lon)`. Checked against JPL Horizons (Moon, quantities
+14 and 15, `MOON_ME` frame): libration and sub-solar point within 0.01°, that is under a minute of
+colongitude.
+
+**Lunar X and V.** The X forms on the rims of Blanchinus, La Caille and Purbach (about 25° S, 1° E), the
+V near Ukert, a few hours before First Quarter. The generic prediction is a colongitude of 358.0° ±
+1.2° (D. M. F. Chapman, *The Lunar X Files*, JRASC); the spread comes from the Sun's latitude on the
+Moon. The app therefore times the X as the local Sun reaching, at the X, the altitude it has there at
+colongitude 358.0° with the Sun on the lunar equator (-0.91°). This matches the times the ALPO Lunar
+Section publishes for the X and V within a quarter of an hour; the effect then lasts about 3 hours.
+
+**Formation names** come from the IAU Gazetteer of Planetary Nomenclature (USGS Astrogeology, public
+domain), vendored in `backend/catalogues/lunar_features.json`: near-side craters of at least 40 km and
+every named mountain, scarp, valley, cape and bay (509 entries). `scripts/build_lunar_features.py`
+rebuilds the file; the gazetteer gains a few names a year, mostly on the far side.
+
+**API**: `GET /api/moon/tonight` - computed on request for the active location, reused for a quarter
+of an hour (the colongitude moves 0.5° an hour).
 
 ### Lunar phase calendar (`astroweather/moon_calendar.py`)
 
@@ -181,6 +218,86 @@ glows brighter, and the tooltip gives the distance and apparent size.
 **API**: `GET /api/moon/next-eclipse`
 
 ---
+
+## Planets
+
+**Modules**: `backend/astroweather/planets_tonight.py`, `backend/astroweather/planet_physical.py`,
+`backend/astroweather/jupiter_moons.py`. Pure ephemeris: nothing is fetched, the tab works offline.
+
+### The planets tonight (`astroweather/planets_tonight.py`)
+
+One card per planet, Mercury to Neptune, for the active location.
+
+| Line | What it is |
+|------|------------|
+| Observing night | Civil dusk to civil dawn: the Sun's centre more than 6° below the horizon (geometric). Planets are bright enough to be observed in nautical twilight, Mercury and Venus often only then |
+| Highest at | The planet's highest point during that night (10-minute steps, standard refraction) |
+| Above 10° | The part of the night it spends above 10°; a planet that never gets there is marked "too low tonight" |
+| Rise / transit / set | The events nearest to the night, for the planet's centre at an apparent altitude of 0° over a flat horizon (the almanac convention: a location's elevation is above sea level, not above the land around it) |
+| Magnitude | Apparent V magnitude, Mallama and Hilton (2018), the model of *The Astronomical Almanac* and of JPL Horizons |
+| Apparent diameter | Equatorial diameter, from the IAU radius (`pck00010.tpc`) and the distance |
+| Illuminated | Mercury, Venus and Mars only: the others are always above 99 % |
+| Distance from the Sun | Elongation, and whether the planet is in the morning or the evening sky |
+| Rings | Saturn: the tilt of the rings seen from Earth (planetocentric latitude of the Earth over the ring plane, IAU pole) and which face is on view |
+
+**The magnitude model.** Mallama, A. and Hilton, J. L. (2018), *Computing apparent planetary magnitudes
+for The Astronomical Almanac*, Astronomy and Computing 25, 10-24. Mars adds the corrections for its
+effective central meridian and for its season (tables 6 and 8 of Mallama 2007, Icarus 192, 404-416),
+interpolated with Stirling's formula; Saturn includes its rings, through the tilt seen from the Earth
+and from the Sun; Uranus depends on the latitudes of its sub-Earth and sub-solar points. The
+orientation of each planet is the IAU 2009 model with the coefficients of NAIF's `pck00010.tpc`.
+
+**Checked against JPL Horizons** on 2026-12-13, 2027-03-14 and 2027-06-13: magnitudes within
+0.003 mag for every planet, illuminated fraction within 0.03 %, apparent diameter within 0.01", Saturn's
+ring tilt within 0.02°. Rise, transit and set match Horizons at Greenwich within its one-minute step once
+Horizons' horizon dip is applied (Horizons measures them against the ellipsoid horizon, which a 67 m site
+sees about 0.24° lower: rises a minute or two earlier, sets a minute or two later than the flat horizon).
+
+### Jupiter's moons (`astroweather/jupiter_moons.py`)
+
+A strip shows Io, Europa, Ganymede and Callisto beside Jupiter at its best moment, Jupiter's equator
+level. Three buttons turn it to match the instrument, and the choice is kept in the browser:
+
+| View | Drawn | Matches |
+|------|-------|---------|
+| Normal | North up, east on the left | Naked eye, binoculars |
+| Diagonal | Mirror image: north up, east on the right | A star diagonal (refractor, SCT) |
+| Newton | Turned 180°: south up, east on the right | A Newtonian, any straight-through telescope |
+
+The table below
+lists the night's phenomena: a moon crossing the disc (transit), its shadow on the disc, a moon hidden
+behind Jupiter (occultation) or in its shadow (eclipse), with Jupiter's altitude; rows while Jupiter is
+below 10° are greyed.
+
+Positions come from Astronomy Engine (`JupiterMoons`, the E5 theory of Lieske 1998), seen with the
+light time. Times are first and last contact, limb to limb, with the equatorial radii and the true
+umbral cone of Jupiter, the definition of the JPL Horizons satellite visibility codes. Checked against
+Horizons from 2026-12-13 to 2026-12-16: every transit, occultation and eclipse contact, and every shadow
+transit (Horizons seen from the Sun, moved to the Earth's light time), within its one-minute step;
+the moons' distances from Jupiter within 0.6".
+
+The Great Red Spot is not shown: its longitude drifts and no maintained public source publishes it.
+
+### Planetary imaging (`equipment/planetary_imaging.py`)
+
+What one of the user's equipment combinations gives on each planet tonight, with an optional extra
+Barlow (x1.5 to x5). A combination is offered when it has a telescope with aperture and focal length (or
+a camera lens with focal length and focal ratio) and a camera with its pixel size; the field of view
+also needs the sensor size.
+
+| Line | Formula |
+|------|---------|
+| Image scale | 206.265 x pixel (µm) / focal length (mm), in arcsec per pixel |
+| Resolution | Rayleigh limit 1.22 λ / D at 550 nm, the middle of the visible band |
+| Full sampling | f/D = 2 p / λ: a pixel covers half the period of the optical cutoff frequency D / λ (Nyquist). Given at 550 nm and at 400 nm, with the Barlow that reaches it. The current focal ratio is reported below, within or beyond that range (5 % margin) |
+| Disc | Apparent equatorial diameter / image scale |
+| Rotation limit | Resolution / (2π R cos B / P): the time a feature at the disc centre takes to move by the resolution, with R the apparent radius, B the latitude of the sub-Earth point and P the IAU rotation period. Past it, one video blurs what the optics resolve; derotation (WinJUPOS) lifts the limit. Above one hour it is shown as not limiting |
+| Capture area | The planet (Saturn with its A ring, 136,775 km) plus 50 % for seeing and drift, rounded up to 16 px, at most the sensor's short side. A suggestion, not a measurement |
+| Moon | Topocentric diameter of the Moon (Astronomy Engine distance, IAU radius 1737.4 km), its size in pixels, the field of view and the mosaic of panels with the framing simulator's 15 % overlap |
+
+The full-sampling condition comes from the cutoff frequency of an incoherent optical system
+(Goodman, *Introduction to Fourier Optics*, ch. 6). The Moon's diameter was checked against JPL Horizons
+at Greenwich within 0.25".
 
 ## Sun
 
@@ -340,6 +457,7 @@ Events are computed over a **365-day rolling window** from today using `astropy`
 | **Winter solstice** | Shortest day (≈ December 21) |
 | **Zodiacal light window** | Best period to see the faint dust band in the ecliptic (western sky after dusk in spring, eastern sky before dawn in autumn) |
 | **Milky Way core visibility** | Period when the galactic centre (Sagittarius) rises and sets in darkness |
+| **Lunar X and V** | The next appearances over two months (event type `Lunar X`), from the same computation as the [Moon tonight](#the-moon-tonight-astroweathermoon_physicalpy) panel. The peak is the best moment to watch from the location; an appearance it cannot see is still listed, marked not visible, with low importance |
 
 **Library**: `astropy` - `get_sun()` position for equinox/solstice crossing detection; `SkyCoord` for galactic-plane altitudes.
 

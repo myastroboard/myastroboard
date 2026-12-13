@@ -35,7 +35,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 |---|---|---|
 | Account: username, password hash, role, creation date, last login | database, `users` table | Passwords are hashed (werkzeug); never stored in clear. |
 | Two-factor secret (if enabled) | database, `users` table | TOTP seed, needed to verify codes. |
-| Preferences (language, time format, default/active location...) | database, `users` table | Includes the badges already seen and the dismissed year in review (v1.9); badges and the year in review themselves are computed on read, never stored ([details](MY_PROGRESS.md)). |
+| Preferences (language, time format, default/active location...) | database, `users` table | Includes the badges already seen and the dismissed year in review (v1.9), and the saved SkyTonight filter views; badges and the year in review themselves are computed on read, never stored ([details](MY_PROGRESS.md)). |
 | Profile: display name, bio, Community choices | database, `users` table | Chosen by the user. The display name and picture replace the login name where other members already saw it; the rest is shown only to signed-in members, only once the user joins the Community and only for the blocks they turn on ([details](COMMUNITY.md)). |
 | Profile picture | `avatars/` | Optional; re-encoded as a 256 px WebP with no metadata. |
 | Web Push subscriptions | database, `users` table | Browser push endpoint + keys, only if the user enabled notifications. |

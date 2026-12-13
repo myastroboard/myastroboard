@@ -14,7 +14,6 @@ The SkyTonight tab shows the results of the last calculation, in sub-tabs:
 | **Deep Sky Objects** | The ranked table: sort by AstroScore, filter by type, constellation, size, magnitude or equipment fit ([Advanced DSO filters](#advanced-dso-filters)); "Tonight for you" picks a few targets for your level ([BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | **Beginner** | The curated starter list (can be hidden in My settings) |
 | **Solar System Bodies**, **Comets** | The Moon, planets and comets observable tonight |
-| **Logs** | The log of the last calculation |
 | **DSO not found?** | Search any object to see whether it passes tonight's constraints, and which one filters it out |
 
 From a row you can open the target's altitude chart, add it to the Astrodex or to Plan My Night,
@@ -50,6 +49,47 @@ brightness, no FOV fill, no integration estimate) stays in the result and is sho
 size / SB / integration filter only excludes a target whose value is *present and fails*. The
 response echoes `advanced_filters.size_band` and the resolved combination so the UI can label the
 result set and state how many targets were considered after filtering.
+
+### Saved filter views
+
+The bar above the panel keeps named filter views: type a name and **Save the filters** to store the
+current values of every DSO filter (the search text, Photo threshold, constellation, type, catalogue
+and difficulty, and the whole advanced panel, combination included); pick a view in the list to
+put them back and run both passes. Saving under an existing name updates that view; the bin
+deletes the selected one.
+
+The views live in the user's own preferences (`dso_saved_views`, see
+[AUTHENTICATION.md](AUTHENTICATION.md#user-preferences)): they follow the account from one device to
+another, are part of the personal data export and are deleted with the account. A user keeps up to
+20 views. The server checks each one (unique id, a name of 1 to 60 characters, only the known filter
+keys, each with the type and bounds of its input) and refuses the whole list otherwise. A select
+value the current results no longer offer, such as a constellation not visible tonight, falls back
+to "all".
+
+---
+
+## Altitude-vs-time chart
+
+The chart button of a target (SkyTonight tables, Plan My Night, Observation Log, Notable Events)
+opens one graph of the night: the target's altitude, the observable zone, the location's horizon
+profile, and the nautical-but-not-astronomical twilight tinted. Around it, the chart also shows:
+
+| Layer | Source | Shown when |
+|---|---|---|
+| **Moon** (dashed curve) | The Moon's own `body-moon_alttime.json`, written for the same location by the same calculation run | Both files share the exact same time samples (a file from another run is never drawn at the wrong time); never on the Moon's own graph |
+| **Astro dusk / Astro dawn** (labelled dashed lines) | `night_astro_start` / `night_astro_end` of the file | Always, when known |
+| **Now** (red line) | The browser's clock | The current time falls inside the night shown |
+| **Clouds / Seeing strip** (above the plot) | The `astro_weather` cache of the location: `cloud_cover` (%), `seeing_pickering` (1 turbulent - 10 steady), and the app-wide `observation_score` (0-10) in the tooltip | The forecast covers the night; an hour the forecast lacks stays empty |
+
+Cloud cells grow more opaque as cover rises; seeing cells go from red (1) to green (10). The
+tooltip lists, for the hovered time, each curve and that hour's cloud cover, seeing and
+observation score.
+
+Nothing is computed or fetched for these layers: the route reads the Moon file and the cache that
+already exist, and a missing or unreadable source only drops its layer. The API adds two fields to
+the file's content: `moon_altitudes` (list aligned on `times_utc`, or `null`) and `conditions`
+(list of `{time_utc, cloud_cover, seeing, score}`, any value `null` when unknown). The logic is in
+`backend/skytonight/alttime_context.py`.
 
 ---
 
@@ -104,6 +144,43 @@ target's azimuth (same `_horizon_floor_array` helper the calculator uses).
 `score` is `moonless_observable_hours` normalized against the best month of the year (falling back to
 `observable_hours` when the target is never moonless-observable); `bucket` is `score` mapped to
 0-5 for the heatmap cell colour. The 24 raw samples drive the per-month tooltip.
+
+---
+
+## Year visibility heatmap
+
+`GET /api/skytonight/visibility-heatmap` answers "which of these targets, and when?" for many
+targets at once: one row per target, one column per week over the next 52 weeks, from tonight's
+local date at the active location. Opened from the **Year heatmap of these targets** button under
+the DSO table's advanced filters (the targets currently listed, filters applied, up to 60) and
+from **Year at a glance** in the Wishlist ([SESSION_ANALYTICS.md](SESSION_ANALYTICS.md#wishlist)).
+
+| Param | Meaning |
+|---|---|
+| `source=wishlist` | The caller's Wishlist, with the positions frozen when each item was added |
+| `targets` | Comma-separated catalogue ids or names, resolved against the SkyTonight dataset only (no SIMBAD lookup, so a list of unknown names never becomes a burst of network calls) |
+
+- **One sampled night per week.** Each cell is the target's observable hours that night, counted
+  exactly like the [visibility calendar](#target-visibility-calendar): astronomical darkness, the
+  altitude band and airmass limit, and the location's custom horizon. A switch counts only the
+  hours with the Moon below the horizon.
+- **Full Moon weeks** are flagged when a Full Moon (Astronomy Engine, dated in the location's
+  timezone) falls within three days of the column's night: one column per lunation.
+- **Shades** are absolute hours (none, 0-1, 1-3, 3-5, 5-7, more than 7 h), so two lists are
+  comparable. The framed cell is each target's best week; rows are sorted by best week by default,
+  which makes the grid read as a diagonal through the seasons.
+- **Fixed targets only.** Planets, comets and targets without coordinates are listed under
+  `unsupported` (`moving_target` / `not_found`) and never plotted. At most 60 rows; `truncated` is
+  set when more were asked.
+- **Cost.** The Sun / Moon grid of a night is the expensive part and is shared by every target, so
+  60 rows cost the same 52 grids as one (a few seconds the first time). Grids are kept per site and
+  date, and whole results per target list, in bounded in-process LRUs
+  (`backend/observation/visibility_heatmap.py`); an empty list computes nothing.
+
+Response: `weeks` (`date`, `full_moon`, `moon_illumination_pct`, `dark_hours`), `rows` (`id`,
+`name`, `hours`, `moonless_hours`, `best_week`), `max_hours`, `constraints`, `start`,
+`unsupported`, `truncated`, `max_targets`, `location_name`. A week whose grid could not be built
+is `null` in every row: a gap, never a zero.
 
 ---
 
@@ -457,7 +534,7 @@ All paths are relative to `/data/skytonight/`.
 | `calculations/calculation_results.json` | Metadata-only file written last; signals that all calculation files are complete |
 | `outputs/<id>_alttime.json` | Altitude-vs-time series for the popup chart (15-min resolution) |
 | `runtime/scheduler_status.json` | Scheduler run state, progress, last duration |
-| `logs/last_calculation.log` | Last run log lines (JSONL format: one entry per phase) |
+| `logs/last_calculation.log` | Last run log lines (JSONL format: one entry per phase), shown in *App settings -> Logs* |
 
 ---
 

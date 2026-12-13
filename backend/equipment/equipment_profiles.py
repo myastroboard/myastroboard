@@ -605,6 +605,28 @@ def load_all_shared_combinations(exclude_user_id: str) -> list[dict[str, Any]]:
 # ============================================================
 
 
+def active_combinations_for_user(user_id: str) -> list[dict[str, Any]]:
+    """Return the user's enabled and valid equipment combinations, own first then shared.
+
+    See compute_combination_validity_status for what "valid" means.
+    """
+    combos_blob = load_user_combinations(user_id)
+    own_combinations = list(combos_blob.get('items', []) if isinstance(combos_blob, dict) else [])
+
+    active_combinations: list[dict[str, Any]] = []
+    for combo in own_combinations:
+        if combo.get('is_disabled'):
+            continue
+        validity = compute_combination_validity_status(combo, user_id)
+        if validity['is_valid']:
+            active_combinations.append(combo)
+    for combo in load_all_shared_combinations(user_id):
+        if combo.get('is_disabled') or not combo.get('is_valid', True):
+            continue
+        active_combinations.append(combo)
+    return active_combinations
+
+
 def load_user_telescopes(user_id: str) -> dict[str, Any]:
     """Load user's telescope profiles"""
     data = _load_equipment_document(user_id, 'telescopes')

@@ -212,6 +212,16 @@ function _wlRenderHeader(container) {
     });
     header.appendChild(sortSelect);
 
+    if (typeof openWishlistVisibilityHeatmap === 'function') {
+        const heatmapBtn = document.createElement('button');
+        heatmapBtn.type = 'button';
+        heatmapBtn.className = 'btn btn-sm btn-outline-primary';
+        heatmapBtn.id = 'wishlist-year-heatmap';
+        heatmapBtn.textContent = _wlT('wishlist.year_heatmap', 'Year at a glance');
+        heatmapBtn.addEventListener('click', () => openWishlistVisibilityHeatmap());
+        header.appendChild(heatmapBtn);
+    }
+
     if (wishlistData.progress.captured > 0) {
         const archiveBtn = document.createElement('button');
         archiveBtn.type = 'button';

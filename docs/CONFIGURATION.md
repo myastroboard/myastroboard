@@ -11,7 +11,7 @@ MyAstroBoard stores its runtime configuration in its database (`data/myastroboar
 | **Locations** | Location presets: coordinates, timezone, sky quality, horizon profile, user attribution (see [LOCATIONS.md](LOCATIONS.md)) |
 | **Configuration** | Astrodex privacy, SkyTonight constraints, push notification contact email, privacy & search engines, reverse proxy and external base URL, [MQTT connections](#mqtt-connections), *Run SkyTonight now* |
 | **Connectors** | External tool connectors (AllSky, etc.) |
-| **Logs** | Live log viewer, log levels and retention, log export |
+| **Logs** | Live log viewer, the last SkyTonight calculation log, log levels and retention, log export |
 | **Users** | User management, trusted networks and two-factor authentication policy (admin only) |
 | **Metrics** | Scheduler and cache performance dashboard |
 | **Backup / Restore** | Download and restore backup archives, 1.7 upgrade archive |

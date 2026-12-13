@@ -21,7 +21,7 @@ from werkzeug.utils import secure_filename
 
 from astroweather.moon_planner import moon_illumination_percent
 from blueprints.plan_my_night import _resolve_requested_language
-from equipment import equipment_profiles
+from equipment import equipment_profiles, equipment_snapshot
 from observation import astrodex, observation_sessions, plan_my_night
 from utils.auth import get_current_user, login_required, user_required
 from utils.i18n_utils import I18nManager
@@ -151,6 +151,34 @@ def _resolve_session_combination_reference(combination_id: str | None, user_id: 
     return None
 
 
+def _find_accessible_combination(combination_id: str, user_id: str) -> dict[str, Any] | None:
+    """The user's own combination with this id, else one shared with them, else None."""
+    combination = equipment_profiles.get_combination(user_id, combination_id)
+    if combination is None:
+        combination = next(
+            (
+                combo
+                for combo in equipment_profiles.load_all_shared_combinations(user_id)
+                if combo['id'] == combination_id
+            ),
+            None,
+        )
+    return combination
+
+
+def _apply_combination_snapshot(payload: dict[str, Any], user: User) -> None:
+    """Set the name and the frozen equipment snapshot of the resolved ``payload['combination_id']``.
+
+    The storage layer keeps the stored ones while the record points to the same combination
+    (observation_sessions.FROZEN_EQUIPMENT_FIELDS), so this only takes effect on a change.
+    """
+    combination = _find_accessible_combination(payload['combination_id'], user.user_id)
+    payload['combination_name'] = (combination or {}).get('name')
+    payload['equipment_snapshot'] = (
+        equipment_snapshot.build_equipment_snapshot(user.user_id, combination) if combination else None
+    )
+
+
 def _apply_resolved_entry_combination(payload: dict[str, Any], user: User) -> None:
     """Resolve an entry's optional per-target equipment override server-side, in place.
 
@@ -162,23 +190,15 @@ def _apply_resolved_entry_combination(payload: dict[str, Any], user: User) -> No
     result means "use the session's own equipment" (see observation_sessions.py's
     ENTRY_UPDATABLE_FIELDS docstring).
     """
+    payload.pop('equipment_snapshot', None)  # only ever built here, never taken from the client
     if 'combination_id' not in payload:
         return
     payload['combination_id'] = _resolve_session_combination_reference(payload.get('combination_id'), user.user_id)
     if payload['combination_id']:
-        combination = equipment_profiles.get_combination(user.user_id, payload['combination_id'])
-        if combination is None:
-            combination = next(
-                (
-                    combo
-                    for combo in equipment_profiles.load_all_shared_combinations(user.user_id)
-                    if combo['id'] == payload['combination_id']
-                ),
-                None,
-            )
-        payload['combination_name'] = (combination or {}).get('name')
+        _apply_combination_snapshot(payload, user)
     else:
         payload['combination_name'] = None
+        payload['equipment_snapshot'] = None
 
 
 def _resolve_session_location_snapshot(
@@ -271,22 +291,14 @@ def _apply_resolved_session_fields(payload: dict[str, Any], user: User) -> None:
     unrelated field (notes, seeing, ...) never disturbs an existing snapshot - same rule
     as Astrodex picture updates.
     """
+    payload.pop('equipment_snapshot', None)  # only ever built here, never taken from the client
     if 'combination_id' in payload:
         payload['combination_id'] = _resolve_session_combination_reference(payload.get('combination_id'), user.user_id)
         if payload['combination_id']:
-            combination = equipment_profiles.get_combination(user.user_id, payload['combination_id'])
-            if combination is None:
-                combination = next(
-                    (
-                        combo
-                        for combo in equipment_profiles.load_all_shared_combinations(user.user_id)
-                        if combo['id'] == payload['combination_id']
-                    ),
-                    None,
-                )
-            payload['combination_name'] = (combination or {}).get('name')
+            _apply_combination_snapshot(payload, user)
         else:
             payload['combination_name'] = None
+            payload['equipment_snapshot'] = None
 
     if 'location_id' in payload or 'location_name' in payload:
         payload.update(
@@ -606,7 +618,14 @@ def create_observation_session_from_plan():
         if result.get('state') == 'none' or not (result.get('plan') or {}).get('entries'):
             return jsonify({'error': 'No plan to import'}), 404
 
-        session = observation_sessions.create_session_from_plan(user.user_id, user.username, result['plan'], session_id)
+        plan = dict(result['plan'])
+        plan_combination = (
+            _find_accessible_combination(plan['combination_id'], user.user_id) if plan.get('combination_id') else None
+        )
+        plan['equipment_snapshot'] = (
+            equipment_snapshot.build_equipment_snapshot(user.user_id, plan_combination) if plan_combination else None
+        )
+        session = observation_sessions.create_session_from_plan(user.user_id, user.username, plan, session_id)
         if not session:
             # A supplied session_id that doesn't resolve is a 404; anything else is a
             # write failure inside the storage layer.

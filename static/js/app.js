@@ -148,10 +148,19 @@ window.initializeAuthenticatedApp = initializeAuthenticatedApp;
 // Hash Navigation Support for PWA Shortcuts
 // ======================
 
+// Whole hashes whose sub-tab moved to another main tab (an old bookmark still lands right).
+const _HASH_ALIASES = {
+    'skytonight/skytonight-log': 'parameters/logs', // the calculation log now sits in App settings -> Logs
+};
+
 function handleHashNavigation() {
     // Example hashes: #weather, #astrodex, #planmynight, #astrodex/plan-my-night
-    const hash = window.location.hash.replace(/^#/, '').toLowerCase();
-    if (!hash) return;
+    const rawHash = window.location.hash.replace(/^#/, '').toLowerCase();
+    if (!rawHash) return;
+    const hash = _HASH_ALIASES[rawHash] || rawHash;
+    if (hash !== rawHash) {
+        history.replaceState(history.state, '', `#${hash}`);
+    }
 
     // Map shortcut hash to main tab and optional subtab
     let mainTab = null;
@@ -485,7 +494,8 @@ function switchSubTab(parentTab, subtabName, options = {}) {
         case 'logs':
             loadLogs();
             loadLogLevels();
-            break; // Parameters tab (log levels and the log export sit under the viewer)
+            if (typeof loadSkyTonightCalculationLog === 'function') loadSkyTonightCalculationLog();
+            break; // Parameters tab (SkyTonight log, log levels and the log export sit under the viewer)
         case 'users':
             loadUsers();
             break; // Parameters tab
@@ -515,9 +525,13 @@ function switchSubTab(parentTab, subtabName, options = {}) {
             break; // Astro Forecast tab
         case 'moon':
             loadMoon();
+            loadMoonTonight();
             loadNextMoonPhases();
             loadMoonPhaseCalendar();
             loadLunarEclipse();
+            break; // Astro Forecast tab
+        case 'planets':
+            if (typeof loadPlanetsTonight === 'function') loadPlanetsTonight();
             break; // Astro Forecast tab
         case 'sun':
             loadSun();
@@ -720,6 +734,9 @@ function setupEventListeners() {
     document.getElementById('clear-logs-display')?.addEventListener('click', clearLogsDisplay);
     document.getElementById('log-level')?.addEventListener('change', loadLogs);
     document.getElementById('log-limit')?.addEventListener('change', loadLogs);
+    document.getElementById('refresh-skytonight-log')?.addEventListener('click', () => {
+        if (typeof loadSkyTonightCalculationLog === 'function') loadSkyTonightCalculationLog();
+    });
 }
 
 // ======================

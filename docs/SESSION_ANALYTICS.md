@@ -159,6 +159,9 @@ per-object visibility calendar, which every placed item links to.
 
 `?visibility=0` skips the ephemeris pass entirely for a fast render.
 
+**Year at a glance** opens the whole list as a 52-week heatmap, one row per placed item, with
+the Full Moon weeks marked ([SKYTONIGHT.md](SKYTONIGHT.md#year-visibility-heatmap)).
+
 ---
 
 ## What "best months" does and does not say

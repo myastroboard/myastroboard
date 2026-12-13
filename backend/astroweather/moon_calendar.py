@@ -102,6 +102,26 @@ def phase_at(instant: datetime.datetime) -> dict[str, Any]:
     }
 
 
+def full_moon_dates(start: datetime.date, end: datetime.date, timezone: str) -> list[datetime.date]:
+    """Local dates of every Full Moon between ``start`` and ``end`` (both included).
+
+    Same engine as the phase calendar (Astronomy Engine ``SearchMoonQuarter``); the instant
+    of each Full Moon is converted to ``timezone`` before taking its date.
+    """
+    tz = ZoneInfo(timezone)
+    search_from = datetime.datetime.combine(start, datetime.time(0, 0), tzinfo=tz) - datetime.timedelta(days=1)
+    quarter = SearchMoonQuarter(_astro_time(search_from.astimezone(datetime.UTC)))
+    dates: list[datetime.date] = []
+    while True:
+        local_date = quarter.time.Utc().replace(tzinfo=datetime.UTC).astimezone(tz).date()
+        if local_date > end:
+            break
+        if quarter.quarter == 2 and local_date >= start:
+            dates.append(local_date)
+        quarter = NextMoonQuarter(quarter)
+    return dates
+
+
 def build_phase_calendar(year: int, month: int, timezone: str) -> dict[str, Any]:
     """Per-day Moon phase data for one calendar month.
 

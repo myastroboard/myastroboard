@@ -100,6 +100,9 @@ not one per night, so the trip stays grouped and its total integration is one nu
   default at add time and editable afterwards - the session-level `combination_id` stays the trip's
   "usual" equipment, while an individual entry's own field is what actually gets displayed and counted
   for that target, whether or not it was changed from the default.
+- **The equipment is frozen when it is chosen** (`equipment_snapshot`, see
+  [Equipment snapshot](#equipment-snapshot)): editing a telescope or camera afterwards never rewrites
+  what the log says was used.
 - **Everything that changes night to night lives on the night**: date, actual start/end, SQM, seeing,
   transparency, moon illumination, and a per-night notes field (weather, mishaps specific to that
   night). The session's own `notes` field stays trip-level (gear problems, overall impressions).
@@ -319,6 +322,34 @@ combination is *effective* for that entry (its own override, or the session's) w
 
 ## Data model
 
+### Equipment snapshot
+
+`equipment/equipment_snapshot.py` copies a combination's components at the moment it is chosen for a
+session (create, edit, import from a plan) or for an entry:
+
+| Key | Content |
+|---|---|
+| `captured_at` | When the snapshot was taken |
+| `combination_name` | The combination's name |
+| `telescope` | `name`, `aperture_mm`, `focal_length_mm`, `reducer_barlow_factor`, `effective_focal_length_mm`, `effective_focal_ratio`; `null` for a camera with a lens |
+| `lens` | `focal_length_mm`, `focal_ratio` of a camera-only combination, else `null` |
+| `camera` | `name`, `pixel_size_um`, `sensor_width_mm`, `sensor_height_mm`, `resolution_width_px`, `resolution_height_px`; `null` for a visual combination |
+| `mount` | `name`, or `null` |
+| `filters` | Filter names |
+| `image_scale_arcsec_per_px`, `fov_h_deg`, `fov_v_deg` | Derived from the above, `null` when a figure is missing |
+
+Rules:
+
+- The snapshot (and `combination_name`) is kept while the record points to the same combination:
+  re-saving a session or entry with the same `combination_id` keeps them, even if the equipment was
+  edited in between. Choosing another combination takes a new snapshot; clearing it removes it.
+- Only the server builds a snapshot; one sent by the client is ignored.
+- A component the user can no longer reach (deleted, no longer shared) is left out rather than guessed.
+- Sessions logged before snapshots existed are not backfilled: today's equipment would not tell what
+  was used then. They keep showing the combination's current name, as before.
+- The session card shows the recorded equipment in one line (optics, camera, image scale, field,
+  mount, filters); each target's equipment badge shows the same line on hover.
+
 ### Session object
 
 | Field | Type | Notes |
@@ -329,6 +360,7 @@ combination is *effective* for that entry (its own override, or the session's) w
 | `location_latitude` / `location_longitude` / `location_elevation` | float \| null | Same 3-state preset/custom/none pattern as an Astrodex picture's location |
 | `combination_id` | str \| null | Owned or shared equipment combination, access-checked server-side |
 | `combination_name` | str \| null | Frozen snapshot |
+| `equipment_snapshot` | dict \| null | The combination's components as they were when it was chosen, built server-side (see [Equipment snapshot](#equipment-snapshot)). `null` without a combination, or for a session logged before snapshots existed |
 | `notes` | str | Trip-level notes (gear problems, overall impressions) - distinct from each night's own `notes` |
 | `nights` | list[night] | See below. **Never empty** - a session always has at least one. Storage order is insertion order; sort/display always go through the earliest-date-first helpers (`_sorted_nights()`, `_primary_night()`, `session_date_range()`) rather than assuming list order is chronological |
 | `entries` | list[entry] | See below. List order is entry order; there is no explicit position field (same convention as Plan My Night) |
@@ -371,6 +403,7 @@ the earliest night's date (`session_date_range(session)[0]`) for a single value,
 | `notes` | str | Per-target notes |
 | `combination_id` | str \| null | The equipment actually used for this one target (e.g. switched telescopes mid-session). Resolved/access-checked server-side exactly like the session's own field. The Observation Log UI pre-selects and freezes the session's own combination as this value at add time - never a live reference - so editing the session's default equipment afterwards never silently reshapes an already-logged target's equipment history; `null` is only the fallback for entries added directly through the API without one, or logged before this field existed, and is displayed as "whatever the session's own equipment currently is" |
 | `combination_name` | str \| null | Frozen snapshot of `combination_id`'s name at the time it was set |
+| `equipment_snapshot` | dict \| null | Same as the session's, for this entry's own `combination_id` |
 | `combination_used_components` | dict \| null | Optional checklist of which parts of the *effective* combination were used (the entry's own override if it has one, else the session's) - e.g. a filter swapped mid-session. Same shape as Astrodex's picture field; `null` means "everything in the effective combination" |
 | `astrodex_item_id` | str \| null | **Auto-populated** on first capture evidence; never auto-cleared (see above) |
 | `astrodex_picture_id` | str \| null | Set only by the manual attach-picture action; `null` is the normal state for an entry with no keeper image yet |

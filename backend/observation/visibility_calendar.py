@@ -509,6 +509,11 @@ def fixed_target_altaz(ra_deg: float, dec_deg: float, lat_deg: float, lst_hours:
     return _target_altaz(ra_deg, dec_deg, lat_deg, lst_hours)
 
 
+def epoch_guard(year: int):
+    """Context that mutes IERS degraded-accuracy warnings for a future year (see _epoch_guard)."""
+    return _epoch_guard(year)
+
+
 def horizon_floor(azimuths: np.ndarray, horizon_profile: list[dict[str, Any]]) -> np.ndarray:
     """The custom horizon's altitude at each azimuth, as SkyTonight applies it."""
     return _horizon_floor_array(azimuths.astype(np.float64), horizon_profile or [])

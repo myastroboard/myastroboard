@@ -1656,3 +1656,122 @@ class TestExceptionHandling:
         monkeypatch.setattr(observation_sessions_bp_module.observation_sessions, 'get_user_sessions', self._raise)
         response = client.get('/api/observation-sessions/export.pdf')
         assert response.status_code == 500
+
+
+class TestEquipmentSnapshot:
+    """The equipment of a session or target is frozen when its combination is chosen."""
+
+    _CAMERA_DATA = {
+        'name': 'Test Cam',
+        'manufacturer': 'Acme',
+        'sensor_width_mm': 11.31,
+        'sensor_height_mm': 11.31,
+        'resolution_width_px': 3008,
+        'resolution_height_px': 3008,
+        'pixel_size_um': 3.76,
+        'sensor_type': 'CMOS Color',
+    }
+
+    def _combo(self, client, name='Rig'):
+        telescope = client.post('/api/equipment/telescopes', json=_TELESCOPE_DATA).get_json()['data']
+        camera = client.post('/api/equipment/cameras', json=self._CAMERA_DATA).get_json()['data']
+        combo = client.post(
+            '/api/equipment/combinations',
+            json={'name': name, 'telescope_id': telescope['id'], 'camera_id': camera['id']},
+        ).get_json()['data']
+        return combo, telescope, camera
+
+    def test_session_records_the_combination_optics(self, client):
+        """Choosing a combination stores its telescope, camera, image scale and field."""
+        combo, _telescope, _camera = self._combo(client)
+        snapshot = _create_session(client, combination_id=combo['id'])['equipment_snapshot']
+        assert snapshot['combination_name'] == 'Rig'
+        assert snapshot['telescope']['name'] == 'Test Refractor'
+        assert snapshot['telescope']['effective_focal_length_mm'] == 800
+        assert snapshot['camera']['pixel_size_um'] == 3.76
+        assert snapshot['image_scale_arcsec_per_px'] == pytest.approx(206.265 * 3.76 / 800, abs=1e-3)
+        assert snapshot['fov_h_deg'] == pytest.approx(57.3 * 11.31 / 800, abs=1e-3)
+
+    def test_editing_the_equipment_does_not_rewrite_the_session(self, client):
+        """A later change to the telescope, or a re-save with the same combination, keeps the record."""
+        combo, telescope, _camera = self._combo(client)
+        session = _create_session(client, combination_id=combo['id'])
+        edited = client.put(
+            f"/api/equipment/telescopes/{telescope['id']}", json={**_TELESCOPE_DATA, 'focal_length_mm': 1600}
+        )
+        assert edited.status_code == 200
+        assert edited.get_json()['data']['effective_focal_length'] == 1600
+        renamed = client.put(f"/api/equipment/combinations/{combo['id']}", json={**combo, 'name': 'Renamed rig'})
+        assert renamed.status_code == 200
+
+        updated = client.put(
+            f"/api/observation-sessions/{session['id']}", json={'combination_id': combo['id'], 'notes': 'x'}
+        ).get_json()['data']
+        assert updated['equipment_snapshot'] == session['equipment_snapshot']
+        assert updated['combination_name'] == 'Rig'
+
+    def test_choosing_another_combination_takes_a_new_snapshot(self, client):
+        """Switching combination records the new one; clearing it removes the snapshot."""
+        first, _t, _c = self._combo(client, 'First')
+        second, _t2, _c2 = self._combo(client, 'Second')
+        session = _create_session(client, combination_id=first['id'])
+
+        switched = client.put(
+            f"/api/observation-sessions/{session['id']}", json={'combination_id': second['id']}
+        ).get_json()['data']
+        assert switched['equipment_snapshot']['combination_name'] == 'Second'
+
+        cleared = client.put(f"/api/observation-sessions/{session['id']}", json={'combination_id': None}).get_json()[
+            'data'
+        ]
+        assert cleared['equipment_snapshot'] is None
+
+    def test_client_cannot_write_a_snapshot(self, client):
+        """A snapshot sent by the client is ignored: only the server builds one."""
+        forged = {'combination_name': 'Forged', 'telescope': None}
+        session = _create_session(client, equipment_snapshot=forged)
+        assert session['equipment_snapshot'] is None
+        updated = client.put(
+            f"/api/observation-sessions/{session['id']}", json={'equipment_snapshot': forged}
+        ).get_json()['data']
+        assert updated['equipment_snapshot'] is None
+
+    def test_entry_override_records_its_own_snapshot(self, client):
+        """A target shot with another combination freezes that combination's equipment."""
+        combo, _t, _c = self._combo(client, 'Entry rig')
+        session = _create_session(client)
+        entry = client.post(
+            f"/api/observation-sessions/{session['id']}/entries", json={'name': 'M42', 'combination_id': combo['id']}
+        ).get_json()['data']
+        assert entry['equipment_snapshot']['combination_name'] == 'Entry rig'
+
+        kept = client.put(
+            f"/api/observation-sessions/{session['id']}/entries/{entry['id']}",
+            json={'combination_id': combo['id'], 'rating': 4, 'equipment_snapshot': {'forged': True}},
+        ).get_json()['data']
+        assert kept['equipment_snapshot'] == entry['equipment_snapshot']
+
+        cleared = client.put(
+            f"/api/observation-sessions/{session['id']}/entries/{entry['id']}", json={'combination_id': None}
+        ).get_json()['data']
+        assert cleared['equipment_snapshot'] is None
+
+    def test_import_from_plan_records_the_plan_equipment(self, client, monkeypatch):
+        """A session imported from a plan freezes the plan's combination."""
+        combo, _t, _c = self._combo(client, 'Plan rig')
+        monkeypatch.setattr(
+            observation_sessions_bp_module.plan_my_night,
+            'get_plan_with_timeline',
+            lambda *a, **k: {
+                'state': 'current',
+                'plan': {
+                    'plan_date': '2026-08-01',
+                    'combination_id': combo['id'],
+                    'combination_name': 'Plan rig',
+                    'entries': [{'id': 'p1', 'name': 'M31'}],
+                },
+            },
+        )
+        session = client.post('/api/observation-sessions/from-plan', json={}).get_json()['data']
+        assert session['equipment_snapshot']['combination_name'] == 'Plan rig'
+        assert session['equipment_snapshot']['camera']['name'] == 'Test Cam'

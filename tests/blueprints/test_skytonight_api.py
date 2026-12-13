@@ -890,6 +890,80 @@ class TestAlttimeRoute:
         data = response.get_json()
         assert 'horizon_profile' in data
 
+    def test_night_context_is_added_from_moon_file_and_astro_weather_cache(self, client_admin, monkeypatch, tmp_path):
+        """The response carries the Moon's curve and the night's hourly conditions."""
+        import json
+
+        times = ['2026-12-13T17:00:00', '2026-12-13T17:15:00']
+        target_file = tmp_path / 'dso-m31_alttime.json'
+        target_file.write_text(json.dumps({'target_id': 'dso-m31', 'times_utc': times, 'altitudes': [30, 31]}))
+        moon_file = tmp_path / 'body-moon_alttime.json'
+        moon_file.write_text(json.dumps({'target_id': 'body-moon', 'times_utc': times, 'altitudes': [-3.0, 2.5]}))
+        files = {'dso-m31': str(target_file), 'body-moon': str(moon_file)}
+
+        monkeypatch.setattr(skytonight_api_module, '_alttime_json_path', lambda tid, *_a, **_k: files[tid])
+        monkeypatch.setattr(skytonight_api_module, 'OUTPUT_DIR', str(tmp_path))
+        hourly = [{'datetime': '2026-12-13T18:00:00+0100', 'cloud_cover': 40.0, 'seeing_pickering': 5.0}]
+        monkeypatch.setattr(
+            skytonight_api_module.cache_store,
+            'load_location_cache',
+            lambda name, _loc: {'data': {'hourly_data': hourly}} if name == 'astro_weather' else {},
+        )
+
+        response = client_admin.get('/api/skytonight/alttime/dso-m31')
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data['moon_altitudes'] == [-3.0, 2.5]
+        assert data['conditions'] == [
+            {'time_utc': '2026-12-13T17:00:00', 'cloud_cover': 40.0, 'seeing': 5.0, 'score': None}
+        ]
+
+    def test_night_context_degrades_when_sources_are_missing(self, client_admin, monkeypatch, tmp_path):
+        """No Moon file and an unreadable weather cache leave the graph data intact."""
+        import json
+
+        target_file = tmp_path / 'dso-m31_alttime.json'
+        target_file.write_text(
+            json.dumps({'target_id': 'dso-m31', 'times_utc': ['2026-12-13T17:00:00'], 'altitudes': [30]})
+        )
+        missing = str(tmp_path / 'body-moon_alttime.json')
+        monkeypatch.setattr(
+            skytonight_api_module,
+            '_alttime_json_path',
+            lambda tid, *_a, **_k: str(target_file) if tid == 'dso-m31' else missing,
+        )
+        monkeypatch.setattr(skytonight_api_module, 'OUTPUT_DIR', str(tmp_path))
+
+        def _broken_cache(*_a, **_k):
+            raise RuntimeError('cache file locked')
+
+        monkeypatch.setattr(skytonight_api_module.cache_store, 'load_location_cache', _broken_cache)
+
+        response = client_admin.get('/api/skytonight/alttime/dso-m31')
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data['altitudes'] == [30]
+        assert data['moon_altitudes'] is None
+        assert data['conditions'] == []
+
+    def test_corrupt_moon_file_is_ignored(self, client_admin, monkeypatch, tmp_path):
+        """An unreadable Moon file drops only the Moon curve."""
+        import json
+
+        target_file = tmp_path / 'dso-m31_alttime.json'
+        target_file.write_text(
+            json.dumps({'target_id': 'dso-m31', 'times_utc': ['2026-12-13T17:00:00'], 'altitudes': [30]})
+        )
+        moon_file = tmp_path / 'body-moon_alttime.json'
+        moon_file.write_text('{not json')
+        files = {'dso-m31': str(target_file), 'body-moon': str(moon_file)}
+        monkeypatch.setattr(skytonight_api_module, '_alttime_json_path', lambda tid, *_a, **_k: files[tid])
+        monkeypatch.setattr(skytonight_api_module, 'OUTPUT_DIR', str(tmp_path))
+
+        response = client_admin.get('/api/skytonight/alttime/dso-m31')
+        assert response.status_code == 200
+        assert response.get_json()['moon_altitudes'] is None
+
     def test_missing_file_for_non_comet_target_does_not_compute_on_demand(self, client_admin, monkeypatch):
         """The on-demand fallback is comet-only; a non-comet target still 404s."""
         monkeypatch.setattr(skytonight_api_module.os.path, 'isfile', lambda p: False)
@@ -3564,3 +3638,96 @@ class TestReportSizeCap:
 
         deep_sky = [row for row in result['report'] if str(row.get('id', '')).startswith('NGC ')]
         assert len(deep_sky) == 1000
+
+
+class TestVisibilityHeatmapRoute:
+    """Cover GET /api/skytonight/visibility-heatmap."""
+
+    @pytest.fixture
+    def captured(self, monkeypatch):
+        """Replace the heatmap engine with a recorder returning a fixed payload."""
+        calls = {}
+
+        def _build(targets, location, start, full_moons, weeks):
+            calls.update(targets=list(targets), start=start, full_moons=list(full_moons), weeks=weeks)
+            return {'weeks': [], 'rows': [{'id': t['id']} for t in targets], 'max_hours': 0.0, 'constraints': {}}
+
+        monkeypatch.setattr(skytonight_api_module.visibility_heatmap, 'build_heatmap', _build)
+        return calls
+
+    def test_requires_a_source_or_targets(self, client_admin):
+        """Neither a source nor a target list is a bad request; so is an unknown source."""
+        assert client_admin.get('/api/skytonight/visibility-heatmap').status_code == 400
+        assert client_admin.get('/api/skytonight/visibility-heatmap?source=plan').status_code == 400
+
+    def test_rejects_unsafe_identifiers(self, client_admin, captured):
+        """Any identifier outside the catalogue-name charset fails the whole request."""
+        resp = client_admin.get('/api/skytonight/visibility-heatmap?targets=M31,%3Cscript%3E')
+        assert resp.status_code == 400
+        assert captured == {}
+
+    def test_target_list_is_resolved_and_full_moons_passed(self, client_admin, captured, monkeypatch):
+        """Listed ids go through the dataset resolver; unsupported ones are echoed."""
+        monkeypatch.setattr(
+            skytonight_api_module.visibility_heatmap,
+            'resolve_dataset_targets',
+            lambda ids: (
+                [{'id': i, 'name': i, 'ra_deg': 10.0, 'dec_deg': 40.0} for i in ids if i.startswith('dso')],
+                [{'name': i, 'reason': 'not_found'} for i in ids if not i.startswith('dso')],
+            ),
+        )
+        resp = client_admin.get('/api/skytonight/visibility-heatmap?targets=dso-m31,%20dso-m33,,nope')
+        assert resp.status_code == 200
+        data = resp.get_json()
+        assert [row['id'] for row in data['rows']] == ['dso-m31', 'dso-m33']
+        assert data['unsupported'] == [{'name': 'nope', 'reason': 'not_found'}]
+        assert data['truncated'] is False
+        assert data['max_targets'] == skytonight_api_module.visibility_heatmap.MAX_TARGETS
+        assert captured['weeks'] == skytonight_api_module.visibility_heatmap.HEATMAP_WEEKS
+        # 52 weeks always span 12 or 13 lunations.
+        assert 12 <= len(captured['full_moons']) <= 14
+
+    def test_long_list_is_flagged_truncated(self, client_admin, captured, monkeypatch):
+        """More resolved targets than the cap set ``truncated``."""
+        cap = skytonight_api_module.visibility_heatmap.MAX_TARGETS
+        monkeypatch.setattr(
+            skytonight_api_module.visibility_heatmap,
+            'resolve_dataset_targets',
+            lambda ids: ([{'id': i, 'name': i, 'ra_deg': 1.0, 'dec_deg': 1.0} for i in ids], []),
+        )
+        ids = ','.join(f'dso-{n}' for n in range(cap + 3))
+        resp = client_admin.get(f'/api/skytonight/visibility-heatmap?targets={ids}')
+        assert resp.status_code == 200
+        assert resp.get_json()['truncated'] is True
+
+    def test_wishlist_uses_frozen_positions_and_target_ids(self, client_admin, captured, monkeypatch):
+        """Wishlist rows keep the catalogue target id; moving or unplaced items are listed apart."""
+        items = [
+            {'id': 'uuid-1', 'name': 'M 31', 'target_id': 'dso-m31', 'ra_deg': 10.68, 'dec_deg': 41.27},
+            {'id': 'uuid-2', 'name': 'My patch', 'target_id': None, 'ra_deg': 80.0, 'dec_deg': 20.0},
+            {'id': 'uuid-3', 'name': 'Jupiter', 'ra_deg': None, 'dec_deg': None, 'moving': True},
+            {'id': 'uuid-4', 'name': 'Mystery', 'ra_deg': None, 'dec_deg': None, 'moving': False},
+        ]
+        monkeypatch.setattr(skytonight_api_module.wishlist, 'load_user_wishlist', lambda *_a, **_k: {'items': items})
+        resp = client_admin.get('/api/skytonight/visibility-heatmap?source=wishlist')
+        assert resp.status_code == 200
+        assert [target['id'] for target in captured['targets']] == ['dso-m31', 'My patch']
+        assert resp.get_json()['unsupported'] == [
+            {'name': 'Jupiter', 'reason': 'moving_target'},
+            {'name': 'Mystery', 'reason': 'not_found'},
+        ]
+
+    def test_engine_failure_is_a_500(self, client_admin, monkeypatch):
+        """An exception while building surfaces as a JSON 500, not a crash."""
+        monkeypatch.setattr(
+            skytonight_api_module.visibility_heatmap,
+            'resolve_dataset_targets',
+            lambda ids: (_ for _ in ()).throw(RuntimeError('dataset unreadable')),
+        )
+        resp = client_admin.get('/api/skytonight/visibility-heatmap?targets=dso-m31')
+        assert resp.status_code == 500
+        assert resp.get_json() == {'error': 'Internal server error'}
+
+    def test_requires_login(self, client):
+        """Anonymous callers are refused."""
+        assert client.get('/api/skytonight/visibility-heatmap?source=wishlist').status_code == 401

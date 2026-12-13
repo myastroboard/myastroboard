@@ -136,7 +136,7 @@ The Moon and planets, and the comets currently observable, from live orbital ele
 ### Altitude charts
 
 An altitude-vs-time chart for every target, with the astronomical night and the observable zone,
-and your horizon profile.
+your horizon profile, the Moon, and an hour-by-hour strip of forecast clouds and seeing.
 
 ![Altitude Chart](img/skytonight_alttime_popup.png)
 
@@ -300,7 +300,8 @@ Administration of the instance (admin only). Details: [CONFIGURATION.md](CONFIGU
 
 - **Connectors**: AllSky, MyAstroShine, MQTT / Home Assistant, Astrodex Stream
   ([CONNECTORS.md](CONNECTORS.md), [HOME_ASSISTANT.md](HOME_ASSISTANT.md)).
-- **Logs**: live log viewer, levels, retention, and an export to attach to a GitHub issue.
+- **Logs**: live log viewer, the last SkyTonight calculation log, levels, retention, and an export to attach to
+  a GitHub issue.
 
 ![Consult logs](img/params_logs.png)
 

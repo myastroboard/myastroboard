@@ -28,12 +28,13 @@ const DEFAULT_USER_PREFERENCES = {
     recommendations_enabled: true,
     achievements_enabled: true,
     mqtt_publish_enabled: false,
+    dso_saved_views: [],
     wizard: { completed: false, skipped: false },
     notifications: null,
 };
 
 const startupSubtabsByMain = {
-    'forecast-astro': ['astro-weather', 'window', 'moon', 'sun', 'aurora', 'calendar'],
+    'forecast-astro': ['astro-weather', 'window', 'moon', 'planets', 'sun', 'aurora', 'calendar'],
     'forecast-weather': ['weather', 'seeing', 'trend'],
     'skytonight': [],
     'spaceflight': ['launches', 'astronauts', 'space-events', 'iss'],
@@ -289,6 +290,7 @@ function getSubtabLabelKey(subtabName) {
         'astro-weather': 'navbar.astro_weather',
         'window': 'navbar.best_window',
         'moon': 'navbar.moon',
+        'planets': 'navbar.planets',
         'sun': 'navbar.sun',
         'aurora': 'navbar.aurora',
         'seeing': 'navbar.seeing',

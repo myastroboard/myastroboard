@@ -184,8 +184,10 @@ function _obsFormatIntegration(minutes) {
     return hours > 0 ? `${hours}h${String(rest).padStart(2, '0')}` : i18n.t('observation_log.minutes_short', { minutes: rest });
 }
 
-/** Best-effort name of a session's combination, falling back to its frozen snapshot. */
+/** Name of a session's combination: as recorded when it was chosen (equipment snapshot), or
+ * for a session logged before snapshots existed, the combination's current name. */
 function _obsCombinationLabel(session) {
+    if (session.equipment_snapshot) return session.equipment_snapshot.combination_name || session.combination_name || '';
     const live = observationLogCombinations.find(combo => combo.id === session.combination_id);
     return live?.name || session.combination_name || '';
 }
@@ -194,6 +196,7 @@ function _obsCombinationLabel(session) {
  * which case it inherits the session's equipment - see _obsCombinationLabel above). */
 function _obsEntryCombinationLabel(entry) {
     if (!entry.combination_id) return '';
+    if (entry.equipment_snapshot) return entry.equipment_snapshot.combination_name || entry.combination_name || '';
     const live = observationLogCombinations.find(combo => combo.id === entry.combination_id);
     return live?.name || entry.combination_name || '';
 }
@@ -203,6 +206,49 @@ function _obsEntryCombinationLabel(entry) {
  * (when there is one to show), not just the exceptions. */
 function _obsEntryEffectiveCombinationLabel(session, entry) {
     return _obsEntryCombinationLabel(entry) || _obsCombinationLabel(session);
+}
+
+/** The equipment snapshot that applies to an entry: its own override's, else the session's. */
+function _obsEntryEquipmentSnapshot(session, entry) {
+    return entry.combination_id ? entry.equipment_snapshot || null : session.equipment_snapshot || null;
+}
+
+function _obsSnapshotNumber(value, digits) {
+    return Number.isFinite(Number(value)) && value !== null ? Number(value).toFixed(digits) : null;
+}
+
+/** One line telling the recorded equipment: optics, camera, scale and field, mount, filters. */
+function _obsEquipmentSnapshotText(snapshot) {
+    if (!snapshot) return '';
+    const parts = [];
+    const telescope = snapshot.telescope;
+    if (telescope) {
+        const focal = _obsSnapshotNumber(telescope.effective_focal_length_mm, 0);
+        const ratio = _obsSnapshotNumber(telescope.effective_focal_ratio, 1);
+        const optics = focal && ratio ? i18n.t('observation_log.snapshot_optics', { focal, ratio }) : '';
+        parts.push([telescope.name, optics].filter(Boolean).join(', '));
+    } else if (snapshot.lens) {
+        const focal = _obsSnapshotNumber(snapshot.lens.focal_length_mm, 0);
+        const ratio = _obsSnapshotNumber(snapshot.lens.focal_ratio, 1);
+        parts.push(ratio
+            ? i18n.t('observation_log.snapshot_lens_ratio', { focal, ratio })
+            : i18n.t('observation_log.snapshot_lens', { focal }));
+    }
+    if (snapshot.camera) {
+        const pixel = _obsSnapshotNumber(snapshot.camera.pixel_size_um, 2);
+        parts.push([snapshot.camera.name, pixel ? i18n.t('observation_log.snapshot_pixel', { pixel }) : '']
+            .filter(Boolean).join(', '));
+    }
+    const scale = _obsSnapshotNumber(snapshot.image_scale_arcsec_per_px, 2);
+    if (scale) parts.push(i18n.t('observation_log.snapshot_scale', { scale }));
+    const width = _obsSnapshotNumber(snapshot.fov_h_deg, 2);
+    const height = _obsSnapshotNumber(snapshot.fov_v_deg, 2);
+    if (width && height) parts.push(i18n.t('observation_log.snapshot_field', { width, height }));
+    if (snapshot.mount?.name) parts.push(snapshot.mount.name);
+    if ((snapshot.filters || []).length) {
+        parts.push(i18n.t('observation_log.snapshot_filters', { names: snapshot.filters.join(', ') }));
+    }
+    return parts.filter(Boolean).join(' - ');
 }
 
 /** A session's nights, chronologically - mirrors the backend's _sorted_nights(). */
@@ -827,6 +873,21 @@ function _obsBuildSessionSummaryCard(session) {
 
     body.appendChild(grid);
 
+    const snapshotText = _obsEquipmentSnapshotText(session.equipment_snapshot);
+    if (snapshotText) {
+        const recorded = document.createElement('div');
+        recorded.className = 'small mt-2';
+        const label = document.createElement('span');
+        label.className = 'text-muted';
+        label.textContent = `${i18n.t('observation_log.recorded_equipment')} `;
+        const value = document.createElement('span');
+        value.textContent = snapshotText;
+        recorded.appendChild(label);
+        recorded.appendChild(value);
+        recorded.title = i18n.t('observation_log.recorded_equipment_hint');
+        body.appendChild(recorded);
+    }
+
     if (session.notes) {
         const notes = document.createElement('p');
         notes.className = 'mt-3 mb-0';
@@ -1092,6 +1153,8 @@ function _obsBuildEntryRow(session, entry) {
         const badge = document.createElement('span');
         badge.className = 'badge bg-info text-dark';
         DOMUtils.append(badge, DOMUtils.createIcon('bi bi-camera icon-inline'), entryCombo);
+        const entrySnapshotText = _obsEquipmentSnapshotText(_obsEntryEquipmentSnapshot(session, entry));
+        if (entrySnapshotText) badge.title = entrySnapshotText;
         numbers.appendChild(badge);
     }
     if (entry.frame_count) {

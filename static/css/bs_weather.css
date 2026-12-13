@@ -553,6 +553,17 @@
     filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.35));
 }
 
+/* Moon tonight panel (moon.js loadMoonTonight): its title and intro sit on the dark
+   .moon-info-card surface, so they follow its text colour in every theme. */
+.moon-tonight-title {
+    color: inherit;
+}
+
+.moon-tonight-intro {
+    color: inherit;
+    opacity: 0.8;
+}
+
 /* ── Monthly Moon-phase calendar ─────────────────────────────────────────── */
 /* Standalone premium card, styled like .moon-info-card (no Bootstrap .card,   */
 /* whose !important background/border/header rules would override this).       */
@@ -1042,3 +1053,55 @@
     color: var(--success-500);
 }
 
+/* Planets tab (Astrophotography -> Planets) */
+.planet-card--hidden {
+    opacity: 0.75;
+}
+
+.planet-rise-set > div {
+    flex: 1 1 0;
+}
+
+.jupiter-moons-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    color: var(--text-color);
+}
+
+.jm-disc {
+    fill: var(--warning-500);
+    opacity: 0.85;
+}
+
+.jm-moon {
+    fill: currentColor;
+}
+
+.jm-moon--hidden {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 0.08;
+    stroke-dasharray: 0.15 0.1;
+}
+
+.jm-label,
+.jm-axis {
+    fill: currentColor;
+    letter-spacing: normal;
+}
+
+.jm-axis {
+    opacity: 0.6;
+}
+
+.jupiter-orientation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+}
+
+.planetary-imaging-table td + td {
+    white-space: nowrap;
+}

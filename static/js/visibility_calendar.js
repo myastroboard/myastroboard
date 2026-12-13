@@ -60,11 +60,12 @@ function _vcDestroyChartIn(container) {
  * @param {number|null} year
  * @param {HTMLElement} containerEl
  */
-async function renderVisibilityCalendarInto(identifier, year, containerEl) {
+async function renderVisibilityCalendarInto(identifier, year, containerEl, options = {}) {
     const id = (identifier || '').trim();
     if (!id || !containerEl) return;
 
-    _vcState = { identifier: id, year: year || null };
+    // inModal: the modal title already names the target, so the card drops its own title.
+    _vcState = { identifier: id, year: year || null, inModal: Boolean(options.inModal) };
     DOMUtils.clear(containerEl);
     containerEl.appendChild(DOMUtils.createSpinnerWrapper(_vcT('common.loading', 'Loading...')));
 
@@ -85,6 +86,7 @@ async function renderVisibilityCalendarInto(identifier, year, containerEl) {
     }
 
     _vcState.year = data.year;
+    if (typeof options.onLoaded === 'function') options.onLoaded(data);
     _renderVisibilityCalendar(data, containerEl);
 }
 
@@ -92,8 +94,9 @@ async function renderVisibilityCalendarInto(identifier, year, containerEl) {
  * Open the visibility calendar in the shared modal_lg_close shell.
  * @param {string} identifier - catalogue id or name
  * @param {number} [year] - optional 4-digit year (defaults to server's current year)
+ * @param {string} [label] - display name shown in the modal title until the payload resolves it
  */
-async function openVisibilityCalendar(identifier, year) {
+async function openVisibilityCalendar(identifier, year, label) {
     const id = (identifier || '').trim();
     if (!id) return;
 
@@ -102,14 +105,21 @@ async function openVisibilityCalendar(identifier, year) {
     const bodyEl = document.getElementById('modal_lg_close_body');
     if (!modalEl || !titleEl || !bodyEl) return;
 
-    titleEl.textContent = `${id} - ${_vcT('visibility_calendar.title', 'Visibility calendar')}`;
+    // The identifier may be an internal target id: show the resolved name once it is known.
+    const setTitle = (name) => {
+        titleEl.textContent = `${name} - ${_vcT('visibility_calendar.title', 'Visibility calendar')}`;
+    };
+    setTitle(label || id);
 
     openModal(modalEl, {
         backdrop: true,
         onHidden: () => _vcDestroyChartIn(bodyEl),
     });
 
-    await renderVisibilityCalendarInto(id, year || null, bodyEl);
+    await renderVisibilityCalendarInto(id, year || null, bodyEl, {
+        inModal: true,
+        onLoaded: (data) => setTitle(data?.target?.name || label || id),
+    });
 }
 
 /**
@@ -127,14 +137,18 @@ function _renderVisibilityCalendar(data, bodyEl) {
     // ── Header: title + year stepper ────────────────────────────────────────
     const header = document.createElement('div');
     header.className = 'card-header d-flex justify-content-between align-items-center gap-2 flex-wrap';
-    const title = document.createElement('h5');
-    title.className = 'mb-0';
-    DOMUtils.append(
-        title,
-        DOMUtils.createIcon('bi bi-calendar-range icon-inline text-primary'),
-        `${data.target?.name || _vcState.identifier} - ${_vcT('visibility_calendar.title', 'Visibility calendar')}`
-    );
-    header.appendChild(title);
+    if (_vcState.inModal) {
+        header.classList.replace('justify-content-between', 'justify-content-end');
+    } else {
+        const title = document.createElement('h5');
+        title.className = 'mb-0';
+        DOMUtils.append(
+            title,
+            DOMUtils.createIcon('bi bi-calendar-range icon-inline text-primary'),
+            `${data.target?.name || _vcState.identifier} - ${_vcT('visibility_calendar.title', 'Visibility calendar')}`
+        );
+        header.appendChild(title);
+    }
     header.appendChild(_vcYearStepper(data));
     card.appendChild(header);
 
@@ -200,7 +214,7 @@ function _vcYearStepper(data) {
     prev.className = 'btn btn-outline-secondary';
     prev.appendChild(DOMUtils.createIcon('bi bi-chevron-left'));
     prev.setAttribute('aria-label', _vcT('visibility_calendar.prev_year', 'Previous year'));
-    prev.addEventListener('click', () => openVisibilityCalendar(_vcState.identifier, (data.year || new Date().getFullYear()) - 1));
+    prev.addEventListener('click', () => openVisibilityCalendar(_vcState.identifier, (data.year || new Date().getFullYear()) - 1, data.target?.name));
 
     const label = document.createElement('button');
     label.type = 'button';
@@ -212,7 +226,7 @@ function _vcYearStepper(data) {
     next.className = 'btn btn-outline-secondary';
     next.appendChild(DOMUtils.createIcon('bi bi-chevron-right'));
     next.setAttribute('aria-label', _vcT('visibility_calendar.next_year', 'Next year'));
-    next.addEventListener('click', () => openVisibilityCalendar(_vcState.identifier, (data.year || new Date().getFullYear()) + 1));
+    next.addEventListener('click', () => openVisibilityCalendar(_vcState.identifier, (data.year || new Date().getFullYear()) + 1, data.target?.name));
 
     group.appendChild(prev);
     group.appendChild(label);

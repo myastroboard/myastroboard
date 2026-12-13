@@ -5,6 +5,7 @@ Calculates special astronomical phenomena:
 - Equinoxes and Solstices - start of seasons
 - Zodiacal Light Visibility Windows - faint diffuse light from interplanetary dust
 - Ecliptic and Galactic Alignments - e.g., Milky Way core visibility
+- Lunar X and V - the next appearances, from astroweather.moon_physical
 
 Uses Astropy for accurate astronomical calculations.
 All calculations account for observer location and timezone.
@@ -28,11 +29,15 @@ from astropy.coordinates import (
 )
 from astropy.time import Time
 
+from astroweather import moon_physical
 from utils import parse_iso_to_utc
 from utils.i18n_utils import I18nManager
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+# Lunar X and V happen once a lunation: two months ahead always holds the next one or two.
+LUNAR_X_LOOKAHEAD_DAYS = 60.0
 
 
 class SpecialPhenomenaService:
@@ -103,6 +108,8 @@ class SpecialPhenomenaService:
             # Milky Way Core Visibility
             milky_way = self._find_milky_way_core_visibility(start_date, end_date)
             events.extend(milky_way)
+
+            events.extend(self._find_lunar_x_events(start_date, min(float(days_ahead), LUNAR_X_LOOKAHEAD_DAYS)))
 
         except Exception as e:
             logger.error(f"Error calculating special phenomena: {e}")
@@ -591,6 +598,53 @@ class SpecialPhenomenaService:
 
             current_date += timedelta(days=1)
 
+        return events
+
+    def _find_lunar_x_events(self, start_date: Time, days: float) -> list[dict[str, Any]]:
+        """The next Lunar X and V, one event each, with whether the location sees them.
+
+        The moment and the 3-hour duration come from ``moon_physical.lunar_x_events`` (validated
+        against the ALPO Lunar Section predictions); the peak is the best moment to watch from here,
+        or the start of the effect when the Moon is too low or the sky too bright all along.
+        """
+        events = []
+        for item in moon_physical.lunar_x_events(start_date, days, self.location):
+            start = Time(item['start'].rstrip('Z'), scale='utc')
+            end = Time(item['end'].rstrip('Z'), scale='utc')
+            visible = bool(item['visible'])
+            best = Time(item['best_time'].rstrip('Z'), scale='utc') if item.get('best_time') else start
+            altitude = item.get('best_moon_altitude_deg')
+            if visible:
+                description = self._t(
+                    'events_api.special_phenomena.lunar_x_description',
+                    'Sunrise lights the rims of craters near the terminator into an X and a V, a few hours'
+                    ' before First Quarter. Best with the Moon {altitude}° high.',
+                    altitude=f"{altitude:.0f}",
+                )
+            else:
+                description = self._t(
+                    'events_api.special_phenomena.lunar_x_not_visible',
+                    'Not visible from here: the Moon is too low or the sky too bright while it lasts.',
+                )
+            events.append(
+                {
+                    'event_type': 'Lunar X',
+                    'title': self._t('events_api.special_phenomena.lunar_x_title', 'Lunar X and V'),
+                    'description': description,
+                    'icon_class': 'bi bi-moon',
+                    'peak_time': self._to_local_iso(best),
+                    'start_time': self._to_local_iso(start),
+                    'end_time': self._to_local_iso(end),
+                    'visibility': visible,
+                    'importance': 'medium' if visible else 'low',
+                    'score': 6.0 if visible else 2.0,
+                    'raw_data': {
+                        'event': 'lunar_x',
+                        'visible': visible,
+                        'best_moon_altitude_deg': altitude,
+                    },
+                }
+            )
         return events
 
     def _get_ecliptic_altitude(self, time: Time) -> float:

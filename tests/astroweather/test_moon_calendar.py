@@ -5,7 +5,13 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from astroweather.moon_calendar import _SAMPLE_HOUR, _illumination_percent, build_phase_calendar, phase_at
+from astroweather.moon_calendar import (
+    _SAMPLE_HOUR,
+    _illumination_percent,
+    build_phase_calendar,
+    full_moon_dates,
+    phase_at,
+)
 
 PARIS = "Europe/Paris"
 
@@ -170,3 +176,28 @@ class TestFullMoonDetails:
         for phase in result["principal_phases"]:
             if phase["type"] != "full":
                 assert "full_moon" not in phase
+
+
+class TestFullMoonDates:
+    def test_2026_full_moons_match_the_published_dates(self):
+        """All 13 Full Moons of 2026 (Blue Moon on 31 May included), dated in UTC."""
+        expected = [
+            (1, 3), (2, 1), (3, 3), (4, 2), (5, 1), (5, 31), (6, 29),
+            (7, 29), (8, 28), (9, 26), (10, 26), (11, 24), (12, 24),
+        ]  # fmt: skip
+        result = full_moon_dates(datetime.date(2026, 1, 1), datetime.date(2026, 12, 31), "UTC")
+        assert result == [datetime.date(2026, month, day) for month, day in expected]
+
+    def test_dates_are_local_to_the_timezone(self):
+        """The Full Moon of 29 June 2026 at 23:57 UTC falls on 30 June in Paris."""
+        result = full_moon_dates(datetime.date(2026, 6, 1), datetime.date(2026, 7, 5), PARIS)
+        assert result == [datetime.date(2026, 6, 30)]
+
+    def test_bounds_are_inclusive(self):
+        """A Full Moon on the first or last day of the range is kept."""
+        day = datetime.date(2026, 1, 3)
+        assert full_moon_dates(day, day, "UTC") == [day]
+
+    def test_range_without_full_moon_is_empty(self):
+        """A week between two Full Moons gives no date."""
+        assert full_moon_dates(datetime.date(2026, 1, 10), datetime.date(2026, 1, 17), "UTC") == []
