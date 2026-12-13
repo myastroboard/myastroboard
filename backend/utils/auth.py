@@ -148,6 +148,8 @@ DEFAULT_USER_PREFERENCES = {
             'N6': {'enabled': True, 'lead_minutes': 20},
             'N7': {'enabled': True, 'kp_threshold': 6},
             'N8': {'enabled': True, 'lead_minutes': 10},
+            # Lead time in day-equivalent minutes (2 days), like static/js/notifications.js
+            'N9': {'enabled': True, 'lead_minutes': 2880},
         },
     },
     # Multi-location profiles (v1.2):

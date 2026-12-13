@@ -23,7 +23,7 @@ open its [visibility calendar](#target-visibility-calendar) and the
 transit time, the [best equipment combinations](#equipment-combination-recommendations) and the
 Wishlist button.
 
-The results are recomputed twice a night ([Scheduler](#scheduler)); after changing a constraint,
+The results are recomputed twice a day, before dusk and after dawn ([Scheduler](#scheduler)); after changing a constraint,
 **Run SkyTonight Now** in App settings -> Configuration recomputes them at once.
 
 ---
@@ -223,7 +223,7 @@ Scheduler (backend/skytonight/skytonight_scheduler.py)
               outputs/<target_id>_alttime.json        <- altitude-vs-time graph data
 ```
 
-The API (`app.py`) reads these JSON files; it never re-runs the heavy calculation per request.
+The API (`blueprints/skytonight_api.py`) reads these JSON files; it never re-runs the heavy calculation per request.
 
 ---
 
@@ -249,7 +249,7 @@ Multiple Gunicorn workers are protected by a file-level lock so only one worker 
 | Herschel 400 | static list in `skytonight_catalogue_builder.py` | Astronomical League H400 program - cross-ref tag injected on matching NGC records |
 | Pensack 500 | `backend/catalogues/pensack500.json` | 502 NGC/IC objects - cross-ref tag injected on matching records |
 | LBN | `backend/catalogues/lbn.json` | Lynds' Bright Nebulae - 94 cross-refs injected on matching NGC/IC records |
-| GaryImm | `backend/catalogues/garyimm_crossrefs.json` + `garyimm_standalone.json` | 206-object astrophotography list by Gary Imm - 133 cross-refs on existing records + 33 standalone objects with no NGC/IC ID (Arp groups, LBN/LDN standalone, etc.) |
+| GaryImm | `backend/catalogues/garyimm_crossrefs.json` + `garyimm_standalone.json` | Astrophotography list by Gary Imm - 133 cross-refs on existing NGC/IC records + 33 standalone objects with no NGC/IC ID (Arp groups, LBN/LDN standalone, etc.) + 34 tags on Sharpless/Barnard/vdB records (200 objects in all) |
 | Arp | `backend/catalogues/arp.json` | Arp Atlas of Peculiar Galaxies - 120 NGC/IC cross-refs injected on matching records |
 | Sharpless | `backend/catalogues/sharpless.json` | 313 HII emission nebulae (Sh2 catalogue, Sharpless 1959) - all standalone records |
 | Barnard | `backend/catalogues/barnard.json` | 343 dark nebulae (Barnard 1927 catalogue) - all standalone records |
@@ -278,7 +278,7 @@ All constraints are always active (no on/off toggle).
 | `size_constraint_max` | 300 arcmin | Maximum angular size (DSOs only) |
 | `moon_separation_min` | 45° | Minimum angular distance from Moon |
 | `moon_separation_use_illumination` | true | When enabled, overrides `moon_separation_min` with Moon illumination % -> degrees (1 % = 1°) |
-| `fraction_of_time_observable_threshold` | 0.50 | DSOs must be within constraints for ≥ 50 % of the night |
+| `fraction_of_time_observable_threshold` | 0.50 | DSOs must be within constraints for ≥ 50 % of the night, or for at least 1 hour (so a spring target that transits before dusk still appears) |
 | `north_to_east_ccw` | false | Azimuth convention; false = clockwise (standard) |
 
 > **Bodies** (planets, Moon) use a relaxed minimum fraction of **0.05** (≈ 22 min) instead of the DSO threshold, because a planet visible for 3 h in a 7 h night is still a prime target.
@@ -342,11 +342,11 @@ When magnitude or size data are unavailable, a neutral value of **0.5** is used.
 
 Rewards targets that are observable during convenient evening hours:
 
-$$\text{timeBonus} = \begin{cases} 1.0 & \text{if transit window starts between 21:00-01:00} \\ 0.5 & \text{if 01:00-03:00} \\ 0.0 & \text{otherwise} \end{cases}$$
+$$\text{timeBonus} = \begin{cases} 1.0 & \text{if the observable window starts between 21:00 and 01:59} \\ 0.5 & \text{if it starts between 02:00 and 03:59} \\ 0.0 & \text{otherwise} \end{cases}$$
 
 $$\text{scoreComfort} = 0.5 \times \text{normalise}(\text{obsHoursInWindow},\;0\text{ h},\;6\text{ h}) + 0.5 \times \text{timeBonus}$$
 
-`obs_hours_in_window` is the subset of observable hours that fall within the prime-time window, not the total observable hours.
+`obs_hours_in_window` is currently the target's total observable hours for the night (the calculator passes the same value as for the visibility score).
 
 ### 5 - Final weighted sum
 
@@ -408,10 +408,12 @@ Different object types respond differently to light pollution:
 | Nebula | 0.85 | Broadband is affected |
 | Cluster | 0.50 | Moderately affected |
 | Comet | 0.70 | Moderately affected |
+| Asteroid | 0.60 | Moderately affected |
 | Planet | 0.05 | Effectively immune |
 | Moon | 0.00 | Completely immune |
+| Any other type | 0.80 | Default |
 
-At a Bortle 5 (suburban) site, a galaxy loses roughly 20-25 % of its sky score compared to a Bortle 2 site, while planets are unaffected.
+The factor is `1 - sensitivity x (1 - base)`, with `base = normalise(SQM, 17, 22)^1.5`. At a Bortle 5 (suburban) site a galaxy keeps about 60 % of its sky score (Bortle 2: about 91 %, so a third less), while a planet keeps 98 %.
 
 ### API
 

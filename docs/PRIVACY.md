@@ -99,9 +99,13 @@ authentication cookies and interface customisation chosen by the user - as exemp
 (guidelines on cookies and other trackers, 2020). Informing users is still recommended: the
 [privacy notice template](#privacy-notice-template) has a line for it.
 
-This holds for MyAstroBoard as shipped. An operator who adds an audience-measurement tool, or
-serves the instance with third-party resources that set their own cookies (web fonts, a CDN,
-an embedded widget), takes on the consent obligation for them.
+This holds for MyAstroBoard as shipped, with one exception: the live webcast player of a launch
+(Spaceflight tab, a launch's detail window while its webcast is live) is a YouTube embed in
+YouTube's privacy-enhanced mode (`youtube-nocookie.com/embed`): YouTube says it sets no cookie
+before the user starts the video, but playing it can set Google's own cookies. An
+operator who adds an audience-measurement tool, or serves the instance with other third-party
+resources that set their own cookies (web fonts, a CDN, an embedded widget), takes on the consent
+obligation for them.
 
 On a [demo instance](DEMO_MODE.md) (`DEMO_MODE=true`), the same cookie also carries the visitor's
 UI preferences (theme, language, density), since every visitor shares one demo account. Nothing
@@ -121,11 +125,12 @@ receives account data, but some receive coordinates or the user's IP address.
 | [Nominatim - OpenStreetMap](https://nominatim.openstreetmap.org) (EU) | Coordinates + the browser's IP | Browser | Naming a location, only when the user clicks *Use my location* |
 | [OpenStreetMap tile and vector tile servers](https://operations.osmfoundation.org/policies/) (United Kingdom) | The map areas viewed, from the server's IP (never the users' IP); downloaded tiles are cached on the server | Server | Background of the maps (locations, photo map, observation log, orbital stations) |
 | Browser push services (Google FCM, Mozilla, Apple) | An opaque notification payload | Server | Web Push, only for users who enabled notifications |
-| CelesTrak, The Space Devs, NOAA SWPC, JPL, Minor Planet Center, CDS Strasbourg, wheretheiss.at | Nothing personal | Server | Satellites, launches, space weather, ephemerides, object images |
+| CelesTrak, The Space Devs, NOAA SWPC, JPL, Minor Planet Center, CDS Strasbourg, wheretheiss.at, tle.ivanstanojevic.me | Nothing personal | Server | Satellites, launches, space weather, ephemerides, object images |
 | DSS2 sky survey mirrors: [ESA ESASky](https://sky.esa.int) (Spain/EU), [MAST](https://archive.stsci.edu) on Amazon S3 (United States), [CSIRO CASDA](https://research.csiro.au/casda/) (Australia), [China-VO](https://nadc.china-vo.org) (China) | Sky coordinates of catalogue objects, from the server's IP; nothing about the users | Server | Object images and framing backgrounds, only while CDS hips2fits is unreachable |
 | SIMBAD mirrors: [CfA Harvard](https://simbad.cfa.harvard.edu) (United States), [IDIA](https://simbad.idia.ac.za) (South Africa) | Names of the astronomical objects looked up, from the server's IP; nothing about the users | Server | Object information, only while CDS SIMBAD is unreachable |
 | GitHub | Nothing personal | Server | Check for new releases and download their changelog |
 | MyMemory | Public spaceflight texts only | Server | On-demand translation of launch descriptions |
+| [YouTube](https://www.youtube.com) (Google, United States) | The browser's IP; YouTube's cookies once the user plays the video | Browser | The live webcast player embedded in a launch's detail window, only while that launch's webcast is live |
 
 Optional integrations send data only when an administrator enables them:
 
@@ -140,8 +145,9 @@ Optional integrations send data only when an administrator enables them:
   tonight's events, running plan); never coordinates nor account data ([details](MYASTRODISPLAY.md#privacy)).
 - **AllSky** and other connectors - the application reads from them; it does not send user data.
 
-Transfers outside the EU: 7Timer (China) receives location coordinates, and the OpenStreetMap Foundation
-(United Kingdom) receives the map areas viewed, from the server's IP. Mention them in your privacy notice.
+Transfers outside the EU: 7Timer (China) receives location coordinates, the OpenStreetMap Foundation
+(United Kingdom) receives the map areas viewed, from the server's IP, and YouTube (United States)
+receives the IP of a user who opens a launch whose webcast is live. Mention them in your privacy notice.
 
 ---
 
@@ -186,9 +192,11 @@ prefixes of the files in `astrodex/images/` and `observation_sessions/attachment
 - Private by default towards search engines: `robots.txt` disallows crawling and the login page is
   `noindex` unless you opt in (*App settings -> Configuration -> Privacy & search engines*).
 - Connector secrets (MQTT connection passwords included) are stored apart from the configuration,
-  with owner-only file permissions, and never appear in exports or API responses.
+  in their own database setting (`connectors_secrets`), and never appear in backups, exports or API
+  responses.
 - All front-end libraries are served locally: no CDN, font or analytics request leaves the browser
-  except the geocoding listed above (map tiles go through the server).
+  except the geocoding and the live launch webcast (YouTube) listed above (map tiles go through the
+  server).
 
 Protect the `data/` volume and your backups: they hold everything on this page.
 
@@ -235,7 +243,8 @@ members. Pictures are stripped of their GPS metadata on upload.
 
 Third parties: weather providers (Open-Meteo, 7Timer! - China) receive the coordinates
 of the observing locations; map tiles (OpenStreetMap - United Kingdom) are loaded by our server, and
-place names (OpenStreetMap) by your browser. [Add enabled integrations: MQTT, MyAstroShine...]
+place names (OpenStreetMap) by your browser, and a live launch webcast (YouTube - United States) by
+your browser when you open it. [Add enabled integrations: MQTT, MyAstroShine...]
 
 Retention: your data is kept while your account exists and deleted with it. Server logs
 are kept for [90] days.

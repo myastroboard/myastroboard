@@ -144,7 +144,7 @@ if _startup_settings['trust_proxy_headers']:  # pragma: no cover
         x_port=1,
         x_prefix=1,
     )
-    logger.info("ProxyFix middleware enabled (trust_proxy_headers=true in app_settings.json)")
+    logger.info("ProxyFix middleware enabled (Trust proxy headers is on)")
 
 # Home Assistant ingress: outermost, so it consumes the Supervisor's X-Forwarded-* before ProxyFix
 from utils import ingress as _ingress

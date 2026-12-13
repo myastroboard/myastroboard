@@ -40,7 +40,7 @@ The Astrodex grid shows all your objects with cover picture thumbnails. Items wi
 
 ### Adding objects
 
-Two ways to add an object:
+Three ways to add an object:
 
 1. **From SkyTonight**: Every target in the SkyTonight report tables has an "Add to Astrodex" button. The name, catalogue, and type are pre-filled.
 2. **From Plan My Night**: A "Add to Astrodex" button is available for each target in the plan.
@@ -61,7 +61,9 @@ The object editor allows updating:
   rejected with `400`. See [Privacy & GDPR](PRIVACY.md#photo-metadata).
 - Reorder pictures; set one as the main (cover) picture.
 - Delete individual pictures.
-- Images larger than the display size are served at original resolution for download.
+- Pages that show many pictures at once (the Astrodex grid, the Community feed, montages) ask for a
+  WebP preview (`?size=thumb`, 400 px, or `?size=medium`, 1080 px on the long side); the original file
+  is served otherwise, at full resolution.
 - Rate your own photos 0-5 stars (half-star steps) - lets you see which equipment combination
   produces your best results (average rating shown on the combination's card in the Equipment tab).
 - Add/edit picture modal is organized into four sections: File, Date & Location, Equipment, and
@@ -79,11 +81,11 @@ disclosure.
 
 ### Catalogue lookup
 
-`GET /api/astrodex/catalogue-lookup?name=<name>` queries the SkyTonight target catalogue for coordinates, type, magnitude, and angular size for a given object name. This auto-fills metadata when adding a new item.
+`GET /api/astrodex/catalogue-lookup?name=<name>` looks the name up in the SkyTonight target catalogue, then in SIMBAD (see [Catalogue integration](#catalogue-integration)), and returns the preferred name, object type, constellation and catalogue names (`source`: `local` or `simbad`). This auto-fills the form when adding a new item.
 
 ### Constellation list
 
-`GET /api/astrodex/constellations` returns all constellations represented in the current user's collection, useful for building the constellation filter dropdown.
+`GET /api/astrodex/constellations` returns the full IAU constellation list (from the `constellation-enum` package), used to build the constellation dropdowns.
 
 ### Photo Map
 
@@ -355,23 +357,25 @@ handles concurrent writes from several request threads and Gunicorn workers (see
 
 ## API endpoints
 
+`user` means admin or user: a read-only account is refused (403).
+
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `GET` | `/api/astrodex` | login | List all items (merged across users sharing same objects) |
 | `GET` | `/api/astrodex/map` | login | Flat list of geotagged pictures for the Photo Map sub-tab, gated by its own `map_private` flag (never strips coordinates when off) |
-| `POST` | `/api/astrodex/items` | login | Create a new item |
+| `POST` | `/api/astrodex/items` | user | Create a new item |
 | `GET` | `/api/astrodex/items/<item_id>` | login | Get a single item |
-| `PUT` | `/api/astrodex/items/<item_id>` | login | Update item fields |
-| `DELETE` | `/api/astrodex/items/<item_id>` | login | Delete item and its pictures |
-| `POST` | `/api/astrodex/items/<item_id>/pictures` | login | Upload a picture |
-| `PUT` | `/api/astrodex/items/<item_id>/pictures/<picture_id>` | login | Update picture caption |
-| `DELETE` | `/api/astrodex/items/<item_id>/pictures/<picture_id>` | login | Delete a picture |
-| `POST` | `/api/astrodex/items/<item_id>/pictures/<picture_id>/main` | login | Set picture as main |
-| `GET` | `/api/astrodex/images/<filename>` | login | Serve a picture file |
+| `PUT` | `/api/astrodex/items/<item_id>` | user | Update item fields |
+| `DELETE` | `/api/astrodex/items/<item_id>` | user | Delete item and its pictures |
+| `POST` | `/api/astrodex/items/<item_id>/pictures` | user | Add a picture to an item (JSON metadata; the file is sent first to `/api/astrodex/upload`) |
+| `PUT` | `/api/astrodex/items/<item_id>/pictures/<picture_id>` | user | Update a picture's metadata (date, location, equipment, rating, capture figures...) |
+| `DELETE` | `/api/astrodex/items/<item_id>/pictures/<picture_id>` | user | Delete a picture |
+| `POST` | `/api/astrodex/items/<item_id>/pictures/<picture_id>/main` | user | Set picture as main |
+| `GET` | `/api/astrodex/images/<filename>` | login | Serve a picture file (`?size=thumb` / `?size=medium`: WebP preview) |
 | `GET` | `/api/astrodex/check/<item_name>` | login | Check if name already exists |
 | `GET` | `/api/astrodex/collection/catalogues` | login | List browsable catalogues for the Catalogue Collection sub-tab, with per-catalogue object and captured counts |
 | `GET` | `/api/astrodex/collection` | login | One filtered/sorted/paginated page of a catalogue's collection cards |
-| `GET` | `/api/astrodex/constellations` | login | List constellations in collection |
-| `GET` | `/api/astrodex/catalogue-lookup` | login | Look up object in SkyTonight catalogue |
-| `POST` | `/api/astrodex/items/<item_id>/catalogue-name` | login | Set canonical catalogue name |
-| `POST` | `/api/astrodex/upload` | login | Upload image (alternative endpoint) |
+| `GET` | `/api/astrodex/constellations` | login | List every IAU constellation |
+| `GET` | `/api/astrodex/catalogue-lookup` | login | Look up an object in the SkyTonight catalogue, then SIMBAD |
+| `POST` | `/api/astrodex/items/<item_id>/catalogue-name` | user | Set canonical catalogue name |
+| `POST` | `/api/astrodex/upload` | user | Upload an image file (metadata stripped); returns its stored `filename` |

@@ -12,7 +12,12 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixes
 
-- None.
+- Spaceflight: the live launch webcast now plays in YouTube's privacy-enhanced mode (`youtube-nocookie.com`), so
+  no YouTube cookie is set before the video is started ([PRIVACY.md](docs/PRIVACY.md#cookies)).
+- 7Timer transparency was read upside down (its 1 is the clearest air, shown as "Very Poor"): it is now flipped
+  on reception to the app's 1 = worst, 8 = best scale ([WEATHER.md](docs/WEATHER.md#transparency-scale-7timer)).
+- Documentation checked against the code and corrected across the guides (cache interval, weather alerts,
+  SkyTonight rules, API fields, backups, privacy); see [docs/README.md](docs/README.md).
 
 ### Breaking changes
 

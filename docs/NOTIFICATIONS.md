@@ -168,7 +168,7 @@ The private key is stored as a raw base64url-encoded 32-byte EC scalar (the form
 
 ### Push scheduler (`utils/push_scheduler.py`)
 
-Daemon thread started at app startup. Polls every 5 minutes:
+Daemon thread started at app startup. Polls every 5 minutes, and every minute while any user's Plan My Night is running or starts within 30 minutes (so N1/N2 fire on time):
 
 - Loads cached data once per cycle (aurora, sun, ISS, CSS, solar/lunar eclipse, solar system events)
 - Loads per-user plan data via `get_plan_with_timeline()`
@@ -246,7 +246,7 @@ const prefs = notificationManager.getPrefs();
 //   triggers: {
 //     N1: { enabled: true, lead_minutes: 15 },
 //     ...
-//     N7: { enabled: true, kp_threshold: 5 },
+//     N7: { enabled: true, kp_threshold: 6 },
 //     N9: { enabled: true, lead_minutes: 2880 } // day-equivalent minutes (2 days)
 //   }
 // }
@@ -289,7 +289,7 @@ subscription - the server-side scheduler owns delivery in that case (see Phase A
 |------|------|
 | `static/js/notifications.js` | `NotificationManager`, settings UI, background poller, Web Push subscription |
 | `backend/utils/push_manager.py` | VAPID key generation/persistence, `send_push()` wrapper around pywebpush |
-| `backend/utils/push_scheduler.py` | Background thread; evaluates N1-N9 server-side every 5 min; sends push |
+| `backend/utils/push_scheduler.py` | Background thread; evaluates N1-N9 server-side every 5 min (every minute while a user's Plan My Night is running or starts within 30 min); sends push |
 | `templates/index.html` | Notifications sub-tab (My settings -> Notifications) |
 | `static/sw.js` | `push` + `notificationclick` event listeners |
 | `static/i18n/*.json` | `notifications.*` namespace (N1-N9 titles/bodies) + `settings.notifications_*` |

@@ -15,6 +15,7 @@ from astroweather.seeing_forecast_7timer import (
     _decode_rh2m_percent,
     _quality_component,
     _quality_label,
+    _to_app_transparency,
     get_seeing_forecast,
 )
 
@@ -66,6 +67,11 @@ class TestScaleDecodeHelpers:
         assert TRANSPARENCY_SCALE[1]["label"] == "Very Poor"
         assert TRANSPARENCY_SCALE[8]["label"] == "Excellent"
 
+    def test_transparency_scale_best_value_is_the_lowest_extinction(self):
+        """MyAstroBoard's best transparency (8) is 7Timer's clearest class, under 0.3 mag per air mass."""
+        assert TRANSPARENCY_SCALE[8]["description"] == "< 0.3 mag/airmass"
+        assert TRANSPARENCY_SCALE[1]["description"] == "> 1 mag/airmass"
+
     def test_cloudcover_scale_mapping(self):
         """CLOUDCOVER_SCALE covers the 1-9 7Timer range."""
         assert len(CLOUDCOVER_SCALE) == 9
@@ -104,6 +110,20 @@ class TestScaleDecodeHelpers:
         assert _quality_label(5) == "Fair"
         assert _quality_label(3) == "Poor"
         assert _quality_label(1) == "Bad"
+
+
+class TestToAppTransparency:
+    """Tests for _to_app_transparency, which flips 7Timer's raw class onto MyAstroBoard's scale."""
+
+    @pytest.mark.parametrize(("raw", "expected"), [(1, 8), (2, 7), (4, 5), (5, 4), (8, 1)])
+    def test_flips_raw_class(self, raw, expected):
+        """7Timer's 1 (clearest air) becomes 8 (best), and 8 (most extinction) becomes 1 (worst)."""
+        assert _to_app_transparency(raw) == expected
+
+    @pytest.mark.parametrize("raw", [None, 0, 9, -1])
+    def test_out_of_range_is_none(self, raw):
+        """A missing or out-of-range raw value gives no transparency instead of a wrong one."""
+        assert _to_app_transparency(raw) is None
 
 
 class TestQualityScoreFormula:
@@ -356,7 +376,10 @@ class TestSeeingForecastService:
 
     @patch('astroweather.seeing_forecast_7timer.requests.get')
     def test_fetch_tonight_seeing_decodes_all_fields(self, mock_get, service):
-        """Each forecast point exposes every decoded 7Timer field, not just seeing."""
+        """Each forecast point exposes every decoded 7Timer field, not just seeing.
+
+        7Timer's transparency 1 (the clearest air) is served on MyAstroBoard's scale as 8 = Excellent.
+        """
         now_utc = datetime.now(UTC)
         init_time = (now_utc + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
 
@@ -364,7 +387,7 @@ class TestSeeingForecastService:
         mock_response.json.return_value = {
             "init": init_time.strftime("%Y%m%d%H"),
             "dataseries": [
-                _astro_point(3, seeing=1, transparency=8, cloudcover=1, wind_speed=1, rh2m=0, prec_type="none")
+                _astro_point(3, seeing=1, transparency=1, cloudcover=1, wind_speed=1, rh2m=0, prec_type="none")
             ],
         }
         mock_get.return_value = mock_response

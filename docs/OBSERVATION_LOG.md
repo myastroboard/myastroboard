@@ -4,8 +4,9 @@ The Observation Log (v1.3) is the **Log** step of the `Plan -> Observe -> Log ->
 private, chronological record of what actually happened on a given night, and what was actually
 captured.
 
-It lives as the 5th sub-tab of the **Astrodex** main tab, next to Astrodex, Plan My Night, Photo Map
-and Catalogue Collection - so the whole loop stays under one navigational roof.
+It lives as the 3rd sub-tab of the **Astrodex** main tab, after Astrodex and Plan My Night and before
+Your Sky, Progress, Wishlist, Photo Map and Catalogue Collection - so the whole loop stays under one
+navigational roof.
 
 ---
 
@@ -118,7 +119,7 @@ not one per night, so the trip stays grouped and its total integration is one nu
 - **Existing single-night sessions upgrade transparently.** A session written before this existed has
   no `nights` field; `load_user_sessions()` synthesizes one `nights[0]` from its old scalar
   `date`/`start_time`/`end_time`/`sqm`/`seeing`/`transparency` fields (and stamps every entry with that
-  night's id) on read. This is lazy - nothing is rewritten to disk until the session is next saved for
+  night's id) on read. This is lazy - nothing is rewritten in the database until the session is next saved for
   any reason - and idempotent, so there is no separate migration step to run.
 - **Importing a Plan My Night plan reuses a night of the same date** within the target session rather
   than duplicating it - see [Import from Plan](#import-from-plan).
@@ -304,8 +305,8 @@ its frozen `location_name` snapshot stays valid as display-only history. That is
 Plan My Night plan, which is an *active* object that needs a live location to keep computing
 altitude data against, and is therefore cascade-deleted.
 
-The reference scans (`count_sessions_for_combination`, `count_sessions_for_location`) are
-**fail-open**: an unreadable file is skipped rather than aborting the scan, matching
+The reference counts (`count_sessions_for_combination`, `count_sessions_for_location`) are one
+indexed SQL query each across every user's sessions (`db/queries.py`), like
 `count_pictures_for_combination` / `count_plans_for_combination`.
 
 `count_sessions_for_combination` counts a session once whether the match is its own session-level
@@ -347,7 +348,7 @@ the earliest night's date (`session_date_range(session)[0]`) for a single value,
 | `start_time` / `end_time` | str (iso8601) \| null | *Actual* observing start/end - distinct from Plan My Night's *planned* `night_start`/`night_end` |
 | `sqm` | float \| null | Measured/estimated sky quality; pre-filled from the location preset's own `sqm` when the night is created, always editable |
 | `seeing` | int 1-8 \| null | Same scale as `astroweather/seeing_forecast_7timer.py`'s `SEEING_SCALE` (1 = best ... 8 = worst) |
-| `transparency` | int 1-8 \| null | Same scale as 7Timer's `TRANSPARENCY_SCALE` (1 = worst ... 8 = best - inverted vs. seeing, per 7Timer's own convention) |
+| `transparency` | int 1-8 \| null | Same scale as `TRANSPARENCY_SCALE` in `astroweather/seeing_forecast_7timer.py` (1 = worst ... 8 = best; 7Timer's raw value is flipped on reception, see [WEATHER.md](WEATHER.md#transparency-scale-7timer)) |
 | `moon_illumination_percent` | float 0-100 \| null | **Server-computed**, never client-supplied - see [Multi-night sessions](#multi-night-sessions) |
 | `notes` | str | This night's own notes (weather, mishaps specific to it) |
 | `created_at` / `updated_at` | iso8601 str | |
@@ -445,7 +446,10 @@ on failure.
 | `POST` | `/api/observation-sessions/<session_id>/entries/<entry_id>/astrodex-picture` | user | Manual attach-picture action; body `{filename}` plus optional metadata overrides |
 | `POST` | `/api/observation-sessions/<session_id>/attachments` | user | Upload + record a session attachment in one step (201); multipart `file` field |
 | `GET` | `/api/observation-sessions/attachments/<filename>` | login | Serve an attachment file - ownership-checked, not just login-checked |
+| `PUT` | `/api/observation-sessions/<session_id>/attachments/<attachment_id>` | user | Rename an attachment (`{"name": "..."}`, sets `display_name` only) |
 | `DELETE` | `/api/observation-sessions/<session_id>/attachments/<attachment_id>` | user | Remove the attachment record and its file |
+| `GET` | `/api/observation-sessions/<session_id>/export.pdf` | login | One session as a PDF (see [PDF export](#pdf-export)) |
+| `GET` | `/api/observation-sessions/export.pdf` | login | Every own session in an optional `from_date` / `to_date` range, as a PDF |
 
 `GET /api/observation-sessions` also returns a deliberately minimal `stats` block -
 `{total_sessions, total_entries, total_integration_minutes, average_rating}` (`average_rating` is

@@ -198,7 +198,7 @@ def _normalize_hourly_dataframe(df: pd.DataFrame) -> pd.DataFrame:
         if col not in df.columns:
             df[col] = default
         else:
-            df[col] = cast(pd.Series, pd.to_numeric(df[col], errors="coerce")).fillna(default)
+            df[col] = pd.to_numeric(df[col], errors="coerce").fillna(default)
     return df
 
 
@@ -233,7 +233,7 @@ def _enrich_hourly_dataframe(df: pd.DataFrame, timezone_str: str | None = "UTC")
     # -----------------------------
     # Seeing proxy (%)
     # -----------------------------
-    wind_factor = cast(pd.Series, 100 - df["wind_speed_10m"] * 3).clip(0, 100)
+    wind_factor = (100 - df["wind_speed_10m"] * 3).clip(0, 100)
 
     stability_factor = (df["lifted_index"] * 5 + 50).clip(0, 100)
 
@@ -252,7 +252,7 @@ def _enrich_hourly_dataframe(df: pd.DataFrame, timezone_str: str | None = "UTC")
     # -----------------------------
     # Calm (%)
     # -----------------------------
-    calm_percent = cast(pd.Series, 100 - df["wind_speed_10m"] * 5).clip(0, 100)
+    calm_percent = (100 - df["wind_speed_10m"] * 5).clip(0, 100)
 
     # -----------------------------
     # Fog probability (%)

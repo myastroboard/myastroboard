@@ -28,8 +28,8 @@ Caches are split into two buckets (full details: [docs/LOCATIONS.md](LOCATIONS.m
   cache inside `space/iss_passes.py`/`space/css_passes.py`); only pass-visibility math is per
   location.
 
-The scheduler runs each location-scoped job once per *scheduler location* (install
-default + presets attributed to at least one user), gated by the `(job, location)`
+The scheduler runs each location-scoped job once per *scheduler location* (`repo_config.get_scheduler_locations()`: the install
+default + attributed or selected presets + every preset once an admin exists, so in practice all of them), gated by the `(job, location)`
 TTL. Job × location units share the same fixed-size thread pool (≤6 workers), so total
 concurrent API calls never exceed the pre-v1.2 ceiling. Metrics rows for non-default
 locations use the `"<job>@<location-slug>"` key format.
@@ -355,14 +355,25 @@ third-party map server, and the map servers only see the server's address.
 
 ### Selective Refresh Logic (`fully_initialize_caches`)
 ```python
-for job_name, shared_key, update_fn, ttl, cache_entry in cache_jobs:
-    cache_store.sync_cache_from_shared(shared_key, cache_entry)
-    if cache_store.is_cache_valid(cache_entry, ttl):
-        continue  # skip - still fresh
-    # run the job and record timing
-    t0 = time.time()
-    update_fn()
-    cache_store.record_cache_execution(job_name, time.time() - t0, success=True)
+# Location-scoped jobs: one unit per (job, scheduler location)
+for job_name, shared_name, update_fn_name, ttl, day_sensitive in _LOCATION_JOBS:
+    for location in get_scheduler_locations(config):
+        entry = cache_store.load_location_cache(shared_name, location["id"])
+        valid = (
+            cache_store.is_cache_valid_for_today(entry, ttl, tz_name=location.get("timezone"))
+            if day_sensitive  # computed for "today": also stale once the local date rolls over
+            else cache_store.is_cache_valid(entry, ttl)
+        )
+        if valid and _cached_event_has_ended(job_name, entry):
+            valid = False  # an eclipse cache whose event is over refreshes before its TTL
+        if not valid:
+            jobs_to_run.append(
+                (label, job_name, partial(update_fn, config=config, location=location), ttl, location_id)
+            )
+
+# Global jobs (spaceflight, IERS, AllSky health): same TTL gate on their single slot
+# Then: jobs in _PARALLELIZABLE_JOBS (network-bound) run in a pool of at most 6 threads,
+# the others sequentially; each run is timed with record_cache_execution().
 ```
 
 ### Execution Metrics Storage
@@ -388,12 +399,12 @@ new_signature = {"latitude": 45.5, "longitude": -73.5, "elevation": 100, "timezo
 
 ### Adding a New Cache Job
 1. Add a `CACHE_TTL_<NAME>` constant in `utils/constants.py` with a justified value
-2. Add a `_<name>_cache` entry in `cache/cache_store.py`
-3. Add `update_<name>_cache(config=None)` in `cache/cache_updater.py` - guard with `if config is None: config = load_config()`
-4. Register it in the `cache_jobs` list in `fully_initialize_caches()` using `partial(update_<name>_cache, config=config)`
-5. Add it to `is_astronomical_cache_ready()` and `get_cache_init_status()` with its TTL constant
-6. A location-dependent cache: add its name and TTL to `LOCATION_SCOPED_CACHE_TTLS` in `cache/cache_store.py`, which gives it a slot per preset, reset and dropped with the preset
-7. Document the TTL rationale in this file and `.github/instructions/copilot.instructions.md`
+2. Add `update_<name>_cache(config=None, location=None)` in `cache/cache_updater.py` - guard with `if config is None: config = load_config()` (a global job takes no `location`)
+3. Register it in `cache/cache_updater.py`:
+   - a location-dependent job: a `(job_name, shared_name, "update_<name>_cache", CACHE_TTL_<NAME>, day_sensitive)` row in `_LOCATION_JOBS` (`day_sensitive=True` for data computed for "today"), and its name and TTL in `LOCATION_SCOPED_CACHE_TTLS` in `cache/cache_store.py`, which gives it a slot per preset, reset and dropped with the preset and checked by `is_astronomical_cache_ready()`
+   - a global job: a module-level `_<name>_cache` entry in `cache/cache_store.py` and a row in the `global_jobs` list of `fully_initialize_caches()`, plus its check in `is_astronomical_cache_ready()` and `get_cache_init_status()`
+4. A network-bound job with no shared state may join `_PARALLELIZABLE_JOBS`
+5. Document the TTL rationale in this file and `.github/instructions/copilot.instructions.md`
 
 ### Computation Optimisations
 To keep CPU and memory usage low on single-worker Docker deployments, the cache system applies three computation-level optimisations on each refresh cycle:

@@ -47,7 +47,8 @@ it before adding a module. In short:
 - `backend/blueprints/` - every HTTP route, one Flask Blueprint per domain.
 - Feature packages: `skytonight/` (calculation pipeline), `observation/` (Astrodex, Plan My Night,
   Observation Log, analytics, events), `equipment/`, `weather/`, `astroweather/`, `space/`,
-  `connectors/` (AllSky, MyAstroShine, MQTT / Home Assistant, Astrodex Stream), `cache/`, `demo/`.
+  `connectors/` (AllSky, MyAstroShine, MQTT / Home Assistant, Astrodex Stream, MyAstroDisplay), `community/`,
+  `cache/`, `demo/`.
 - `backend/db/` - SQLite engine, schema, Alembic migrations, stores, the 1.6 JSON import
   ([docs/DATABASE.md](../../docs/DATABASE.md)).
 - `backend/utils/` - cross-cutting helpers: config, auth, i18n, logging, push, rate limiting, file
@@ -126,7 +127,7 @@ except Exception as e:
 #### Log Levels and Configuration
 
 - **Default File Level**: INFO; **Default Console Level**: WARNING
-- **Set in the UI**: Parameters -> Logs, stored as `log_level` / `console_log_level` in
+- **Set in the UI**: App settings -> Logs, stored as `log_level` / `console_log_level` in
   the app settings, applied live (`utils.logging_config.refresh_log_levels`, fed by the
   `app_settings.get_log_levels` provider; other gunicorn workers follow within seconds)
 - **Available Levels**: DEBUG, INFO, WARNING, ERROR, CRITICAL
@@ -295,6 +296,10 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - `density`: `comfortable` | `compact`
   - `theme_mode`: `auto` | `light` | `dark` | `red`
   - `mqtt_publish_enabled`: `true` | `false` (v1.6) - the user's own consent to publish their Astrodex / plan / log activity through the MQTT connector; user-scoped, default off
+  - `first_day_of_week`, `language`, `experience_level`, `beginner_catalog_enabled`, `recommendations_enabled`,
+    `achievements_enabled`, `achievements_seen`, `year_review_dismissed`, `wizard`, `notifications`, `location`
+  - The full list with defaults is `DEFAULT_USER_PREFERENCES` in `backend/utils/auth.py`, documented in
+    [docs/AUTHENTICATION.md](../../docs/AUTHENTICATION.md#user-preferences)
 - **Backend Rules**:
   - Validate allowed keys and values before saving
   - Merge with defaults for missing keys
@@ -325,7 +330,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
 - **Fallback**: Every 6 hours when `year < 2024` or timezone is untrusted
 - **Multi-worker safety**: File lock at `data/skytonight/runtime/scheduler.lock` (one worker runs at a time)
 - **Manual trigger**: Admin can write trigger file via `POST /api/skytonight/scheduler/trigger`
-- **Constant**: `SKYTONIGHT_FALLBACK_INTERVAL_SECONDS = 21600` in `backend/skytonight/skytonight_scheduler.py`
+- **Constant**: `SKYTONIGHT_FALLBACK_INTERVAL = timedelta(hours=6)` in `backend/skytonight/skytonight_scheduler.py`
 - **Why**: No external dependencies, survives across container restarts, clock-aware
 
 ### 4. AstroScore
@@ -398,7 +403,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - **Comets**: Comets table
   - **Beginner**: Beginner Catalog (hidden when the user turns it off)
   - **Logs**: Last calculation log viewer
-- **Astrodex sub-tabs**: Astrodex, Plan my night, Observation Log (the "Log" step of Plan -> Observe -> Log -> Astrodex), Your Sky, Wishlist, Photo Map, Catalogue Collection
+- **Astrodex sub-tabs**: Astrodex, Plan my night, Observation Log (the "Log" step of Plan -> Observe -> Log -> Astrodex), Your Sky, Progress (hidden when the user turns achievements off), Wishlist, Photo Map, Catalogue Collection
 - **Altitude-vs-time popup**: Opens per-target modal with Chart.js line chart (astronomical night window, observable zone band); data fetched from `/api/skytonight/alttime/<id>`; chart destroyed on modal close
 - **Styling**: Modern gradient design, smooth animations, accessibility-compliant
 - **Why**: Professional appearance, better UX, easier navigation
@@ -431,7 +436,7 @@ Scheduler trigger (startup / smart schedule / manual)
 # Runs immediately on first startup
 # Smart mode (valid clock): 1 h after nautical dawn + 1 h before nautical dusk
 # Fallback mode (invalid/untrusted clock): every 6 h
-# Constant: SKYTONIGHT_FALLBACK_INTERVAL_SECONDS = 21600
+# Constant: SKYTONIGHT_FALLBACK_INTERVAL = timedelta(hours=6)
 # Multi-worker safety: file lock at data/skytonight/runtime/scheduler.lock
 ```
 
@@ -462,10 +467,14 @@ Key environment variables (set in docker-compose.yml or .env):
 - **SKYTONIGHT_DIR**: SkyTonight runtime data (default: `$DATA_DIR/skytonight`)
 - **LOG_LEVEL**: File logging level - DEBUG, INFO, WARNING, ERROR, CRITICAL (default: INFO)
 - **CONSOLE_LOG_LEVEL**: Console logging level - DEBUG, INFO, WARNING, ERROR, CRITICAL (default: WARNING)
-- **TZ**: Container timezone
-- **SECRET_KEY**: Flask session secret key (should be a random 64-character hex string)
-- **TRUST_PROXY_HEADERS**: Set `true` when behind a reverse proxy with HTTPS termination
-- **SESSION_COOKIE_SECURE**: Set `true` for HTTPS-only deployments
+- **TZ**: Container timezone (log timestamps only; the observing timezone belongs to each location preset)
+- **WEB_CONCURRENCY**: gunicorn worker count (1 or 2); unset, `gunicorn.conf.py` picks it from the CPUs and memory
+- **DEMO_MODE**: `true` runs the public read-only demo ([docs/DEMO_MODE.md](../../docs/DEMO_MODE.md))
+- **MYASTROBOARD_HA_INGRESS**: set by the Home Assistant app to trust its ingress headers ([docs/6.REVERSE_PROXY.md](../../docs/6.REVERSE_PROXY.md))
+
+`SECRET_KEY`, `TRUST_PROXY_HEADERS`, `SESSION_COOKIE_SECURE` and `VAPID_CONTACT_EMAIL` are no longer
+read: the secret key is generated once and stored in the database, the others are set in App settings
+-> Configuration (`utils/app_settings.py` logs a warning when they are still in the environment).
 
 ## Common Tasks
 
@@ -545,7 +554,7 @@ POST /api/skytonight/dataset/rebuild
 curl -X POST http://localhost:5000/api/skytonight/scheduler/trigger
 ```
 
-Or set `SKYTONIGHT_FALLBACK_INTERVAL_SECONDS` to a shorter value in `backend/skytonight/skytonight_scheduler.py` for testing.
+Or set `SKYTONIGHT_FALLBACK_INTERVAL` to a shorter value in `backend/skytonight/skytonight_scheduler.py` for testing.
 
 ### Updating the Application Version
 
@@ -591,7 +600,7 @@ docker compose down
 
 ### Testing Scheduler (Without Waiting)
 
-Set `SKYTONIGHT_FALLBACK_INTERVAL_SECONDS` in `backend/skytonight/skytonight_scheduler.py` to a shorter value (e.g. 300 for 5 minutes), or use the manual trigger API endpoint.
+Set `SKYTONIGHT_FALLBACK_INTERVAL` in `backend/skytonight/skytonight_scheduler.py` to a shorter value (e.g. `timedelta(minutes=5)`), or use the manual trigger API endpoint.
 
 ## Code Validation Before Committing
 
@@ -613,7 +622,7 @@ djlint templates/ static/offline.html --profile jinja --lint --ignore H021,H023,
 - Suppressions name the rule, with a one-line comment above giving the reason: `# pyright: ignore[reportArgumentType]`. Never a bare `# type: ignore`; pyright reports dead ones (`reportUnnecessaryTypeIgnoreComment`) and dead `cast()` calls (`reportUnnecessaryCast`) as errors. Nearly all existing ones mark untyped library internals: astropy's dynamic attributes (`SkyCoord.alt`, `Time.jd`) and skyfield's (`Angle.degrees`, `VectorSum.at()`).
 - `pyright` mirrors the Pylance errors shown inline in VSCode - a clean `pyright` run means Pylance should be clean too. If VSCode still shows stale errors after a config edit, run "Python: Restart Language Server".
 - `djlint` lints `templates/` (Jinja2) and `static/offline.html`; the ignored rule codes are explained in [CONTRIBUTING.md](../../CONTRIBUTING.md#ignored-rules-and-why) - do not silently add more ignores without documenting why there.
-- JavaScript has no standalone lint step: formatting is applied on save by VSCode's built-in formatter (`.vscode/settings.json` + `.editorconfig`). Just make sure the file was opened/saved in VSCode, or match the existing 4-space/single-quote style by hand.
+- JavaScript has no standalone lint step: formatting is applied on save by VSCode's built-in formatter (`.vscode/settings.json`, copied from `.vscode/settings.json.example`, + `.editorconfig`). Just make sure the file was opened/saved in VSCode, or match the existing 4-space/single-quote style by hand.
 
 ### Route Inventory Check
 
@@ -1286,7 +1295,7 @@ Every step below is mandatory - missing any one of them causes a partial or brok
 
 ## Cache System Rules
 
-The background cache is **selective-refresh**: the scheduler polls every 25 min but only runs jobs whose individual TTL has elapsed. Full documentation: [docs/CACHE_SYSTEM.md](../../docs/CACHE_SYSTEM.md).
+The background cache is **selective-refresh**: the scheduler polls every 5 min but only runs jobs whose individual TTL has elapsed. Full documentation: [docs/CACHE_SYSTEM.md](../../docs/CACHE_SYSTEM.md).
 
 ### Multi-location caches (v1.2)
 
@@ -1321,13 +1330,13 @@ The background cache is **selective-refresh**: the scheduler polls every 25 min 
 
 ### Computation Optimisations (do not regress)
 
-- **Config loaded once per cycle**: `fully_initialize_caches()` calls `load_config()` once and passes the result to every update function via `functools.partial(fn, config=config)`. All `update_*_cache()` functions accept `config=None` and fall back to `load_config()` only when called directly.
+- **Config loaded once per cycle**: `fully_initialize_caches()` calls `load_config()` once and passes the result to every update function via `functools.partial(fn, config=config, location=location)`. All `update_*_cache()` functions accept `config=None` and fall back to `load_config()` only when called directly.
 - **Moon caches merged**: `update_moon_caches(config=None)` in `cache/cache_updater.py` instantiates `MoonService` and calls `get_report()` once, then writes both `moon_report` and `dark_window` caches. The individual `update_moon_report_cache()` / `update_dark_window_cache()` functions delegate to it and exist only for direct/test compatibility.
 - **Best-window single pass**: `AstroTonightService.best_windows_all_modes()` in `astroweather/moon_astrotonight.py` runs one 12-hour night-scan loop, computing Astropy AltAz transforms once per step while evaluating all three modes simultaneously. `best_window_tonight(mode)` delegates to it.
 - Execution metrics for `moon_report` **and** `dark_window` are both recorded (same timing) because they are computed together - the `moon_report` job entry records both after success or failure.
 - **ISS pass event extraction early exit**: `events_aggregator._extract_iss_pass_events()` breaks out of the passes loop as soon as `days_until > 7` since passes are generated in chronological order by Skyfield's `find_events`.
 - **ISS lunar transit**: `iss_passes.ISSPassService` detects ISS transits across the **lunar** disk in addition to the solar disk. Detection requires the `de421.bsp` ephemeris (gracefully skipped if absent). The report includes `lunar_transits` (list), `next_lunar_transit`, and `total_lunar_transits`. Each entry carries `start_time`/`peak_time`/`end_time` in the configured local timezone, `minimum_separation_arcmin`, `lunar_radius_arcmin`, `moon_altitude_deg`, `moon_azimuth_deg`, `moon_illumination_pct`, `iss_altitude_deg`, `iss_azimuth_deg`. The `events_aggregator` converts these to `EventType.ISS_LUNAR_TRANSIT` events (importance: CRITICAL, score 9.0, icon `bi bi-moon-stars`, `structure_key="iss"`). All i18n keys (`events_api.iss_lunar_transit_title`, `events_api.iss_lunar_transit_description`) are provided for all 6 supported languages.
-- **CSS parallel system**: `css_passes.CSSPassService` is a complete, independent mirror of `ISSPassService` for NORAD 48274 (Tiangong/CSS). All state is separate (`css_tle_cache.json`, `_css_*` functions). Both run as parallel jobs in `PARALLELIZABLE_JOBS` via `ThreadPoolExecutor`. The CSS cache key is `css_passes`; sample keys in observations use `css_altitude_deg`/`css_azimuth_deg`. The `events_aggregator` converts CSS events to `EventType.CSS_PASS`, `CSS_SOLAR_TRANSIT`, `CSS_LUNAR_TRANSIT` with `structure_key="css"`. Frontend at `#spaceflight/orbital-stations` shows both ISS and CSS side-by-side. N8 notification trigger handles CSS solar/lunar transits.
+- **CSS parallel system**: `css_passes.CSSPassService` is a complete, independent mirror of `ISSPassService` for NORAD 48274 (Tiangong/CSS). All state is separate (`css_tle_cache.json`, `_css_*` functions). Both run as parallel jobs in `_PARALLELIZABLE_JOBS` via `ThreadPoolExecutor`. The CSS cache key is `css_passes`; sample keys in observations use `css_altitude_deg`/`css_azimuth_deg`. The `events_aggregator` converts CSS events to `EventType.CSS_PASS`, `CSS_SOLAR_TRANSIT`, `CSS_LUNAR_TRANSIT` with `structure_key="css"`. Frontend at `#spaceflight/orbital-stations` shows both ISS and CSS side-by-side. N8 notification trigger handles CSS solar/lunar transits.
 
 ### Version Comparison
 
@@ -1341,10 +1350,10 @@ The background cache is **selective-refresh**: the scheduler polls every 25 min 
 ### Mandatory Rules for New Cache Jobs
 
 1. **Add a `CACHE_TTL_<NAME>` constant** in `utils/constants.py` - never reuse the generic `CACHE_TTL`; choose TTL based on how frequently the underlying data actually changes
-2. **Register** in `cache/cache_updater.py` -> `fully_initialize_caches()` `cache_jobs` list with `(name, shared_key, partial(fn, config=config), ttl, cache_entry_ref)`
-3. **Accept `config=None`** in the update function and guard with `if config is None: config = load_config()`
-4. **Add validity check** in `cache_store.is_astronomical_cache_ready()` and `get_cache_init_status()` using the job's own TTL constant
-5. **A location-dependent cache goes in `LOCATION_SCOPED_CACHE_TTLS`** (`cache/cache_store.py`): one slot per preset, reset by `reset_caches_for_location()` and dropped by `drop_location_caches()`
+2. **Register** in `cache/cache_updater.py`: a location-dependent job is a `(job_name, shared_name, "update_<name>_cache", ttl, day_sensitive)` row in `_LOCATION_JOBS`; a global job is a row in the `global_jobs` list of `fully_initialize_caches()`
+3. **Accept `config=None`** (and `location=None` for a location job) in the update function and guard with `if config is None: config = load_config()`
+4. **A location-dependent cache goes in `LOCATION_SCOPED_CACHE_TTLS`** (`cache/cache_store.py`): one slot per preset, reset by `reset_caches_for_location()`, dropped by `drop_location_caches()`, and checked by `is_astronomical_cache_ready()` / `get_cache_init_status()`; a global cache adds its own check to those two functions
+5. **A network-bound job** with no shared state may join `_PARALLELIZABLE_JOBS` (run in the pool of at most 6 threads)
 6. **Document TTL rationale** in `docs/CACHE_SYSTEM.md` TTL table
 
 ### Cache Metrics

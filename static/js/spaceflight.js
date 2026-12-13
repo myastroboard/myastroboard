@@ -243,7 +243,8 @@ function _sfShowLaunchModal(launch) {
     // ---- Helper: build a YouTube embed iframe ----
     function _buildYtIframe(ytId) {
         const iframe = document.createElement('iframe');
-        iframe.src = `https://www.youtube.com/embed/${ytId}?autoplay=0`;
+        // Privacy-enhanced mode: YouTube sets no cookie until the user starts the video
+        iframe.src = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=0`;
         iframe.className = 'sf-modal-iframe w-100';
         iframe.setAttribute('allowfullscreen', '');
         iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';

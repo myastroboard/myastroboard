@@ -102,7 +102,7 @@ A plan is **pinned to the user's active location at creation time** (`location_i
 
 ## Legacy Plan Purge
 
-Plans are daily/ephemeral, so the pre-combination (telescope-keyed) plan schema is never migrated: on every app startup, any plan file whose `plan` dict still contains the old `telescope_id` key is deleted outright rather than converted.
+Plans are daily/ephemeral, so the pre-combination (telescope-keyed) plan schema is never migrated: on every app startup, any stored plan whose `plan` dict still contains the old `telescope_id` key is deleted outright rather than converted.
 
 ## API Summary
 

@@ -32,7 +32,7 @@ function getLocalizedQualityScoreLabel(score) {
 
 // Generic 1..N 7Timer scale -> quality color class, used for the per-metric icons.
 // Matches the backend's _quality_component: most scales are 1=best/N=worst, but
-// transparency is inverted (1=worst/N=best per 7Timer's own docs).
+// transparency is served on MyAstroBoard's 1=worst/N=best scale (the backend flips 7Timer's raw value).
 function getScaleColorClass(value, scaleSize, higherRawIsBetter = false) {
     const v = Number(value);
     if (!Number.isFinite(v) || !scaleSize || scaleSize <= 1 || v < 1 || v > scaleSize) return 'text-secondary';
