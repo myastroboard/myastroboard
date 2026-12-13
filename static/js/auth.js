@@ -28,6 +28,7 @@ const DEFAULT_USER_PREFERENCES = {
     recommendations_enabled: true,
     achievements_enabled: true,
     mqtt_publish_enabled: false,
+    dso_saved_views: [],
     wizard: { completed: false, skipped: false },
     notifications: null,
 };

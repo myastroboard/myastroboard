@@ -13,12 +13,13 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from flask import Blueprint, jsonify, request
 
-from astroweather import moon_calendar
+from astroweather import moon_calendar, moon_physical
 from cache import cache_store
 from utils.auth import login_required
 from utils.constants import CACHE_TTL, CACHE_TTL_ASTRO_WEATHER, WEATHER_CACHE_TTL
 from utils.i18n_utils import I18nManager
 from utils.logging_config import get_logger
+from utils.lru_cache import LruCache
 from utils.repo_config import load_config
 from utils.route_helpers import _active_location_cache, _resolve_active_location
 from weather.weather_astro import blend_observation_components
@@ -411,6 +412,41 @@ def get_moon_phase_calendar_api():
 
     except Exception as e:
         logger.error(f"Error computing moon phase calendar: {e}")
+        return jsonify({"error": "Internal server error"}), 500
+
+
+# Moon tonight: (lat, lon, elevation, quarter-hour) -> payload. The colongitude moves 0.5 deg
+# an hour, so a quarter-hour reuse changes nothing a user can see.
+_moon_tonight_cache = LruCache(16)
+_MOON_TONIGHT_BUCKET_S = 900
+
+
+@weather_bp.route("/api/moon/tonight", methods=["GET"])
+@login_required
+def get_moon_tonight_api():
+    """Return the Moon's colongitude, libration, the formations near the terminator and the
+    next Lunar X and V for the active location. Pure ephemeris - always available."""
+    try:
+        location = _resolve_active_location()
+        latitude = float(location.get("latitude", 0.0))
+        longitude = float(location.get("longitude", 0.0))
+        elevation = float(location.get("elevation", 0.0) or 0.0)
+        bucket = int(_time.time() // _MOON_TONIGHT_BUCKET_S)
+        key = (round(latitude, 4), round(longitude, 4), round(elevation), bucket)
+        payload = _moon_tonight_cache.get(key)
+        if payload is None:
+            now = datetime.datetime.fromtimestamp(bucket * _MOON_TONIGHT_BUCKET_S, datetime.UTC).replace(tzinfo=None)
+            payload = moon_physical.build_moon_tonight(latitude, longitude, elevation, now=now)
+            _moon_tonight_cache.put(key, payload)
+        return jsonify(
+            {
+                **payload,
+                "timezone": location.get("timezone", "UTC"),
+                "location": {"id": location.get("id"), "name": location.get("name")},
+            }
+        )
+    except Exception as e:
+        logger.error(f"Error computing the Moon tonight panel: {e}")
         return jsonify({"error": "Internal server error"}), 500
 
 

@@ -152,3 +152,174 @@ html[data-theme="dark"] .vc-legend-swatch,
 html[data-theme="red"] .vc-legend-swatch {
     border-color: rgba(255, 255, 255, 0.2);
 }
+
+/* Year visibility heatmap (visibility_heatmap.js): one row per target, one column per
+   week. Shades reuse the calendar's sequential scale; Full Moon weeks are a light band. */
+
+.vh-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+    align-items: center;
+    margin-bottom: 0.75rem;
+}
+
+/* The grid scrolls on its own (sticky names and months) and fits the screen height, so the
+   full-screen modal never shows a second scrollbar around it. */
+.vh-scroll {
+    overflow: auto;
+    max-height: 70vh;
+    max-height: max(12rem, calc(100dvh - 18rem));
+}
+
+/* Fixed layout: the 52 week columns share the width left by the name column equally, so the
+   grid fills a wide screen (up to a cap that keeps cells near square) and scrolls sideways
+   on a phone. */
+.vh-table {
+    border-collapse: separate;
+    border-spacing: 2px;
+    font-size: 0.8rem;
+    table-layout: fixed;
+    width: 100%;
+    min-width: 60rem;
+    max-width: 110rem;
+}
+
+.vh-table .vh-name {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--bs-body-bg, #ffffff);
+    padding-right: 0.5rem;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 400;
+}
+
+.vh-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background-color: var(--bs-body-bg, #ffffff);
+}
+
+.vh-table thead .vh-name {
+    width: 9rem;
+    z-index: 4;
+}
+
+.vh-name-link {
+    font-size: 0.8rem;
+    text-decoration: none;
+}
+
+.vh-month {
+    height: 1.2rem;
+    padding: 0;
+    font-weight: 500;
+    font-size: 0.7rem;
+    text-align: left;
+    white-space: nowrap;
+    text-transform: capitalize;
+    overflow: visible;
+}
+
+/* Each sticky th is its own stacking layer: lift the one carrying the label above the
+   next weeks' cells, or their background would cut the month name. */
+.vh-table thead .vh-month--start {
+    z-index: 3;
+}
+
+/* Out of the flow (the sticky th is its containing block): every week column keeps the
+   same width whatever the month name length. */
+.vh-month-label {
+    position: absolute;
+    left: 0;
+    bottom: 0.1rem;
+    pointer-events: none;
+}
+
+.vh-cell {
+    height: 1.05rem;
+    border-radius: 0.15rem;
+}
+
+@media (min-width: 1200px) {
+    .vh-cell {
+        height: 1.35rem;
+    }
+}
+
+@media (max-width: 575.98px) {
+    /* The toolbar and the legend wrap on two lines each: leave them room. */
+    .vh-scroll {
+        max-height: max(12rem, calc(100dvh - 24rem));
+    }
+
+    .vh-table {
+        min-width: 56rem;
+    }
+
+    .vh-table thead .vh-name {
+        width: 6.5rem;
+    }
+}
+
+.vh-cell--none {
+    background-color: transparent;
+    border: 1px dashed rgba(15, 23, 42, 0.2);
+}
+
+.vh-cell--b0 { background-color: #eef0f2; }
+.vh-cell--b1 { background-color: #d7ecd9; }
+.vh-cell--b2 { background-color: #b3ddb5; }
+.vh-cell--b3 { background-color: #83c98a; }
+.vh-cell--b4 { background-color: #4faa63; }
+.vh-cell--b5 { background-color: #2f8a4c; }
+
+.vh-cell--best {
+    box-shadow: inset 0 0 0 2px var(--bs-primary, #0d6efd);
+}
+
+/* Full Moon week: a pale veil over the column, header included. */
+.vh-fullmoon {
+    background-image: linear-gradient(rgba(255, 236, 153, 0.55), rgba(255, 236, 153, 0.55));
+}
+
+.vh-legend-fullmoon {
+    background-color: #fff3bf;
+}
+
+.vh-footer {
+    margin-top: 0.75rem;
+}
+
+html[data-theme="dark"] .vh-cell--b0,
+html[data-theme="red"] .vh-cell--b0 { background-color: #2a2f36; }
+html[data-theme="dark"] .vh-cell--b1,
+html[data-theme="red"] .vh-cell--b1 { background-color: #1f3d2c; }
+html[data-theme="dark"] .vh-cell--b2,
+html[data-theme="red"] .vh-cell--b2 { background-color: #245737; }
+html[data-theme="dark"] .vh-cell--b3,
+html[data-theme="red"] .vh-cell--b3 { background-color: #2b7043; }
+html[data-theme="dark"] .vh-cell--b4,
+html[data-theme="red"] .vh-cell--b4 { background-color: #34894f; }
+html[data-theme="dark"] .vh-cell--b5,
+html[data-theme="red"] .vh-cell--b5 { background-color: #3fa65e; }
+
+html[data-theme="dark"] .vh-cell--none,
+html[data-theme="red"] .vh-cell--none {
+    border-color: rgba(255, 255, 255, 0.2);
+}
+
+html[data-theme="dark"] .vh-fullmoon,
+html[data-theme="red"] .vh-fullmoon {
+    background-image: linear-gradient(rgba(255, 236, 153, 0.22), rgba(255, 236, 153, 0.22));
+}
+
+html[data-theme="dark"] .vh-legend-fullmoon,
+html[data-theme="red"] .vh-legend-fullmoon {
+    background-color: #5c5330;
+}

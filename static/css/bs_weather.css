@@ -553,6 +553,17 @@
     filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.35));
 }
 
+/* Moon tonight panel (moon.js loadMoonTonight): its title and intro sit on the dark
+   .moon-info-card surface, so they follow its text colour in every theme. */
+.moon-tonight-title {
+    color: inherit;
+}
+
+.moon-tonight-intro {
+    color: inherit;
+    opacity: 0.8;
+}
+
 /* ── Monthly Moon-phase calendar ─────────────────────────────────────────── */
 /* Standalone premium card, styled like .moon-info-card (no Bootstrap .card,   */
 /* whose !important background/border/header rules would override this).       */

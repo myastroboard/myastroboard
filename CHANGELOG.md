@@ -8,10 +8,20 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Features
 
-- None.
+- SkyTonight: the altitude-vs-time chart also draws the Moon, the astronomical dusk and dawn, a "Now" line, and
+  an hourly strip of forecast clouds and seeing ([SKYTONIGHT.md](docs/SKYTONIGHT.md#altitude-vs-time-chart)).
+- SkyTonight and Wishlist: a 52-week visibility heatmap of many targets at once, with Full Moon weeks
+  marked ([SKYTONIGHT.md](docs/SKYTONIGHT.md#year-visibility-heatmap)).
+- SkyTonight: save the Deep Sky Objects filters as named views kept with your account, and put them back in
+  one click ([SKYTONIGHT.md](docs/SKYTONIGHT.md#saved-filter-views)).
+- Moon: a "Moon tonight" panel with the formations near the terminator, the libration and the next Lunar X and V,
+  with whether you can see them ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#the-moon-tonight-astroweathermoon_physicalpy)).
+- SkyTonight: the calculation log leaves the SkyTonight sub-tab bar for *App settings -> Logs*, next to the system
+  logs ([CONFIGURATION.md](docs/CONFIGURATION.md)).
 
 ### Fixes
 
+- SkyTonight: the altitude-vs-time chart keeps a usable height on a phone (it shrank to about 140 px).
 - Spaceflight: the live launch webcast now plays in YouTube's privacy-enhanced mode (`youtube-nocookie.com`), so
   no YouTube cookie is set before the video is started ([PRIVACY.md](docs/PRIVACY.md#cookies)).
 - 7Timer transparency was read upside down (its 1 is the clearest air, shown as "Very Poor"): it is now flipped

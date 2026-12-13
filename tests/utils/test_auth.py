@@ -11,7 +11,7 @@ from sqlalchemy import select
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from db import documents, engine
-from utils import auth
+from utils import auth, user_data
 from utils.repo_config import get_user_location_prefs
 
 
@@ -1014,6 +1014,134 @@ class TestValidateUserPreferences:
             'enabled': True,
             'lead_minutes': 2880,
         }
+
+
+def _saved_view(**overrides):
+    """A valid saved DSO filter view, as the SkyTonight filter bar stores it."""
+    view = {
+        'id': 'v-abc123-x1y2',
+        'name': 'Small galaxies, Seestar',
+        'filters': {
+            'filterRaw': 'galaxy',
+            'fotoEnabled': True,
+            'fotoThreshold': 0.6,
+            'constellation': 'UMa',
+            'typeVal': '',
+            'catalogueVal': 'Messier',
+            'difficultyVal': '',
+            'sizeMin': '',
+            'sizeMax': '20',
+            'sbMax': '13.5',
+            'altMin': '30',
+            'altStart': '22',
+            'altEnd': '2',
+            'maxIntegration': '',
+            'combinationId': '0b6f2c1e-5b1c-4c8e-9a40-2d0f1b9c7e11',
+            'fovFit': True,
+        },
+    }
+    view.update(overrides)
+    return view
+
+
+class TestDsoSavedViews:
+    def test_default_is_an_empty_list(self):
+        """A user starts with no saved filter view, and the default is never shared by reference."""
+        first = auth.UserManager.sanitize_user_preferences({})
+        first['dso_saved_views'].append(_saved_view())
+        assert auth.UserManager.sanitize_user_preferences({})['dso_saved_views'] == []
+
+    def test_valid_views_pass(self):
+        """Full views, an empty filters object and an empty list are all accepted."""
+        views = [_saved_view(), _saved_view(id='v-2', name='Empty', filters={})]
+        assert auth.UserManager.validate_user_preferences({'dso_saved_views': views}) == (True, '')
+        assert auth.UserManager.validate_user_preferences({'dso_saved_views': []})[0] is True
+
+    @pytest.mark.parametrize(
+        'views',
+        [
+            'not-a-list',
+            [_saved_view()] * 2,
+            [_saved_view(id='V-UPPER')],
+            [_saved_view(id='x' * 41)],
+            [_saved_view(name='   ')],
+            [_saved_view(name='n' * (auth.MAX_DSO_VIEW_NAME_LENGTH + 1))],
+            [_saved_view(filters='all')],
+            [{**_saved_view(), 'extra': 1}],
+            ['view'],
+            [_saved_view(id=f'v-{index}') for index in range(auth.MAX_DSO_SAVED_VIEWS + 1)],
+        ],
+        ids=[
+            'not-list',
+            'duplicate-id',
+            'bad-id-chars',
+            'id-too-long',
+            'blank-name',
+            'name-too-long',
+            'filters-not-dict',
+            'unknown-view-key',
+            'view-not-dict',
+            'too-many',
+        ],
+    )
+    def test_malformed_views_fail(self, views):
+        """A wrong shape, id, name or count is refused with the preference named."""
+        is_valid, msg = auth.UserManager.validate_user_preferences({'dso_saved_views': views})
+        assert is_valid is False
+        assert 'dso_saved_views' in msg
+
+    @pytest.mark.parametrize(
+        ('key', 'value'),
+        [
+            ('filterRaw', 'x' * 101),
+            ('filterRaw', 3),
+            ('constellation', None),
+            ('sizeMax', 'twenty'),
+            ('sizeMax', 20),
+            ('altMin', 'nan'),
+            ('sbMax', 'inf'),
+            ('maxIntegration', '1' * 17),
+            ('fovFit', 'yes'),
+            ('fotoThreshold', 1.5),
+            ('fotoThreshold', True),
+            ('scriptInjection', ''),
+        ],
+    )
+    def test_bad_filter_values_fail(self, key, value):
+        """Each filter keeps the type and bounds of its input; unknown filters are refused."""
+        view = _saved_view()
+        view['filters'][key] = value
+        is_valid, msg = auth.UserManager.validate_user_preferences({'dso_saved_views': [view]})
+        assert is_valid is False
+        assert key in msg
+
+    def test_saved_views_round_trip_and_reach_the_export(self, isolated_user_manager):
+        """Saved views persist on the account, leave other preferences alone, and are exported."""
+        manager = isolated_user_manager
+        user = manager.create_user('views_user', 'password123', auth.ROLE_USER)
+        manager.update_user_preferences(user.user_id, {'theme_mode': 'dark'})
+
+        prefs = manager.update_user_preferences(user.user_id, {'dso_saved_views': [_saved_view()]})
+
+        assert prefs['dso_saved_views'] == [_saved_view()]
+        assert prefs['theme_mode'] == 'dark'
+        stored = manager.get_user_by_id(user.user_id)
+        assert stored is not None
+        account = user_data._account_record(stored)
+        assert account['preferences']['dso_saved_views'][0]['name'] == 'Small galaxies, Seestar'
+
+    def test_invalid_saved_views_are_not_stored(self, isolated_user_manager):
+        """A refused payload raises and leaves the previous views in place."""
+        manager = isolated_user_manager
+        user = manager.create_user('views_user2', 'password123', auth.ROLE_USER)
+        manager.update_user_preferences(user.user_id, {'dso_saved_views': [_saved_view()]})
+
+        with pytest.raises(ValueError, match='dso_saved_views'):
+            manager.update_user_preferences(user.user_id, {'dso_saved_views': [_saved_view(name='')]})
+
+        stored = manager.get_user_by_id(user.user_id)
+        assert stored is not None
+        assert stored.preferences['dso_saved_views'] == [_saved_view()]
 
 
 class TestSanitizeUserPreferences:

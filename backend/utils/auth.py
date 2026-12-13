@@ -110,6 +110,24 @@ ALLOWED_EXPERIENCE_LEVELS = {'beginner', 'intermediate', 'advanced'}
 # Upper bound on the stored "badges already seen" list: far above the number of badges, so
 # it only rejects junk, never a real list.
 MAX_ACHIEVEMENTS_SEEN = 200
+# Saved SkyTonight DSO filter views: a short named list, each view holding the values of
+# the DSO table filters (quick filters + advanced panel) exactly as the inputs hold them.
+MAX_DSO_SAVED_VIEWS = 20
+MAX_DSO_VIEW_NAME_LENGTH = 60
+_DSO_VIEW_ID_RE = re.compile(r'^[a-z0-9-]{1,40}$')
+# Free text and select values (search box, constellation, type, catalogue, difficulty,
+# equipment combination id) and their length cap.
+_DSO_VIEW_TEXT_FILTERS = {
+    'filterRaw': 100,
+    'constellation': 64,
+    'typeVal': 64,
+    'catalogueVal': 64,
+    'difficultyVal': 64,
+    'combinationId': 64,
+}
+# Numeric inputs of the advanced panel, kept as the input's string value ('' = unset).
+_DSO_VIEW_NUMBER_FILTERS = {'sizeMin', 'sizeMax', 'sbMax', 'altMin', 'altStart', 'altEnd', 'maxIntegration'}
+_DSO_VIEW_BOOL_FILTERS = {'fotoEnabled', 'fovFit'}
 
 DEFAULT_USER_PREFERENCES = {
     'startup_main_tab': 'forecast-astro',
@@ -131,6 +149,8 @@ DEFAULT_USER_PREFERENCES = {
     'achievements_enabled': True,
     'achievements_seen': [],
     'year_review_dismissed': None,
+    # SkyTonight: named DSO filter views the user saved (validate_dso_saved_views).
+    'dso_saved_views': [],
     'wizard': {
         'completed': False,
         'skipped': False,
@@ -164,6 +184,62 @@ DEFAULT_USER_PREFERENCES = {
         'order': [],
     },
 }
+
+
+def _dso_view_filter_error(key: str, value: Any) -> str | None:
+    """Return why one saved-view filter value is invalid, or None when it is valid."""
+    if key in _DSO_VIEW_TEXT_FILTERS:
+        if not isinstance(value, str) or len(value) > _DSO_VIEW_TEXT_FILTERS[key]:
+            return f"{key} must be a string of at most {_DSO_VIEW_TEXT_FILTERS[key]} characters"
+        return None
+    if key in _DSO_VIEW_NUMBER_FILTERS:
+        if not isinstance(value, str) or len(value) > 16:
+            return f"{key} must be a number written as a string"
+        if value.strip() == '':
+            return None
+        try:
+            number = float(value)
+        except ValueError:
+            return f"{key} must be a number written as a string"
+        if number != number or number in (float('inf'), float('-inf')):
+            return f"{key} must be a finite number"
+        return None
+    if key in _DSO_VIEW_BOOL_FILTERS:
+        return None if isinstance(value, bool) else f"{key} must be a boolean"
+    if key == 'fotoThreshold':
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value <= 1:
+            return "fotoThreshold must be a number between 0 and 1"
+        return None
+    return f"unknown filter {key}"
+
+
+def validate_dso_saved_views(views: Any) -> str | None:
+    """Return why a ``dso_saved_views`` preference value is invalid, or None when it is valid.
+
+    The value is a list of at most ``MAX_DSO_SAVED_VIEWS`` views, each
+    ``{id, name, filters}`` with a unique id, a non-blank name and only known filter keys.
+    """
+    if not isinstance(views, list) or len(views) > MAX_DSO_SAVED_VIEWS:
+        return f"must be a list of at most {MAX_DSO_SAVED_VIEWS} views"
+    seen_ids: set[str] = set()
+    for view in views:
+        if not isinstance(view, dict) or set(view) - {'id', 'name', 'filters'}:
+            return "each view must be an object with id, name and filters"
+        view_id = view.get('id')
+        if not isinstance(view_id, str) or not _DSO_VIEW_ID_RE.match(view_id) or view_id in seen_ids:
+            return "each view needs a unique id"
+        seen_ids.add(view_id)
+        name = view.get('name')
+        if not isinstance(name, str) or not name.strip() or len(name) > MAX_DSO_VIEW_NAME_LENGTH:
+            return f"each view needs a name of 1 to {MAX_DSO_VIEW_NAME_LENGTH} characters"
+        filters = view.get('filters')
+        if not isinstance(filters, dict):
+            return "each view needs a filters object"
+        for key, value in filters.items():
+            error = _dso_view_filter_error(str(key), value)
+            if error:
+                return error
+    return None
 
 
 def normalize_account_scope(value: str | None) -> str:
@@ -604,6 +680,12 @@ class UserManager:
             skipped = wizard.get('skipped')
             if skipped is not None and not isinstance(skipped, bool):
                 return False, "Invalid wizard: skipped must be a boolean"
+
+        dso_saved_views = preferences.get('dso_saved_views')
+        if dso_saved_views is not None:
+            views_error = validate_dso_saved_views(dso_saved_views)
+            if views_error:
+                return False, f"Invalid dso_saved_views: {views_error}"
 
         location = preferences.get('location')
         if location is not None:

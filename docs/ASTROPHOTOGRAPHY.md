@@ -10,7 +10,7 @@ The **Astrophotography** tab is the central planning dashboard. It consolidates 
 |---------|---------|
 | **Astro weather** | Summary conditions card + best imaging window |
 | **Window** | Detailed best-window breakdown (3 modes) |
-| **Moon** | Lunar phase, position, 7-night planner, monthly phase calendar |
+| **Moon** | Lunar phase, position, the Moon tonight (terminator formations, libration, Lunar X and V), 7-night planner, monthly phase calendar |
 | **Sun** | Solar times, twilight windows, next eclipse |
 | **Aurora** | Kp index, geomagnetic forecast, visibility assessment |
 | **Calendar** | Upcoming celestial events (planetary, meteor showers, phenomena) |
@@ -92,7 +92,7 @@ for a single mode).
 
 ## Moon
 
-**Modules**: `backend/astroweather/moon_phases.py`, `backend/astroweather/moon_planner.py`, `backend/astroweather/moon_eclipse.py`
+**Modules**: `backend/astroweather/moon_phases.py`, `backend/astroweather/moon_physical.py`, `backend/astroweather/moon_planner.py`, `backend/astroweather/moon_eclipse.py`
 
 **Cache TTL**: 2 hours (`CACHE_TTL_MOON_REPORT`).
 
@@ -118,6 +118,42 @@ for a single mode).
 7-night forecast table. For each night it computes moonrise, moonset, illumination, and whether there is a usable dark window. This lets astrophotographers pick the best night within the coming week.
 
 **API**: `GET /api/moon/next-7-nights`
+
+### The Moon tonight (`astroweather/moon_physical.py`)
+
+A panel under the Moon report, for whoever points a telescope at the Moon itself. It is described
+at one instant: now if the Moon is at least 10° high with the Sun below -6°, otherwise the first
+such moment of the next 24 hours (the panel says when, or that the Moon is not well placed).
+
+| Line | What it is |
+|------|------------|
+| Sun colongitude | Selenographic colongitude of the Sun, `c0 = 90 - l0` (Meeus, *Astronomical Algorithms*, ch. 53): the sunrise line lies at longitude `-c0`, so c0 is about 0° at First Quarter, 90° at Full Moon, 180° at Last Quarter |
+| Terminator | Sunrise (waxing, c0 from 270° to 90°) or sunset (waning) |
+| Libration | Selenographic longitude and latitude of the sub-Earth point (geocentric): the limb turned towards us |
+| Near the terminator | The 12 largest named formations where the local Sun is between 0° and 12° high, and at most 80° from the disc centre (the limb hides relief), with the Sun's altitude and whether it is rising or setting there |
+| Lunar X and V | The next two appearances, the best moment to see each from the active location (Moon at least 10° high, Sun below -6°), or "not visible from here" |
+
+**How it is computed.** The orientation of the Moon is the IAU 2009 rotation model (Archinal et al.
+2011), with the coefficients NAIF publishes in `pck00010.tpc`; positions of the Sun, the Earth and the
+Moon come from astropy's built-in ephemeris. The local Sun altitude at a point is
+`sin h = sin b0 sin lat + cos b0 cos lat sin(c0 + lon)`. Checked against JPL Horizons (Moon, quantities
+14 and 15, `MOON_ME` frame): libration and sub-solar point within 0.01°, that is under a minute of
+colongitude.
+
+**Lunar X and V.** The X forms on the rims of Blanchinus, La Caille and Purbach (about 25° S, 1° E), the
+V near Ukert, a few hours before First Quarter. The generic prediction is a colongitude of 358.0° ±
+1.2° (D. M. F. Chapman, *The Lunar X Files*, JRASC); the spread comes from the Sun's latitude on the
+Moon. The app therefore times the X as the local Sun reaching, at the X, the altitude it has there at
+colongitude 358.0° with the Sun on the lunar equator (-0.91°). This matches the times the ALPO Lunar
+Section publishes for the X and V within a quarter of an hour; the effect then lasts about 3 hours.
+
+**Formation names** come from the IAU Gazetteer of Planetary Nomenclature (USGS Astrogeology, public
+domain), vendored in `backend/catalogues/lunar_features.json`: near-side craters of at least 40 km and
+every named mountain, scarp, valley, cape and bay (509 entries). `scripts/build_lunar_features.py`
+rebuilds the file; the gazetteer gains a few names a year, mostly on the far side.
+
+**API**: `GET /api/moon/tonight` - computed on request for the active location, reused for a quarter
+of an hour (the colongitude moves 0.5° an hour).
 
 ### Lunar phase calendar (`astroweather/moon_calendar.py`)
 

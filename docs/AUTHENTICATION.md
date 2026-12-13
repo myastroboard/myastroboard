@@ -329,6 +329,7 @@ Each user has a `preferences` object stored on their account. These are saved vi
 | `achievements_enabled` | boolean | `true` | Shows the My Progress badges (see [MY_PROGRESS.md](MY_PROGRESS.md)) |
 | `achievements_seen` | list of badge ids | `[]` | Badges already announced, so a new one is pointed out once |
 | `year_review_dismissed` | year (integer) or `null` | `null` | The year whose end-of-year review highlight the user dismissed |
+| `dso_saved_views` | list of `{id, name, filters}`, at most 20 | `[]` | Named SkyTonight DSO filter views (see [SKYTONIGHT.md](SKYTONIGHT.md#saved-filter-views)) |
 | `wizard` | Object (`completed`, `skipped` booleans) | both `false` | Guided setup wizard completion state (see [BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | `notifications` | Object (see [NOTIFICATIONS.md](NOTIFICATIONS.md)) | enabled, defaults per trigger | Push and in-browser notification settings; includes `disabled_location_ids` per-location mutes (v1.2) |
 | `location` | Object (see [LOCATIONS.md](LOCATIONS.md)) | empty attribution, install default | v1.2 multi-location block: `attributed_location_ids` (admin-set), `default_location_id` (user's "what I see when I connect"), `active_location_id` (session-scoped, reset to default at login), `order` |

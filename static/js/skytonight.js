@@ -4,7 +4,7 @@ let catalogueResults = {};
 let currentCatalogueTab = 'SkyTonight'; // Always 'SkyTonight' in the new single-section layout
 let skytonightDisplayAstrodexCache = null;
 let skytonightDisplayAstrodexPromise = null;
-let _skytCurrentSection = 'plot'; // Active section: 'plot' | 'report' | 'bodies' | 'comets' | 'log'
+let _skytCurrentSection = 'plot'; // Active section: 'plot' | 'report' | 'beginner' | 'bodies' | 'comets' | 'debug'
 let _skytSectionCache = {};       // Cached response per section key
 const SKYT_PAGE_SIZE = 100;       // Rows rendered per page in the DSO/bodies/comets tables
 let _skytCurrentPages = {};       // sectionKey -> current page number
@@ -1281,7 +1281,6 @@ function _buildSkyTonightSectionButtons() {
         { key: 'beginner', icon: 'bi-book text-primary', labelKey: 'beginner_catalog_tab_label' },
         { key: 'bodies', icon: 'bi-globe2 text-warning', labelKey: 'bodies' },
         { key: 'comets', icon: 'bi-comet text-warning', labelKey: 'comets' },
-        { key: 'log', icon: 'bi-journal-text text-danger', labelKey: 'logs' },
         { key: 'debug', icon: 'bi-question-circle text-info', labelKey: 'target_debug' },
     ].filter(sec => sec.key !== 'beginner' || currentUserPreferences?.beginner_catalog_enabled !== false);
 
@@ -1335,7 +1334,7 @@ function _buildSkyTonightSectionButtons() {
  * Called by app.js switchSubTab when a skytonight-* subtab is activated.
  * Loads data into the already-visible sub-tab-content div.
  *
- * @param {string} sectionKey  'plot' | 'report' | 'bodies' | 'comets' | 'log' | 'debug'
+ * @param {string} sectionKey  'plot' | 'report' | 'beginner' | 'bodies' | 'comets' | 'debug'
  */
 async function _showSkyTonightSectionData(sectionKey) {
     _skytCurrentSection = sectionKey;
@@ -1360,11 +1359,6 @@ async function _showSkyTonightSectionData(sectionKey) {
         return;
     }
 
-    if (sectionKey === 'log') {
-        await _showSkyTonightLogSection(dataDiv);
-        return;
-    }
-
     if (sectionKey === 'debug') {
         _renderSkytDebugSection(dataDiv);
         return;
@@ -1378,7 +1372,13 @@ async function _showSkyTonightSectionData(sectionKey) {
     await _showSkyTonightDataSection(sectionKey, dataDiv);
 }
 
-async function _showSkyTonightLogSection(container) {
+/**
+ * Render the last SkyTonight calculation log, newest entry first.
+ * Shown in App settings -> Logs (switchSubTab 'logs' and its refresh button).
+ */
+async function loadSkyTonightCalculationLog() {
+    const container = document.getElementById('skytonight-log-data');
+    if (!container) return;
     DOMUtils.clear(container);
     const loading = document.createElement('div');
     loading.className = 'alert alert-info';
@@ -1450,8 +1450,7 @@ async function _showSkyTonightLogSection(container) {
                 row.className = 'd-flex gap-2 align-items-baseline border-bottom py-1';
 
                 const keyEl = document.createElement('span');
-                keyEl.className = 'fw-semibold text-nowrap';
-                keyEl.style.minWidth = '10rem';
+                keyEl.className = 'fw-semibold text-nowrap skyt-calc-log-key';
                 keyEl.textContent = key.replace(/_/g, ' ');
 
                 const valEl = document.createElement('span');
@@ -3113,6 +3112,228 @@ function _skytAdvancedActiveCount(vals) {
     return count;
 }
 
+// ── Saved filter views (stored in the user's preferences as dso_saved_views) ──
+const _SKYT_MAX_SAVED_VIEWS = 20;
+// Advanced-panel input suffix -> key of the saved filters object.
+const _SKYT_VIEW_ADV_INPUTS = {
+    'size-min': 'sizeMin',
+    'size-max': 'sizeMax',
+    'sb-max': 'sbMax',
+    altmin: 'altMin',
+    altstart: 'altStart',
+    altend: 'altEnd',
+    maxint: 'maxIntegration',
+    combo: 'combinationId',
+};
+// Quick-filter select prefix -> key of the saved filters object.
+const _SKYT_VIEW_SELECTS = {
+    'constellation-filter': 'constellation',
+    'type-filter': 'typeVal',
+    'catalogue-filter': 'catalogueVal',
+    'difficulty-filter': 'difficultyVal',
+};
+
+/** The user's saved DSO filter views (always an array). */
+function _skytSavedViews() {
+    const prefs = typeof currentUserPreferences !== 'undefined' ? currentUserPreferences : null;
+    return Array.isArray(prefs?.dso_saved_views) ? prefs.dso_saved_views : [];
+}
+
+/**
+ * Snapshot every DSO filter control (quick filters + advanced panel) as a saved-view object.
+ * @param {string} catalogue
+ * @param {string} type
+ * @returns {Object}
+ */
+function _skytCurrentViewFilters(catalogue, type) {
+    const el = (prefix) => document.getElementById(`${prefix}-${catalogue}-${type}`);
+    const fotoValue = el('foto-value');
+    const threshold = fotoValue ? parseFloat(sanitizeFotoFilterValue(fotoValue.value)) / 100 : 0.8;
+    const filters = {
+        filterRaw: (el('filter')?.value || '').slice(0, 100),
+        fotoEnabled: Boolean(el('foto-filter')?.checked),
+        fotoThreshold: Number.isFinite(threshold) ? Math.min(1, Math.max(0, threshold)) : 0.8,
+    };
+    Object.entries(_SKYT_VIEW_SELECTS).forEach(([prefix, key]) => {
+        filters[key] = el(prefix)?.value || '';
+    });
+    return { ...filters, ..._skytReadAdvancedFilterInputs(catalogue, type) };
+}
+
+/**
+ * Put a saved view's values back into the filter controls, then run both filter passes.
+ * A select value the current results no longer offer simply falls back to "all".
+ * @param {string} catalogue
+ * @param {string} type
+ * @param {Object} view
+ */
+async function _skytApplySavedView(catalogue, type, view) {
+    const filters = view?.filters || {};
+    const el = (prefix) => document.getElementById(`${prefix}-${catalogue}-${type}`);
+
+    const search = el('filter');
+    if (search) search.value = filters.filterRaw || '';
+    const foto = el('foto-filter');
+    if (foto) {
+        foto.checked = Boolean(filters.fotoEnabled);
+        localStorage.setItem('fotoFilterEnabled', foto.checked);
+        syncFotoCheckboxes(foto.checked);
+    }
+    const fotoValue = el('foto-value');
+    if (fotoValue && typeof filters.fotoThreshold === 'number') {
+        const value = sanitizeFotoFilterValue(String(Math.round(filters.fotoThreshold * 100)));
+        fotoValue.value = value;
+        localStorage.setItem('fotoFilterValue', value);
+        syncFotoValues(value);
+    }
+    Object.entries(_SKYT_VIEW_SELECTS).forEach(([prefix, key]) => {
+        const select = el(prefix);
+        if (select) select.value = filters[key] || '';
+    });
+    Object.entries(_SKYT_VIEW_ADV_INPUTS).forEach(([suffix, key]) => {
+        const input = el(`skyt-adv-${suffix}`);
+        if (input) input.value = filters[key] || '';
+    });
+    const fovFit = el('skyt-adv-fovfit');
+    if (fovFit) fovFit.checked = Boolean(filters.fovFit);
+
+    _skytApplyFilter(catalogue, type);
+    // Server-side pass; it re-applies the quick filters on top of the new result set.
+    await _skytApplyAdvancedFilters(catalogue, type);
+}
+
+/** Persist the saved-view list in the user's preferences. */
+async function _skytPersistSavedViews(views) {
+    const saved = await saveUserPreferences({ dso_saved_views: views });
+    setCurrentUserPreferences(saved);
+    return _skytSavedViews();
+}
+
+/** A new view id matching the server rule (lowercase letters, digits, dashes). */
+function _skytNewViewId() {
+    return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Build the "saved views" bar above the advanced-filter panel: pick a view to apply it,
+ * save the current filters under a name (same name = update), delete the picked view.
+ * @param {string} catalogue
+ * @param {string} type
+ * @returns {HTMLElement}
+ */
+function _skytBuildSavedViewsBar(catalogue, type) {
+    const bar = document.createElement('div');
+    bar.className = 'skyt-saved-views d-flex flex-wrap align-items-center gap-2 mt-2';
+    bar.id = `skyt-saved-views-${catalogue}-${type}`;
+
+    const select = document.createElement('select');
+    select.className = 'form-select form-select-sm skyt-saved-views-select';
+    select.setAttribute('aria-label', tSkyTonightCompat('saved_views_label'));
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'btn btn-sm btn-outline-danger';
+    deleteBtn.title = tSkyTonightCompat('saved_views_delete');
+    deleteBtn.setAttribute('aria-label', tSkyTonightCompat('saved_views_delete'));
+    deleteBtn.appendChild(DOMUtils.createIcon('bi bi-trash'));
+
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.maxLength = 60;
+    nameInput.className = 'form-control form-control-sm skyt-saved-views-name';
+    nameInput.placeholder = tSkyTonightCompat('saved_views_name_placeholder');
+    nameInput.setAttribute('aria-label', tSkyTonightCompat('saved_views_name_placeholder'));
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn btn-sm btn-outline-primary';
+    DOMUtils.append(saveBtn, DOMUtils.createIcon('bi bi-bookmark-plus icon-inline'), tSkyTonightCompat('saved_views_save'));
+
+    const fillSelect = (selectedId) => {
+        DOMUtils.clear(select);
+        const placeholder = document.createElement('option');
+        placeholder.value = '';
+        placeholder.textContent = tSkyTonightCompat('saved_views_label');
+        select.appendChild(placeholder);
+        _skytSavedViews().forEach(view => {
+            const option = document.createElement('option');
+            option.value = view.id;
+            option.textContent = view.name;
+            select.appendChild(option);
+        });
+        select.value = selectedId && _skytSavedViews().some(v => v.id === selectedId) ? selectedId : '';
+        deleteBtn.disabled = !select.value;
+    };
+
+    select.addEventListener('change', () => {
+        const view = _skytSavedViews().find(v => v.id === select.value);
+        deleteBtn.disabled = !view;
+        if (view) {
+            nameInput.value = view.name;
+            _skytApplySavedView(catalogue, type, view);
+        }
+    });
+
+    saveBtn.addEventListener('click', async () => {
+        const name = nameInput.value.trim();
+        if (!name) {
+            nameInput.focus();
+            showMessage('warning', tSkyTonightCompat('saved_views_name_required'));
+            return;
+        }
+        const views = _skytSavedViews().map(v => ({ ...v }));
+        const filters = _skytCurrentViewFilters(catalogue, type);
+        let view = views.find(v => v.name.toLowerCase() === name.toLowerCase());
+        if (view) {
+            view.filters = filters;
+        } else {
+            if (views.length >= _SKYT_MAX_SAVED_VIEWS) {
+                showMessage('error', tSkyTonightCompat('saved_views_limit', { max: _SKYT_MAX_SAVED_VIEWS }));
+                return;
+            }
+            view = { id: _skytNewViewId(), name, filters };
+            views.push(view);
+        }
+        saveBtn.disabled = true;
+        try {
+            await _skytPersistSavedViews(views);
+            fillSelect(view.id);
+            showMessage('success', tSkyTonightCompat('saved_views_saved', { name }));
+        } catch (err) {
+            console.error('Saving the DSO filter view failed:', err);
+            showMessage('error', err.message || tSkyTonightCompat('saved_views_error'));
+        } finally {
+            saveBtn.disabled = false;
+        }
+    });
+
+    deleteBtn.addEventListener('click', async () => {
+        const view = _skytSavedViews().find(v => v.id === select.value);
+        if (!view || !window.confirm(tSkyTonightCompat('saved_views_confirm_delete', { name: view.name }))) return;
+        deleteBtn.disabled = true;
+        try {
+            await _skytPersistSavedViews(_skytSavedViews().filter(v => v.id !== view.id));
+            nameInput.value = '';
+            fillSelect('');
+        } catch (err) {
+            console.error('Deleting the DSO filter view failed:', err);
+            showMessage('error', err.message || tSkyTonightCompat('saved_views_error'));
+            deleteBtn.disabled = false;
+        }
+    });
+
+    fillSelect('');
+    DOMUtils.append(
+        bar,
+        DOMUtils.createIcon('bi bi-bookmark-star text-primary'),
+        select,
+        deleteBtn,
+        nameInput,
+        saveBtn,
+    );
+    return bar;
+}
+
 /**
  * Populate the combination select, restore persisted state, and wire debounced
  * server-side re-fetch listeners on the advanced-filter panel.
@@ -3168,6 +3389,26 @@ async function _skytSetupAdvancedFilters(catalogue, type) {
     }
 
     _skytUpdateAdvancedFilterMeta(catalogue, type);
+
+    // Named filter views the user saved in their preferences.
+    if (typeof saveUserPreferences === 'function') panel.before(_skytBuildSavedViewsBar(catalogue, type));
+
+    // Year heatmap of the targets currently listed (filters applied), up to the server cap.
+    if (typeof openTargetsVisibilityHeatmap === 'function') {
+        const heatmapBtn = document.createElement('button');
+        heatmapBtn.type = 'button';
+        heatmapBtn.className = 'btn btn-sm btn-outline-primary mt-2';
+        DOMUtils.append(
+            heatmapBtn,
+            DOMUtils.createIcon('bi bi-grid-3x3-gap icon-inline'),
+            tSkyTonightCompat('visibility_heatmap_open'),
+        );
+        heatmapBtn.addEventListener('click', () => {
+            const rows = _skytFilteredData[type] || _skytSectionCache[type]?.[type] || [];
+            openTargetsVisibilityHeatmap(rows.slice(0, 60).map(row => row.alttime_file || row.id).filter(Boolean));
+        });
+        panel.after(heatmapBtn);
+    }
 
     // Debounced server-side re-fetch on any change.
     const schedule = () => {
@@ -4324,6 +4565,29 @@ function _horizonAltAtAz(az, profile) {
 }
 
 /**
+ * Map a UTC time onto the alt-time chart's category x-axis as a fractional sample index.
+ * Times before the first sample or after the last one are clamped to the ends when
+ * ``clamp`` is set, and give null otherwise (so a marker outside the night is not drawn).
+ * @param {number[]} timesUtcMs - sample times, ascending, in ms
+ * @param {number} ms - the time to place
+ * @param {boolean} [clamp=false]
+ * @returns {number|null}
+ */
+function _alttimeFractionalIndex(timesUtcMs, ms, clamp = false) {
+    const n = timesUtcMs.length;
+    if (n === 0 || !Number.isFinite(ms)) return null;
+    if (ms <= timesUtcMs[0]) return (clamp || ms === timesUtcMs[0]) ? 0 : null;
+    if (ms >= timesUtcMs[n - 1]) return (clamp || ms === timesUtcMs[n - 1]) ? n - 1 : null;
+    for (let i = 1; i < n; i++) {
+        if (timesUtcMs[i] >= ms) {
+            const span = timesUtcMs[i] - timesUtcMs[i - 1];
+            return span > 0 ? i - 1 + (ms - timesUtcMs[i - 1]) / span : i;
+        }
+    }
+    return n - 1;
+}
+
+/**
  * Show altitude vs time chart for a target in a modal popup.
  * Fetches JSON from /api/skytonight/alttime/<targetId>, renders a Chart.js line
  * chart inside a card shell matching the weather-chart style, and destroys the
@@ -4385,6 +4649,15 @@ async function showAlttimePopup(title, targetId, locationId) {
     const altMax = data.altitude_constraint_max ?? 80;
     const horizonProfile = data.horizon_profile || [];
     const hasCustomHorizon = horizonProfile.length > 0 && azimuths.length === altitudes.length;
+    // Night context sent by the API: the Moon's curve on the same samples, and the hourly
+    // forecast (cloud cover, Pickering seeing, observation score) for the hours shown.
+    const moonAltitudes = Array.isArray(data.moon_altitudes) && data.moon_altitudes.length === altitudes.length
+        ? data.moon_altitudes
+        : null;
+    const conditions = (Array.isArray(data.conditions) ? data.conditions : [])
+        .map(row => ({ ...row, ms: new Date(`${row.time_utc}Z`).getTime() }))
+        .filter(row => Number.isFinite(row.ms));
+    const hasConditions = conditions.length > 0;
 
     const nightStart = data.night_start ? tzFmt.format(new Date(data.night_start)) : '';
     const nightEnd = data.night_end ? tzFmt.format(new Date(data.night_end)) : '';
@@ -4415,6 +4688,9 @@ async function showAlttimePopup(title, targetId, locationId) {
     const altitudeFillColor = `rgba(${primaryRgb}, 0.2)`;
     const customHorizonLineColor = 'rgba(200, 80, 0, 0.75)';
     const customHorizonFillColor = isDarkLikeTheme ? 'rgba(200, 80, 0, 0.16)' : 'rgba(200, 80, 0, 0.07)';
+    const moonLineColor = isDarkLikeTheme ? 'rgba(255, 214, 90, 0.9)' : 'rgba(176, 128, 0, 0.9)';
+    const markerLineColor = isDarkLikeTheme ? 'rgba(255, 255, 255, 0.5)' : 'rgba(15, 23, 42, 0.45)';
+    const nowLineColor = 'rgba(220, 53, 69, 0.9)';
 
     // -----------------------------------------------------------------------
     // Build card shell matching the weather-chart style (createChartShell)
@@ -4433,11 +4709,12 @@ async function showAlttimePopup(title, targetId, locationId) {
     // Card body - canvas fills the full width, explicit height like weather charts
     const cardBody = document.createElement('div');
     cardBody.className = 'card-body';
+    const chartBox = document.createElement('div');
+    chartBox.className = 'alttime-chart-box';
     const canvas = document.createElement('canvas');
     canvas.id = 'alttime-chart-canvas';
-    canvas.style.width = '100%';
-    canvas.style.height = '300px';
-    cardBody.appendChild(canvas);
+    chartBox.appendChild(canvas);
+    cardBody.appendChild(chartBox);
 
     // Card footer - legend badges + night window info
     const cardFooter = document.createElement('div');
@@ -4451,6 +4728,9 @@ async function showAlttimePopup(title, targetId, locationId) {
     ];
     if (hasCustomHorizon) {
         legendDefs.push({ color: customHorizonLineColor, label: tSkyTonightCompat('horizon_custom_line') || 'Custom Horizon' });
+    }
+    if (moonAltitudes) {
+        legendDefs.push({ color: moonLineColor, label: tSkyTonightCompat('altitude_time_moon_label') });
     }
     legendDefs.forEach(item => {
         const col = document.createElement('div');
@@ -4481,6 +4761,13 @@ async function showAlttimePopup(title, targetId, locationId) {
     }
 
     cardFooter.appendChild(footerRow);
+
+    if (hasConditions) {
+        const note = document.createElement('div');
+        note.className = 'mt-1';
+        note.textContent = tSkyTonightCompat('altitude_time_conditions_note');
+        cardFooter.appendChild(note);
+    }
 
     // Stale-data notice: profile configured but azimuths not in cached file
     if (horizonProfile.length > 0 && !hasCustomHorizon) {
@@ -4572,10 +4859,102 @@ async function showAlttimePopup(title, targetId, locationId) {
         },
     };
 
+    // Plugin: labelled vertical markers for astronomical dusk / dawn and the current time.
+    const markersPlugin = {
+        id: 'alttime_markers',
+        afterDatasetsDraw(chart) {
+            const { ctx, chartArea, scales } = chart;
+            if (!chartArea || timesUtcMs.length === 0) return;
+            const markers = [];
+            if (nightAstroStart) {
+                markers.push({ ms: nightAstroStart.getTime(), color: markerLineColor, dash: [4, 4], align: 'left', row: 0, label: tSkyTonightCompat('altitude_time_astro_dusk') });
+            }
+            if (nightAstroEnd) {
+                markers.push({ ms: nightAstroEnd.getTime(), color: markerLineColor, dash: [4, 4], align: 'right', row: 0, label: tSkyTonightCompat('altitude_time_astro_dawn') });
+            }
+            markers.push({ ms: Date.now(), color: nowLineColor, dash: [], align: 'left', row: 1, label: tSkyTonightCompat('altitude_time_now') });
+
+            ctx.save();
+            ctx.font = '11px sans-serif';
+            ctx.textBaseline = 'top';
+            markers.forEach(marker => {
+                const index = _alttimeFractionalIndex(timesUtcMs, marker.ms);
+                if (index === null) return;
+                const x = scales.x.getPixelForValue(index);
+                ctx.strokeStyle = marker.color;
+                ctx.lineWidth = marker.dash.length ? 1 : 1.5;
+                ctx.setLineDash(marker.dash);
+                ctx.beginPath();
+                ctx.moveTo(x, chartArea.top);
+                ctx.lineTo(x, chartArea.bottom);
+                ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillStyle = marker.color;
+                ctx.textAlign = marker.align;
+                ctx.fillText(marker.label, marker.align === 'left' ? x + 4 : x - 4, chartArea.top + 4 + marker.row * 14);
+            });
+            ctx.restore();
+        },
+    };
+
+    // Plugin: hourly forecast strip above the plot - one row for cloud cover (darker =
+    // cloudier), one for Pickering seeing (red = turbulent to green = steady). An hour the
+    // forecast does not give stays empty.
+    const conditionsStripPlugin = {
+        id: 'alttime_conditions_strip',
+        afterDraw(chart) {
+            if (!hasConditions) return;
+            const { ctx, chartArea, scales } = chart;
+            if (!chartArea) return;
+            const rowHeight = 10;
+            const cloudTop = chartArea.top - 2 * rowHeight - 12;
+            const seeingTop = chartArea.top - rowHeight - 10;
+            const halfHour = 30 * 60 * 1000;
+            const xFor = ms => scales.x.getPixelForValue(_alttimeFractionalIndex(timesUtcMs, ms, true));
+
+            ctx.save();
+            conditions.forEach(row => {
+                const x0 = Math.max(chartArea.left, xFor(row.ms - halfHour));
+                const x1 = Math.min(chartArea.right, xFor(row.ms + halfHour));
+                const width = x1 - x0 - 1;
+                if (width <= 0) return;
+                if (row.cloud_cover !== null && row.cloud_cover !== undefined) {
+                    const alpha = 0.12 + 0.78 * Math.min(100, Math.max(0, row.cloud_cover)) / 100;
+                    ctx.fillStyle = isDarkLikeTheme ? `rgba(226, 232, 240, ${alpha})` : `rgba(71, 85, 105, ${alpha})`;
+                    ctx.fillRect(x0, cloudTop, width, rowHeight);
+                }
+                if (row.seeing !== null && row.seeing !== undefined) {
+                    const hue = Math.round(120 * (Math.min(10, Math.max(1, row.seeing)) - 1) / 9);
+                    ctx.fillStyle = `hsla(${hue}, 65%, 45%, 0.85)`;
+                    ctx.fillRect(x0, seeingTop, width, rowHeight);
+                }
+            });
+            ctx.font = '10px sans-serif';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = mutedTextColor;
+            ctx.fillText(tSkyTonightCompat('altitude_time_clouds_row'), chartArea.left - 6, cloudTop + rowHeight / 2);
+            ctx.fillText(tSkyTonightCompat('altitude_time_seeing_row'), chartArea.left - 6, seeingTop + rowHeight / 2);
+            ctx.restore();
+        },
+    };
+
+    // Hourly forecast row closest to a chart sample (within half an hour), for the tooltip.
+    const conditionsAt = sampleIndex => {
+        const ms = timesUtcMs[sampleIndex];
+        if (!hasConditions || !Number.isFinite(ms)) return null;
+        let best = null;
+        conditions.forEach(row => {
+            const gap = Math.abs(row.ms - ms);
+            if (gap <= 30 * 60 * 1000 && (!best || gap < Math.abs(best.ms - ms))) best = row;
+        });
+        return best;
+    };
+
     const ctx2d = canvas.getContext('2d');
     _alttimeChartInstance = new Chart(ctx2d, {
         type: 'line',
-        plugins: [observableBgPlugin, astroNightPlugin],
+        plugins: [observableBgPlugin, astroNightPlugin, markersPlugin, conditionsStripPlugin],
         data: {
             labels: times,
             datasets: [
@@ -4615,6 +4994,18 @@ async function showAlttimePopup(title, targetId, locationId) {
                     tension: 0.2,
                     order: 2,
                 }] : []),
+                ...(moonAltitudes ? [{
+                    label: tSkyTonightCompat('altitude_time_moon_label'),
+                    data: moonAltitudes,
+                    fill: false,
+                    borderColor: moonLineColor,
+                    borderWidth: 2,
+                    borderDash: [6, 3],
+                    pointRadius: 0,
+                    pointHoverRadius: 3,
+                    tension: 0.4,
+                    order: 1,
+                }] : []),
                 {
                     label: tSkyTonightCompat('altitude_time_altitude_label') || 'Altitude (°)',
                     data: altitudes,
@@ -4633,6 +5024,8 @@ async function showAlttimePopup(title, targetId, locationId) {
             responsive: true,
             maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
+            // Room above the plot for the hourly forecast strip.
+            layout: { padding: { top: hasConditions ? 36 : 0 } },
             plugins: {
                 legend: { display: false },
                 tooltip: {
@@ -4641,6 +5034,21 @@ async function showAlttimePopup(title, targetId, locationId) {
                         label: ctx => {
                             const label = ctx.dataset.label || '';
                             return `${label}: ${Number(ctx.raw).toFixed(1)}°`;
+                        },
+                        afterBody: items => {
+                            const row = items.length ? conditionsAt(items[0].dataIndex) : null;
+                            if (!row) return [];
+                            const lines = [];
+                            if (row.cloud_cover !== null && row.cloud_cover !== undefined) {
+                                lines.push(tSkyTonightCompat('altitude_time_tooltip_clouds', { value: Math.round(row.cloud_cover) }));
+                            }
+                            if (row.seeing !== null && row.seeing !== undefined) {
+                                lines.push(tSkyTonightCompat('altitude_time_tooltip_seeing', { value: Number(row.seeing).toFixed(1) }));
+                            }
+                            if (row.score !== null && row.score !== undefined) {
+                                lines.push(tSkyTonightCompat('altitude_time_tooltip_score', { value: Number(row.score).toFixed(1) }));
+                            }
+                            return lines;
                         },
                     },
                 },

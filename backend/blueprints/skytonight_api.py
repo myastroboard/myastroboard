@@ -6,12 +6,14 @@ All /api/skytonight/* and /api/catalogues routes, plus the payload-builder helpe
 import json
 import os
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from flask import Blueprint, jsonify, request, send_from_directory
 
+from astroweather import moon_calendar
+from cache import cache_store
 from equipment import equipment_profiles, exposure_math
 from equipment import framing as equipment_framing
 from observation import (
@@ -21,9 +23,10 @@ from observation import (
     plan_my_night,
     sky_framing,
     visibility_calendar,
+    visibility_heatmap,
     wishlist,
 )
-from skytonight import skytonight_targets
+from skytonight import alttime_context, skytonight_targets
 from skytonight.skytonight_calculator import (
     compute_comet_alttime_on_demand,
     compute_target_debug,
@@ -1564,7 +1567,34 @@ def get_skytonight_alttime_api(target_id: str):
         data['horizon_profile'] = current_horizon
     elif 'horizon_profile' not in data:
         data['horizon_profile'] = []
+
+    # Night context drawn next to the target: the Moon's curve and the hourly sky
+    # conditions. Both are read from what is already on disk / in cache; a failure only
+    # drops the extra layer, never the graph itself.
+    location_id = request_location.get('id')
+    data['moon_altitudes'] = alttime_context.moon_altitudes_for(data, _load_moon_alttime(location_id))
+    try:
+        astro_entry = cache_store.load_location_cache('astro_weather', location_id)
+        hourly_rows = (astro_entry.get('data') or {}).get('hourly_data') or []
+    except Exception:
+        logger.exception('Failed to read the astro weather cache for the altitude-time graph')
+        hourly_rows = []
+    data['conditions'] = alttime_context.night_conditions(data, hourly_rows)
     return jsonify(data)
+
+
+def _load_moon_alttime(location_id: str | None) -> dict[str, Any] | None:
+    """Return the Moon's altitude-time data written for ``location_id``, or None."""
+    path = _alttime_json_path(alttime_context.MOON_TARGET_ID, location_id)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding='utf-8') as fobj:
+            loaded = json.load(fobj)
+    except Exception:
+        logger.exception(f'Failed to read the Moon altitude-time file for location {location_id}')
+        return None
+    return loaded if isinstance(loaded, dict) else None
 
 
 @skytonight_bp.route('/api/skytonight/visibility-calendar', methods=['GET'])
@@ -1605,6 +1635,79 @@ def get_skytonight_visibility_calendar_api():
         logger.exception(f'Error building visibility calendar for {target!r}')
         return jsonify({'error': 'Internal server error'}), 500
     return jsonify(payload)
+
+
+_HEATMAP_TARGET_RE = re.compile(r'^[A-Za-z0-9 _.+\-]{1,64}$')
+
+
+@skytonight_bp.route('/api/skytonight/visibility-heatmap', methods=['GET'])
+@login_required
+def get_skytonight_visibility_heatmap_api():
+    """Return the 52-week visibility heatmap of many fixed deep-sky targets.
+
+    Query params (one of):
+      - ``source=wishlist``: the caller's Wishlist (positions frozen at add time).
+      - ``targets``: comma-separated catalogue ids or names, resolved against the
+        SkyTonight dataset only.
+
+    Starts on tonight's local date at the caller's active location. At most
+    ``visibility_heatmap.MAX_TARGETS`` rows; ``truncated`` says when more were asked.
+    """
+    source = (request.args.get('source') or '').strip().lower()
+    raw_targets = (request.args.get('targets') or '').strip()
+    if source not in ('', 'wishlist') or (source != 'wishlist' and not raw_targets):
+        return jsonify({'error': 'Give source=wishlist or a targets list'}), 400
+
+    location = _skytonight_request_location()
+    tz_name = str(location.get('timezone') or 'UTC')
+    try:
+        start = datetime.now(ZoneInfo(tz_name)).date()
+    except Exception:
+        start = datetime.now(UTC).date()
+
+    try:
+        if source == 'wishlist':
+            user = get_current_user()
+            if not user:  # pragma: no cover - login_required guarantees a user
+                return jsonify({'error': 'User not authenticated'}), 401
+            items = wishlist.load_user_wishlist(user.user_id, user.username).get('items', [])
+            candidates = [
+                {**item, 'id': item.get('target_id') or item.get('name'), 'name': item.get('name')}
+                for item in items
+                if item.get('ra_deg') is not None and item.get('dec_deg') is not None
+            ]
+            unsupported = [
+                {'name': item.get('name'), 'reason': 'moving_target' if item.get('moving') else 'not_found'}
+                for item in items
+                if item.get('ra_deg') is None or item.get('dec_deg') is None
+            ]
+        else:
+            identifiers = [part.strip() for part in raw_targets.split(',') if part.strip()]
+            if not identifiers or any(not _HEATMAP_TARGET_RE.match(part) for part in identifiers):
+                return jsonify({'error': 'Invalid target identifier'}), 400
+            # Resolve a little past the cap so a few unknown names do not leave rows unused.
+            candidates, unsupported = visibility_heatmap.resolve_dataset_targets(
+                identifiers[: visibility_heatmap.MAX_TARGETS * 2]
+            )
+
+        weeks = visibility_heatmap.HEATMAP_WEEKS
+        last_night = visibility_heatmap.sample_dates(start, weeks)[-1]
+        full_moons = moon_calendar.full_moon_dates(start - timedelta(days=4), last_night + timedelta(days=4), tz_name)
+        payload = visibility_heatmap.build_heatmap(candidates, location, start, full_moons, weeks)
+    except Exception:
+        logger.exception('Error building the visibility heatmap')
+        return jsonify({'error': 'Internal server error'}), 500
+
+    return jsonify(
+        {
+            **payload,
+            'start': start.isoformat(),
+            'unsupported': unsupported,
+            'truncated': len(candidates) > visibility_heatmap.MAX_TARGETS,
+            'max_targets': visibility_heatmap.MAX_TARGETS,
+            'location_name': location.get('name'),
+        }
+    )
 
 
 @skytonight_bp.route('/api/skytonight/framing', methods=['GET'])

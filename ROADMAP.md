@@ -11,7 +11,7 @@ This document describes features that could potentially be integrated into MyAst
 MyAstroBoard is an **opinionated core, not a plugin platform.** Extensibility is delivered through narrow, documented extension points where a contributor can add value as one reviewable unit - not through a feature-level plugin system that a stranger cannot safely write anyway:
 
 - **Catalogues** - JSON cross-ref / standalone files (already the mechanism for Pensack 500, LBN, GaryImm, Arp, Sharpless, Barnard, vdB, Abell). Adding one is a JSON file plus a short registration block.
-- **Export formatters** - a small registry shipped with v1.10 (Stellarium, SkySafari, NINA, AstroBin, CSV).
+- **Export formatters** - a small registry shipped with v1.10 (Stellarium, SkySafari, NINA, ASIAIR, AstroBin, CSV).
 - **Connectors** - the `BaseConnector` contract (talk to an external system, return data), hardened in-tree one connector at a time - see [below](#on-the-former-connector-sdk-and-mab-plugins-was-v16).
 
 The recipe per extension type lives in [docs/EXTENDING.md](docs/EXTENDING.md); the connector recipe is already filled in, the export-formatter section is filled in as v1.10 lands.
@@ -388,6 +388,10 @@ Follow-ups:
 
 - Eyepiece field circle for visual observers - the equipment model has no eyepiece yet
 - Save the framing (centre and rotation) on a Plan My Night entry - needs a plan model change
+- Send the framing to the capture software: centre, rotation and, for a target larger than the
+  field, the centre of each tile of the estimated mosaic (grid, overlap), as a NINA target list and
+  an ASIAIR plan import - through the v1.10 export formatter registry, each format checked against
+  the vendor's own documentation
 
 #### Share cards
 
@@ -489,8 +493,8 @@ and can be turned off.
 
 #### Exports to external tools
 
-- Target lists from Plan My Night, the Wishlist and SkyTonight: NINA, Stellarium, SkySafari,
-  extended CSV
+- Target lists from Plan My Night, the Wishlist and SkyTonight: NINA, ASIAIR, Stellarium,
+  SkySafari, extended CSV
 - Acquisition details from the log: AstroBin acquisition CSV, and a one-line technical caption
 - Ships the small **export formatter registry** announced under
   [Architecture direction](#architecture-direction)

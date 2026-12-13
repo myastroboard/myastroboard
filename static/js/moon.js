@@ -860,3 +860,162 @@ async function loadBestDarkWindow() {
         isLoadingBestDarkWindow = false;
     }
 }
+
+// ======================
+// Moon tonight: colongitude, libration, terminator formations, Lunar X and V
+// ======================
+
+const MOON_TONIGHT_FEATURE_TYPES = ['crater', 'mountain', 'scarp', 'valley', 'cape', 'bay'];
+
+/** Signed degrees as "4.0° E" / "1.2° N" (positive = first letter key). */
+function formatMoonTonightAngle(value, positiveKey, negativeKey) {
+    if (typeof value !== 'number' || Number.isNaN(value)) return i18n.t('units.na');
+    const side = value >= 0 ? i18n.t(positiveKey) : i18n.t(negativeKey);
+    return `${Math.abs(value).toFixed(1)}${i18n.t('units.degrees')} ${side}`;
+}
+
+/** A Bootstrap card with a header and a list-group body, like the Moon report cards. */
+function buildMoonTonightCard(iconClass, title) {
+    const col = document.createElement('div');
+    col.className = 'col mb-3';
+    const card = document.createElement('div');
+    card.className = 'card h-100';
+    const header = document.createElement('div');
+    header.className = 'card-header fw-bold';
+    DOMUtils.append(header, DOMUtils.createIcon(iconClass), title);
+    const list = document.createElement('ul');
+    list.className = 'list-group list-group-flush';
+    card.appendChild(header);
+    card.appendChild(list);
+    col.appendChild(card);
+    return { col, card, list };
+}
+
+/** One "label ... value" line of a Moon tonight card. */
+function buildMoonTonightLine(label, value, iconClass) {
+    const li = document.createElement('li');
+    li.className = 'list-group-item d-flex justify-content-between align-items-center gap-2';
+    const left = document.createElement('span');
+    if (iconClass) left.appendChild(DOMUtils.createIcon(iconClass));
+    left.appendChild(document.createTextNode(label));
+    const right = document.createElement('span');
+    right.className = 'fw-bold text-end';
+    right.textContent = value;
+    li.appendChild(left);
+    li.appendChild(right);
+    return li;
+}
+
+/** A small muted note at the bottom of a card. */
+function appendMoonTonightNote(card, text) {
+    const note = document.createElement('div');
+    note.className = 'card-footer text-muted small';
+    note.textContent = text;
+    card.appendChild(note);
+}
+
+async function loadMoonTonight() {
+    const container = document.getElementById('moon-tonight-display');
+    if (!container) return;
+    const data = await fetchJSONWithUI('/api/moon/tonight', container, i18n.t('common.loading'));
+    if (!data || data.error) return;
+
+    DOMUtils.clear(container);
+    // h4: bs_main.css forces every h3 to the page text colour, unreadable on this dark card.
+    const title = document.createElement('h4');
+    title.className = 'h5 mt-2 mb-1 px-2 moon-tonight-title';
+    DOMUtils.append(title, DOMUtils.createIcon('bi bi-binoculars icon-inline'), i18n.t('moon_tonight.title'));
+    const intro = document.createElement('p');
+    intro.className = 'small mb-2 px-2 moon-tonight-intro';
+    intro.textContent = data.moon_up
+        ? i18n.t('moon_tonight.reference_time', { time: formatTimeThenDate(data.time) })
+        : i18n.t('moon_tonight.reference_time_not_up', { time: formatTimeThenDate(data.time) });
+
+    const row = document.createElement('div');
+    row.className = 'row row-cols-1 row-cols-lg-3 px-2';
+
+    // Geometry: where the terminator is and which limb is turned towards us.
+    const geometry = buildMoonTonightCard('bi bi-globe2 icon-inline', i18n.t('moon_tonight.geometry'));
+    geometry.list.appendChild(buildMoonTonightLine(
+        i18n.t('moon_tonight.colongitude'),
+        `${Number(data.colongitude_deg).toFixed(1)}${i18n.t('units.degrees')}`,
+        'bi bi-brightness-alt-high icon-inline',
+    ));
+    geometry.list.appendChild(buildMoonTonightLine(
+        i18n.t('moon_tonight.terminator'),
+        i18n.t(data.terminator === 'morning' ? 'moon_tonight.terminator_morning' : 'moon_tonight.terminator_evening'),
+        'bi bi-circle-half icon-inline',
+    ));
+    geometry.list.appendChild(buildMoonTonightLine(
+        i18n.t('moon_tonight.libration_lon'),
+        formatMoonTonightAngle(data.libration_lon_deg, 'moon_tonight.east', 'moon_tonight.west'),
+        'bi bi-arrow-left-right icon-inline',
+    ));
+    geometry.list.appendChild(buildMoonTonightLine(
+        i18n.t('moon_tonight.libration_lat'),
+        formatMoonTonightAngle(data.libration_lat_deg, 'moon_tonight.north', 'moon_tonight.south'),
+        'bi bi-arrow-down-up icon-inline',
+    ));
+    appendMoonTonightNote(geometry.card, i18n.t('moon_tonight.geometry_note'));
+    row.appendChild(geometry.col);
+
+    // Formations where the Sun is low: the relief is at its best there.
+    const formations = buildMoonTonightCard('bi bi-geo-alt icon-inline', i18n.t('moon_tonight.features'));
+    const features = Array.isArray(data.features) ? data.features : [];
+    if (features.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'list-group-item text-muted';
+        empty.textContent = i18n.t('moon_tonight.no_features');
+        formations.list.appendChild(empty);
+    }
+    features.forEach(feature => {
+        const type = MOON_TONIGHT_FEATURE_TYPES.includes(feature.type)
+            ? i18n.t(`moon_tonight.type_${feature.type}`)
+            : feature.type;
+        const li = document.createElement('li');
+        li.className = 'list-group-item d-flex justify-content-between align-items-center gap-2';
+        const left = document.createElement('span');
+        const name = document.createElement('span');
+        name.className = 'fw-bold d-block';
+        name.textContent = feature.name;
+        const meta = document.createElement('span');
+        meta.className = 'text-muted small d-block';
+        meta.textContent = `${type}, ${Math.round(feature.diameter_km)} ${i18n.t('units.km')}`;
+        left.appendChild(name);
+        left.appendChild(meta);
+        const right = document.createElement('span');
+        right.className = 'small text-nowrap';
+        right.appendChild(DOMUtils.createIcon(feature.sunrise ? 'bi bi-sunrise icon-inline' : 'bi bi-sunset icon-inline'));
+        right.appendChild(document.createTextNode(
+            i18n.t('moon_tonight.sun_altitude', { value: Number(feature.sun_altitude_deg).toFixed(1) }),
+        ));
+        right.title = i18n.t(feature.sunrise ? 'moon_tonight.sunrise_hint' : 'moon_tonight.sunset_hint');
+        li.appendChild(left);
+        li.appendChild(right);
+        formations.list.appendChild(li);
+    });
+    appendMoonTonightNote(formations.card, i18n.t('moon_tonight.features_note'));
+    row.appendChild(formations.col);
+
+    // Lunar X and V: next appearances and whether they can be seen from here.
+    const effects = buildMoonTonightCard('bi bi-x-lg icon-inline', i18n.t('moon_tonight.lunar_x'));
+    const events = Array.isArray(data.lunar_x) ? data.lunar_x.slice(0, 2) : [];
+    events.forEach(event => {
+        const value = event.visible
+            ? i18n.t('moon_tonight.lunar_x_visible', {
+                time: formatTimeThenDate(event.best_time),
+                altitude: Math.round(event.best_moon_altitude_deg),
+            })
+            : i18n.t('moon_tonight.lunar_x_not_visible');
+        const li = buildMoonTonightLine(
+            formatTimeThenDate(event.start),
+            value,
+            event.visible ? 'bi bi-eye icon-inline text-success' : 'bi bi-eye-slash icon-inline text-muted',
+        );
+        effects.list.appendChild(li);
+    });
+    appendMoonTonightNote(effects.card, i18n.t('moon_tonight.lunar_x_note'));
+    row.appendChild(effects.col);
+
+    DOMUtils.append(container, title, intro, row);
+}

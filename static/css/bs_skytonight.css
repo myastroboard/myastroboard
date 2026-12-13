@@ -296,3 +296,29 @@ html[data-theme="red"] .astroscore-badge-poor {
 .skyt-adv-body .form-text {
     margin-top: 0.15rem;
 }
+
+/* Altitude-vs-time popup: Chart.js sizes the canvas from this box (responsive,
+   maintainAspectRatio: false), so the plot keeps a usable height on a phone. */
+.alttime-chart-box {
+    position: relative;
+    height: 340px;
+}
+
+@media (min-width: 768px) {
+    .alttime-chart-box {
+        height: 440px;
+    }
+}
+
+/* Saved DSO filter views bar (above the advanced filters). */
+.skyt-saved-views-select {
+    width: auto;
+    min-width: 10rem;
+    max-width: 16rem;
+}
+
+.skyt-saved-views-name {
+    width: auto;
+    min-width: 8rem;
+    max-width: 12rem;
+}

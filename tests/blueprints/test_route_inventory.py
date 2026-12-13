@@ -110,6 +110,7 @@ EXPECTED_ROUTES = {
     ('/api/moon/next-7-nights', ('GET',)),
     ('/api/moon/next-eclipse', ('GET',)),
     ('/api/moon/phase-calendar', ('GET',)),
+    ('/api/moon/tonight', ('GET',)),
     ('/api/moon/report', ('GET',)),
     ('/api/object/<path:identifier>', ('GET',)),
     ('/api/seeing-forecast', ('GET',)),
@@ -315,6 +316,7 @@ EXPECTED_ROUTES = {
     ('/api/skytonight/target-debug', ('GET',)),
     ('/api/skytonight/combination-recommendations', ('POST',)),
     ('/api/skytonight/visibility-calendar', ('GET',)),
+    ('/api/skytonight/visibility-heatmap', ('GET',)),
     ('/api/skytonight/framing', ('GET',)),
     ('/api/skytonight/framing/image/<filename>', ('GET',)),
 }

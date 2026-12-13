@@ -139,3 +139,19 @@
         display: none;
     }
 }
+
+/* SkyTonight calculation log (App settings -> Logs) */
+.skyt-calc-log {
+    max-height: 32rem;
+    overflow-y: auto;
+}
+
+.skyt-calc-log-key {
+    min-width: 10rem;
+}
+
+@media (max-width: 575.98px) {
+    .skyt-calc-log-key {
+        min-width: 6.5rem;
+    }
+}
