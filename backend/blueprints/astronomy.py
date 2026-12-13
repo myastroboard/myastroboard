@@ -478,6 +478,21 @@ def _translate_special_phenomena_events(data: dict[str, Any], language: str) -> 
                         )
                     ),
                 )
+            elif event_key == "lunar_x":
+                altitude = raw_data.get("best_moon_altitude_deg")
+                translated_event["title"] = _t(
+                    'events_api.special_phenomena.lunar_x_title', str(event.get("title", "Lunar X and V"))
+                )
+                if raw_data.get("visible") and altitude is not None:
+                    translated_event["description"] = _t(
+                        'events_api.special_phenomena.lunar_x_description',
+                        str(event.get("description", "")),
+                        altitude=f"{float(altitude):.0f}",
+                    )
+                else:
+                    translated_event["description"] = _t(
+                        'events_api.special_phenomena.lunar_x_not_visible', str(event.get("description", ""))
+                    )
             elif event_key == "zodiacal_light":
                 viewing_raw = str(event.get("viewing_type", "")).strip().lower()
                 if viewing_raw == "morning":

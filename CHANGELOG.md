@@ -21,6 +21,10 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Planets: a planetary imaging calculator for your equipment (sampling, disc size, rotation limit per video,
   capture area, Moon mosaic) and Normal / Diagonal / Newton views of Jupiter's moons
   ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#planetary-imaging-equipmentplanetary_imagingpy)).
+- Observation Log: a session and each target keep their equipment as it was when chosen (optics, camera,
+  image scale, field); editing the equipment later no longer rewrites the log ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#equipment-snapshot)).
+- Events: the next Lunar X and V appear in the events calendar, with the best moment to watch them; new event type
+  `Lunar X` for MQTT (lovelace-myastroboard-card) and MyAstroDisplay ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#special-phenomena)).
 - SkyTonight: the calculation log leaves the SkyTonight sub-tab bar for *App settings -> Logs*, next to the system
   logs ([CONFIGURATION.md](docs/CONFIGURATION.md)).
 

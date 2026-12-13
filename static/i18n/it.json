@@ -1900,7 +1900,16 @@
     "export_pdf_col_rating": "Valutazione",
     "export_pdf_targets_section": "Oggetti registrati",
     "export_pdf_no_photo": "Nessuna foto",
-    "export_pdf_no_sessions": "Nessuna sessione da esportare."
+    "export_pdf_no_sessions": "Nessuna sessione da esportare.",
+    "recorded_equipment": "Attrezzatura registrata:",
+    "recorded_equipment_hint": "Fissata quando l'attrezzatura è stata scelta per questa sessione: le modifiche successive all'attrezzatura non la cambiano.",
+    "snapshot_optics": "{focal} mm f/{ratio}",
+    "snapshot_lens": "Obiettivo {focal} mm",
+    "snapshot_lens_ratio": "Obiettivo {focal} mm f/{ratio}",
+    "snapshot_pixel": "pixel da {pixel} µm",
+    "snapshot_scale": "{scale}\"/px",
+    "snapshot_field": "campo {width}° x {height}°",
+    "snapshot_filters": "filtri {names}"
   },
   "session_analytics": {
     "title": "Il tuo taccuino del cielo",
@@ -2566,7 +2575,10 @@
       "zodiacal_light_title": "Luce zodiacale visibile ({viewing_type})",
       "zodiacal_light_description": "Debole cono di luce della polvere interplanetaria visibile durante il crepuscolo. Migliore osservazione sotto cieli bui.",
       "zodiacal_viewing_evening": "sera",
-      "zodiacal_viewing_morning": "mattina"
+      "zodiacal_viewing_morning": "mattina",
+      "lunar_x_title": "Lunar X e V",
+      "lunar_x_description": "L'alba illumina i bordi dei crateri vicino al terminatore formando una X e una V, poche ore prima del primo quarto. Meglio con la Luna alta {altitude}°.",
+      "lunar_x_not_visible": "Non visibile da qui: la Luna è troppo bassa o il cielo troppo chiaro mentre dura."
     },
     "supermoon_description": "La luna piena è vicina al perigeo: a {distance} km, il {size}% più grande che alla distanza media. Buon momento per {activity}.",
     "blue_moon_note": "È una luna blu, la seconda luna piena del mese."

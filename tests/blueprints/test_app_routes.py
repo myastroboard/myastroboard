@@ -6570,6 +6570,18 @@ class TestTranslateSpecialPhenomenaEvents:
         result = self._fn(data, 'en')
         assert result['events'][0]['event_type'] == 'Milky Way Core Visibility'
 
+    def test_lunar_x_is_translated(self):
+        """A cached Lunar X event is retitled, with the altitude only when it is visible."""
+        visible = {
+            'event_type': 'Lunar X',
+            'raw_data': {'event': 'lunar_x', 'visible': True, 'best_moon_altitude_deg': 18},
+        }
+        hidden = {'event_type': 'Lunar X', 'raw_data': {'event': 'lunar_x', 'visible': False}}
+        result = self._fn({'events': [visible, hidden]}, 'fr')
+        assert result['events'][0]['title'] == 'Lunar X et V'
+        assert '18°' in result['events'][0]['description']
+        assert result['events'][1]['description'].startswith("Pas visible d'ici")
+
     def test_exception_in_translation_swallowed(self, monkeypatch):
         """exception in event translation is caught."""
         monkeypatch.setattr(_astronomy_mod, 'I18nManager', lambda *_: (_ for _ in ()).throw(RuntimeError("fail")))

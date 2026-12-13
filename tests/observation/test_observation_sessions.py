@@ -9,6 +9,7 @@ import pytest
 
 from db import documents
 from observation import observation_sessions
+from utils.i18n_utils import I18nManager
 
 
 @pytest.fixture
@@ -406,6 +407,72 @@ class TestSessionCrud:
 
     def test_session_date_range_with_no_nights_is_a_pair_of_empty_strings(self):
         assert observation_sessions.session_date_range({'nights': []}) == ('', '')
+
+
+class TestFrozenEquipment:
+    """The combination name and equipment snapshot stay as recorded while the combination is the same."""
+
+    _SNAPSHOT = {'combination_name': 'Rig', 'image_scale_arcsec_per_px': 1.0}
+
+    def test_session_keeps_its_snapshot_for_the_same_combination(self, temp_data_dir, user_id):
+        """Re-saving the same combination never replaces the recorded equipment."""
+        session = _create_session(
+            user_id, combination_id='c1', combination_name='Rig', equipment_snapshot=self._SNAPSHOT
+        )
+        updated = observation_sessions.update_session(
+            user_id,
+            session['id'],
+            {'combination_id': 'c1', 'combination_name': 'Renamed', 'equipment_snapshot': {'new': 1}, 'notes': 'n'},
+        )
+        assert updated['combination_name'] == 'Rig'
+        assert updated['equipment_snapshot'] == self._SNAPSHOT
+        assert updated['notes'] == 'n'
+
+    def test_session_snapshot_follows_a_new_combination(self, temp_data_dir, user_id):
+        """Another combination brings its own name and snapshot."""
+        session = _create_session(
+            user_id, combination_id='c1', combination_name='Rig', equipment_snapshot=self._SNAPSHOT
+        )
+        updated = observation_sessions.update_session(
+            user_id,
+            session['id'],
+            {'combination_id': 'c2', 'combination_name': 'Other', 'equipment_snapshot': {'combination_name': 'Other'}},
+        )
+        assert updated['combination_name'] == 'Other'
+        assert updated['equipment_snapshot'] == {'combination_name': 'Other'}
+
+    def test_update_without_combination_leaves_equipment_alone(self, temp_data_dir, user_id):
+        """An update that does not mention the combination cannot touch its frozen fields."""
+        session = _create_session(
+            user_id, combination_id='c1', combination_name='Rig', equipment_snapshot=self._SNAPSHOT
+        )
+        updated = observation_sessions.update_session(user_id, session['id'], {'equipment_snapshot': None})
+        assert updated['equipment_snapshot'] == self._SNAPSHOT
+
+    def test_snapshot_must_be_a_dict(self, temp_data_dir, user_id):
+        """A snapshot that is not a dict is stored as None."""
+        session = _create_session(user_id, combination_id='c1', equipment_snapshot='not a snapshot')
+        assert session['equipment_snapshot'] is None
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'equipment_snapshot': [1]})
+        assert entry['equipment_snapshot'] is None
+
+    def test_entry_keeps_its_snapshot_for_the_same_override(self, temp_data_dir, user_id):
+        """An entry override follows the same rule as the session."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {'name': 'M42', 'combination_id': 'c1', 'combination_name': 'Rig', 'equipment_snapshot': self._SNAPSHOT},
+        )
+        kept = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'combination_id': 'c1', 'equipment_snapshot': None, 'rating': 3}
+        )
+        assert kept['equipment_snapshot'] == self._SNAPSHOT
+        assert kept['rating'] == 3
+        changed = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'combination_id': 'c2', 'equipment_snapshot': {'x': 1}}
+        )
+        assert changed['equipment_snapshot'] == {'x': 1}
 
 
 class TestAttachments:
@@ -1163,6 +1230,24 @@ class _DummyI18n:
 class TestPdfHelpers:
     """Direct tests for small PDF-rendering helpers."""
 
+    def test_equipment_summary_from_the_snapshot(self):
+        """The PDF states the recorded focal length and ratio, pixel size and image scale."""
+        t = I18nManager('en').t
+        snapshot = {
+            'telescope': {'effective_focal_length_mm': 900.0, 'effective_focal_ratio': 4.5},
+            'camera': {'pixel_size_um': 3.76},
+            'image_scale_arcsec_per_px': 0.862,
+        }
+        summary = observation_sessions._pdf_equipment_summary(snapshot, t)
+        assert summary == '900 mm f/4.5, 3.76 µm pixels, 0.86"/px'
+
+    def test_equipment_summary_with_a_lens_and_without_snapshot(self):
+        """A camera lens is summarised the same way; no snapshot gives an empty line."""
+        t = I18nManager('en').t
+        snapshot = {'telescope': None, 'lens': {'focal_length_mm': 135.0, 'focal_ratio': 2.0}, 'camera': None}
+        assert observation_sessions._pdf_equipment_summary(snapshot, t) == '135 mm f/2.0'
+        assert observation_sessions._pdf_equipment_summary(None, t) == ''
+
     def test_fmt_hm_utc_invalid_timestamp_returns_placeholder(self):
         assert observation_sessions._pdf_fmt_hm_utc('not-a-timestamp') == '--:--'
 
@@ -1249,6 +1334,21 @@ class TestGenerateSessionPdf:
         result = observation_sessions.generate_session_pdf(session, {}, _DummyI18n())
 
         assert hasattr(result, 'getvalue')
+        assert result.getvalue().startswith(b'%PDF')
+
+    def test_session_with_equipment_snapshot(self):
+        """A session with recorded equipment still renders."""
+        import matplotlib
+
+        matplotlib.use('Agg', force=True)
+
+        session = {
+            'id': 's1',
+            'nights': [{'id': 'n1', 'date': '2026-07-14'}],
+            'entries': [{'id': 'e1', 'name': 'M31'}],
+            'equipment_snapshot': {'telescope': {'effective_focal_length_mm': 900.0, 'effective_focal_ratio': 4.5}},
+        }
+        result = observation_sessions.generate_session_pdf(session, {}, I18nManager('en'))
         assert result.getvalue().startswith(b'%PDF')
 
     def test_does_not_use_pyplot(self, monkeypatch):

@@ -61,6 +61,7 @@ SESSION_UPDATABLE_FIELDS = (
     'location_elevation',
     'combination_id',
     'combination_name',
+    'equipment_snapshot',
     'notes',
 )
 
@@ -97,7 +98,14 @@ ENTRY_UPDATABLE_FIELDS = (
     'combination_id',
     'combination_name',
     'combination_used_components',
+    'equipment_snapshot',
 )
+
+# Equipment fields frozen with the combination they describe: the name and the snapshot of its
+# components (equipment/equipment_snapshot.py) are taken when a combination is chosen and kept
+# while the record points to the same combination, so editing the equipment afterwards never
+# rewrites the log. Choosing another combination takes a new snapshot.
+FROZEN_EQUIPMENT_FIELDS = ('combination_name', 'equipment_snapshot')
 
 # 7Timer's ASTRO scales, reused verbatim for unit consistency with the rest of the app
 # (astroweather/seeing_forecast_7timer.py): seeing 1=best..8=worst, transparency
@@ -396,6 +404,20 @@ def build_astrodex_session_backlink_index(
     return matches_by_item, first_match_by_picture
 
 
+def _coerce_snapshot(value: Any) -> dict[str, Any] | None:
+    """An equipment snapshot is a server-built dict; anything else is dropped."""
+    return value if isinstance(value, dict) else None
+
+
+def _keep_frozen_equipment(record: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    """``updates`` without the frozen equipment fields when the combination does not change."""
+    if 'combination_id' in updates and (updates.get('combination_id') or None) != (
+        record.get('combination_id') or None
+    ):
+        return updates
+    return {key: value for key, value in updates.items() if key not in FROZEN_EQUIPMENT_FIELDS}
+
+
 def _apply_session_fields(
     session: dict[str, Any], source: dict[str, Any], fields: tuple[Any, ...] = SESSION_UPDATABLE_FIELDS
 ) -> None:
@@ -412,6 +434,8 @@ def _apply_session_fields(
             session[field] = _coerce_optional_float(value, -180, 180)
         elif field == 'location_elevation':
             session[field] = _coerce_optional_float(value)
+        elif field == 'equipment_snapshot':
+            session[field] = _coerce_snapshot(value)
         else:
             session[field] = _clean_text(value)
 
@@ -533,6 +557,7 @@ def create_session(user_id: str, username: str, session_data: dict[str, Any]) ->
         'location_elevation': None,
         'combination_id': None,
         'combination_name': None,
+        'equipment_snapshot': None,
         'notes': '',
         'nights': [first_night],
         'entries': [],
@@ -560,7 +585,7 @@ def update_session(user_id: str, session_id: str, updates: dict[str, Any]) -> di
         if not isinstance(session, dict) or session.get('id') != session_id:
             continue
 
-        _apply_session_fields(session, updates)
+        _apply_session_fields(session, _keep_frozen_equipment(session, updates))
         session['updated_at'] = _now_iso()
 
         if save_user_sessions(user_id, data):
@@ -825,6 +850,7 @@ def _build_entry_payload(entry_data: dict[str, Any]) -> dict[str, Any]:
         'combination_id': _optional_text(entry_data.get('combination_id')),
         'combination_name': _optional_text(entry_data.get('combination_name')),
         'combination_used_components': used_components if isinstance(used_components, dict) else None,
+        'equipment_snapshot': _coerce_snapshot(entry_data.get('equipment_snapshot')),
         'astrodex_item_id': None,
         'astrodex_picture_id': None,
         'created_at': now,
@@ -876,10 +902,11 @@ def update_entry(user_id: str, session_id: str, entry_id: str, updates: dict[str
             if not isinstance(entry, dict) or entry.get('id') != entry_id:
                 continue
 
+            entry_updates = _keep_frozen_equipment(entry, updates)
             for field in ENTRY_UPDATABLE_FIELDS:
-                if field not in updates:
+                if field not in entry_updates:
                     continue
-                value = updates[field]
+                value = entry_updates[field]
                 if field == 'frame_count':
                     entry[field] = _coerce_optional_int(value, 0)
                 elif field == 'sub_exposure_seconds':
@@ -890,6 +917,8 @@ def update_entry(user_id: str, session_id: str, entry_id: str, updates: dict[str
                     entry[field] = _coerce_optional_float(value, 0, 5)
                 elif field == 'combination_used_components':
                     entry[field] = value if isinstance(value, dict) else None
+                elif field == 'equipment_snapshot':
+                    entry[field] = _coerce_snapshot(value)
                 elif field in ('combination_id', 'combination_name'):
                     entry[field] = _optional_text(value)
                 elif field == 'night_id':
@@ -1040,6 +1069,7 @@ def create_session_from_plan(
             'location_name': plan_payload.get('location_name'),
             'combination_id': plan_payload.get('combination_id'),
             'combination_name': plan_payload.get('combination_name'),
+            'equipment_snapshot': plan_payload.get('equipment_snapshot'),
             'imported_from_plan_combination_id': plan_payload.get('combination_id') or 'default',
             # The plan already knows the night's nautical-twilight window - carry it
             # over so the user isn't left retyping times they already computed.
@@ -1498,6 +1528,26 @@ def _pdf_render_entry_row(
     )
 
 
+def _pdf_equipment_summary(snapshot: dict[str, Any] | None, t: Callable[..., Any]) -> str:
+    """Short line of the recorded equipment for the PDF: focal length and ratio, pixel, scale."""
+    if not isinstance(snapshot, dict):
+        return ''
+    parts: list[str] = []
+    telescope = snapshot.get('telescope') or {}
+    lens = snapshot.get('lens') or {}
+    focal = telescope.get('effective_focal_length_mm') or lens.get('focal_length_mm')
+    ratio = telescope.get('effective_focal_ratio') or lens.get('focal_ratio')
+    if focal and ratio:
+        parts.append(t('observation_log.snapshot_optics', focal=f'{focal:.0f}', ratio=f'{ratio:.1f}') or '')
+    pixel = (snapshot.get('camera') or {}).get('pixel_size_um')
+    if pixel:
+        parts.append(t('observation_log.snapshot_pixel', pixel=f'{pixel:.2f}') or '')
+    scale = snapshot.get('image_scale_arcsec_per_px')
+    if scale:
+        parts.append(t('observation_log.snapshot_scale', scale=f'{scale:.2f}') or '')
+    return ', '.join(part for part in parts if part)
+
+
 def _pdf_render_info_panel(
     fig: Figure, session: dict[str, Any], entries: list[dict[str, Any]], t: Callable[..., Any]
 ) -> float:
@@ -1611,6 +1661,9 @@ def _pdf_render_info_panel(
     stats_line = t('observation_log.target_count', count=len(entries)) or f'{len(entries)} target(s)'
     if average_rating is not None:
         stats_line += f"   -   {t('observation_log.rating') or 'Rating'}: {average_rating:.1f}/5"
+    equipment_summary = _pdf_equipment_summary(session.get('equipment_snapshot'), t)
+    if equipment_summary:
+        stats_line += f"   -   {equipment_summary}"
     _pdf_text(
         ax,
         0.02,

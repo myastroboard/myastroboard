@@ -2105,3 +2105,31 @@ class TestAggregateAllEventsWithValidData:
         )
         assert result["events_count"] >= 1
         assert isinstance(result["upcoming_events"], list)
+
+
+class TestLunarXLocalization:
+    """Lunar X special phenomena are retitled in the requested language."""
+
+    def test_visible_lunar_x_in_french(self, aggregator_french):
+        """A visible X gets the French text with the Moon's altitude."""
+        title, description = aggregator_french._localize_special_phenomena_text(
+            {
+                'title': 'Lunar X and V',
+                'description': 'en',
+                'raw_data': {'event': 'lunar_x', 'visible': True, 'best_moon_altitude_deg': 33.2},
+            }
+        )
+        assert title == 'Lunar X et V'
+        assert '33°' in description
+        assert 'premier quartier' in description
+
+    def test_hidden_lunar_x_in_french(self, aggregator_french):
+        """A hidden X says it cannot be seen from here."""
+        _title, description = aggregator_french._localize_special_phenomena_text(
+            {'title': 'Lunar X and V', 'description': 'en', 'raw_data': {'event': 'lunar_x', 'visible': False}}
+        )
+        assert description.startswith("Pas visible d'ici")
+
+    def test_lunar_x_event_gets_the_moon_icon(self, aggregator):
+        """The Lunar X event type maps to the Moon icon."""
+        assert aggregator._infer_icon_class('Lunar X') == 'bi bi-moon'

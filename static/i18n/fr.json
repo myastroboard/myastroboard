@@ -1900,7 +1900,16 @@
     "export_pdf_col_rating": "Note",
     "export_pdf_targets_section": "Cibles consignées",
     "export_pdf_no_photo": "Aucune photo",
-    "export_pdf_no_sessions": "Aucune session à exporter."
+    "export_pdf_no_sessions": "Aucune session à exporter.",
+    "recorded_equipment": "Matériel enregistré :",
+    "recorded_equipment_hint": "Figé au moment où le matériel a été choisi pour cette session : les modifications ultérieures du matériel ne le changent pas.",
+    "snapshot_optics": "{focal} mm f/{ratio}",
+    "snapshot_lens": "Objectif {focal} mm",
+    "snapshot_lens_ratio": "Objectif {focal} mm f/{ratio}",
+    "snapshot_pixel": "pixels de {pixel} µm",
+    "snapshot_scale": "{scale}\"/px",
+    "snapshot_field": "champ {width}° x {height}°",
+    "snapshot_filters": "filtres {names}"
   },
   "session_analytics": {
     "title": "Votre carnet du ciel",
@@ -2566,7 +2575,10 @@
       "zodiacal_light_title": "Lumière zodiacale visible ({viewing_type})",
       "zodiacal_light_description": "Faible cône lumineux de poussière interplanétaire visible au crépuscule. Observation optimale sous un ciel sombre.",
       "zodiacal_viewing_evening": "soir",
-      "zodiacal_viewing_morning": "matin"
+      "zodiacal_viewing_morning": "matin",
+      "lunar_x_title": "Lunar X et V",
+      "lunar_x_description": "Le lever du Soleil éclaire les remparts de cratères près du terminateur en forme de X et de V, quelques heures avant le premier quartier. Meilleur moment avec la Lune à {altitude}° de hauteur.",
+      "lunar_x_not_visible": "Pas visible d'ici : la Lune est trop basse ou le ciel trop clair pendant qu'il dure."
     },
     "supermoon_description": "La pleine lune est proche du périgée : à {distance} km, {size}% plus grande qu'à distance moyenne. Bon moment pour {activity}.",
     "blue_moon_note": "C'est une lune bleue, la deuxième pleine lune du mois."

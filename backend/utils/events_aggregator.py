@@ -68,6 +68,7 @@ class EventType(Enum):
     EQUINOX = "Equinox"
     SOLSTICE = "Solstice"
     ZODIACAL_LIGHT = "Zodiacal Light Window"
+    LUNAR_X = "Lunar X"
     MILKY_WAY = "Milky Way Core Visibility"
     METEOR_SHOWER = "Meteor Shower"
     COMET_APPEARANCE = "Comet Appearance"
@@ -249,6 +250,7 @@ class EventsAggregator:
             EventType.EQUINOX.value: "bi bi-sunrise",
             EventType.SOLSTICE.value: "bi bi-sunset",
             EventType.ZODIACAL_LIGHT.value: "bi bi-stars",
+            EventType.LUNAR_X.value: "bi bi-moon",
             EventType.MILKY_WAY.value: "bi bi-stars",
             EventType.METEOR_SHOWER.value: "bi bi-comet",
             EventType.COMET_APPEARANCE.value: "bi bi-comet",
@@ -372,6 +374,17 @@ class EventsAggregator:
                 self._t("events_api.special_phenomena.winter_solstice_title", fallback_title),
                 self._t("events_api.special_phenomena.winter_solstice_description", fallback_description),
             )
+        if event_key == "lunar_x":
+            altitude = raw.get("best_moon_altitude_deg")
+            if raw.get("visible") and altitude is not None:
+                description = self._t(
+                    "events_api.special_phenomena.lunar_x_description",
+                    fallback_description,
+                    altitude=f"{float(altitude):.0f}",
+                )
+            else:
+                description = self._t("events_api.special_phenomena.lunar_x_not_visible", fallback_description)
+            return self._t("events_api.special_phenomena.lunar_x_title", fallback_title), description
         if event_key == "zodiacal_light":
             viewing_raw = str(event_data.get("viewing_type") or raw.get("viewing_type") or "").strip().lower()
             viewing_type = (

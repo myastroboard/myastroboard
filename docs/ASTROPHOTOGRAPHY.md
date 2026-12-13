@@ -457,6 +457,7 @@ Events are computed over a **365-day rolling window** from today using `astropy`
 | **Winter solstice** | Shortest day (≈ December 21) |
 | **Zodiacal light window** | Best period to see the faint dust band in the ecliptic (western sky after dusk in spring, eastern sky before dawn in autumn) |
 | **Milky Way core visibility** | Period when the galactic centre (Sagittarius) rises and sets in darkness |
+| **Lunar X and V** | The next appearances over two months (event type `Lunar X`), from the same computation as the [Moon tonight](#the-moon-tonight-astroweathermoon_physicalpy) panel. The peak is the best moment to watch from the location; an appearance it cannot see is still listed, marked not visible, with low importance |
 
 **Library**: `astropy` - `get_sun()` position for equinox/solstice crossing detection; `SkyCoord` for galactic-plane altitudes.
 

@@ -1900,7 +1900,16 @@
     "export_pdf_col_rating": "Bewertung",
     "export_pdf_targets_section": "Erfasste Objekte",
     "export_pdf_no_photo": "Kein Foto",
-    "export_pdf_no_sessions": "Keine Sitzung zum Exportieren."
+    "export_pdf_no_sessions": "Keine Sitzung zum Exportieren.",
+    "recorded_equipment": "Erfasste Ausrüstung:",
+    "recorded_equipment_hint": "Festgehalten, als die Ausrüstung für diese Sitzung gewählt wurde: spätere Änderungen an der Ausrüstung ändern sie nicht.",
+    "snapshot_optics": "{focal} mm f/{ratio}",
+    "snapshot_lens": "Objektiv {focal} mm",
+    "snapshot_lens_ratio": "Objektiv {focal} mm f/{ratio}",
+    "snapshot_pixel": "{pixel} µm Pixel",
+    "snapshot_scale": "{scale}\"/px",
+    "snapshot_field": "Feld {width}° x {height}°",
+    "snapshot_filters": "Filter {names}"
   },
   "session_analytics": {
     "title": "Ihr Himmelstagebuch",
@@ -2566,7 +2575,10 @@
       "zodiacal_light_title": "Zodiakallicht sichtbar ({viewing_type})",
       "zodiacal_light_description": "Schwacher Lichtkegel aus interplanetarem Staub in der Dämmerung sichtbar. Am besten unter dunklem Himmel.",
       "zodiacal_viewing_evening": "abends",
-      "zodiacal_viewing_morning": "morgens"
+      "zodiacal_viewing_morning": "morgens",
+      "lunar_x_title": "Lunar X und V",
+      "lunar_x_description": "Der Sonnenaufgang beleuchtet Kraterränder am Terminator zu einem X und einem V, wenige Stunden vor dem ersten Viertel. Am besten mit dem Mond {altitude}° hoch.",
+      "lunar_x_not_visible": "Von hier nicht sichtbar: Der Mond steht zu tief oder der Himmel ist zu hell, solange es dauert."
     },
     "supermoon_description": "Der Vollmond steht nahe dem Perigäum: {distance} km entfernt, {size}% größer als bei mittlerer Entfernung. Gute Zeit für {activity}.",
     "blue_moon_note": "Es ist ein Blue Moon, der zweite Vollmond des Monats."

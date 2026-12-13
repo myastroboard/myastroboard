@@ -964,3 +964,80 @@ class TestEclipticAltitudeWarningFree:
 
         offenders = [w for w in caught if "NonRotationTransformation" in w.category.__name__]
         assert offenders == [], f"unexpected frame-mismatch warnings: {[str(w.message) for w in offenders]}"
+
+
+class TestLunarXEvents:
+    """The next Lunar X and V, from moon_physical.lunar_x_events, as special phenomena."""
+
+    _VISIBLE = {
+        'start': '2027-01-15T00:30:48Z',
+        'end': '2027-01-15T03:30:48Z',
+        'visible': True,
+        'best_time': '2027-01-15T00:40:00Z',
+        'best_moon_altitude_deg': 21.4,
+    }
+    _HIDDEN = {
+        'start': '2026-12-16T09:18:54Z',
+        'end': '2026-12-16T12:18:54Z',
+        'visible': False,
+        'best_time': None,
+        'best_moon_altitude_deg': None,
+    }
+
+    def _events(self, items):
+        from astropy.time import Time
+
+        svc = SpecialPhenomenaService(48.85, 2.35, 35, "Europe/Paris", "en")
+        with patch('observation.special_phenomena.moon_physical.lunar_x_events', return_value=items) as fake:
+            events = svc._find_lunar_x_events(Time('2026-12-13T00:00:00', scale='utc'), 60.0)
+        return events, fake
+
+    def test_visible_appearance_peaks_at_the_best_moment(self):
+        """A visible X peaks when the Moon is highest in a dark sky, in local time."""
+        events, fake = self._events([self._VISIBLE])
+        assert fake.call_args.args[1] == 60.0
+        event = events[0]
+        assert event['event_type'] == 'Lunar X'
+        assert event['start_time'] == '2027-01-15T01:30:48+01:00'
+        assert event['peak_time'] == '2027-01-15T01:40:00+01:00'
+        assert event['end_time'] == '2027-01-15T04:30:48+01:00'
+        assert event['visibility'] is True
+        assert event['importance'] == 'medium'
+        assert '21°' in event['description']
+        assert event['raw_data'] == {'event': 'lunar_x', 'visible': True, 'best_moon_altitude_deg': 21.4}
+
+    def test_hidden_appearance_is_kept_and_marked(self):
+        """An X the location cannot see is still listed, low priority, peaking at its start."""
+        event = self._events([self._HIDDEN])[0][0]
+        assert event['visibility'] is False
+        assert event['importance'] == 'low'
+        assert event['peak_time'] == event['start_time'] == '2026-12-16T10:18:54+01:00'
+        assert event['description'].startswith('Not visible from here')
+
+    def test_get_special_phenomena_looks_at_most_two_months_ahead(self):
+        """A year of phenomena still asks for only 60 days of Lunar X."""
+        svc = SpecialPhenomenaService(48.85, 2.35, 35, "Europe/Paris", "en")
+        with (
+            patch.object(svc, '_find_seasonal_events', return_value=[]),
+            patch.object(svc, '_find_zodiacal_light_windows', return_value=[]),
+            patch.object(svc, '_find_milky_way_core_visibility', return_value=[]),
+            patch.object(svc, '_find_lunar_x_events', return_value=[]) as lunar_x,
+        ):
+            svc.get_special_phenomena(days_ahead=365)
+            svc.get_special_phenomena(days_ahead=20)
+        assert [call.args[1] for call in lunar_x.call_args_list] == [60.0, 20.0]
+
+    def test_real_ephemeris_matches_moon_physical(self):
+        """Without mocks, the events are moon_physical's appearances in local time."""
+        from astropy.time import Time
+
+        from astroweather import moon_physical
+
+        start = Time('2026-12-13T00:00:00', scale='utc')
+        svc = SpecialPhenomenaService(48.85, 2.35, 35, "Europe/Paris", "en")
+        events = svc._find_lunar_x_events(start, 60.0)
+        expected = moon_physical.lunar_x_events(start, 60.0, svc.location)
+        assert len(events) == len(expected) >= 2
+        for event, item in zip(events, expected, strict=True):
+            assert svc._to_local_iso(Time(item['start'].rstrip('Z'), scale='utc')) == event['start_time']
+            assert event['visibility'] is item['visible']

@@ -1900,7 +1900,16 @@
     "export_pdf_col_rating": "Rating",
     "export_pdf_targets_section": "Logged targets",
     "export_pdf_no_photo": "No photo",
-    "export_pdf_no_sessions": "No session to export."
+    "export_pdf_no_sessions": "No session to export.",
+    "recorded_equipment": "Recorded equipment:",
+    "recorded_equipment_hint": "Frozen when the equipment was chosen for this session: later changes to the equipment do not alter it.",
+    "snapshot_optics": "{focal} mm f/{ratio}",
+    "snapshot_lens": "Lens {focal} mm",
+    "snapshot_lens_ratio": "Lens {focal} mm f/{ratio}",
+    "snapshot_pixel": "{pixel} µm pixels",
+    "snapshot_scale": "{scale}\"/px",
+    "snapshot_field": "field {width}° x {height}°",
+    "snapshot_filters": "filters {names}"
   },
   "session_analytics": {
     "title": "Your observing record",
@@ -2566,7 +2575,10 @@
       "zodiacal_light_title": "Zodiacal Light Visible ({viewing_type})",
       "zodiacal_light_description": "Faint cone of light from interplanetary dust visible during twilight. Best viewed in dark skies.",
       "zodiacal_viewing_evening": "Evening",
-      "zodiacal_viewing_morning": "Morning"
+      "zodiacal_viewing_morning": "Morning",
+      "lunar_x_title": "Lunar X and V",
+      "lunar_x_description": "Sunrise lights the rims of craters near the terminator into an X and a V, a few hours before First Quarter. Best with the Moon {altitude}° high.",
+      "lunar_x_not_visible": "Not visible from here: the Moon is too low or the sky too bright while it lasts."
     },
     "supermoon_description": "The Full Moon is close to perigee: {distance} km away, {size}% larger than at mean distance. Good time for {activity}.",
     "blue_moon_note": "It is a Blue Moon, the second Full Moon of the month."
