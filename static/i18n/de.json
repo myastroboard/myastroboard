@@ -394,6 +394,7 @@
     "after_dawn": "Nach der Morgendämmerung",
     "jupiter_altitudes": "{start}° bis {end}°",
     "jupiter_low": "Jupiter unter 10°",
+    "jupiter_altitude_line": "Jupiter {start}° bis {end}° hoch",
     "events_note": "Die Zeiten sind erster und letzter Kontakt, Rand an Rand, wie in den JPL-Horizons-Ephemeriden. Grau dargestellte Zeilen fallen in eine Zeit, in der Jupiter unter 10° steht."
   },
   "sun": {

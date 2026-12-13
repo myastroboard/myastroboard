@@ -394,6 +394,7 @@
     "after_dawn": "Después del amanecer",
     "jupiter_altitudes": "de {start}° a {end}°",
     "jupiter_low": "Júpiter por debajo de 10°",
+    "jupiter_altitude_line": "Júpiter de {start}° a {end}° de altura",
     "events_note": "Las horas son el primer y el último contacto, borde con borde, como en las efemérides JPL Horizons. Las filas en gris ocurren con Júpiter por debajo de 10°."
   },
   "sun": {

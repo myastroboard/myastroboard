@@ -394,6 +394,7 @@
     "after_dawn": "After dawn",
     "jupiter_altitudes": "{start}° to {end}°",
     "jupiter_low": "Jupiter below 10°",
+    "jupiter_altitude_line": "Jupiter {start}° to {end}° high",
     "events_note": "Times are the first and last contact, limb to limb, as in the JPL Horizons ephemeris. Greyed rows happen while Jupiter is below 10°."
   },
   "sun": {

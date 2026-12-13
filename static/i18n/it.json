@@ -394,6 +394,7 @@
     "after_dawn": "Dopo l'alba",
     "jupiter_altitudes": "da {start}° a {end}°",
     "jupiter_low": "Giove sotto 10°",
+    "jupiter_altitude_line": "Giove da {start}° a {end}° di altezza",
     "events_note": "Gli orari sono il primo e l'ultimo contatto, bordo a bordo, come nelle effemeridi JPL Horizons. Le righe in grigio avvengono con Giove sotto 10°."
   },
   "sun": {

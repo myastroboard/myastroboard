@@ -394,6 +394,7 @@
     "after_dawn": "Depois do amanhecer",
     "jupiter_altitudes": "de {start}° a {end}°",
     "jupiter_low": "Júpiter abaixo de 10°",
+    "jupiter_altitude_line": "Júpiter de {start}° a {end}° de altura",
     "events_note": "As horas são o primeiro e o último contacto, bordo a bordo, como nas efemérides JPL Horizons. As linhas a cinzento ocorrem com Júpiter abaixo de 10°."
   },
   "sun": {

@@ -152,8 +152,9 @@ function buildJupiterMoonsDiagram(moons, widthPx) {
     // The strip spans the container: sizes in screen pixels convert to drawing units at that scale.
     const unitsPerPx = (2 * reach) / Math.max(widthPx || 0, 280);
     const height = Math.max(110 * unitsPerPx, ...moons.map(moon => 2 * Math.abs(moon.y) + 3));
-    const dot = 4 * unitsPerPx;
-    const label = 12 * unitsPerPx;
+    const narrow = (widthPx || 0) < 576;
+    const dot = (narrow ? 5 : 4) * unitsPerPx;
+    const label = (narrow ? 14 : 12) * unitsPerPx;
     const svg = svgElement('svg', {
         viewBox: `${-reach} ${-height / 2} ${2 * reach} ${height}`,
         class: 'jupiter-moons-svg',
@@ -161,18 +162,26 @@ function buildJupiterMoonsDiagram(moons, widthPx) {
         'aria-label': i18n.t('planets_tonight.jupiter_moons'),
     });
     svg.appendChild(svgElement('ellipse', { cx: 0, cy: 0, rx: 1, ry: 0.935, class: 'jm-disc' }));
-    moons.forEach(moon => {
+    // Left to right on screen; a label that would touch its left neighbour's goes under its moon instead.
+    let previousAbove = null;
+    [...moons].sort((a, b) => b.x - a.x).forEach(moon => {
         const x = -moon.x;
         const y = -moon.y;
         const hidden = !moon.in_front && Math.hypot(moon.x, moon.y) < 1;
         svg.appendChild(svgElement('circle', {
             cx: x, cy: y, r: dot, class: hidden ? 'jm-moon jm-moon--hidden' : 'jm-moon',
         }));
+        const crowded = previousAbove !== null && x - previousAbove < label * 1.2;
         const text = svgElement('text', {
-            x, y: y - dot - label * 0.4, 'font-size': label, 'text-anchor': 'middle', class: 'jm-label',
+            x,
+            y: crowded ? y + dot + label * 1.05 : y - dot - label * 0.4,
+            'font-size': label,
+            'text-anchor': 'middle',
+            class: 'jm-label',
         });
         text.textContent = PLANET_MOON_INITIALS[moon.moon] || '';
         svg.appendChild(text);
+        if (!crowded) previousAbove = x;
     });
     [['planets_tonight.east', -reach + label * 0.3, 'start'], ['planets_tonight.west', reach - label * 0.3, 'end']]
         .forEach(([key, x, anchor]) => {
@@ -185,16 +194,26 @@ function buildJupiterMoonsDiagram(moons, widthPx) {
     return svg;
 }
 
-/** The night's moon phenomena as a small table. */
+/** The texts of one moon phenomenon, shared by the table and the phone list. */
+function jupiterEventTexts(event, timezone) {
+    return {
+        moon: i18n.t(`planets_tonight.moon_${event.moon}`),
+        type: i18n.t(`planets_tonight.type_${event.type}`),
+        start: event.start ? planetsTime(event.start, timezone) : i18n.t('planets_tonight.already_started'),
+        end: event.end ? planetsTime(event.end, timezone) : i18n.t('planets_tonight.after_dawn'),
+        jupiter: event.visible
+            ? i18n.t('planets_tonight.jupiter_altitudes', {
+                start: Math.round(event.jupiter_altitude_start_deg),
+                end: Math.round(event.jupiter_altitude_end_deg),
+            })
+            : i18n.t('planets_tonight.jupiter_low'),
+    };
+}
+
+/** The night's moon phenomena as a table (tablet and wider). */
 function buildJupiterEventsTable(events, timezone) {
-    if (!events.length) {
-        const empty = document.createElement('p');
-        empty.className = 'text-muted mb-2';
-        empty.textContent = i18n.t('planets_tonight.no_events');
-        return empty;
-    }
     const wrapper = document.createElement('div');
-    wrapper.className = 'table-responsive';
+    wrapper.className = 'table-responsive d-none d-sm-block';
     const table = document.createElement('table');
     table.className = 'table table-sm align-middle mb-2';
     const head = document.createElement('thead');
@@ -210,19 +229,8 @@ function buildJupiterEventsTable(events, timezone) {
     events.forEach(event => {
         const tr = document.createElement('tr');
         if (!event.visible) tr.className = 'text-muted';
-        const cells = [
-            i18n.t(`planets_tonight.moon_${event.moon}`),
-            i18n.t(`planets_tonight.type_${event.type}`),
-            event.start ? planetsTime(event.start, timezone) : i18n.t('planets_tonight.already_started'),
-            event.end ? planetsTime(event.end, timezone) : i18n.t('planets_tonight.after_dawn'),
-            event.visible
-                ? i18n.t('planets_tonight.jupiter_altitudes', {
-                    start: Math.round(event.jupiter_altitude_start_deg),
-                    end: Math.round(event.jupiter_altitude_end_deg),
-                })
-                : i18n.t('planets_tonight.jupiter_low'),
-        ];
-        cells.forEach(text => {
+        const texts = jupiterEventTexts(event, timezone);
+        [texts.moon, texts.type, texts.start, texts.end, texts.jupiter].forEach(text => {
             const td = document.createElement('td');
             td.textContent = text;
             tr.appendChild(td);
@@ -235,6 +243,73 @@ function buildJupiterEventsTable(events, timezone) {
     return wrapper;
 }
 
+/** The same phenomena as a stacked list, for a phone: one block per event, nothing to scroll sideways. */
+function buildJupiterEventsList(events, timezone) {
+    const list = document.createElement('ul');
+    list.className = 'list-group list-group-flush d-sm-none mb-2 jupiter-events-list';
+    events.forEach(event => {
+        const texts = jupiterEventTexts(event, timezone);
+        const li = document.createElement('li');
+        li.className = `list-group-item px-0${event.visible ? '' : ' text-muted'}`;
+        const title = document.createElement('div');
+        title.className = 'fw-bold';
+        title.textContent = `${texts.moon} - ${texts.type}`;
+        const times = document.createElement('div');
+        DOMUtils.append(times, DOMUtils.createIcon('bi bi-clock icon-inline'), `${texts.start} - ${texts.end}`);
+        const altitude = document.createElement('div');
+        altitude.className = 'small';
+        altitude.textContent = event.visible
+            ? i18n.t('planets_tonight.jupiter_altitude_line', {
+                start: Math.round(event.jupiter_altitude_start_deg),
+                end: Math.round(event.jupiter_altitude_end_deg),
+            })
+            : texts.jupiter;
+        li.appendChild(title);
+        li.appendChild(times);
+        li.appendChild(altitude);
+        list.appendChild(li);
+    });
+    return list;
+}
+
+/** The night's moon phenomena: a table on wider screens, a list on a phone. */
+function buildJupiterEvents(events, timezone) {
+    const fragment = document.createDocumentFragment();
+    if (!events.length) {
+        const empty = document.createElement('p');
+        empty.className = 'text-muted mb-2';
+        empty.textContent = i18n.t('planets_tonight.no_events');
+        fragment.appendChild(empty);
+        return fragment;
+    }
+    fragment.appendChild(buildJupiterEventsTable(events, timezone));
+    fragment.appendChild(buildJupiterEventsList(events, timezone));
+    return fragment;
+}
+
+let _jupiterDiagramObserver = null;
+
+/**
+ * Draw the moons strip in ``host`` and redraw it whenever the host changes width (window resize,
+ * phone rotation, sub-tab shown after being hidden): dots and labels are sized in screen pixels.
+ */
+function watchJupiterMoonsDiagram(host, moons) {
+    if (_jupiterDiagramObserver) _jupiterDiagramObserver.disconnect();
+    let drawnWidth = -1;
+    const draw = () => {
+        const width = Math.round(host.clientWidth);
+        if (width === 0 || width === drawnWidth) return;  // hidden, or nothing changed
+        drawnWidth = width;
+        DOMUtils.clear(host);
+        host.appendChild(buildJupiterMoonsDiagram(moons, width));
+    };
+    draw();
+    if (typeof ResizeObserver === 'function') {
+        _jupiterDiagramObserver = new ResizeObserver(() => draw());
+        _jupiterDiagramObserver.observe(host);
+    }
+}
+
 function renderJupiterMoons(container, jupiter, timezone) {
     DOMUtils.clear(container);
     if (!jupiter) return;
@@ -242,7 +317,9 @@ function renderJupiterMoons(container, jupiter, timezone) {
     intro.className = 'text-muted small mb-1';
     intro.textContent = i18n.t('planets_tonight.moons_at', { time: planetsTime(jupiter.moons_time, timezone) });
     container.appendChild(intro);
-    container.appendChild(buildJupiterMoonsDiagram(jupiter.moons || [], container.clientWidth));
+    const diagramHost = document.createElement('div');
+    container.appendChild(diagramHost);
+    watchJupiterMoonsDiagram(diagramHost, jupiter.moons || []);
 
     const legend = document.createElement('p');
     legend.className = 'small mb-3';
@@ -255,7 +332,7 @@ function renderJupiterMoons(container, jupiter, timezone) {
     title.className = 'h6';
     title.textContent = i18n.t('planets_tonight.events');
     container.appendChild(title);
-    container.appendChild(buildJupiterEventsTable(jupiter.events || [], timezone));
+    container.appendChild(buildJupiterEvents(jupiter.events || [], timezone));
     const note = document.createElement('p');
     note.className = 'text-muted small mb-0';
     note.textContent = i18n.t('planets_tonight.events_note');
