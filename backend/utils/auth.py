@@ -76,6 +76,7 @@ STARTUP_SUBTABS_BY_MAIN: dict[str, tuple[str, ...]] = {
     'astrodex': (
         'astrodex',
         'observation-log',
+        'projects',
         'analytics',
         'progress',
         'wishlist',

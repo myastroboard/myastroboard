@@ -17,7 +17,7 @@ from PIL import Image
 import app  # noqa: F401 - loads the backend path and the app factory
 from demo import demo_life
 from equipment import equipment_profiles
-from observation import astrodex, observation_sessions, plan_my_night, wishlist
+from observation import astrodex, imaging_projects, observation_sessions, plan_my_night, wishlist
 from skytonight.skytonight_models import SkyTonightCoordinates, SkyTonightTarget
 from utils.auth import user_manager
 from utils.repo_config import get_install_default_location, load_config, save_config
@@ -671,7 +671,7 @@ def _session_with(monkeypatch, entries, session=True):
     monkeypatch.setattr(
         demo_life.observation_sessions,
         'create_session_from_plan',
-        lambda user_id, username, plan: {'id': 's1'} if session else None,
+        lambda user_id, username, plan, link_project=None: {'id': 's1'} if session else None,
     )
     monkeypatch.setattr(
         demo_life.observation_sessions, 'load_user_sessions', lambda user_id, username: {'sessions': [stored]}
@@ -852,3 +852,173 @@ def test_seed_picture_with_an_unreadable_creation_date_is_dated_from_today(monke
     assert picture is not None
     assert picture['when'] == demo_life._seed_date(today, 0)
     assert picture['combination'] == {'id': 'combo-smart'}
+
+
+# ---------------------------------------------------------------------------
+# Filters, per-filter breakdown and imaging projects (v1.10)
+# ---------------------------------------------------------------------------
+
+
+def _project_rows(emission_hours=6.0):
+    """Tonight's rows plus one emission nebula that fits the refractor, scored low."""
+    return _night_rows() + [_row('IC 1396', 0.70, 30.0, hours=emission_hours, object_type='Emission Nebula')]
+
+
+def _refractor(user):
+    name = demo_life._combination_name(demo_life._setup_by_key('refractor'))
+    return next(
+        item for item in equipment_profiles.load_user_combinations(user.user_id)['items'] if item['name'] == name
+    )
+
+
+def _projects(user):
+    return imaging_projects.load_user_projects(user.user_id, user.username)['projects']
+
+
+def test_the_refractor_gets_its_filters_once(demo_env):
+    """The refractor's combination holds its dual-band and broadband filters, created only once."""
+    _write_results(demo_env, datetime.now(UTC) + timedelta(hours=2), _night_rows())
+    demo_life.run_once()
+    user = _demo_user()
+    refractor = _refractor(user)
+    filters = equipment_profiles.load_user_filters(user.user_id)['items']
+    assert sorted(item['name'] for item in filters) == ['Optolong L-eXtreme', 'UV/IR Cut']
+    assert sorted(refractor['filter_ids']) == sorted(item['id'] for item in filters)
+
+    demo_life.run_once()
+    assert len(equipment_profiles.load_user_filters(user.user_id)['items']) == 2
+
+
+def test_an_account_seeded_before_the_filters_gains_them(demo_env):
+    """A combination without its filters (seeded by an older version) gets them on the next check."""
+    _write_results(demo_env, datetime.now(UTC) + timedelta(hours=2), _night_rows())
+    demo_life.run_once()
+    user = _demo_user()
+    refractor = _refractor(user)
+    equipment_profiles.update_combination(user.user_id, refractor['id'], {**refractor, 'filter_ids': []})
+
+    demo_life.run_once()
+    assert len(_refractor(user)['filter_ids']) == 2
+    assert len(equipment_profiles.load_user_filters(user.user_id)['items']) == 2
+
+
+def test_filter_breakdown_splits_emission_targets_and_keeps_the_rest_broadband():
+    """Emission: most frames through the line filter; other targets: the broadband filter only."""
+    filters = [
+        {'id': 'f1', 'name': 'Optolong L-eXtreme', 'filter_type': 'Dual-band'},
+        {'id': 'f2', 'name': 'UV/IR Cut', 'filter_type': 'Broadband'},
+    ]
+    emission = demo_life.filter_breakdown(filters, 'Emission Nebula', 'IC 1396', 40, 180.0)
+    assert [row['filter'] for row in emission] == ['Optolong L-eXtreme', 'UV/IR Cut']
+    assert sum(row['frame_count'] for row in emission) == 40
+    assert 24 <= emission[0]['frame_count'] <= 32
+
+    galaxy = demo_life.filter_breakdown(filters, 'Galaxy', 'NGC 891', 40, 180.0)
+    assert galaxy == [{'filter': 'UV/IR Cut', 'filter_id': 'f2', 'frame_count': 40, 'sub_exposure_seconds': 180.0}]
+    assert demo_life.filter_breakdown([], 'Galaxy', 'NGC 891', 40, 180.0) == []
+    assert demo_life.filter_breakdown(filters[:1], 'Galaxy', 'NGC 891', 40, 180.0) == []
+
+
+def test_a_project_starts_on_an_emission_target_and_joins_the_refractor_plan(demo_env):
+    """The refractor's project: an emission nebula, goals per filter, a saved framing, in tonight's plan."""
+    _write_results(demo_env, datetime.now(UTC) + timedelta(hours=2), _project_rows())
+    demo_life.run_once()
+    user = _demo_user()
+
+    projects = _projects(user)
+    assert len(projects) == 1
+    project = projects[0]
+    refractor = _refractor(user)
+    assert project['name'] == 'IC 1396'
+    assert project['status'] == 'active'
+    assert project['combination_id'] == refractor['id']
+    assert project['goal_minutes'] == 600
+    assert [(goal['filter'], goal['goal_minutes']) for goal in project['filter_goals']] == [
+        ('Optolong L-eXtreme', 360),
+        ('UV/IR Cut', 240),
+    ]
+    assert project['framing']['combination_id'] == refractor['id']
+    assert 0 <= project['framing']['rotation_deg'] < 180
+
+    plans = _plans(user)
+    assert 'IC 1396' in {entry['name'] for entry in plans[refractor['name']]['entries']}
+    seestar = demo_life._combination_name(demo_life._setup_by_key('smart'))
+    assert 'IC 1396' not in {entry['name'] for entry in plans[seestar]['entries']}
+
+
+def test_logged_nights_count_towards_the_project_filter_by_filter(demo_env):
+    """The logged project entry is linked and split by filter; the Seestar's entries are not."""
+    first_night = datetime.now(UTC) + timedelta(hours=2)
+    _write_results(demo_env, first_night, _project_rows())
+    demo_life.run_once()
+    _write_results(demo_env, first_night + timedelta(days=1), _project_rows())
+    demo_life.run_once()
+    user = _demo_user()
+    project = next(item for item in _projects(user) if item['name'] == 'IC 1396')
+    refractor = _refractor(user)
+
+    entries = [
+        (session, entry)
+        for session in observation_sessions.get_user_sessions(user.user_id)
+        for entry in session['entries']
+    ]
+    linked = [entry for _session, entry in entries if entry.get('project_id') == project['id']]
+    assert [entry['name'] for entry in linked] == ['IC 1396']
+    breakdown = linked[0]['filter_breakdown']
+    assert breakdown[0]['filter'] == 'Optolong L-eXtreme'
+    assert sum(row['frame_count'] for row in breakdown) == linked[0]['frame_count']
+
+    for session, entry in entries:
+        if session['combination_id'] == refractor['id']:
+            assert entry['filter_breakdown']
+        else:
+            assert entry['filter_breakdown'] == []
+            assert entry.get('project_id') is None
+
+
+def test_a_project_is_done_once_its_goal_is_reached_and_another_starts(demo_env, monkeypatch):
+    """Goal reached by the logged night: done, and a new project on another target takes over."""
+    monkeypatch.setitem(demo_life._setup_by_key('refractor'), 'project_goal_minutes', (1, 1))
+    first_night = datetime.now(UTC) + timedelta(hours=2)
+    _write_results(demo_env, first_night, _project_rows())
+    demo_life.run_once()
+    _write_results(demo_env, first_night + timedelta(days=1), _project_rows())
+    demo_life.run_once()
+
+    projects = {project['name']: project for project in _projects(_demo_user())}
+    assert projects['IC 1396']['status'] == 'done'
+    assert projects['IC 1396']['completed_at']
+    others = [project for name, project in projects.items() if name != 'IC 1396']
+    assert [project['status'] for project in others] == ['active']
+
+
+def test_a_project_whose_target_left_the_sky_is_paused(demo_env):
+    """When the project's target is no longer up, the project pauses and another one starts."""
+    first_night = datetime.now(UTC) + timedelta(hours=2)
+    _write_results(demo_env, first_night, _project_rows())
+    demo_life.run_once()
+    _write_results(demo_env, first_night + timedelta(days=1), _project_rows(emission_hours=0.5))
+    demo_life.run_once()
+
+    projects = {project['name']: project for project in _projects(_demo_user())}
+    assert projects['IC 1396']['status'] == 'paused'
+    assert sum(project['status'] == 'active' for project in projects.values()) == 1
+
+
+def test_closed_projects_older_than_the_history_window_are_removed(demo_env):
+    """A project closed before the history window goes; the one in progress stays."""
+    user = demo_life.demo_mode.get_or_create_demo_user(user_manager)
+    old = imaging_projects.create_project(user.user_id, user.username, {'name': 'M27', 'goal_minutes': 60})
+    imaging_projects.create_project(user.user_id, user.username, {'name': 'M13', 'goal_minutes': 60})
+    imaging_projects.update_project(user.user_id, old['id'], {'status': 'done'})
+    # Closed long ago: the save stamps updated_at, so date it back in the stored document
+    stale = (date.today() - timedelta(days=demo_life.DEMO_HISTORY_DAYS + 5)).isoformat()
+    stored = imaging_projects.documents.get_document(user.user_id, imaging_projects.PROJECTS_KIND)
+    for project in stored['projects']:
+        if project['id'] == old['id']:
+            project['updated_at'] = f'{stale}T00:00:00+00:00'
+    imaging_projects.documents.put_document(user.user_id, imaging_projects.PROJECTS_KIND, stored)
+
+    demo_life._prune_history(user, date.today())
+
+    assert [project['name'] for project in _projects(user)] == ['M13']

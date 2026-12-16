@@ -78,7 +78,15 @@ KINDS: dict[str, Node] = {
             Node(
                 schema.observation_entries,
                 'entries',
-                ('night_id', 'name', 'catalogue', 'combination_id', 'astrodex_item_id', 'astrodex_picture_id'),
+                (
+                    'night_id',
+                    'name',
+                    'catalogue',
+                    'combination_id',
+                    'astrodex_item_id',
+                    'astrodex_picture_id',
+                    'project_id',
+                ),
                 children=(
                     Node(
                         schema.observation_entry_filters,
@@ -91,6 +99,12 @@ KINDS: dict[str, Node] = {
         ),
     ),
     'wishlist': Node(schema.wishlist_items, 'items', ('name', 'catalogue', 'catalogue_group_id', 'priority', 'source')),
+    'imaging_projects': Node(
+        schema.imaging_projects,
+        'projects',
+        ('name', 'catalogue', 'catalogue_group_id', 'status', 'combination_id', 'created_at'),
+        children=(Node(schema.imaging_project_filter_goals, 'filter_goals', ('filter', 'filter_id', 'goal_minutes')),),
+    ),
     'equipment.telescopes': _equipment('telescopes'),
     'equipment.cameras': _equipment('cameras'),
     'equipment.mounts': _equipment('mounts'),
@@ -136,6 +150,8 @@ COLLECTION_TABLES: tuple[Table, ...] = (
     schema.observation_attachments,
     schema.observation_sessions,
     schema.wishlist_items,
+    schema.imaging_project_filter_goals,
+    schema.imaging_projects,
     schema.combination_equipment,
     schema.equipment_combinations,
     schema.equipment_items,

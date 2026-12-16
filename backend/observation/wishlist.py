@@ -174,7 +174,7 @@ def item_key(item: dict[str, Any]) -> str:
     return _clean_text(item.get('catalogue_group_id'), 120) or _normalize_key(item.get('name'))
 
 
-def _target_keys(name: Any, group_id: Any, aliases: Any) -> set[Any]:
+def target_keys(name: Any, group_id: Any, aliases: Any) -> set[Any]:
     """Every normalized identifier a target is known by, for duplicate detection."""
     keys = {_normalize_key(name)}
     group = _clean_text(group_id, 120)
@@ -188,7 +188,7 @@ def _target_keys(name: Any, group_id: Any, aliases: Any) -> set[Any]:
 def _existing_keys(items: Sequence[dict[str, Any]]) -> set[Any]:
     keys = set()
     for item in items:
-        keys.update(_target_keys(item.get('name'), item.get('catalogue_group_id'), item.get('catalogue_aliases')))
+        keys.update(target_keys(item.get('name'), item.get('catalogue_group_id'), item.get('catalogue_aliases')))
     return keys
 
 
@@ -211,7 +211,7 @@ def is_target_in_index(
     """Whether a SkyTonight/catalogue row is already on the wishlist behind *index*."""
     if not index:
         return False
-    return bool(_target_keys(name, catalogue_group_id, aliases) & index)
+    return bool(target_keys(name, catalogue_group_id, aliases) & index)
 
 
 # ---------------------------------------------------------------------------
@@ -298,7 +298,7 @@ def add_targets(
             skipped_invalid += 1
             continue
 
-        item_keys = _target_keys(item.get('name'), item.get('catalogue_group_id'), item.get('catalogue_aliases'))
+        item_keys = target_keys(item.get('name'), item.get('catalogue_group_id'), item.get('catalogue_aliases'))
         if item_keys & keys:
             skipped_duplicates += 1
             continue
@@ -407,7 +407,7 @@ def annotate_captured(items: Sequence[dict[str, Any]], captured_index: set[Any])
     """
     annotated: list[dict[str, Any]] = []
     for item in items:
-        keys = _target_keys(item.get('name'), item.get('catalogue_group_id'), item.get('catalogue_aliases'))
+        keys = target_keys(item.get('name'), item.get('catalogue_group_id'), item.get('catalogue_aliases'))
         copied = dict(item)
         copied['captured'] = bool(keys & captured_index)
         annotated.append(copied)

@@ -211,3 +211,16 @@ def test_myastrodisplay_screens_survive_a_backup_round_trip(populated):
     documents.delete_document(BOB, 'myastrodisplay')
     _restore(blob)
     assert documents.get_document(BOB, 'myastrodisplay') == {'devices': [device]}
+
+
+def test_imaging_projects_survive_a_backup_round_trip(populated):
+    """Imaging projects are backed up and restored like the wishlist."""
+    projects = {'projects': [{'id': 'p1', 'name': 'M 42', 'status': 'active', 'goal_minutes': 600}]}
+    documents.put_document(BOB, 'imaging_projects', projects)
+    blob = _backup_bytes()
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        assert f'imaging_projects/{BOB}_projects.json' in archive.namelist()
+
+    documents.delete_document(BOB, 'imaging_projects')
+    _restore(blob)
+    assert documents.get_document(BOB, 'imaging_projects') == projects

@@ -44,6 +44,10 @@ let observationLogCombinations = [];
 // The user's own and shared equipment filters, to link a breakdown row to one of them
 let observationLogEquipmentFilters = [];
 let observationLogPlans = [];
+// The user's imaging projects (id, name, status), to link an entry to one of them (v1.10)
+let observationLogProjects = [];
+// Entry form value meaning "let the server pick the project in progress on this target"
+const OBS_PROJECT_AUTO = '__auto__';
 
 let _observationLocationMap = null;
 let _observationCoordinatesDebounce = null;
@@ -317,6 +321,7 @@ async function loadObservationSessions() {
             _obsLoadCombinations(),
             _obsLoadFilters(),
             _obsLoadPlans(),
+            _obsLoadProjects(),
         ]);
         observationLogData.sessions = payload.sessions || [];
         observationLogData.stats = payload.stats || {};
@@ -368,6 +373,40 @@ async function _obsLoadFilters() {
         console.warn('Observation Log: equipment filters unavailable', error);
         observationLogEquipmentFilters = [];
     }
+}
+
+async function _obsLoadProjects() {
+    try {
+        const response = await fetchJSON('/api/imaging-projects?outlook=0');
+        observationLogProjects = response.projects || [];
+    } catch (error) {
+        console.warn('Observation Log: imaging projects unavailable', error);
+        observationLogProjects = [];
+    }
+}
+
+/** The project an entry counts towards, or null. */
+function _obsEntryProject(entry) {
+    if (!entry?.project_id) return null;
+    return observationLogProjects.find(project => project.id === entry.project_id) || null;
+}
+
+/**
+ * The entry form's project select. A new entry defaults to "automatic" (the server picks
+ * the newest project in progress on the same target); done and abandoned projects are
+ * only offered when the entry is already linked to them.
+ */
+function _obsBuildProjectSelect(entry) {
+    const options = [];
+    if (!entry) {
+        options.push({ value: OBS_PROJECT_AUTO, label: i18n.t('imaging_projects.entry_project_auto') });
+    }
+    options.push({ value: '', label: i18n.t('imaging_projects.entry_project_none') });
+    observationLogProjects
+        .filter(project => !['done', 'abandoned'].includes(project.status) || project.id === entry?.project_id)
+        .forEach(project => options.push({ value: project.id, label: project.name || '' }));
+    const selected = entry ? (entry.project_id || '') : OBS_PROJECT_AUTO;
+    return _obsSelect('observation-entry-project', options, selected);
 }
 
 /** Plans available to import from. Both 'current' and 'previous' count: a plan flips to
@@ -1192,6 +1231,14 @@ function _obsBuildEntryRow(session, entry) {
         badge.textContent = i18n.t('observation_log.planned_badge', { value: planned });
         numbers.appendChild(badge);
     }
+    const project = _obsEntryProject(entry);
+    if (project) {
+        const badge = document.createElement('span');
+        badge.className = 'badge bg-success';
+        badge.title = i18n.t('imaging_projects.entry_project');
+        DOMUtils.append(badge, DOMUtils.createIcon('bi bi-flag-fill icon-inline'), project.name || '');
+        numbers.appendChild(badge);
+    }
     if (entry.rating != null) numbers.appendChild(_obsBuildStarRatingDisplay(entry.rating));
     header.appendChild(numbers);
 
@@ -1947,6 +1994,11 @@ async function showObservationEntryForm(sessionId, entry) {
     if (entry) constellationSelect.disabled = true;
     form.appendChild(_obsField('col-md-6', i18n.t('observation_log.constellation'), constellationSelect, constellationSelect.id));
 
+    if (observationLogProjects.length || entry?.project_id) {
+        const projectSelect = _obsBuildProjectSelect(entry);
+        form.appendChild(_obsField('col-md-6', i18n.t('imaging_projects.entry_project'), projectSelect, projectSelect.id));
+    }
+
     form.appendChild(_obsSectionHeader(i18n.t('observation_log.section_equipment')));
     // Pre-select the *effective* combination - this entry's own override if it has one,
     // else the session's own default - as a real, concrete choice rather than a
@@ -2384,6 +2436,11 @@ async function saveObservationEntry(sessionId, entryId, submitButton) {
     // defaults night_id to the session's only night on its own.
     const nightSelect = document.getElementById('observation-entry-night');
     if (nightSelect) payload.night_id = nightSelect.value;
+
+    // Automatic: send nothing, the server links the entry to the project in progress on
+    // this target. Any other choice (none included) is sent as is.
+    const projectSelect = document.getElementById('observation-entry-project');
+    if (projectSelect && projectSelect.value !== OBS_PROJECT_AUTO) payload.project_id = projectSelect.value || null;
 
     if (!entryId) {
         payload.name = document.getElementById('observation-entry-name')?.value.trim() || '';

@@ -76,7 +76,7 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 
 ## Backup & Restore
 
-- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/), built from the database
+- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/), built from the database
 - `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`)
 - `POST /api/admin/database/integrity-check` (admin) - Run SQLite's integrity and foreign key checks (`{ok, problems}`)
 - `GET /api/admin/migration-backups` (admin) - What the 1.7 upgrade left in `data/backups/` (archive, reports, files set aside, size)
@@ -329,6 +329,19 @@ All self-scoped: a user only ever sees aggregates of their own Observation Log a
 - `PATCH /api/wishlist/<item_id>` (user) - Update `priority` or `notes`
 - `DELETE /api/wishlist/<item_id>` (user) - Remove one item
 - `POST /api/wishlist/archive-captured` (user) - Remove every item currently derived as captured
+
+## Imaging projects (see docs/IMAGING_PROJECTS.md)
+
+Self-scoped; progress is computed on read from the user's own Observation Log entries linked to each project.
+
+- `GET /api/imaging-projects` - Projects with their progress (total, per filter, nights); with the season outlook (tonight, next window, end of season) and tonight's Moon level at the active location unless `outlook=0`
+- `POST /api/imaging-projects` (user) - Create a project (target, `combination_id`, `goal_minutes`, `filter_goals`, `notes`, `wishlist_item_id`); `link_existing: true` links the earlier unlinked log entries on its target
+- `GET /api/imaging-projects/tonight` - Projects in progress up tonight, most urgent first, with the filter advised for tonight's Moon
+- `GET /api/imaging-projects/<project_id>` - One project with its progress and the log entries that count towards it
+- `PATCH /api/imaging-projects/<project_id>` (user) - Update `status`, `combination_id`, `goal_minutes`, `filter_goals` or `notes`
+- `DELETE /api/imaging-projects/<project_id>` (user) - Delete a project; its log entries are kept, unlinked
+- `PUT /api/imaging-projects/<project_id>/framing` (user) - Save the framing from the simulator (`ra_deg`, `dec_deg`, `rotation_deg`, `combination_id`)
+- `DELETE /api/imaging-projects/<project_id>/framing` (user) - Forget the saved framing
 
 ## My Progress (see docs/MY_PROGRESS.md)
 

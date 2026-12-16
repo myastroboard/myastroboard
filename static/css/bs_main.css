@@ -872,17 +872,17 @@ html[data-theme="red"] .modal-header .btn-close {
 }
 
 .modal-body > .bg-sub-container {
-    box-shadow: 0 16px 34px color-mix(in srgb, var(--accent-glow) 16%, rgba(15, 23, 42, 0.2));
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--accent-glow) 10%, rgba(15, 23, 42, 0.14));
 }
 
 .modal-body .card {
     border-color: color-mix(in srgb, var(--surface-border-strong) 85%, transparent) !important;
-    box-shadow: 0 14px 34px color-mix(in srgb, var(--accent-glow) 18%, rgba(15, 23, 42, 0.16));
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--accent-glow) 10%, rgba(15, 23, 42, 0.12));
 }
 
 .modal-body .card:hover {
     transform: translateY(-1px);
-    box-shadow: 0 20px 44px color-mix(in srgb, var(--accent-glow-strong) 30%, rgba(15, 23, 42, 0.22));
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--accent-glow-strong) 14%, rgba(15, 23, 42, 0.16));
 }
 
 .modal-body .card .card-header {
@@ -941,7 +941,7 @@ body.density-compact .alert {
 }
 
 .card:hover {
-    transform: translateY(-3px);
+    transform: translateY(-2px);
     box-shadow: var(--shadow-card-unified-hover);
     border-color: var(--accent-glow-strong) !important;
 }
@@ -1645,7 +1645,7 @@ textarea.form-control:focus {
 .main-tab-btn:hover:not(.active), .main-tab-dropdown:hover:not(.active) {
     background-color: var(--surface-3) !important;
     border-color: var(--surface-border-strong);
-    box-shadow: 0 10px 28px color-mix(in srgb, var(--accent-glow) 22%, rgba(15, 23, 42, 0.24));
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--accent-glow) 14%, rgba(15, 23, 42, 0.16));
     transform: var(--hover-lift-sm);
 }
 

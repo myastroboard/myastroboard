@@ -24,6 +24,13 @@ From SkyTonight report tables (deep sky, bodies, comets), a dedicated **Plan My 
 - Add target to Astrodex directly.
 - Timeline progress bar and current-target banner while within night timeframe.
 
+## Imaging projects up tonight
+
+Under the Moon advice, the plan lists the [imaging projects](IMAGING_PROJECTS.md) in progress
+whose target is up tonight, most urgent first (the season ends soonest), with the hours left on
+each and the filter to use under tonight's Moon. A project on the plan's combination can be added
+to the plan from there.
+
 ## Equipment Combination Selector
 
 When a user owns or shares more than one equipment combination, adding a target from SkyTonight shows a picker to choose which combination's plan to target (badges show each combination's plan state: active/expired/no plan). With exactly one combination, it's picked automatically. Only enabled and valid combinations (see [EQUIPMENT.md](EQUIPMENT.md#disabling-equipment)) are offered for a *new* plan; an existing plan on a combination that's since been disabled still shows correctly instead of disappearing.

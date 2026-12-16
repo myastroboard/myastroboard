@@ -569,6 +569,9 @@ function switchSubTab(parentTab, subtabName, options = {}) {
         case 'observation-log':
             if (typeof loadObservationSessions === 'function') loadObservationSessions();
             break; // Astrodex tab
+        case 'projects':
+            if (typeof loadImagingProjects === 'function') loadImagingProjects();
+            break; // Astrodex tab (v1.10)
         case 'analytics':
             if (typeof loadSessionAnalytics === 'function') loadSessionAnalytics();
             break; // Astrodex tab (v1.5)

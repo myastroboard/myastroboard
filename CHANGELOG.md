@@ -36,9 +36,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Astrodex object as an AstroBin acquisition CSV or a caption ([EXPORTS.md](docs/EXPORTS.md)).
 - Plan My Night moves to the SkyTonight tab, after Comets, next to the tables that fill it; old links, startup
   preferences and notifications open it there ([PLAN_MY_NIGHT.md](docs/PLAN_MY_NIGHT.md)).
+- Astrodex: a new Projects sub-tab for multi-night imaging projects: hours goal per filter, progress from the linked
+  log entries, nights left this season, saved framing, and the projects up tonight in Plan My Night ([IMAGING_PROJECTS.md](docs/IMAGING_PROJECTS.md)).
+- Demo mode: the refractor now has filters, logs its nights per filter and always runs an imaging project
+  ([DEMO_MODE.md](docs/DEMO_MODE.md)).
 
 ### Fixes
 
+- Cards no longer cast a heavy coloured shadow when hovered, nor do the cards in windows and the main tab buttons.
 - My settings: the startup tab list offers every tab and sub-tab again (SkyTonight, Community, Observatory, the
   newer Astrodex, Equipment and settings sub-tabs), hides the ones you turned off, and moves an old choice along.
 - A window that refuses to close (click outside it, in the Observation Log for example) no longer throws a

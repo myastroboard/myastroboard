@@ -18,6 +18,7 @@
 - [Planning and logging]()
   - [Plan My Night](PLAN_MY_NIGHT.md)
   - [Observation Log](OBSERVATION_LOG.md)
+  - [Imaging projects](IMAGING_PROJECTS.md)
   - [Astrodex](ASTRODEX.md)
   - [Your Sky and Wishlist](SESSION_ANALYTICS.md)
   - [Share Cards](SHARE_CARDS.md)

@@ -9,14 +9,20 @@ demo account the life of a real observer, built from the application's own data:
   and a small refractor), a few classic targets in the Astrodex, each with a picture, and
   a wishlist.
 - **Every night**: for each combination, the previous plan becomes an Observation Log
-  session (its entries filled with frames and integration), its best target joins the
-  Astrodex with a picture, and a new Plan My Night is built for tonight from tonight's
-  SkyTonight results (the best-scoring targets that fit the combination's field), then
-  ordered by the plan optimizer.
+  session (its entries filled with frames and integration, split by filter when the
+  combination has filters), its best target joins the Astrodex with a picture, and a new
+  Plan My Night is built for tonight from tonight's SkyTonight results (the best-scoring
+  targets that fit the combination's field), then ordered by the plan optimizer.
+- **Imaging project** (v1.10): a combination with filters always has one project in
+  progress, with goals per filter and a saved framing. Its target leads tonight's plan
+  whenever it is up, and the logged nights count towards it; the project is done once
+  its goal is reached, paused when its target leaves the sky, and a new one starts.
 - **Every check**: an Astrodex item still without its picture (no survey server answered
   when it was added) gets another try, a few items per check; logged nights older than
-  ``DEMO_HISTORY_DAYS`` are deleted with the Astrodex items they added, so the demo
-  data keeps the same size however long the demo runs.
+  ``DEMO_HISTORY_DAYS`` are deleted with the Astrodex items they added, and so are the
+  projects closed before then, so the demo data keeps the same size however long the
+  demo runs. Equipment the demo gained in a later version (filters) is added to the
+  existing combinations.
 
 Every picture is a DSS2 colour survey cut-out (CDS / STScI) framed to the combination's
 field, and says so in its notes: no amateur photo is ever passed off as a real capture.
@@ -35,11 +41,11 @@ from typing import TYPE_CHECKING, Any
 
 from cache import cache_store
 from equipment import equipment_profiles
-from observation import astrodex, observation_sessions, plan_my_night, wishlist
+from observation import astrodex, imaging_projects, observation_sessions, plan_my_night, session_analytics, wishlist
 from observation.object_info import download_dss_image
 from skytonight import skytonight_targets
 from skytonight.skytonight_storage import drop_location_results, get_dso_results_file
-from utils import demo_mode
+from utils import demo_mode, moon_filter_advice
 from utils.auth import user_manager
 from utils.constants import DATA_DIR
 from utils.constellation_names import full_constellation_name
@@ -113,6 +119,14 @@ DEMO_SETUPS = (
         'sub_exposure_seconds': 180,
         'planned_minutes': 120,
         'targets_per_night': 3,
+        # A colour camera with a dual-band filter for emission nebulae and a UV/IR cut for
+        # the rest: what the per-filter breakdown, the Moon advice and the projects show.
+        'filters': (
+            {'name': 'Optolong L-eXtreme', 'manufacturer': 'Optolong', 'filter_type': 'Dual-band', 'bandwidth_nm': 7},
+            {'name': 'UV/IR Cut', 'manufacturer': 'Baader', 'filter_type': 'Broadband'},
+        ),
+        # Goal of the imaging project, in minutes per filter (same order as the filters)
+        'project_goal_minutes': (360, 240),
     },
 )
 
@@ -132,6 +146,7 @@ DEMO_WISHLIST_SEED = ('M33', 'IC 1805', 'NGC 2237', 'M101')
 
 DEMO_PICTURE_NOTE = 'Demo picture: DSS2 colour survey image (CDS / STScI), not an amateur capture.'
 DEMO_SESSION_NOTE = 'Demo night: logged automatically from the plan, acquisition figures are illustrative.'
+DEMO_PROJECT_NOTE = 'Demo project: started automatically, its nights are logged from the demo plans.'
 
 _PICTURE_SIZE_PX = 1200
 # Missing pictures retried per check: an outage of every survey server costs a few requests.
@@ -226,6 +241,7 @@ def run_once(today: date | None = None) -> None:
     combinations = _ensure_equipment(user)
     if not combinations:
         return
+    combinations = _ensure_filters(user, combinations)
     if not astrodex.load_user_astrodex(user.user_id, user.username).get('items'):
         _seed_astrodex(user, combinations, today or date.today())
         _seed_wishlist(user)
@@ -276,6 +292,89 @@ def _ensure_equipment(user: User) -> dict[str, dict[str, Any]]:
             created[setup['key']] = combination
     logger.info(f"Demo mode: created {len(created)} equipment combinations")
     return created
+
+
+def _ensure_filters(user: User, combinations: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Give each demo combination its setup's filters, creating the missing ones.
+
+    Runs on every check, so a demo account seeded before the filters existed gets them.
+    """
+    owned = equipment_profiles.load_user_filters(user.user_id).get('items', [])
+    by_name = {str(item.get('name')): item for item in owned if isinstance(item, dict)}
+    result = dict(combinations)
+    for setup in DEMO_SETUPS:
+        combination = combinations.get(setup['key'])
+        if not combination or not setup.get('filters'):
+            continue
+        filter_ids = []
+        for spec in setup['filters']:
+            item = by_name.get(spec['name']) or equipment_profiles.create_filter(user.user_id, dict(spec))
+            if item:
+                by_name[spec['name']] = item
+                filter_ids.append(item['id'])
+        current = list(combination.get('filter_ids') or [])
+        missing = [filter_id for filter_id in filter_ids if filter_id not in current]
+        if not missing:
+            continue
+        updated = equipment_profiles.update_combination(
+            user.user_id, combination['id'], {**combination, 'filter_ids': current + missing}
+        )
+        if updated:
+            result[setup['key']] = updated
+            logger.info(f"Demo mode: added {len(missing)} filters to {combination.get('name')!r}")
+    return result
+
+
+def _setup_filters(user: User, setup: dict[str, Any], combination: dict[str, Any]) -> list[dict[str, Any]]:
+    """The setup's filters as stored, in the setup's order (missing ones skipped)."""
+    names = [spec['name'] for spec in setup.get('filters') or ()]
+    if not names:
+        return []
+    owned = {
+        str(item.get('name')): item
+        for item in equipment_profiles.load_user_filters(user.user_id).get('items', [])
+        if isinstance(item, dict) and item.get('id') in (combination.get('filter_ids') or [])
+    }
+    return [owned[name] for name in names if name in owned]
+
+
+def filter_breakdown(
+    filters: list[dict[str, Any]], object_type: str | None, name: str, frames: int, sub_exposure: float
+) -> list[dict[str, Any]]:
+    """Split a target's frames between the setup's filters, the way an imager would.
+
+    An emission target is shot mostly through the line (dual-band) filter, the rest
+    through the broadband one; any other target through the broadband filter only.
+    """
+    line = next(
+        (
+            item
+            for item in filters
+            if moon_filter_advice.filter_family(item.get('filter_type'))
+            in (moon_filter_advice.FAMILY_DUAL_BAND, moon_filter_advice.FAMILY_NARROWBAND)
+        ),
+        None,
+    )
+    broad = next(
+        (
+            item
+            for item in filters
+            if moon_filter_advice.filter_family(item.get('filter_type')) == moon_filter_advice.FAMILY_BROADBAND
+        ),
+        None,
+    )
+    if moon_filter_advice.shooting_mode(object_type) == moon_filter_advice.NARROWBAND and line:
+        line_frames = frames if broad is None else max(1, frames * (60 + _variation(f'line:{name}', 21)) // 100)
+        split = [(line, line_frames), (broad, frames - line_frames)]
+    elif broad:
+        split = [(broad, frames)]
+    else:
+        return []
+    return [
+        {'filter': item['name'], 'filter_id': item['id'], 'frame_count': count, 'sub_exposure_seconds': sub_exposure}
+        for item, count in split
+        if item is not None and count > 0
+    ]
 
 
 def field_of_view_deg(setup: dict[str, Any]) -> tuple[float, float]:
@@ -376,6 +475,12 @@ def refresh_tonight(user: User, combinations: dict[str, dict[str, Any]]) -> None
         for item in astrodex.load_user_astrodex(user.user_id, user.username).get('items', [])
     }
     taken_tonight: set[str] = set()
+    # A project's target stays with its own combination: log entries link by target
+    in_projects = {
+        _normalize(project.get('name'))
+        for project in imaging_projects.load_user_projects(user.user_id, user.username)['projects']
+        if project.get('status') == imaging_projects.STATUS_ACTIVE
+    }
 
     for setup in DEMO_SETUPS:
         combination = combinations.get(setup['key'])
@@ -391,7 +496,11 @@ def refresh_tonight(user: User, combinations: dict[str, dict[str, Any]]) -> None
                 _log_plan(user, plan, setup, combination, in_astrodex)
             plan_my_night.clear_plan(user.user_id, user.username, combination_id=combination_id)
 
-        picks = pick_targets(rows, setup, exclude=in_astrodex | taken_tonight)
+        lead = _project_target(user, setup, combination, rows, exclude=in_astrodex | taken_tonight)
+        others = set() if setup.get('project_goal_minutes') else in_projects
+        picks = pick_targets(rows, setup, exclude=in_astrodex | taken_tonight | others | _row_names(lead))
+        if lead is not None:
+            picks = [lead, *picks[: max(setup['targets_per_night'] - 1, 0)]]
         if not picks:
             continue
         _build_plan(user, metadata, setup, combination, picks)
@@ -478,7 +587,10 @@ def _log_plan(
     user: User, plan: dict[str, Any], setup: dict[str, Any], combination: dict[str, Any], in_astrodex: set[str]
 ) -> None:
     """Turn a finished plan into a logged session; its best target joins the Astrodex."""
-    session = observation_sessions.create_session_from_plan(user.user_id, user.username, plan)
+    projects = imaging_projects.load_user_projects(user.user_id, user.username)['projects']
+    session = observation_sessions.create_session_from_plan(
+        user.user_id, user.username, plan, link_project=imaging_projects.project_linker(projects)
+    )
     if not session:
         return
     data = observation_sessions.load_user_sessions(user.user_id, user.username)
@@ -486,13 +598,18 @@ def _log_plan(
     if stored is None:  # pragma: no cover - the session was just written
         return
     stored['notes'] = DEMO_SESSION_NOTE
+    filters = _setup_filters(user, setup, combination)
     for entry in stored.get('entries', []):
         frames, integration = _acquisition(setup, entry.get('name'), entry.get('planned_minutes'))
         entry['frame_count'] = frames
         entry['sub_exposure_seconds'] = float(setup['sub_exposure_seconds'])
         entry['integration_minutes'] = integration
         entry['rating'] = _rating(entry.get('name'))
+        entry['filter_breakdown'] = filter_breakdown(
+            filters, entry.get('type'), str(entry.get('name') or ''), frames, float(setup['sub_exposure_seconds'])
+        )
     observation_sessions.save_user_sessions(user.user_id, data, username=user.username)
+    _close_reached_projects(user)
 
     best = max(stored.get('entries', []), key=lambda entry: entry.get('rating') or 0, default=None)
     if not best or _normalize(best.get('name')) in in_astrodex:
@@ -522,6 +639,124 @@ def _log_plan(
     if item_id:
         in_astrodex.add(_normalize(best.get('name')))
         observation_sessions.link_entry_to_astrodex(user.user_id, stored['id'], best['id'], item_id, picture_id)
+
+
+# ---------------------------------------------------------------------------
+# Imaging project (v1.10)
+# ---------------------------------------------------------------------------
+
+
+def _row_names(row: dict[str, Any] | None) -> set[str]:
+    return {_normalize(row.get('preferred_name'))} if row else set()
+
+
+def _is_up_tonight(row: dict[str, Any]) -> bool:
+    observation = row.get('observation') or {}
+    return float(observation.get('observable_hours') or 0) >= _MIN_OBSERVABLE_HOURS
+
+
+def _project_target(
+    user: User,
+    setup: dict[str, Any],
+    combination: dict[str, Any],
+    rows: list[dict[str, Any]],
+    exclude: set[str],
+) -> dict[str, Any] | None:
+    """Tonight's row of the combination's project in progress, starting a project if needed.
+
+    A project whose target is no longer up is paused (its season is over) and another
+    one starts on tonight's best emission target that fits the field.
+    """
+    if not setup.get('project_goal_minutes'):
+        return None
+    by_name = {_normalize(row.get('preferred_name')): row for row in rows}
+    projects = imaging_projects.load_user_projects(user.user_id, user.username)['projects']
+    for project in projects:
+        if (
+            project.get('status') != imaging_projects.STATUS_ACTIVE
+            or project.get('combination_id') != combination['id']
+        ):
+            continue
+        row = by_name.get(_normalize(project.get('name')))
+        if row is not None and _is_up_tonight(row):
+            return row
+        imaging_projects.update_project(user.user_id, project['id'], {'status': imaging_projects.STATUS_PAUSED})
+        logger.info(f"Demo mode: paused the project on {project.get('name')!r}, its target is no longer up")
+
+    # A new project, never one more on a target that already had one
+    earlier = {_normalize(project.get('name')) for project in projects}
+    candidates = pick_targets(rows, {**setup, 'targets_per_night': len(rows)}, exclude | earlier)
+    emission = [
+        row
+        for row in candidates
+        if moon_filter_advice.shooting_mode(row.get('object_type')) == moon_filter_advice.NARROWBAND
+    ]
+    row = (emission or candidates or [None])[0]
+    if row is None:
+        return None
+    _start_project(user, setup, combination, row)
+    return row
+
+
+def _start_project(user: User, setup: dict[str, Any], combination: dict[str, Any], row: dict[str, Any]) -> None:
+    filters = _setup_filters(user, setup, combination)
+    goals = [
+        {'filter': item['name'], 'filter_id': item['id'], 'goal_minutes': minutes}
+        for item, minutes in zip(filters, setup['project_goal_minutes'], strict=False)
+    ]
+    coordinates = row.get('coordinates') or {}
+    name = str(row.get('preferred_name') or '')
+    try:
+        project = imaging_projects.create_project(
+            user.user_id,
+            user.username,
+            {
+                'name': name,
+                'catalogue': _catalogue_of(row.get('catalogue_names') or {}, row.get('preferred_name')),
+                'type': row.get('object_type'),
+                'constellation': full_constellation_name(row.get('constellation')),
+                'combination_id': combination['id'],
+                'combination_name': combination.get('name'),
+                'goal_minutes': sum(setup['project_goal_minutes']),
+                'filter_goals': goals,
+                'notes': DEMO_PROJECT_NOTE,
+            },
+        )
+    except imaging_projects.ProjectError as error:
+        logger.warning(f"Demo mode: could not start a project on {name!r}: {error.code}")
+        return
+    try:
+        ra_deg = float(coordinates['ra_hours']) * 15.0
+        dec_deg = float(coordinates['dec_degrees'])
+    except KeyError, TypeError, ValueError:
+        ra_deg = dec_deg = None
+    framing = imaging_projects.coerce_framing(
+        {
+            'ra_deg': ra_deg,
+            'dec_deg': dec_deg,
+            'rotation_deg': _variation(f'rotation:{name}', 180),
+            'combination_id': combination['id'],
+        }
+    )
+    if framing:
+        imaging_projects.set_framing(user.user_id, project['id'], framing)
+    logger.info(f"Demo mode: started an imaging project on {name!r}")
+
+
+def _close_reached_projects(user: User) -> None:
+    """Mark done the projects in progress whose goal the log now reaches."""
+    logged: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    sessions = observation_sessions.load_user_sessions(user.user_id, user.username).get('sessions', [])
+    for _session, night, entry in session_analytics.iter_entries(sessions):
+        if entry.get('project_id'):
+            logged.setdefault(str(entry['project_id']), []).append((session_analytics.entry_date(night), entry))
+    for project in imaging_projects.load_user_projects(user.user_id, user.username)['projects']:
+        if project.get('status') != imaging_projects.STATUS_ACTIVE:
+            continue
+        progress = imaging_projects.compute_progress(project, logged.get(str(project.get('id')), []))
+        if progress['remaining_minutes'] <= 0:
+            imaging_projects.update_project(user.user_id, project['id'], {'status': imaging_projects.STATUS_DONE})
+            logger.info(f"Demo mode: the project on {project.get('name')!r} reached its goal")
 
 
 # ---------------------------------------------------------------------------
@@ -567,10 +802,15 @@ def _prune_history(user: User, today: date) -> None:
         last_night = observation_sessions.session_date_range(session)[1] if isinstance(session, dict) else ''
         if last_night and last_night < cutoff:
             removed_sessions += int(observation_sessions.delete_session(user.user_id, session['id']))
-    if removed_items or removed_sessions:
+    removed_projects = 0
+    for project in imaging_projects.load_user_projects(user.user_id, user.username)['projects']:
+        closed = project.get('status') != imaging_projects.STATUS_ACTIVE
+        if closed and str(project.get('updated_at') or '')[:10] < cutoff and project.get('updated_at'):
+            removed_projects += int(imaging_projects.delete_project(user.user_id, project['id']))
+    if removed_items or removed_sessions or removed_projects:
         logger.info(
-            f"Demo mode: removed {removed_sessions} logged nights and {removed_items} Astrodex items "
-            f"older than {DEMO_HISTORY_DAYS} days"
+            f"Demo mode: removed {removed_sessions} logged nights, {removed_items} Astrodex items and "
+            f"{removed_projects} closed projects older than {DEMO_HISTORY_DAYS} days"
         )
 
 

@@ -45,6 +45,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Observation log: sessions, notes, conditions | database, `observation_*` tables | |
 | Observation log attachments | `observation_sessions/attachments/` | |
 | Equipment profiles, Plan My Night plans, wishlist | database, `equipment_*`, `plans`/`plan_entries`, `wishlist_items` | |
+| Imaging projects: target, goals per filter, status, notes, saved framing | database, `imaging_projects` / `imaging_project_filter_goals` | Private to their owner; progress is computed from the log, never stored ([details](IMAGING_PROJECTS.md)). |
 | MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting and are never backed up ([details](MYASTRODISPLAY.md)). |
 | Application log | `myastroboard.log*` | Contains usernames and client IP addresses (sign-ins, refused access). See [Retention](#retention). |
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |

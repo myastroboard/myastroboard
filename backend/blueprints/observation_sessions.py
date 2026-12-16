@@ -22,7 +22,7 @@ from werkzeug.utils import secure_filename
 from astroweather.moon_planner import moon_illumination_percent
 from blueprints.plan_my_night import _resolve_requested_language
 from equipment import equipment_profiles, equipment_snapshot
-from observation import astrodex, observation_sessions, plan_my_night
+from observation import astrodex, imaging_projects, observation_sessions, plan_my_night
 from utils.auth import get_current_user, login_required, user_required
 from utils.i18n_utils import I18nManager
 from utils.image_privacy import strip_image_metadata
@@ -230,6 +230,39 @@ def _apply_resolved_breakdown_filters(payload: dict[str, Any], user: User) -> No
                 row['filter'] = equipment_filter.get('name')
         resolved.append(row)
     payload['filter_breakdown'] = resolved
+
+
+def _apply_entry_project(payload: dict[str, Any], user: User, auto: bool) -> str | None:
+    """Check or pick the imaging project of an entry; return an error message, or None.
+
+    A ``project_id`` sent by the client (null to unlink) must be one of the user's own
+    projects. Without one, a new entry (``auto``) counts towards the newest active
+    project on the same target (see imaging_projects.match_project); an update leaves
+    the link as it is.
+    """
+    projects = imaging_projects.load_user_projects(user.user_id, user.username)['projects']
+    if 'project_id' in payload:
+        project_id = str(payload.get('project_id') or '').strip() or None
+        if project_id is not None and project_id not in imaging_projects.linkable_ids(projects):
+            return 'Unknown imaging project'
+        payload['project_id'] = project_id
+        return None
+    if auto:
+        match = imaging_projects.match_project(projects, payload)
+        payload['project_id'] = match['id'] if match else None
+    return None
+
+
+def _project_linker(user: User) -> Any:
+    """The ``link_project`` callback for entries imported from a plan."""
+    return imaging_projects.project_linker(imaging_projects.load_user_projects(user.user_id, user.username)['projects'])
+
+
+def _activate_linked_project(user: User, entry: dict[str, Any]) -> None:
+    """A project in preparation that receives its first capture is now in progress."""
+    project_id = entry.get('project_id')
+    if project_id and (entry.get('frame_count') or entry.get('integration_minutes')):
+        imaging_projects.mark_active(user.user_id, str(project_id))
 
 
 def _resolve_session_location_snapshot(
@@ -656,7 +689,9 @@ def create_observation_session_from_plan():
         plan['equipment_snapshot'] = (
             equipment_snapshot.build_equipment_snapshot(user.user_id, plan_combination) if plan_combination else None
         )
-        session = observation_sessions.create_session_from_plan(user.user_id, user.username, plan, session_id)
+        session = observation_sessions.create_session_from_plan(
+            user.user_id, user.username, plan, session_id, link_project=_project_linker(user)
+        )
         if not session:
             # A supplied session_id that doesn't resolve is a 404; anything else is a
             # write failure inside the storage layer.
@@ -703,10 +738,15 @@ def add_observation_session_entry(session_id: str):
         if not payload.get('night_id'):
             payload['night_id'] = _default_night_id(session)
 
+        project_error = _apply_entry_project(payload, user, auto=True)
+        if project_error:
+            return jsonify({'error': project_error}), 400
+
         entry = observation_sessions.add_entry(user.user_id, session_id, payload)
         if not entry:
             return jsonify({'error': 'Session not found'}), 404
 
+        _activate_linked_project(user, entry)
         entry = _auto_link_astrodex_item(user, session_id, entry)
         return jsonify({'status': 'success', 'data': entry}), 201
     except Exception as error:
@@ -744,10 +784,15 @@ def update_observation_session_entry(session_id: str, entry_id: str) -> Response
             if night_error:
                 return jsonify({'error': night_error}), 400
 
+        project_error = _apply_entry_project(payload, user, auto=False)
+        if project_error:
+            return jsonify({'error': project_error}), 400
+
         entry = observation_sessions.update_entry(user.user_id, session_id, entry_id, payload)
         if not entry:
             return jsonify({'error': 'Entry not found'}), 404
 
+        _activate_linked_project(user, entry)
         entry = _auto_link_astrodex_item(user, session_id, entry)
         return jsonify({'status': 'success', 'data': entry})
     except Exception as error:

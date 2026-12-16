@@ -204,6 +204,13 @@ async function loadPlanMyNight(options = {}) {
             : '';
         const payload = await fetchJSON(`/api/plan-my-night${combinationIdParam}`);
         _planRenderMoonAdvice(!silent);
+        if (!silent && typeof renderTonightImagingProjects === 'function') {
+            renderTonightImagingProjects(
+                'plan-imaging-projects',
+                currentPlanCombinationId || null,
+                typeof currentUser === 'undefined' || !currentUser || isPlanEditRole(currentUser.role)
+            );
+        }
         const nextStructureSnapshot = getPlanMyNightStructureSnapshot(payload);
         const canPatchInPlace = silent && planMyNightStructureSnapshot === nextStructureSnapshot;
         const patchedInPlace = patchPlanMyNightView(payload);

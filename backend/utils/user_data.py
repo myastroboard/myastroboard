@@ -52,6 +52,7 @@ observation_sessions/            your observation log
 observation_sessions/attachments/  files attached to your sessions
 plans/                           your Plan My Night plans
 wishlist/                        your wishlist
+imaging_projects/                your multi-night imaging projects (goals, saved framing)
 myastrodisplay/                  your paired MyAstroDisplay screens (access tokens excluded)
 
 Data files are JSON (UTF-8), readable by any text editor or program.

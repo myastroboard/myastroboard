@@ -669,6 +669,7 @@
                     </h2>
                     <p class="text-muted small mb-2" data-i18n="plan_my_night.section_intro">Build a private timeline for tonight directly from SkyTonight targets.</p>
                     <div id="plan-moon-advice"></div>
+                    <div id="plan-imaging-projects"></div>
                     <div id="plan-my-night-display"></div>
                 </div>
             </div>
@@ -775,6 +776,11 @@
                     <li class="nav-item">
                         <a class="nav-link sub-tab-btn" href="#" data-subtab="observation-log">
                             <i class="bi bi-journal-text text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.observation_log">Observation Log</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="projects">
+                            <i class="bi bi-flag-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.imaging_projects">Projects</span>
                         </a>
                     </li>
                     <li class="nav-item">
@@ -944,6 +950,17 @@
 
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <div id="observation-log-display"></div>
+                </div>
+            </div>
+
+            <!-- Imaging Projects Sub-tab (v1.10) -->
+            <div id="projects-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-flag-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="imaging_projects.title">Imaging projects</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="imaging_projects.intro">An integration goal on one target, followed night after night: your log entries on that target count towards it, filter by filter.</p>
+                    <div id="imaging-projects-display"></div>
                 </div>
             </div>
 
@@ -3308,6 +3325,7 @@
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>equipments/</code></li>
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>observation_sessions/</code></li>
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>wishlist/</code></li>
+                        <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>imaging_projects/</code></li>
                     </ul>
 
                     <div class="d-flex gap-2 flex-wrap">
@@ -4098,6 +4116,7 @@
     <script src="{{ base }}/static/js/observation_sessions.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/session_analytics.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/wishlist.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/imaging_projects.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/progress.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/year_review.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/profile.js?v={{ version }}"></script>

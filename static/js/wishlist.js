@@ -389,6 +389,25 @@ function _wlBuildRow(item) {
         top.appendChild(framingBtn);
     }
 
+    if (typeof openImagingProjectForm === 'function' && !item.captured) {
+        const projectBtn = document.createElement('button');
+        projectBtn.type = 'button';
+        projectBtn.className = 'btn btn-sm btn-outline-success';
+        projectBtn.title = _wlT('imaging_projects.from_wishlist', 'Make it a project');
+        projectBtn.setAttribute('aria-label', projectBtn.title);
+        projectBtn.appendChild(DOMUtils.createIcon('bi bi-flag'));
+        projectBtn.addEventListener('click', () => openImagingProjectForm({
+            name: item.name,
+            catalogue: item.catalogue,
+            type: item.type,
+            constellation: item.constellation,
+            catalogue_group_id: item.catalogue_group_id,
+            catalogue_aliases: item.catalogue_aliases,
+            wishlist_item_id: item.id,
+        }));
+        top.appendChild(projectBtn);
+    }
+
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'btn btn-sm btn-outline-danger';

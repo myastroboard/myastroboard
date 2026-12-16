@@ -155,9 +155,42 @@ def test_delete_document_and_kind_remove_rows():
     assert _count(schema.wishlist_items) == 0
 
 
+def test_imaging_projects_are_split_into_rows_and_read_back_unchanged():
+    """A project is one row, its filter goals child rows with their query columns."""
+    projects = {
+        'username': 'u',
+        'projects': [
+            {
+                'id': 'p1',
+                'name': 'M 42',
+                'catalogue': 'Messier',
+                'catalogue_group_id': 'g42',
+                'status': 'active',
+                'combination_id': 'c1',
+                'created_at': '2026-12-16T10:00:00+00:00',
+                'goal_minutes': 600,
+                'framing': {'ra_deg': 83.8, 'dec_deg': -5.4, 'rotation_deg': 30.0},
+                'filter_goals': [{'filter': 'Ha', 'filter_id': 'f1', 'goal_minutes': 300.0}],
+            }
+        ],
+    }
+    documents.put_document(UID, 'imaging_projects', projects)
+    assert documents.get_document(UID, 'imaging_projects') == projects
+    with engine.read() as conn:
+        project = conn.execute(select(schema.imaging_projects)).one()
+        goal = conn.execute(select(schema.imaging_project_filter_goals)).one()
+    assert (project.name, project.status, project.combination_id) == ('M 42', 'active', 'c1')
+    assert (goal.filter, goal.filter_id, goal.goal_minutes, goal.parent_pk) == ('Ha', 'f1', 300.0, project.pk)
+
+
 def test_account_deletion_removes_every_row(enforce_foreign_keys):
     documents.put_document(UID, 'astrodex', ASTRODEX)
     documents.put_document(UID, 'equipment.combinations', {'items': [{'id': 'c', 'filter_ids': ['f']}]})
+    documents.put_document(
+        UID,
+        'imaging_projects',
+        {'projects': [{'id': 'p', 'name': 'M 42', 'filter_goals': [{'filter': 'Ha', 'goal_minutes': 60}]}]},
+    )
     users_store.delete_user(UID)
     for table in collections.COLLECTION_TABLES:
         assert _count(table) == 0, table.name

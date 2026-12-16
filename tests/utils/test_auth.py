@@ -610,8 +610,8 @@ class TestUserManagerDeleteUser:
     def test_delete_user_removes_every_per_user_file(
         self, isolated_user_manager, monkeypatch, tmp_path, enforce_foreign_keys
     ):
-        """Right to erasure: every record (astrodex, equipment, sessions, plans, wishlist)
-        and every file (pictures, attachments) of the deleted user goes, while another
+        """Right to erasure: every record (astrodex, equipment, sessions, plans, wishlist,
+        imaging projects) and every file (pictures, attachments) of the deleted user goes, while another
         user's data stays untouched."""
         from db import collections
 
@@ -653,6 +653,9 @@ class TestUserManagerDeleteUser:
                 ]
             },
             'wishlist': {'items': [{'id': 'w', 'name': 'M 42'}]},
+            'imaging_projects': {
+                'projects': [{'id': 'p', 'name': 'M 42', 'filter_goals': [{'filter': 'Ha', 'goal_minutes': 60}]}]
+            },
         }
         for user in (alice, bob):
             for kind, value in records.items():

@@ -45,6 +45,12 @@ MAX_LOCATIONS = 5
 # observing wishlist runs into.
 MAX_WISHLIST_ITEMS = 500
 
+# Multi-night imaging projects (v1.10)
+# Hard cap on projects per user. A project is a commitment of many nights, so even a busy
+# imager runs a handful at once; the cap bounds the weekly visibility pass (26 sampled
+# nights folded over every project) and the stored document.
+MAX_IMAGING_PROJECTS = 100
+
 # Server-side debounce for the SkyTonight live-conditions fetch (use_cache=False
 # Open-Meteo call). Bounds the worst-case per-location call rate — see
 # docs/LOCATIONS.md "Rate-limit analysis".

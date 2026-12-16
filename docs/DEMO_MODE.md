@@ -42,18 +42,29 @@ moving (`backend/demo/demo_life.py`, a background check every 10 minutes):
   (43.9308 N, 5.7133 E, 650 m): a public, well-known site. A location you set yourself is kept.
 - **Seed, once**, when the demo account holds no equipment and no Astrodex item: two equipment
   combinations (a Seestar S50, and an 80 mm refractor with an ASI533MC), eight classic targets in
-  the Astrodex with one picture each, and a wishlist.
+  the Astrodex with one picture each, and a wishlist. The refractor holds two filters, a dual-band
+  (L-eXtreme) and a broadband one (UV/IR cut); a demo account seeded before 1.10 gets them at the
+  next check.
 - **Every night**, for each combination: the previous plan becomes an Observation Log session
-  (frames and integration filled in), its best target joins the Astrodex with a picture, and a
+  (frames and integration filled in; for the refractor, split by filter: an emission nebula mostly
+  through the dual-band filter, any other target through the broadband one), its best target
+  joins the Astrodex with a picture, and a
   new Plan My Night is built from tonight's SkyTonight results - the best-scoring targets that fit
   the combination's field and are not captured yet - then ordered by the plan optimizer. The
   night changes when SkyTonight's morning run computes the next night.
+- **Imaging project**: the refractor always has one [imaging project](IMAGING_PROJECTS.md) in
+  progress (10 h: 6 h dual-band, 4 h broadband) on an emission nebula that fits its field, with a
+  saved framing. Its target leads the refractor's plan whenever it is up, so each logged night
+  counts towards it. The project is marked done once the goal is reached, or paused when its
+  target is no longer up, and a new one starts on another target. The Seestar never plans a
+  project's target, so its nights stay out of it.
 - **Every check** (every 10 minutes): an Astrodex item still without its picture, because no
   survey server answered when it was added, gets another try (three items per check, stopping at
   the first failure). Constellations stored as IAU abbreviations by older versions are expanded to
   the full names the UI translates.
 - **History window**: logged nights older than 60 days are deleted, with the Astrodex items they
-  added and their pictures (the seed stays). However long the demo runs, it holds about 120
+  added and their pictures (the seed stays), and so are the projects closed (done or paused)
+  before then. However long the demo runs, it holds about 120
   Astrodex items and 40 MB of pictures at most.
 
 **The pictures are not amateur photos.** Each is a DSS2 colour survey cut-out (CDS / STScI),

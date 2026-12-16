@@ -406,13 +406,14 @@ the earliest night's date (`session_date_range(session)[0]`) for a single value,
 | `combination_name` | str \| null | Frozen snapshot of `combination_id`'s name at the time it was set |
 | `equipment_snapshot` | dict \| null | Same as the session's, for this entry's own `combination_id` |
 | `combination_used_components` | dict \| null | Optional checklist of which parts of the *effective* combination were used (the entry's own override if it has one, else the session's) - e.g. a filter swapped mid-session. Same shape as Astrodex's picture field; `null` means "everything in the effective combination" |
+| `project_id` | str \| null | The [imaging project](IMAGING_PROJECTS.md) the entry counts towards (v1.10). Without one in the add request, the server links the entry to the newest project in progress on the same target (a project in preparation when none is in progress); `null` sent explicitly means none. An id must be one of the user's own projects. Deleting the project sets it back to `null` |
 | `astrodex_item_id` | str \| null | **Auto-populated** on first capture evidence; never auto-cleared (see above) |
 | `astrodex_picture_id` | str \| null | Set only by the manual attach-picture action; `null` is the normal state for an entry with no keeper image yet |
 | `created_at` / `updated_at` | iso8601 str | |
 
 Only the "what actually happened" fields (`night_id`, `frame_count`, `sub_exposure_seconds`,
 `integration_minutes`, `filter_breakdown`, `rating`, `notes`, `combination_id`, `combination_name`,
-`combination_used_components`) are writable through the update route - `night_id` is reassignable both
+`combination_used_components`, `project_id`) are writable through the update route - `night_id` is reassignable both
 when adding an entry and afterwards (unlike the frozen identity fields), so a target logged under the
 wrong night can be moved. The target identity snapshot is frozen, and the two `astrodex_*` pointers are
 set through `link_entry_to_astrodex()` rather than by a client payload.

@@ -403,7 +403,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - **Comets**: Comets table
   - **Beginner**: Beginner Catalog (hidden when the user turns it off)
   - **Plan My Night**: the user's night timeline (sub-tab id `plan-my-night`, built after Comets by `skytonight.js`; moved from Astrodex in v1.10)
-- **Astrodex sub-tabs**: Astrodex, Observation Log (the "Log" step of Plan -> Observe -> Log -> Astrodex), Your Sky, Progress (hidden when the user turns achievements off), Wishlist, Photo Map, Catalogue Collection
+- **Astrodex sub-tabs**: Astrodex, Observation Log (the "Log" step of Plan -> Observe -> Log -> Astrodex), Projects (multi-night imaging projects), Your Sky, Progress (hidden when the user turns achievements off), Wishlist, Photo Map, Catalogue Collection
 - **Altitude-vs-time popup**: Opens per-target modal with Chart.js line chart (astronomical night window, observable zone band); data fetched from `/api/skytonight/alttime/<id>`; chart destroyed on modal close
 - **Styling**: Modern gradient design, smooth animations, accessibility-compliant
 - **Why**: Professional appearance, better UX, easier navigation

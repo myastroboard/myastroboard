@@ -135,6 +135,9 @@ backup ZIP.
 - **Priorities** are `high` / `normal` / `low`; the list can also be sorted by visibility
   (the default) or name.
 - Cap: `MAX_WISHLIST_ITEMS = 500` per user.
+- **Make it a project**: an item not captured yet has a flag button that opens the
+  [imaging project](IMAGING_PROJECTS.md) form, filled in with the target; the project keeps
+  the wishlist item's id, the wish itself stays on the list.
 
 ### Where objects are added from
 

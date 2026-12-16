@@ -1304,6 +1304,63 @@ class TestCreateSessionFromPlan:
         assert observation_sessions.create_session_from_plan(user_id, 'tester', self._plan()) is None
 
 
+class TestProjectLink:
+    """The imaging project an entry counts towards (v1.10): stored, updatable, set in bulk."""
+
+    def _session(self, user_id):
+        return observation_sessions.create_session(user_id, 'tester', {'date': '2026-12-10'})
+
+    def test_entry_keeps_the_project_it_was_added_with_and_can_change_it(self, temp_data_dir, user_id):
+        session = self._session(user_id)
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M 42', 'project_id': 'p1'})
+        assert entry['project_id'] == 'p1'
+        updated = observation_sessions.update_entry(user_id, session['id'], entry['id'], {'project_id': ''})
+        assert updated['project_id'] is None
+        plain = observation_sessions.add_entry(user_id, session['id'], {'name': 'M 31'})
+        assert plain['project_id'] is None
+
+    def test_set_entries_project_links_and_unlinks_the_selected_entries(self, temp_data_dir, user_id):
+        session = self._session(user_id)
+        for name in ('M 42', 'M 42', 'M 31'):
+            observation_sessions.add_entry(user_id, session['id'], {'name': name})
+
+        linked = observation_sessions.set_entries_project(user_id, 'p1', lambda entry: entry['name'] == 'M 42')
+        assert linked == 2
+        # Entries already on that project are not counted again
+        assert observation_sessions.set_entries_project(user_id, 'p1', lambda entry: entry['name'] == 'M 42') == 0
+        names = [
+            (entry['name'], entry['project_id'])
+            for entry in observation_sessions.get_session(user_id, session['id'])['entries']
+        ]
+        assert names == [('M 42', 'p1'), ('M 42', 'p1'), ('M 31', None)]
+
+        assert (
+            observation_sessions.set_entries_project(user_id, None, lambda entry: entry.get('project_id') == 'p1') == 2
+        )
+
+    def test_set_entries_project_reports_nothing_when_the_save_fails(self, temp_data_dir, user_id, monkeypatch):
+        session = self._session(user_id)
+        observation_sessions.add_entry(user_id, session['id'], {'name': 'M 42'})
+        monkeypatch.setattr(observation_sessions, 'save_user_sessions', lambda *args, **kwargs: False)
+        assert observation_sessions.set_entries_project(user_id, 'p1', lambda entry: True) == 0
+
+    def test_plan_import_links_each_new_entry_through_the_callback(self, temp_data_dir, user_id):
+        """Imported entries, new session or merge, are linked like entries added by hand."""
+        plan = TestCreateSessionFromPlan._plan()
+
+        def link(entry):
+            return 'p42' if entry['name'] == 'M42' else None
+
+        session = observation_sessions.create_session_from_plan(user_id, 'tester', plan, link_project=link)
+        assert [(entry['name'], entry['project_id']) for entry in session['entries']] == [('M31', None), ('M42', 'p42')]
+
+        plan['entries'].append({'id': 'plan-entry-3', 'name': 'M42', 'catalogue': 'Messier'})
+        merged = observation_sessions.create_session_from_plan(
+            user_id, 'tester', plan, session['id'], link_project=link
+        )
+        assert merged['entries'][-1]['project_id'] == 'p42'
+
+
 class TestStats:
     """get_session_stats aggregation."""
 

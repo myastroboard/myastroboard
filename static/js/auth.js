@@ -40,7 +40,7 @@ const startupSubtabsByMain = {
     'forecast-weather': ['weather', 'seeing', 'trend'],
     'skytonight': ['skytonight-plot', 'skytonight-report', 'skytonight-beginner', 'skytonight-bodies', 'skytonight-comets', 'plan-my-night'],
     'spaceflight': ['launches', 'astronauts', 'space-events', 'orbital-stations'],
-    'astrodex': ['astrodex', 'observation-log', 'analytics', 'progress', 'wishlist', 'photo-map', 'catalogue-collection'],
+    'astrodex': ['astrodex', 'observation-log', 'projects', 'analytics', 'progress', 'wishlist', 'photo-map', 'catalogue-collection'],
     'community': ['community-activity', 'community-members'],
     // Its sub-tabs depend on the connectors turned on: the first one opens
     'observatory': [],
@@ -323,6 +323,7 @@ function getSubtabLabelKey(subtabName) {
         'plan-my-night': 'navbar.plan_my_night',
         'astrodex': 'navbar.astrodex',
         'observation-log': 'navbar.observation_log',
+        'projects': 'navbar.imaging_projects',
         'analytics': 'navbar.session_analytics',
         'progress': 'navbar.progress',
         'wishlist': 'navbar.wishlist',

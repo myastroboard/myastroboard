@@ -100,7 +100,12 @@ ENTRY_UPDATABLE_FIELDS = (
     'combination_used_components',
     'equipment_snapshot',
     'filter_breakdown',
+    'project_id',
 )
+
+# project_id: the imaging project the entry counts towards (observation/imaging_projects.py).
+# This module never resolves it: the blueprint picks the project on add (newest active
+# project on the same target) and checks a client-chosen id belongs to the user.
 
 # Optional per-filter breakdown of an entry ("Ha 20 x 300 s + OIII 15 x 300 s"). A row is
 # identified by the filter's name, the value a FITS FILTER header, an AstroBin acquisition
@@ -912,6 +917,7 @@ def _build_entry_payload(entry_data: dict[str, Any]) -> dict[str, Any]:
         'combination_used_components': used_components if isinstance(used_components, dict) else None,
         'equipment_snapshot': _coerce_snapshot(entry_data.get('equipment_snapshot')),
         'filter_breakdown': _coerce_filter_breakdown(entry_data.get('filter_breakdown')),
+        'project_id': _optional_text(entry_data.get('project_id'), 64),
         'astrodex_item_id': None,
         'astrodex_picture_id': None,
         'created_at': now,
@@ -988,6 +994,8 @@ def update_entry(user_id: str, session_id: str, entry_id: str, updates: dict[str
                     entry[field] = _optional_text(value)
                 elif field == 'night_id':
                     entry[field] = _optional_text(value, 80)
+                elif field == 'project_id':
+                    entry[field] = _optional_text(value, 64)
                 else:
                     entry[field] = _clean_text(value)
 
@@ -1047,6 +1055,44 @@ def _entry_from_plan_entry(plan_entry: dict[str, Any], night_id: str) -> dict[st
     return entry
 
 
+def set_entries_project(
+    user_id: str,
+    project_id: str | None,
+    select: Callable[[dict[str, Any]], bool],
+) -> int:
+    """Set ``project_id`` on every entry ``select`` picks; return how many changed.
+
+    Used by the imaging projects blueprint: link the earlier entries on a new project's
+    target, or unlink the entries of a deleted project (``project_id`` None).
+    """
+    data = load_user_sessions(user_id)
+    now = _now_iso()
+    changed = 0
+    for session in data.get('sessions', []):
+        if not isinstance(session, dict):
+            continue
+        session_changed = False
+        for entry in session.get('entries', []):
+            if not isinstance(entry, dict) or entry.get('project_id') == project_id or not select(entry):
+                continue
+            entry['project_id'] = project_id
+            entry['updated_at'] = now
+            session_changed = True
+            changed += 1
+        if session_changed:
+            session['updated_at'] = now
+    if changed and not save_user_sessions(user_id, data):
+        return 0
+    return changed
+
+
+def _linked(entry: dict[str, Any], link_project: Callable[[dict[str, Any]], str | None] | None) -> dict[str, Any]:
+    """``entry`` with its imaging project set by ``link_project``, when one is given."""
+    if link_project is not None:
+        entry['project_id'] = link_project(entry)
+    return entry
+
+
 def _find_or_create_night_for_date(
     session: dict[str, Any], date: str, start_time: str | None, end_time: str | None
 ) -> dict[str, Any]:
@@ -1075,8 +1121,12 @@ def create_session_from_plan(
     username: str,
     plan_payload: dict[str, Any],
     existing_session_id: str | None = None,
+    link_project: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> dict[str, Any] | None:
     """Seed a new session from a Plan My Night plan, or merge into an existing one.
+
+    ``link_project`` (from the blueprint) returns the imaging project a new entry counts
+    towards, so imported entries are linked like entries added by hand.
 
     ``plan_payload`` is the ``plan`` dict from ``plan_my_night.get_plan_with_timeline()``
     - the caller (blueprint) is responsible for loading it. This module never imports
@@ -1119,7 +1169,7 @@ def create_session_from_plan(
         for plan_entry in plan_entries:
             if str(plan_entry.get('id')) in already_imported:
                 continue
-            entries.append(_entry_from_plan_entry(plan_entry, night['id']))
+            entries.append(_linked(_entry_from_plan_entry(plan_entry, night['id']), link_project))
 
         session['updated_at'] = _now_iso()
         if save_user_sessions(user_id, data, username=username):
@@ -1155,7 +1205,9 @@ def create_session_from_plan(
         return None
 
     first_night_id = stored['nights'][0]['id']
-    stored['entries'] = [_entry_from_plan_entry(plan_entry, first_night_id) for plan_entry in plan_entries]
+    stored['entries'] = [
+        _linked(_entry_from_plan_entry(plan_entry, first_night_id), link_project) for plan_entry in plan_entries
+    ]
     stored['updated_at'] = _now_iso()
 
     if save_user_sessions(user_id, data, username=username):

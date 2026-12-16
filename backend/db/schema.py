@@ -183,9 +183,12 @@ observation_entries = _collection_table(
     Column("combination_id", String(64)),
     Column("astrodex_item_id", String(64)),
     Column("astrodex_picture_id", String(64)),
+    # The imaging project the entry counts towards (v1.10), or null
+    Column("project_id", String(64)),
     parent="observation_sessions",
 )
 Index("ix_observation_entries_combination_id", observation_entries.c.combination_id)
+Index("ix_observation_entries_project_id", observation_entries.c.project_id)
 # An entry's optional per-filter breakdown (v1.10): one row per filter, with the frozen
 # filter name and, when the filter is one of the user's equipment filters, its id.
 observation_entry_filters = _collection_table(
@@ -212,6 +215,28 @@ wishlist_items = _collection_table(
     Column("source", String(32)),
     unique_id=True,
 )
+
+# Multi-night imaging projects (v1.10): a target, an integration goal, optional per-filter
+# goals. Progress is derived from the Observation Log entries carrying the project's id.
+imaging_projects = _collection_table(
+    "imaging_projects",
+    Column("name", String(255)),
+    Column("catalogue", String(64)),
+    Column("catalogue_group_id", String(128)),
+    Column("status", String(16)),
+    Column("combination_id", String(64)),
+    Column("created_at", String(40)),
+    unique_id=True,
+)
+Index("ix_imaging_projects_combination_id", imaging_projects.c.combination_id)
+imaging_project_filter_goals = _collection_table(
+    "imaging_project_filter_goals",
+    Column("filter", String(64)),
+    Column("filter_id", String(64)),
+    Column("goal_minutes", Float),
+    parent="imaging_projects",
+)
+Index("ix_imaging_project_filter_goals_filter_id", imaging_project_filter_goals.c.filter_id)
 
 # Telescopes, cameras, mounts, filters and accessories: one table, told apart by
 # ``equipment_type`` (one list per user and type).

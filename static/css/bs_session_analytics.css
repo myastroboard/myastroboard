@@ -187,6 +187,92 @@ html[data-theme="red"] {
     white-space: nowrap;
 }
 
+/* --- Imaging projects (v1.10) ------------------------------------------- */
+
+.imaging-project-card {
+    border: 1px solid var(--bs-border-color);
+    border-radius: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    margin-bottom: 0.6rem;
+}
+
+.imaging-project-status-paused,
+.imaging-project-status-abandoned {
+    opacity: 0.7;
+}
+
+.imaging-project-name {
+    font-weight: 600;
+}
+
+.imaging-project-badge-planning {
+    background-color: var(--bs-secondary);
+}
+
+.imaging-project-badge-active {
+    background-color: var(--bs-primary);
+}
+
+.imaging-project-badge-paused {
+    background-color: var(--bs-warning);
+    color: var(--bs-dark);
+}
+
+.imaging-project-badge-done {
+    background-color: var(--bs-success);
+}
+
+.imaging-project-badge-abandoned {
+    background-color: var(--bs-dark);
+}
+
+.imaging-project-total {
+    max-width: 32rem;
+}
+
+.imaging-project-progress-sm {
+    height: 0.45rem;
+}
+
+.imaging-project-filters {
+    max-width: 32rem;
+    margin-top: 0.4rem;
+}
+
+.imaging-project-filter-row {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr auto;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.8rem;
+}
+
+.imaging-project-filter-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.imaging-project-filter-figures {
+    white-space: nowrap;
+}
+
+.imaging-project-meta {
+    font-size: 0.78rem;
+}
+
+.imaging-projects-tonight {
+    border: 1px solid var(--bs-success-border-subtle);
+    border-radius: 0.5rem;
+    padding: 0.5rem 0.75rem;
+}
+
+.imaging-projects-tonight-row + .imaging-projects-tonight-row {
+    border-top: 1px solid var(--bs-border-color);
+    margin-top: 0.4rem;
+    padding-top: 0.4rem;
+}
+
 @media (max-width: 575.98px) {
     .session-analytics-chart-wrap,
     .session-analytics-chart-wrap-tall {
