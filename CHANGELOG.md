@@ -38,6 +38,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   preferences and notifications open it there ([PLAN_MY_NIGHT.md](docs/PLAN_MY_NIGHT.md)).
 - Astrodex: a new Projects sub-tab for multi-night imaging projects: hours goal per filter, progress from the linked
   log entries, nights left this season, saved framing, and the projects up tonight in Plan My Night ([IMAGING_PROJECTS.md](docs/IMAGING_PROJECTS.md)).
+- Observation Log: import FITS files. Only their headers are read, in the browser; nights, targets, filters
+  and frames fill the log after a review ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#import-from-fits-files)).
 - Demo mode: the refractor now has filters, logs its nights per filter and always runs an imaging project
   ([DEMO_MODE.md](docs/DEMO_MODE.md)).
 

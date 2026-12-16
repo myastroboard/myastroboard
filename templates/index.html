@@ -1254,6 +1254,13 @@
                     <div id="equipment-combinations-display">
                         <!-- Combinations will be rendered here -->
                     </div>
+                    <div class="fits-mappings-block mt-3">
+                        <h3 class="h6 mb-1">
+                            <i class="bi bi-file-earmark-arrow-up text-info icon-inline" aria-hidden="true"></i> <span data-i18n="fits_import.mappings_title">Remembered by the FITS import</span>
+                        </h3>
+                        <p class="text-muted small mb-1" data-i18n="fits_import.mappings_intro">The equipment each camera was matched to, and the names you associated with a target. Forget one and the next import asks again.</p>
+                        <div id="fits-mappings-display"></div>
+                    </div>
                 </div>
             </div>
 
@@ -3326,6 +3333,7 @@
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>observation_sessions/</code></li>
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>wishlist/</code></li>
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>imaging_projects/</code></li>
+                        <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>fits_import/</code></li>
                     </ul>
 
                     <div class="d-flex gap-2 flex-wrap">
@@ -4114,6 +4122,7 @@
     <script src="{{ base }}/static/js/equipment_bundles.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/equipment.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/observation_sessions.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/fits_import.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/session_analytics.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/wishlist.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/imaging_projects.js?v={{ version }}"></script>

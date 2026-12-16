@@ -656,6 +656,7 @@ class TestUserManagerDeleteUser:
             'imaging_projects': {
                 'projects': [{'id': 'p', 'name': 'M 42', 'filter_goals': [{'filter': 'Ha', 'goal_minutes': 60}]}]
             },
+            'fits_mappings': {'equipment': [{'id': 'm', 'telescop': 'S50_1', 'combination_id': 'c'}], 'objects': []},
         }
         for user in (alice, bob):
             for kind, value in records.items():

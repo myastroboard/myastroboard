@@ -15,6 +15,7 @@ UID = '0b9a0e5c-1111-4c5e-9d1b-2f2a4e3c7a10'
         ('wishlist', '', f'wishlist/{UID}_wishlist.json'),
         ('myastrodisplay', '', f'myastrodisplay/{UID}_devices.json'),
         ('imaging_projects', '', f'imaging_projects/{UID}_projects.json'),
+        ('fits_mappings', '', f'fits_import/{UID}_mappings.json'),
         ('equipment.telescopes', '', f'equipments/{UID}_telescopes.json'),
         ('equipment.combinations', '', f'equipments/{UID}_combinations.json'),
         ('plan', DEFAULT_PLAN_KEY, f'projects/{UID}_plan_my_night.json'),

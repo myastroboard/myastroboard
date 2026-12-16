@@ -575,6 +575,12 @@ def _primary_night(session: dict[str, Any]) -> dict[str, Any]:
     return nights[0] if nights else {}
 
 
+def primary_night_id(session: dict[str, Any]) -> str | None:
+    """Id of the session's earliest night, the one an entry without ``night_id`` belongs to."""
+    night_id = _primary_night(session).get('id')
+    return str(night_id) if night_id else None
+
+
 def session_date_range(session: dict[str, Any]) -> tuple[str, str]:
     """(earliest, latest) night date, for display - identical values for a single-night
     session, which is still the overwhelmingly common case."""
@@ -594,11 +600,23 @@ def create_session(user_id: str, username: str, session_data: dict[str, Any]) ->
     (location/equipment/notes, all session/"trip" level) is optional and may be filled
     in later through update_session(); additional nights are added through add_night().
     """
-    data = load_user_sessions(user_id, username)
+    session = new_session_record(session_data)
+    if session is None:
+        logger.error('Session date is required')
+        return None
 
+    data = load_user_sessions(user_id, username)
+    data.setdefault('sessions', []).append(session)
+
+    if save_user_sessions(user_id, data, username=username):
+        return session
+    return None
+
+
+def new_session_record(session_data: dict[str, Any]) -> dict[str, Any] | None:
+    """A new session dict seeded with its first night, not stored; None without a date."""
     session_date = _clean_text(session_data.get('date'), 32)
     if not session_date:
-        logger.error('Session date is required')
         return None
 
     now = _now_iso()
@@ -632,12 +650,7 @@ def create_session(user_id: str, username: str, session_data: dict[str, Any]) ->
         'updated_at': now,
     }
     _apply_session_fields(session, session_data)
-
-    data.setdefault('sessions', []).append(session)
-
-    if save_user_sessions(user_id, data, username=username):
-        return session
-    return None
+    return session
 
 
 def update_session(user_id: str, session_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
@@ -1114,6 +1127,18 @@ def _find_or_create_night_for_date(
     night = _build_night_payload({'date': date, 'start_time': start_time, 'end_time': end_time})
     session['nights'].append(night)
     return night
+
+
+def find_or_create_night(session: dict[str, Any], date: str) -> dict[str, Any]:
+    """The session's night at *date*, appended when it has none (file import)."""
+    return _find_or_create_night_for_date(session, date, None, None)
+
+
+# Public names for the FITS import (observation/fits_import.py), which builds entries
+# and completes breakdowns with the same rules as a manual entry
+build_entry = _build_entry_payload
+coerce_filter_breakdown = _coerce_filter_breakdown
+apply_filter_breakdown_totals = _apply_filter_breakdown_totals
 
 
 def create_session_from_plan(

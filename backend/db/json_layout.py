@@ -26,6 +26,8 @@ _SIMPLE_KINDS: dict[str, tuple[str, str]] = {
     'myastrodisplay': ('myastrodisplay', 'devices.json'),
     # Multi-night imaging projects (observation/imaging_projects.py); new in 1.10, no legacy file
     'imaging_projects': ('imaging_projects', 'projects.json'),
+    # Cameras and names remembered by the FITS import (observation/fits_import.py); new in 1.10
+    'fits_mappings': ('fits_import', 'mappings.json'),
 }
 _EQUIPMENT_FOLDER = 'equipments'
 _PLAN_FOLDER = 'projects'

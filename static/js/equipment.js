@@ -571,6 +571,7 @@ function renderCombinationCard(combo, isReadOnly) {
 function renderCombinationsTab() {
     const container = document.getElementById('equipment-combinations-display');
     if (!container) return;
+    if (typeof renderFitsMappings === 'function') renderFitsMappings('fits-mappings-display');
 
     DOMUtils.clear(container);
 

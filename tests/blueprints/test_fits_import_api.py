@@ -1,0 +1,256 @@
+"""API tests for the Observation Log import from FITS headers
+(/api/observation-sessions/import*, /api/fits-mappings*).
+
+The grouping and merge rules are covered by tests/observation/test_fits_import.py; these
+cover authentication, validation, the server-side checks of the reviewed import (target
+resolved again, combination access, location), the Astrodex link and the remembered
+mappings.
+"""
+
+import sys
+import types
+import uuid
+from typing import Any
+
+import pytest
+
+if 'psutil' not in sys.modules:
+    sys.modules['psutil'] = types.ModuleType('psutil')
+
+from app import app
+from blueprints import observation_sessions as sessions_bp_module
+from equipment import equipment_profiles
+from observation import astrodex, fits_import, observation_sessions
+from utils.auth import user_manager
+
+DATASET = {
+    'm31': {
+        'group_id': 'dso-openngc-ngc0224',
+        'aliases': {'Messier': 'M 31', 'OpenNGC': 'NGC 0224', 'CommonName': 'Andromeda Galaxy'},
+        'object_type': 'Galaxy',
+        'constellation': 'And',
+        'ra_deg': 10.6848,
+        'dec_deg': 41.2690,
+    },
+}
+
+
+@pytest.fixture(autouse=True)
+def fake_dataset(monkeypatch):
+    def lookup(name: Any, catalogue: Any = '') -> dict[str, Any]:
+        return dict(DATASET.get(fits_import.normalize_object(str(name)), {}))
+
+    monkeypatch.setattr(fits_import.target_coordinates, 'lookup_dataset_entry', lookup)
+
+
+def _client_for(user):
+    app.config['TESTING'] = True
+    test_client = app.test_client()
+    with test_client.session_transaction() as session:
+        session['user_id'] = user.user_id
+        session['username'] = user.username
+        session['role'] = user.role
+    return test_client
+
+
+def _new_user(role: str = 'user'):
+    username = f'fitsapi_{uuid.uuid4().hex[:8]}'
+    user_manager.create_user(username, 'test123', role)
+    return user_manager.get_user_by_username(username)
+
+
+@pytest.fixture
+def user():
+    return _new_user()
+
+
+@pytest.fixture
+def client(user):
+    with _client_for(user) as test_client:
+        yield test_client
+
+
+def _frame(**fields: Any) -> dict[str, Any]:
+    frame = {
+        'object': 'M 31',
+        'date_obs': '2026-10-04T21:00:00',
+        'exposure': 10,
+        'filter': 'IRCUT',
+        'imagetyp': 'Light',
+        'telescop': 'S50_1234',
+        'instrume': 'Seestar S50',
+        'eqmode': '0',
+        'stack_count': 300,
+        'total_exposure': 3000,
+    }
+    frame.update(fields)
+    return frame
+
+
+def _combination(user, name: str = 'Seestar alt-az') -> dict[str, Any]:
+    telescope = equipment_profiles.create_telescope(
+        user.user_id, {'name': 'S50', 'telescope_type': 'refractor', 'aperture_mm': 50, 'focal_length_mm': 250}
+    )
+    return equipment_profiles.create_combination(user.user_id, {'name': name, 'telescope_id': telescope['id']})
+
+
+def _reviewed(preview: dict[str, Any], **fields: Any) -> list[dict[str, Any]]:
+    nights = []
+    for night in preview['nights']:
+        groups = []
+        for group in night['groups']:
+            reviewed = {key: group[key] for key in ('object', 'telescop', 'instrume', 'eqmode', 'panels', 'filters')}
+            reviewed.update(
+                {
+                    'frame_count': group['frame_count'],
+                    'integration_minutes': group['integration_minutes'],
+                    'target_name': (group['target'] or {}).get('name') or group['object'],
+                    'combination_id': group['combination_id'],
+                    'include': True,
+                }
+            )
+            reviewed.update(fields)
+            groups.append(reviewed)
+        nights.append({**night, 'groups': groups})
+    return nights
+
+
+class TestAccess:
+    def test_login_is_required(self):
+        app.config['TESTING'] = True
+        with app.test_client() as anonymous:
+            assert anonymous.post('/api/observation-sessions/import/preview', json={}).status_code == 401
+            assert anonymous.get('/api/fits-mappings').status_code == 401
+
+    def test_read_only_role_cannot_import(self):
+        with _client_for(_new_user('read-only')) as read_only:
+            assert read_only.post('/api/observation-sessions/import/preview', json={}).status_code == 403
+            assert read_only.post('/api/observation-sessions/import', json={}).status_code == 403
+            assert read_only.get('/api/fits-mappings').status_code == 200
+            assert read_only.delete('/api/fits-mappings/equipment/x').status_code == 403
+
+
+class TestPreview:
+    def test_requires_files(self, client):
+        assert client.post('/api/observation-sessions/import/preview', json={}).status_code == 400
+        assert client.post('/api/observation-sessions/import/preview', json={'frames': 'x'}).status_code == 400
+
+    def test_too_many_files_are_refused(self, client, monkeypatch):
+        monkeypatch.setattr(fits_import, 'MAX_FRAMES', 2)
+        response = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()] * 3})
+        assert response.status_code == 400
+        assert response.get_json()['error'] == 'too_many_files'
+
+    def test_nights_are_read_in_the_presets_time_zone(self, client, monkeypatch):
+        """A preset's own zone wins over the browser's; without one the browser's is used."""
+        monkeypatch.setattr(sessions_bp_module, 'get_locations_for_user', lambda config, user: [{'id': 'loc-1'}])
+        monkeypatch.setattr(
+            sessions_bp_module, 'get_location_by_id', lambda config, location_id: {'timezone': 'Pacific/Auckland'}
+        )
+        # 23:30 UTC: 01:30 in Paris (still the night of the 4th), 12:30 in Auckland (the 5th)
+        frames = [_frame(date_obs='2026-10-04T23:30:00')]
+        with_preset = client.post(
+            '/api/observation-sessions/import/preview',
+            json={'frames': frames, 'location_id': 'loc-1', 'timezone': 'Europe/Paris'},
+        ).get_json()
+        assert with_preset['timezone'] == 'Pacific/Auckland'
+        assert with_preset['nights'][0]['date'] == '2026-10-05'
+        browser = client.post(
+            '/api/observation-sessions/import/preview', json={'frames': frames, 'timezone': 'Europe/Paris'}
+        ).get_json()
+        assert browser['timezone'] == 'Europe/Paris' and browser['nights'][0]['date'] == '2026-10-04'
+
+    def test_preview_resolves_the_target(self, client):
+        data = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        group = data['nights'][0]['groups'][0]
+        assert group['target']['name'] == 'M 31'
+        assert group['stacked'] and group['frame_count'] == 300
+
+
+class TestImport:
+    def test_full_import_links_astrodex_and_remembers_the_camera(self, client, user):
+        combination = _combination(user)
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        response = client.post(
+            '/api/observation-sessions/import',
+            json={
+                'nights': _reviewed(preview, combination_id=combination['id']),
+                'location_name': 'Field',
+                'location_latitude': 45.1234,
+                'location_longitude': 5.4321,
+            },
+        )
+        assert response.status_code == 201
+        result = response.get_json()
+        assert result['created_entries'] == 1 and 'touched' not in result
+        session = observation_sessions.get_session(user.user_id, result['session_ids'][0])
+        assert session['combination_id'] == combination['id']
+        assert session['combination_name'] == 'Seestar alt-az'
+        assert session['location_name'] == 'Field' and session['location_latitude'] == 45.1234
+        entry = session['entries'][0]
+        assert entry['combination_id'] is None
+        assert entry['astrodex_item_id']
+        assert astrodex.find_item_in_astrodex(user.user_id, 'M 31', 'Messier')
+
+        # The camera is remembered: the next preview suggests the combination
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        assert preview['nights'][0]['groups'][0]['combination_id'] == combination['id']
+
+    def test_a_combination_the_user_cannot_use_is_dropped(self, client, user):
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        response = client.post(
+            '/api/observation-sessions/import', json={'nights': _reviewed(preview, combination_id='not-mine')}
+        )
+        session = observation_sessions.get_session(user.user_id, response.get_json()['session_ids'][0])
+        assert session['combination_id'] is None
+        assert fits_import.load_mappings(user.user_id)['equipment'] == []
+
+    def test_target_is_resolved_again_and_free_names_are_remembered(self, client, user):
+        """A name typed for an unknown OBJECT is kept, and remembered for that OBJECT."""
+        frames = [_frame(object='Andromeda wide field')]
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': frames}).get_json()
+        assert preview['nights'][0]['groups'][0]['target'] is None
+        nights = _reviewed(preview, target_name='M31', catalogue_group_id='spoofed')
+        result = client.post('/api/observation-sessions/import', json={'nights': nights}).get_json()
+        entry = observation_sessions.get_session(user.user_id, result['session_ids'][0])['entries'][0]
+        assert entry['name'] == 'M 31' and entry['catalogue_group_id'] == 'dso-openngc-ngc0224'
+        objects = fits_import.load_mappings(user.user_id)['objects']
+        assert [(row['object'], row['target']) for row in objects] == [('Andromeda wide field', 'M 31')]
+
+    def test_unknown_name_is_kept_as_typed(self, client, user):
+        preview = client.post(
+            '/api/observation-sessions/import/preview', json={'frames': [_frame(object='Comet C/2026 A1')]}
+        ).get_json()
+        result = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview)}).get_json()
+        entry = observation_sessions.get_session(user.user_id, result['session_ids'][0])['entries'][0]
+        assert entry['name'] == 'Comet C/2026 A1'
+
+    def test_nothing_selected_is_a_400(self, client):
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        assert client.post('/api/observation-sessions/import', json={'nights': []}).status_code == 400
+        response = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview, include=False)})
+        assert response.status_code == 400
+        assert response.get_json()['error'] == 'nothing_to_import'
+
+
+class TestMappings:
+    def test_list_and_forget(self, client, user):
+        combination = _combination(user, 'EQ rig')
+        mappings = fits_import.load_mappings(user.user_id)
+        fits_import.remember_equipment(mappings, 'S50_1234', '1', 'Seestar S50', combination['id'])
+        fits_import.save_mappings(user.user_id, mappings)
+        data = client.get('/api/fits-mappings').get_json()
+        assert data['equipment'][0]['combination_name'] == 'EQ rig'
+        mapping_id = data['equipment'][0]['id']
+        assert client.delete(f'/api/fits-mappings/equipment/{mapping_id}').status_code == 200
+        assert client.delete(f'/api/fits-mappings/equipment/{mapping_id}').status_code == 404
+        assert client.get('/api/fits-mappings').get_json()['equipment'] == []
+
+    def test_mappings_are_private(self, client, user):
+        mappings = fits_import.load_mappings(user.user_id)
+        fits_import.remember_object(mappings, 'Field 1', 'M 31')
+        fits_import.save_mappings(user.user_id, mappings)
+        with _client_for(_new_user()) as other:
+            assert other.get('/api/fits-mappings').get_json()['objects'] == []
+            mapping_id = fits_import.load_mappings(user.user_id)['objects'][0]['id']
+            assert other.delete(f'/api/fits-mappings/objects/{mapping_id}').status_code == 404

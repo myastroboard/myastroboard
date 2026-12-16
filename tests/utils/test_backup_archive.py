@@ -213,6 +213,19 @@ def test_myastrodisplay_screens_survive_a_backup_round_trip(populated):
     assert documents.get_document(BOB, 'myastrodisplay') == {'devices': [device]}
 
 
+def test_fits_mappings_survive_a_backup_round_trip(populated):
+    """The FITS import's remembered cameras and names are backed up and restored."""
+    mappings = {'equipment': [{'id': 'm1', 'telescop': 'S50_1', 'combination_id': 'c1'}], 'objects': []}
+    documents.put_document(BOB, 'fits_mappings', mappings)
+    blob = _backup_bytes()
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        assert f'fits_import/{BOB}_mappings.json' in archive.namelist()
+
+    documents.delete_document(BOB, 'fits_mappings')
+    _restore(blob)
+    assert documents.get_document(BOB, 'fits_mappings') == mappings
+
+
 def test_imaging_projects_survive_a_backup_round_trip(populated):
     """Imaging projects are backed up and restored like the wishlist."""
     projects = {'projects': [{'id': 'p1', 'name': 'M 42', 'status': 'active', 'goal_minutes': 600}]}

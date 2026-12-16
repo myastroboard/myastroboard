@@ -64,6 +64,14 @@ pictures, plans or sessions (see [OBSERVATION_LOG.md](OBSERVATION_LOG.md#deletio
 
 ---
 
+### Remembered by the FITS import
+
+Under the combinations, **Remembered by the FITS import** lists the choices the
+[FITS import](OBSERVATION_LOG.md#import-from-fits-files) keeps: the combination each camera was
+matched to (per `TELESCOP` and mount mode, so one Seestar can map to an alt-az and an equatorial
+combination), and the target typed for a file name the catalogue did not know. Forget one and the
+next import asks again. They are private, exported with your data and deleted with your account.
+
 ## Field of View calculator
 
 **Sub-tab**: Equipment -> FOV

@@ -22,7 +22,7 @@ from werkzeug.utils import secure_filename
 from astroweather.moon_planner import moon_illumination_percent
 from blueprints.plan_my_night import _resolve_requested_language
 from equipment import equipment_profiles, equipment_snapshot
-from observation import astrodex, imaging_projects, observation_sessions, plan_my_night
+from observation import astrodex, fits_import, imaging_projects, observation_sessions, plan_my_night
 from utils.auth import get_current_user, login_required, user_required
 from utils.i18n_utils import I18nManager
 from utils.image_privacy import strip_image_metadata
@@ -701,6 +701,211 @@ def create_observation_session_from_plan():
         return jsonify({'status': 'success', 'data': session}), 201
     except Exception as error:
         logger.error(f'Error importing plan into an observation session: {error}')
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+def _accessible_combinations(user_id: str) -> list[dict[str, Any]]:
+    """The user's own combinations, then those shared with them."""
+    own = equipment_profiles.load_user_combinations(user_id).get('items', [])
+    return [*own, *equipment_profiles.load_all_shared_combinations(user_id)]
+
+
+def _import_timezone(payload: dict[str, Any], user: User) -> str:
+    """The time zone the files' nights are read in: the chosen preset's, else the browser's."""
+    location_id = payload.get('location_id')
+    if location_id:
+        config = load_config()
+        if location_id in {loc['id'] for loc in get_locations_for_user(config, user)}:
+            location = get_location_by_id(config, location_id)
+            if location and location.get('timezone'):
+                return str(location['timezone'])
+    return str(payload.get('timezone') or 'UTC')
+
+
+@observation_sessions_bp.route('/api/observation-sessions/import/preview', methods=['POST'])
+@user_required
+def preview_fits_import():
+    """Group the header records read by the browser into a reviewable import.
+
+    The files never reach the server: the browser sends one short record per file
+    (object, time, exposure, filter, camera), never the observing site.
+    """
+    try:
+        user = get_current_user()
+        if not user:  # pragma: no cover
+            return jsonify({'error': 'User not authenticated'}), 401
+        payload = request.json or {}
+        frames = payload.get('frames')
+        if not isinstance(frames, list) or not frames:
+            return jsonify({'error': 'No file to import'}), 400
+        if len(frames) > fits_import.MAX_FRAMES:
+            return jsonify({'error': 'too_many_files', 'max': fits_import.MAX_FRAMES}), 400
+        location = {
+            'location_id': payload.get('location_id') or None,
+            'location_name': payload.get('location_name') or None,
+        }
+        preview = fits_import.build_preview(
+            user.user_id,
+            frames,
+            location,
+            _import_timezone(payload, user),
+            _accessible_combinations(user.user_id),
+        )
+        return jsonify({'status': 'success', **preview})
+    except Exception as error:
+        logger.error(f'Error previewing a FITS import: {error}')
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+def _reviewed_target(group: dict[str, Any]) -> dict[str, Any] | None:
+    """The target of a reviewed group, resolved again server-side from its name."""
+    name = str(group.get('target_name') or '').strip()[:200]
+    if not name:
+        return None
+    resolved = fits_import.resolve_target(name)
+    if resolved:
+        return resolved
+    # A name the dataset does not know (a comet, a field): kept as typed
+    return {'name': name, 'catalogue': '', 'catalogue_aliases': {}, 'catalogue_group_id': ''}
+
+
+@observation_sessions_bp.route('/api/observation-sessions/import', methods=['POST'])
+@user_required
+def apply_fits_import():
+    """Write a reviewed FITS import to the Observation Log.
+
+    Nights already logged at this place are completed in their session (the larger
+    frame count wins per filter, so the same files twice change nothing); the other
+    nights go into one new session. Entries are linked to projects and Astrodex like
+    entries added by hand, and the camera and name choices are remembered.
+    """
+    try:
+        user = get_current_user()
+        if not user:  # pragma: no cover
+            return jsonify({'error': 'User not authenticated'}), 401
+        payload = request.json or {}
+        raw_nights = payload.get('nights')
+        if not isinstance(raw_nights, list) or not raw_nights:
+            return jsonify({'error': 'nothing_to_import'}), 400
+
+        combinations = {str(item.get('id')): item for item in _accessible_combinations(user.user_id)}
+        mappings = fits_import.load_mappings(user.user_id)
+        votes: dict[str, int] = {}
+        nights: list[dict[str, Any]] = []
+        for raw_night in raw_nights[:400]:
+            if not isinstance(raw_night, dict):
+                continue
+            groups = []
+            for raw_group in raw_night.get('groups') or []:
+                if not isinstance(raw_group, dict) or raw_group.get('include') is False:
+                    continue
+                target = _reviewed_target(raw_group)
+                if target is None:
+                    continue
+                combination_id = str(raw_group.get('combination_id') or '')
+                combination = combinations.get(combination_id)
+                group = {
+                    'target': target,
+                    'filters': raw_group.get('filters') if isinstance(raw_group.get('filters'), list) else [],
+                    'frame_count': raw_group.get('frame_count'),
+                    'integration_minutes': raw_group.get('integration_minutes'),
+                    'panels': raw_group.get('panels') if isinstance(raw_group.get('panels'), int) else 0,
+                    'combination_id': combination_id if combination else None,
+                    'combination_name': combination.get('name') if combination else None,
+                }
+                groups.append(group)
+                if combination:
+                    votes[combination_id] = votes.get(combination_id, 0) + 1
+                    telescop = str(raw_group.get('telescop') or '').strip()[:120]
+                    if telescop:
+                        fits_import.remember_equipment(
+                            mappings,
+                            telescop,
+                            str(raw_group.get('eqmode') or '').strip()[:8],
+                            str(raw_group.get('instrume') or '').strip()[:120],
+                            combination_id,
+                        )
+                object_text = str(raw_group.get('object') or '').strip()[:120]
+                if object_text and fits_import.resolve_target(object_text) is None:
+                    fits_import.remember_object(mappings, object_text, target['name'])
+            nights.append(
+                {
+                    'date': raw_night.get('date'),
+                    'start_time': raw_night.get('start_time'),
+                    'end_time': raw_night.get('end_time'),
+                    'existing_session_id': raw_night.get('existing_session_id'),
+                    'existing_night_id': raw_night.get('existing_night_id'),
+                    'groups': groups,
+                }
+            )
+
+        session_fields: dict[str, Any] = {
+            key: payload.get(key)
+            for key in ('location_id', 'location_name', 'location_latitude', 'location_longitude')
+            if key in payload
+        }
+        if votes:
+            session_fields['combination_id'] = max(votes, key=lambda key: votes[key])
+        _apply_resolved_session_fields(session_fields, user)
+        first_date = next((night.get('date') for night in nights if night.get('groups')), None)
+        session_fields['moon_illumination_percent'] = _compute_moon_illumination_for_date(first_date)
+
+        try:
+            result = fits_import.apply_import(
+                user.user_id, user.username, nights, session_fields, link_project=_project_linker(user)
+            )
+        except fits_import.ImportError_ as error:
+            status = 500 if error.code == 'save_failed' else 400
+            return jsonify({'error': error.code}), status
+
+        fits_import.save_mappings(user.user_id, mappings)
+        for session_id, entry_id in result.pop('touched'):
+            session = observation_sessions.get_session(user.user_id, session_id)
+            entry = next(
+                (item for item in (session or {}).get('entries', []) if item.get('id') == entry_id),
+                None,
+            )
+            if entry:
+                _auto_link_astrodex_item(user, session_id, entry)
+                _activate_linked_project(user, entry)
+        return jsonify({'status': 'success', **result}), 201
+    except Exception as error:
+        logger.error(f'Error applying a FITS import: {error}')
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+@observation_sessions_bp.route('/api/fits-mappings', methods=['GET'])
+@login_required
+def list_fits_mappings():
+    """The cameras and names the FITS import remembers for the current user."""
+    try:
+        user = get_current_user()
+        if not user:  # pragma: no cover
+            return jsonify({'error': 'User not authenticated'}), 401
+        mappings = fits_import.load_mappings(user.user_id)
+        names = {str(item.get('id')): item.get('name') for item in _accessible_combinations(user.user_id)}
+        equipment = [
+            {**row, 'combination_name': names.get(str(row.get('combination_id')))} for row in mappings['equipment']
+        ]
+        return jsonify({'status': 'success', 'equipment': equipment, 'objects': mappings['objects']})
+    except Exception as error:
+        logger.error(f'Error listing FITS mappings: {error}')
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+@observation_sessions_bp.route('/api/fits-mappings/<kind>/<mapping_id>', methods=['DELETE'])
+@user_required
+def delete_fits_mapping(kind: str, mapping_id: str):
+    """Forget one remembered camera or name."""
+    try:
+        user = get_current_user()
+        if not user:  # pragma: no cover
+            return jsonify({'error': 'User not authenticated'}), 401
+        if not fits_import.delete_mapping(user.user_id, kind, mapping_id):
+            return jsonify({'error': 'Mapping not found'}), 404
+        return jsonify({'status': 'success'})
+    except Exception as error:
+        logger.error(f'Error deleting a FITS mapping: {error}')
         return jsonify({'error': 'Internal server error'}), 500
 
 

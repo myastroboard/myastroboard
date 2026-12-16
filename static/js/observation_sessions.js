@@ -621,6 +621,20 @@ function _obsBuildListToolbar() {
         toolbar.appendChild(importButton);
     }
 
+    if (typeof showFitsImportModal === 'function') {
+        const fitsButton = document.createElement('button');
+        fitsButton.type = 'button';
+        fitsButton.id = 'observation-log-import-fits';
+        fitsButton.className = 'btn btn-outline-info btn-sm';
+        DOMUtils.append(
+            fitsButton,
+            DOMUtils.createIcon('bi bi-file-earmark-arrow-up icon-inline'),
+            i18n.t('fits_import.button')
+        );
+        fitsButton.addEventListener('click', () => showFitsImportModal());
+        toolbar.appendChild(fitsButton);
+    }
+
     return toolbar;
 }
 

@@ -245,6 +245,10 @@ EXPECTED_ROUTES = {
     ('/api/wishlist/<item_id>', ('PATCH',)),
     ('/api/wishlist/archive-captured', ('POST',)),
     # --- imaging projects (v1.10) ---
+    ('/api/observation-sessions/import/preview', ('POST',)),
+    ('/api/observation-sessions/import', ('POST',)),
+    ('/api/fits-mappings', ('GET',)),
+    ('/api/fits-mappings/<kind>/<mapping_id>', ('DELETE',)),
     ('/api/imaging-projects', ('GET',)),
     ('/api/imaging-projects', ('POST',)),
     ('/api/imaging-projects/tonight', ('GET',)),
