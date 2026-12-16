@@ -4032,10 +4032,14 @@
     "import": "Importa nel diario",
     "done": "{created} voci aggiunte, {updated} completate",
     "failed": "L'importazione non è riuscita.",
-    "mappings_title": "Memorizzato dall'importazione FITS",
-    "mappings_intro": "L'attrezzatura associata a ogni camera e i nomi che hai associato a un oggetto. Dimenticane uno e la prossima importazione chiederà di nuovo.",
-    "mappings_empty": "Ancora nulla di memorizzato: le camere e i nomi confermati durante un'importazione FITS compaiono qui.",
     "mapping_forget": "Dimentica",
-    "combination_missing": "combinazione eliminata"
+    "equipment_remembered": "Memorizzato per questa camera",
+    "equipment_filter": "Filtro dell'attrezzatura per {name}",
+    "no_equipment_filter": "Non collegato",
+    "filter_remembered": "Memorizzato per questa camera",
+    "filter_mapping": "{camera}: FILTER \"{value}\"",
+    "badge_hint": "File FITS collegati a questa attrezzatura dall'importazione",
+    "badge_intro_equipment": "L'importazione FITS assegna i file di queste camere a questa combinazione. Dimenticane una e la prossima importazione chiederà di nuovo.",
+    "badge_intro_filter": "L'importazione FITS collega questi valori FILTER a questo filtro. Dimenticane uno e la prossima importazione chiederà di nuovo."
   }
 }

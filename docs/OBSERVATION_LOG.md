@@ -117,10 +117,16 @@ software or smart telescope wrote: targets, filters, frame counts, sub-exposures
   on the same target gains the filters it lacked, and per filter the larger frame count wins, so
   importing the same folder twice changes nothing. Totals typed by hand above what the files
   hold are left as they are. The other nights go into one new session.
+- **Filters of your equipment**: each `FILTER` value can be linked to one of your equipment
+  filters (own or shared). A filter with the same name is proposed; a linked row takes the
+  equipment filter's name, as a row typed by hand would.
 - **Remembered choices**: the combination chosen for a camera is remembered per `TELESCOP` and
-  `EQMODE` (the same Seestar can sit in an alt-az and an equatorial combination), and so is the
-  target typed for an `OBJECT` the catalogue does not know. Both are listed, and can be
-  forgotten, in **Equipment -> Combinations** (see [EQUIPMENT.md](EQUIPMENT.md#remembered-by-the-fits-import)).
+  `EQMODE` (the same Seestar can sit in an alt-az and an equatorial combination), the equipment
+  filter per camera and `FILTER` value (the `LP` of a Seestar is its built-in filter, not the LP of
+  another setup), and the target typed for an `OBJECT` the catalogue does not know. The review
+  shows what came from memory. The combination and filter links appear as a **FITS n** badge on
+  the equipment card, where they can be forgotten (see [EQUIPMENT.md](EQUIPMENT.md#fits-badge));
+  a remembered target is replaced by typing another one at the next import.
 - Imported entries are linked to their [imaging project](IMAGING_PROJECTS.md) and registered in
   the Astrodex exactly like entries added by hand.
 
@@ -512,8 +518,8 @@ on failure.
 | `POST` | `/api/observation-sessions/from-plan` | user | Seed/merge a session from a Plan My Night plan; reuses an existing night of the same date or appends a new one |
 | `POST` | `/api/observation-sessions/import/preview` | user | Group FITS header records (`frames`, at most 20,000) into a reviewable import: nights, targets, filters, suggested combination, nights and entries an import would complete; `location_id` / `location_name` and the browser `timezone` |
 | `POST` | `/api/observation-sessions/import` | user | Apply a reviewed import (201): `nights` with each group's `target_name`, `combination_id`, `include`, plus the session location fields. Returns `session_ids`, `created_entries`, `updated_entries` |
-| `GET` | `/api/fits-mappings` | login | Cameras and names remembered by the FITS import |
-| `DELETE` | `/api/fits-mappings/<kind>/<mapping_id>` | user | Forget one (`kind` = `equipment` or `objects`) |
+| `GET` | `/api/fits-mappings` | login | Cameras, filters and names remembered by the FITS import |
+| `DELETE` | `/api/fits-mappings/<kind>/<mapping_id>` | user | Forget one (`kind` = `equipment`, `filters` or `objects`) |
 | `POST` | `/api/observation-sessions/<session_id>/nights` | user | Add another night (201). `date` required; `moon_illumination_percent` always server-computed |
 | `PUT` | `/api/observation-sessions/<session_id>/nights/<night_id>` | user | Update one night's conditions/notes |
 | `DELETE` | `/api/observation-sessions/<session_id>/nights/<night_id>` | user | Refused (400) while it's the session's last remaining night, or while any entry still points at it |

@@ -225,6 +225,50 @@ class TestMappings:
         assert len(mappings['equipment']) == 2
 
 
+class TestFilterLinks:
+    FILTERS = [{'id': 'f-lp', 'name': 'LP'}, {'id': 'f-uvir', 'name': 'UV/IR Cut'}]
+
+    def test_a_filter_named_like_the_header_value_is_suggested(self):
+        """Case, spaces and dashes are ignored; an unknown value suggests nothing."""
+        mappings = fits_import._empty_mappings()
+        assert fits_import.suggest_filter(mappings, 'S50_1', 'lp', self.FILTERS) == ('f-lp', False)
+        assert fits_import.suggest_filter(mappings, 'S50_1', 'IRCUT', self.FILTERS) == (None, False)
+        assert fits_import.suggest_filter(mappings, 'S50_1', '', self.FILTERS) == (None, False)
+
+    def test_a_remembered_link_wins_per_camera(self):
+        """The IRCUT of one Seestar is linked; another camera's IRCUT is not."""
+        mappings = fits_import._empty_mappings()
+        fits_import.remember_filter(mappings, 'S50_1', 'IRCUT', 'f-uvir')
+        assert fits_import.suggest_filter(mappings, 'S50_1', 'ircut', self.FILTERS) == ('f-uvir', True)
+        assert fits_import.suggest_filter(mappings, 'Other', 'IRCUT', self.FILTERS) == (None, False)
+        fits_import.remember_filter(mappings, 'S50_1', 'IRCUT', 'f-lp')
+        assert len(mappings['filters']) == 1 and mappings['filters'][0]['filter_id'] == 'f-lp'
+
+    def test_a_remembered_filter_no_longer_usable_is_not_suggested(self):
+        mappings = fits_import._empty_mappings()
+        fits_import.remember_filter(mappings, 'S50_1', 'IRCUT', 'f-gone')
+        assert fits_import.suggest_filter(mappings, 'S50_1', 'IRCUT', self.FILTERS) == (None, False)
+
+    def test_preview_rows_carry_the_suggestion(self, user):
+        preview = fits_import.build_preview(user.user_id, [_frame(filter='LP')], {}, 'UTC', [], self.FILTERS)
+        row = preview['nights'][0]['groups'][0]['filters'][0]
+        assert row['filter_id'] == 'f-lp' and row['filter_remembered'] is False
+
+    def test_merge_matches_rows_on_their_equipment_filter(self):
+        """A row typed by hand as 'UV/IR Cut' and the imported 'IRCUT' row are one filter."""
+        existing = [
+            {'id': 'r1', 'filter': 'UV/IR Cut', 'filter_id': 'f-uvir', 'frame_count': 5, 'sub_exposure_seconds': 10}
+        ]
+        imported = [{'filter': 'UV/IR Cut', 'filter_id': 'f-uvir', 'frame_count': 8, 'sub_exposure_seconds': 10}]
+        merged = fits_import.merge_filter_rows(existing, imported)
+        assert len(merged) == 1 and merged[0]['frame_count'] == 8 and merged[0]['id'] == 'r1'
+
+    def test_merge_links_an_existing_row_that_had_no_filter(self):
+        existing = [{'id': 'r1', 'filter': 'LP', 'frame_count': 5, 'sub_exposure_seconds': 10}]
+        imported = [{'filter': 'LP', 'filter_id': None, 'frame_count': 3, 'sub_exposure_seconds': 10}]
+        assert fits_import.merge_filter_rows(existing, imported)[0]['frame_count'] == 5
+
+
 class TestPreview:
     def test_suggests_the_remembered_combination_if_still_accessible(self, user):
         mappings = fits_import.load_mappings(user.user_id)

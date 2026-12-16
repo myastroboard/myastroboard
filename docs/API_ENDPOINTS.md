@@ -292,8 +292,8 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `DELETE /api/observation-sessions/<session_id>` - Deletes the session and its entries; linked Astrodex items/pictures are never touched
 - `POST /api/observation-sessions/import/preview` (user) - Group FITS header records read by the browser into a reviewable import (see docs/OBSERVATION_LOG.md#import-from-fits-files)
 - `POST /api/observation-sessions/import` (user) - Apply a reviewed FITS import: completes the nights already logged at this place, the others go into one new session
-- `GET /api/fits-mappings` - Cameras and names remembered by the FITS import
-- `DELETE /api/fits-mappings/<kind>/<mapping_id>` (user) - Forget one remembered camera (`equipment`) or name (`objects`)
+- `GET /api/fits-mappings` - Cameras, filters and names remembered by the FITS import
+- `DELETE /api/fits-mappings/<kind>/<mapping_id>` (user) - Forget one remembered camera (`equipment`), filter (`filters`) or name (`objects`)
 - `POST /api/observation-sessions/from-plan` - Seed/merge a session from a Plan My Night plan (works on `current` **and** `previous` plans); reuses an existing night of the same date, or appends a new one
 - `POST /api/observation-sessions/<session_id>/nights` - Add another night to a multi-night session (v1.3.1)
 - `PUT /api/observation-sessions/<session_id>/nights/<night_id>` - Update one night's conditions/notes (v1.3.1)

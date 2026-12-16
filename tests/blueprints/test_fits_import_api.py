@@ -233,6 +233,38 @@ class TestImport:
         assert response.get_json()['error'] == 'nothing_to_import'
 
 
+class TestFilterLinks:
+    def test_linked_filter_is_saved_on_the_row_and_remembered(self, client, user):
+        """The row takes the equipment filter's name, and the next preview suggests it."""
+        equipment_filter = equipment_profiles.create_filter(
+            user.user_id, {'name': 'UV/IR Cut', 'filter_type': 'Broadband'}
+        )
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        nights = _reviewed(preview)
+        nights[0]['groups'][0]['filters'][0]['filter_id'] = equipment_filter['id']
+        result = client.post('/api/observation-sessions/import', json={'nights': nights}).get_json()
+        entry = observation_sessions.get_session(user.user_id, result['session_ids'][0])['entries'][0]
+        row = entry['filter_breakdown'][0]
+        assert row['filter_id'] == equipment_filter['id'] and row['filter'] == 'UV/IR Cut'
+
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        suggested = preview['nights'][0]['groups'][0]['filters'][0]
+        assert suggested['filter_id'] == equipment_filter['id'] and suggested['filter_remembered'] is True
+        listed = client.get('/api/fits-mappings').get_json()['filters']
+        assert [(row['filter'], row['filter_name']) for row in listed] == [('IRCUT', 'UV/IR Cut')]
+
+    def test_a_filter_the_user_cannot_use_is_dropped(self, client, user):
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        nights = _reviewed(preview)
+        nights[0]['groups'][0]['filters'][0]['filter_id'] = 'not-mine'
+        result = client.post('/api/observation-sessions/import', json={'nights': nights}).get_json()
+        row = observation_sessions.get_session(user.user_id, result['session_ids'][0])['entries'][0][
+            'filter_breakdown'
+        ][0]
+        assert row['filter_id'] is None and row['filter'] == 'IRCUT'
+        assert fits_import.load_mappings(user.user_id)['filters'] == []
+
+
 class TestMappings:
     def test_list_and_forget(self, client, user):
         combination = _combination(user, 'EQ rig')

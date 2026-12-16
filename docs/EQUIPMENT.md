@@ -64,13 +64,14 @@ pictures, plans or sessions (see [OBSERVATION_LOG.md](OBSERVATION_LOG.md#deletio
 
 ---
 
-### Remembered by the FITS import
+### FITS badge
 
-Under the combinations, **Remembered by the FITS import** lists the choices the
-[FITS import](OBSERVATION_LOG.md#import-from-fits-files) keeps: the combination each camera was
-matched to (per `TELESCOP` and mount mode, so one Seestar can map to an alt-az and an equatorial
-combination), and the target typed for a file name the catalogue did not know. Forget one and the
-next import asks again. They are private, exported with your data and deleted with your account.
+A combination or a filter that the [FITS import](OBSERVATION_LOG.md#import-from-fits-files) links
+files to carries a **FITS n** badge on its card: on a combination, n is the number of cameras
+whose files go to it (per `TELESCOP` and mount mode, so one Seestar can map to an alt-az and an
+equatorial combination); on a filter, the number of `FILTER` values linked to it (per camera). Click
+the badge to see them, and **Forget** one so the next import asks again. These links are private,
+exported with your data and deleted with your account.
 
 ## Field of View calculator
 

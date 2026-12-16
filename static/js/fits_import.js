@@ -20,6 +20,7 @@ const fitsImportState = {
     site: null,
     preview: null,
     combinations: [],
+    filters: [],
     locations: [],
     activeLocationId: null,
 };
@@ -185,11 +186,13 @@ function _fiIsPhone() {
 }
 
 async function _fiLoadReference() {
-    const [combos, locations] = await Promise.all([
+    const [combos, filters, locations] = await Promise.all([
         fetchJSON('/api/equipment/combinations').catch(() => null),
+        fetchJSON('/api/equipment/filters').catch(() => null),
         typeof fetchMyLocations === 'function' ? fetchMyLocations().catch(() => null) : Promise.resolve(null),
     ]);
     fitsImportState.combinations = [...(combos?.data || []), ...(combos?.shared_from_others || [])];
+    fitsImportState.filters = [...(filters?.data || []), ...(filters?.shared_from_others || [])];
     fitsImportState.locations = locations?.locations || [];
     fitsImportState.activeLocationId = locations?.active_location_id ?? null;
 }
@@ -392,19 +395,36 @@ function _fiTimeRange(start, end) {
     return start === end ? start : `${start} - ${end}`;
 }
 
-function _fiFiltersText(group) {
-    return (group.filters || []).map(row => {
-        const name = row.filter || _fiT('fits_import.no_filter', 'No filter');
-        const sub = row.sub_exposure_seconds ? ` x ${row.sub_exposure_seconds} s` : '';
-        return `${name} ${row.frame_count}${sub}`;
-    }).join(', ');
-}
-
 function _fiDeviceText(group) {
     const name = group.instrume || group.telescop || _fiT('fits_import.unknown_camera', 'Unknown camera');
     if (group.eqmode === '1') return `${name} - ${_fiT('fits_import.mode_eq', 'equatorial')}`;
     if (group.eqmode === '0') return `${name} - ${_fiT('fits_import.mode_altaz', 'alt-az')}`;
     return name;
+}
+
+/** One breakdown row of a group: "LP 1197 x 10 s" and the equipment filter it links to. */
+function _fiFilterRow(row, index) {
+    const line = _fiEl('div', 'fits-import-filter-row');
+    line.dataset.index = String(index);
+    const name = row.filter || _fiT('fits_import.no_filter', 'No filter');
+    const sub = row.sub_exposure_seconds ? ` x ${row.sub_exposure_seconds} s` : '';
+    line.appendChild(_fiEl('span', 'fits-import-filter-label', `${name} ${row.frame_count}${sub}`));
+    if (!row.filter || !fitsImportState.filters.length) return line;
+    const select = document.createElement('select');
+    select.className = 'form-select form-select-sm fits-import-filter-select';
+    select.setAttribute('aria-label', _fiT('fits_import.equipment_filter', 'Equipment filter for {name}', { name }));
+    select.add(new Option(_fiT('fits_import.no_equipment_filter', 'Not linked'), ''));
+    fitsImportState.filters.forEach(item => select.add(new Option(item.name || '?', item.id)));
+    select.value = row.filter_id || '';
+    line.appendChild(select);
+    if (row.filter_remembered) {
+        const remembered = _fiEl('span', 'text-success small');
+        remembered.title = _fiT('fits_import.filter_remembered', 'Remembered for this camera');
+        remembered.setAttribute('aria-label', remembered.title);
+        remembered.appendChild(DOMUtils.createIcon('bi bi-bookmark-check'));
+        line.appendChild(remembered);
+    }
+    return line;
 }
 
 function _fiComboSelect(group) {
@@ -472,7 +492,7 @@ function _fiRenderPreview(body, preview) {
             targetCol.appendChild(meta);
 
             const detail = _fiEl('div', 'fits-import-detail small');
-            detail.appendChild(_fiEl('div', '', _fiFiltersText(group)));
+            (group.filters || []).forEach((row, index) => detail.appendChild(_fiFilterRow(row, index)));
             const extra = [];
             if (typeof _obsFormatIntegration === 'function') {
                 const integration = _obsFormatIntegration(group.integration_minutes);
@@ -491,6 +511,13 @@ function _fiRenderPreview(body, preview) {
             const deviceCol = _fiEl('div', 'fits-import-device');
             deviceCol.appendChild(_fiEl('div', 'small text-muted', _fiDeviceText(group)));
             deviceCol.appendChild(_fiComboSelect(group));
+            if (group.equipment_remembered) {
+                const remembered = _fiEl('div', 'small text-success');
+                remembered.appendChild(DOMUtils.createIcon('bi bi-bookmark-check icon-inline'));
+                remembered.appendChild(document.createTextNode(
+                    _fiT('fits_import.equipment_remembered', 'Remembered for this camera')));
+                deviceCol.appendChild(remembered);
+            }
 
             row.append(include, targetCol, detail, deviceCol);
             cardBody.appendChild(row);
@@ -523,7 +550,10 @@ function _fiReviewedNights() {
                 instrume: group.instrume,
                 eqmode: group.eqmode,
                 panels: group.panels,
-                filters: group.filters,
+                filters: (group.filters || []).map((filterRow, index) => {
+                    const select = row?.querySelector(`.fits-import-filter-row[data-index="${index}"] select`);
+                    return { ...filterRow, filter_id: select ? select.value || null : filterRow.filter_id || null };
+                }),
                 frame_count: group.frame_count,
                 integration_minutes: group.integration_minutes,
                 include: row ? row.querySelector('.fits-import-include').checked : true,
@@ -547,6 +577,9 @@ async function _fiSubmit(button) {
             `${result.created_entries} entries added, ${result.updated_entries} completed`,
             { created: result.created_entries, updated: result.updated_entries }));
         if (typeof loadObservationSessions === 'function') loadObservationSessions();
+        // New links show as "FITS n" badges on the equipment cards
+        await loadFitsMappings();
+        if (typeof renderAllEquipmentTabs === 'function') renderAllEquipmentTabs();
     } catch (error) {
         button.disabled = false;
         showMessage('error', _fiT('fits_import.failed', 'The import failed.'));
@@ -554,52 +587,74 @@ async function _fiSubmit(button) {
 }
 
 // --------------------------------------------
-// Equipment tab: remembered cameras and names
+// Equipment cards: "FITS n" badge on a combination or a filter the import links to
 // --------------------------------------------
 
-/** Render the cameras and names the import remembers into *containerId*. */
-async function renderFitsMappings(containerId) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-    let data;
+let fitsImportMappings = { equipment: [], filters: [], objects: [] };
+
+/** Load the user's remembered links once per Equipment load. */
+async function loadFitsMappings() {
     try {
-        data = await fetchJSON('/api/fits-mappings');
+        const data = await fetchJSON('/api/fits-mappings');
+        fitsImportMappings = {
+            equipment: data.equipment || [],
+            filters: data.filters || [],
+            objects: data.objects || [],
+        };
     } catch (error) {
-        return;
+        fitsImportMappings = { equipment: [], filters: [], objects: [] };
     }
-    DOMUtils.clear(container);
-    const equipment = data.equipment || [];
-    const objects = data.objects || [];
-    if (!equipment.length && !objects.length) {
-        container.appendChild(_fiEl('p', 'small text-muted mb-0', _fiT('fits_import.mappings_empty',
-            'Nothing remembered yet: the cameras and names you confirm while importing FITS files appear here.')));
-        return;
-    }
-    const list = _fiEl('ul', 'list-group list-group-flush fits-import-mappings');
-    const addRow = (text, kind, id) => {
+}
+
+function _fiMappingsFor(kind, itemId) {
+    const field = kind === 'equipment' ? 'combination_id' : 'filter_id';
+    return (fitsImportMappings[kind] || []).filter(row => row[field] === itemId);
+}
+
+function _fiMappingText(kind, row) {
+    if (kind === 'equipment') return _fiDeviceText({ instrume: row.instrume, telescop: row.telescop, eqmode: row.eqmode }) + ` (${row.telescop})`;
+    return _fiT('fits_import.filter_mapping', `${row.telescop}: FILTER "${row.filter}"`, { camera: row.telescop, value: row.filter });
+}
+
+/** Append a "FITS n" badge to an equipment card when the import links files to it. */
+function appendFitsBadge(titleRow, kind, itemId, itemName) {
+    const rows = _fiMappingsFor(kind, itemId);
+    if (!rows.length) return;
+    const badge = _fiEl('button', 'badge bg-secondary border-0 fits-import-badge');
+    badge.type = 'button';
+    badge.title = _fiT('fits_import.badge_hint', 'FITS files linked to this equipment by the import');
+    DOMUtils.append(badge, DOMUtils.createIcon('bi bi-file-earmark-arrow-up'), ` FITS ${rows.length}`);
+    badge.addEventListener('click', () => showFitsMappingsModal(kind, itemId, itemName));
+    titleRow.appendChild(badge);
+}
+
+/** The links of one combination or filter, each with a Forget button. */
+function showFitsMappingsModal(kind, itemId, itemName) {
+    const root = _fiEl('div', '');
+    root.appendChild(_fiEl('p', 'small text-muted', kind === 'equipment'
+        ? _fiT('fits_import.badge_intro_equipment', 'The FITS import puts the files of these cameras on this combination. Forget one and the next import asks again.')
+        : _fiT('fits_import.badge_intro_filter', 'The FITS import links these FILTER values to this filter. Forget one and the next import asks again.')));
+    const list = _fiEl('ul', 'list-group list-group-flush');
+    _fiMappingsFor(kind, itemId).forEach(row => {
         const item = _fiEl('li', 'list-group-item d-flex align-items-center justify-content-between gap-2 px-0');
-        item.appendChild(_fiEl('span', 'small', text));
-        const remove = _fiEl('button', 'btn btn-sm btn-outline-danger');
-        remove.type = 'button';
-        remove.setAttribute('aria-label', _fiT('fits_import.mapping_forget', 'Forget'));
-        remove.title = _fiT('fits_import.mapping_forget', 'Forget');
-        remove.appendChild(DOMUtils.createIcon('bi bi-trash'));
-        remove.addEventListener('click', async () => {
+        item.appendChild(_fiEl('span', 'small', _fiMappingText(kind, row)));
+        const forget = _fiEl('button', 'btn btn-sm btn-outline-danger', _fiT('fits_import.mapping_forget', 'Forget'));
+        forget.type = 'button';
+        forget.addEventListener('click', async () => {
             try {
-                await fetchJSON(`/api/fits-mappings/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
-                renderFitsMappings(containerId);
+                await fetchJSON(`/api/fits-mappings/${encodeURIComponent(kind)}/${encodeURIComponent(row.id)}`, { method: 'DELETE' });
+                item.remove();
+                await loadFitsMappings();
+                if (typeof renderAllEquipmentTabs === 'function') renderAllEquipmentTabs();
+                if (!_fiMappingsFor(kind, itemId).length) closeModal('#modal_lg_close');
             } catch (error) {
                 showMessage('error', _fiT('fits_import.failed', 'The import failed.'));
             }
         });
-        item.appendChild(remove);
+        item.appendChild(forget);
         list.appendChild(item);
-    };
-    equipment.forEach(row => {
-        const device = _fiDeviceText({ instrume: row.instrume, telescop: row.telescop, eqmode: row.eqmode });
-        const combo = row.combination_name || _fiT('fits_import.combination_missing', 'combination removed');
-        addRow(`${device} (${row.telescop}) -> ${combo}`, 'equipment', row.id);
     });
-    objects.forEach(row => addRow(`"${row.object}" -> ${row.target}`, 'objects', row.id));
-    container.appendChild(list);
+    root.appendChild(list);
+    createModal(`FITS - ${itemName || ''}`, root, 'lg');
+    openModal('#modal_lg_close');
 }

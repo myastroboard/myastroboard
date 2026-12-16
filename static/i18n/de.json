@@ -4032,10 +4032,14 @@
     "import": "Ins Logbuch importieren",
     "done": "{created} Einträge hinzugefügt, {updated} ergänzt",
     "failed": "Der Import ist fehlgeschlagen.",
-    "mappings_title": "Vom FITS-Import gemerkt",
-    "mappings_intro": "Die Ausrüstung, die jeder Kamera zugeordnet wurde, und die Namen, die du einem Ziel zugeordnet hast. Vergiss einen, und der nächste Import fragt erneut.",
-    "mappings_empty": "Noch nichts gemerkt: Kameras und Namen, die du beim FITS-Import bestätigst, erscheinen hier.",
     "mapping_forget": "Vergessen",
-    "combination_missing": "Kombination gelöscht"
+    "equipment_remembered": "Für diese Kamera gemerkt",
+    "equipment_filter": "Ausrüstungsfilter für {name}",
+    "no_equipment_filter": "Nicht verknüpft",
+    "filter_remembered": "Für diese Kamera gemerkt",
+    "filter_mapping": "{camera}: FILTER \"{value}\"",
+    "badge_hint": "Vom Import mit dieser Ausrüstung verknüpfte FITS-Dateien",
+    "badge_intro_equipment": "Der FITS-Import ordnet die Dateien dieser Kameras dieser Kombination zu. Vergiss eine, und der nächste Import fragt erneut.",
+    "badge_intro_filter": "Der FITS-Import verknüpft diese FILTER-Werte mit diesem Filter. Vergiss einen, und der nächste Import fragt erneut."
   }
 }

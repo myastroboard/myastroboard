@@ -176,8 +176,11 @@ def night_date(moment: datetime, tz: ZoneInfo) -> str:
 # --- Remembered mappings ----------------------------------------------------------------
 
 
+MAPPING_KINDS = ('equipment', 'objects', 'filters')
+
+
 def _empty_mappings() -> dict[str, Any]:
-    return {'equipment': [], 'objects': []}
+    return {kind: [] for kind in MAPPING_KINDS}
 
 
 def load_mappings(user_id: str) -> dict[str, Any]:
@@ -185,7 +188,7 @@ def load_mappings(user_id: str) -> dict[str, Any]:
     stored = documents.get_document(user_id, MAPPINGS_KIND)
     data = _empty_mappings()
     if isinstance(stored, dict):
-        for key in ('equipment', 'objects'):
+        for key in MAPPING_KINDS:
             rows = stored.get(key)
             if isinstance(rows, list):
                 data[key] = [row for row in rows if isinstance(row, dict)]
@@ -248,6 +251,65 @@ def remember_equipment(
     row['updated_at'] = now
 
 
+def find_filter_mapping(mappings: dict[str, Any], telescop: str, filter_value: str) -> dict[str, Any] | None:
+    """The equipment filter a camera's FILTER value was linked to.
+
+    Keyed on the camera too: the "LP" of a Seestar is its built-in filter, not the LP
+    filter of another setup.
+    """
+    key = (telescop.strip().lower(), normalize_object(filter_value))
+    for row in mappings.get('filters', []):
+        if (_text(row.get('telescop')).lower(), normalize_object(_text(row.get('filter'), 64))) == key:
+            return row
+    return None
+
+
+def remember_filter(mappings: dict[str, Any], telescop: str, filter_value: str, filter_id: str) -> None:
+    now = datetime.now(UTC).isoformat()
+    if not filter_value or not filter_id:
+        return
+    row = find_filter_mapping(mappings, telescop, filter_value)
+    if row is None:
+        rows = mappings.setdefault('filters', [])
+        if len(rows) >= MAX_MAPPINGS:
+            rows.sort(key=lambda item: str(item.get('updated_at') or ''))
+            del rows[0]
+        rows.append(
+            {
+                'id': str(uuid.uuid4()),
+                'telescop': telescop,
+                'filter': filter_value,
+                'filter_id': filter_id,
+                'created_at': now,
+                'updated_at': now,
+            }
+        )
+        return
+    row['filter_id'] = filter_id
+    row['updated_at'] = now
+
+
+def suggest_filter(
+    mappings: dict[str, Any], telescop: str, filter_value: str, equipment_filters: Sequence[dict[str, Any]]
+) -> tuple[str | None, bool]:
+    """(equipment filter id, came from a remembered mapping) for one FILTER value.
+
+    A remembered link wins when its filter is still usable; else a filter whose name
+    matches the header value (case, spaces and dashes ignored).
+    """
+    if not filter_value:
+        return None, False
+    usable = {str(item.get('id')): item for item in equipment_filters if isinstance(item, dict) and item.get('id')}
+    remembered = find_filter_mapping(mappings, telescop, filter_value)
+    if remembered and str(remembered.get('filter_id')) in usable:
+        return str(remembered['filter_id']), True
+    wanted = normalize_object(filter_value)
+    for filter_id, item in usable.items():
+        if normalize_object(_text(item.get('name'), 120)) == wanted:
+            return filter_id, False
+    return None, False
+
+
 def remember_object(mappings: dict[str, Any], object_text: str, target_name: str) -> None:
     now = datetime.now(UTC).isoformat()
     key = normalize_object(object_text)
@@ -276,8 +338,8 @@ def remember_object(mappings: dict[str, Any], object_text: str, target_name: str
 
 
 def delete_mapping(user_id: str, kind: str, mapping_id: str) -> bool:
-    """Forget one mapping (*kind* is 'equipment' or 'objects'); False when unknown."""
-    if kind not in ('equipment', 'objects'):
+    """Forget one mapping (*kind* is one of MAPPING_KINDS); False when unknown."""
+    if kind not in MAPPING_KINDS:
         return False
     mappings = load_mappings(user_id)
     rows = mappings[kind]
@@ -513,8 +575,13 @@ def find_existing_entry(session: dict[str, Any], night_id: str, target: dict[str
 
 
 def _row_key(row: dict[str, Any]) -> tuple[str, float | None]:
+    """Rows match on their equipment filter when they have one, else on the name."""
     sub = row.get('sub_exposure_seconds')
-    return _text(row.get('filter'), 64).lower(), round(float(sub), 3) if isinstance(sub, (int, float)) else None
+    rounded = round(float(sub), 3) if isinstance(sub, (int, float)) else None
+    filter_id = _text(row.get('filter_id'), 64)
+    if filter_id:
+        return f'id:{filter_id}', rounded
+    return _text(row.get('filter'), 64).lower(), rounded
 
 
 def merge_filter_rows(existing: Sequence[dict[str, Any]], imported: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -537,12 +604,16 @@ def merge_filter_rows(existing: Sequence[dict[str, Any]], imported: Sequence[dic
         if current is None:
             rows[key] = {
                 'filter': _text(row.get('filter'), 64),
+                'filter_id': row.get('filter_id') or None,
                 'frame_count': row.get('frame_count'),
                 'sub_exposure_seconds': row.get('sub_exposure_seconds'),
             }
             order.append(key)
-        elif (row.get('frame_count') or 0) > (current.get('frame_count') or 0):
+            continue
+        if (row.get('frame_count') or 0) > (current.get('frame_count') or 0):
             current['frame_count'] = row.get('frame_count')
+        if row.get('filter_id') and not current.get('filter_id'):
+            current['filter_id'] = row['filter_id']
     return [rows[key] for key in order]
 
 
@@ -552,9 +623,10 @@ def build_preview(
     location: dict[str, Any],
     timezone_name: str,
     combinations: Sequence[dict[str, Any]],
+    equipment_filters: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """The reviewable import: nights, groups with their resolved target and suggested
-    equipment, and what an already-logged night would gain."""
+    """The reviewable import: nights, groups with their resolved target, suggested
+    combination and equipment filters, and what an already-logged night would gain."""
     tz = timezone_for(timezone_name)
     nights, skipped = group_frames(raw_frames, tz)
     mappings = load_mappings(user_id)
@@ -590,7 +662,19 @@ def build_preview(
                     'eqmode': group['eqmode'],
                     'stacked': group['stacked'],
                     'file_count': group['file_count'],
-                    'filters': group['filters'],
+                    'filters': [
+                        {
+                            **row,
+                            **dict(
+                                zip(
+                                    ('filter_id', 'filter_remembered'),
+                                    suggest_filter(mappings, group['telescop'], row['filter'], equipment_filters),
+                                    strict=True,
+                                )
+                            ),
+                        }
+                        for row in group['filters']
+                    ],
                     'frame_count': group['frame_count'],
                     'integration_minutes': group['integration_minutes'],
                     'start_time': _local_hhmm(group['start'], tz),
@@ -636,6 +720,7 @@ def _entry_payload(group: dict[str, Any], target: dict[str, Any], night_id: str)
         'filter_breakdown': [
             {
                 'filter': row.get('filter') or NO_FILTER_LABEL,
+                'filter_id': row.get('filter_id') or None,
                 'frame_count': row.get('frame_count'),
                 'sub_exposure_seconds': row.get('sub_exposure_seconds'),
             }

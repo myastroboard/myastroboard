@@ -572,10 +572,6 @@ function switchSubTab(parentTab, subtabName, options = {}) {
         case 'projects':
             if (typeof loadImagingProjects === 'function') loadImagingProjects();
             break; // Astrodex tab (v1.10)
-        case 'combinations':
-            // The FITS import may have remembered a camera since the tab was drawn
-            if (typeof renderFitsMappings === 'function') renderFitsMappings('fits-mappings-display');
-            break; // Equipment tab (v1.10)
         case 'analytics':
             if (typeof loadSessionAnalytics === 'function') loadSessionAnalytics();
             break; // Astrodex tab (v1.5)

@@ -710,6 +710,43 @@ def _accessible_combinations(user_id: str) -> list[dict[str, Any]]:
     return [*own, *equipment_profiles.load_all_shared_combinations(user_id)]
 
 
+def _accessible_filters(user_id: str) -> list[dict[str, Any]]:
+    """The user's own equipment filters, then those shared with them."""
+    return [
+        item
+        for item in [
+            *equipment_profiles.load_user_filters(user_id).get('items', []),
+            *equipment_profiles.load_all_shared_equipment('filters', user_id),
+        ]
+        if isinstance(item, dict) and item.get('id')
+    ]
+
+
+def _reviewed_filters(
+    raw_group: dict[str, Any], filters: dict[str, dict[str, Any]], mappings: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The breakdown rows of a reviewed group, each linked to a filter the user can use.
+
+    A linked row takes the equipment filter's name (as a row typed by hand would) and
+    the link is remembered for this camera's FILTER value; an unknown id is dropped.
+    """
+    telescop = str(raw_group.get('telescop') or '').strip()[:120]
+    rows = []
+    for raw_row in raw_group.get('filters') or []:
+        if not isinstance(raw_row, dict):
+            continue
+        row = {key: raw_row.get(key) for key in ('filter', 'frame_count', 'sub_exposure_seconds')}
+        equipment_filter = filters.get(str(raw_row.get('filter_id') or ''))
+        if equipment_filter is not None:
+            header_value = str(raw_row.get('filter') or '').strip()[:64]
+            row['filter_id'] = equipment_filter['id']
+            row['filter'] = equipment_filter.get('name') or header_value
+            if header_value:
+                fits_import.remember_filter(mappings, telescop, header_value, equipment_filter['id'])
+        rows.append(row)
+    return rows
+
+
 def _import_timezone(payload: dict[str, Any], user: User) -> str:
     """The time zone the files' nights are read in: the chosen preset's, else the browser's."""
     location_id = payload.get('location_id')
@@ -750,6 +787,7 @@ def preview_fits_import():
             location,
             _import_timezone(payload, user),
             _accessible_combinations(user.user_id),
+            _accessible_filters(user.user_id),
         )
         return jsonify({'status': 'success', **preview})
     except Exception as error:
@@ -789,6 +827,7 @@ def apply_fits_import():
             return jsonify({'error': 'nothing_to_import'}), 400
 
         combinations = {str(item.get('id')): item for item in _accessible_combinations(user.user_id)}
+        filters = {str(item['id']): item for item in _accessible_filters(user.user_id)}
         mappings = fits_import.load_mappings(user.user_id)
         votes: dict[str, int] = {}
         nights: list[dict[str, Any]] = []
@@ -806,7 +845,7 @@ def apply_fits_import():
                 combination = combinations.get(combination_id)
                 group = {
                     'target': target,
-                    'filters': raw_group.get('filters') if isinstance(raw_group.get('filters'), list) else [],
+                    'filters': _reviewed_filters(raw_group, filters, mappings),
                     'frame_count': raw_group.get('frame_count'),
                     'integration_minutes': raw_group.get('integration_minutes'),
                     'panels': raw_group.get('panels') if isinstance(raw_group.get('panels'), int) else 0,
@@ -887,7 +926,13 @@ def list_fits_mappings():
         equipment = [
             {**row, 'combination_name': names.get(str(row.get('combination_id')))} for row in mappings['equipment']
         ]
-        return jsonify({'status': 'success', 'equipment': equipment, 'objects': mappings['objects']})
+        filter_names = {str(item['id']): item.get('name') for item in _accessible_filters(user.user_id)}
+        linked_filters = [
+            {**row, 'filter_name': filter_names.get(str(row.get('filter_id')))} for row in mappings['filters']
+        ]
+        return jsonify(
+            {'status': 'success', 'equipment': equipment, 'objects': mappings['objects'], 'filters': linked_filters}
+        )
     except Exception as error:
         logger.error(f'Error listing FITS mappings: {error}')
         return jsonify({'error': 'Internal server error'}), 500

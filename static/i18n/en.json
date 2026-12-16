@@ -4032,10 +4032,14 @@
     "import": "Import into the log",
     "done": "{created} entries added, {updated} completed",
     "failed": "The import failed.",
-    "mappings_title": "Remembered by the FITS import",
-    "mappings_intro": "The equipment each camera was matched to, and the names you associated with a target. Forget one and the next import asks again.",
-    "mappings_empty": "Nothing remembered yet: the cameras and names you confirm while importing FITS files appear here.",
     "mapping_forget": "Forget",
-    "combination_missing": "combination removed"
+    "equipment_remembered": "Remembered for this camera",
+    "equipment_filter": "Equipment filter for {name}",
+    "no_equipment_filter": "Not linked",
+    "filter_remembered": "Remembered for this camera",
+    "filter_mapping": "{camera}: FILTER \"{value}\"",
+    "badge_hint": "FITS files linked to this equipment by the import",
+    "badge_intro_equipment": "The FITS import puts the files of these cameras on this combination. Forget one and the next import asks again.",
+    "badge_intro_filter": "The FITS import links these FILTER values to this filter. Forget one and the next import asks again."
   }
 }

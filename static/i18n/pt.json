@@ -4032,10 +4032,14 @@
     "import": "Importar para o diário",
     "done": "{created} entradas adicionadas, {updated} completadas",
     "failed": "A importação falhou.",
-    "mappings_title": "Memorizado pela importação FITS",
-    "mappings_intro": "O equipamento associado a cada câmara e os nomes que associou a um alvo. Esqueça um e a próxima importação volta a perguntar.",
-    "mappings_empty": "Nada memorizado ainda: as câmaras e nomes confirmados ao importar ficheiros FITS aparecem aqui.",
     "mapping_forget": "Esquecer",
-    "combination_missing": "combinação eliminada"
+    "equipment_remembered": "Memorizado para esta câmara",
+    "equipment_filter": "Filtro do equipamento para {name}",
+    "no_equipment_filter": "Não ligado",
+    "filter_remembered": "Memorizado para esta câmara",
+    "filter_mapping": "{camera}: FILTER \"{value}\"",
+    "badge_hint": "Ficheiros FITS ligados a este equipamento pela importação",
+    "badge_intro_equipment": "A importação FITS atribui os ficheiros destas câmaras a esta combinação. Esqueça uma e a próxima importação volta a perguntar.",
+    "badge_intro_filter": "A importação FITS liga estes valores FILTER a este filtro. Esqueça um e a próxima importação volta a perguntar."
   }
 }

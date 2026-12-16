@@ -4032,10 +4032,14 @@
     "import": "Importer dans le journal",
     "done": "{created} entrées ajoutées, {updated} complétées",
     "failed": "L'import a échoué.",
-    "mappings_title": "Mémorisé par l'import FITS",
-    "mappings_intro": "Le matériel associé à chaque caméra, et les noms que vous avez associés à une cible. Oubliez-en un et le prochain import redemandera.",
-    "mappings_empty": "Rien de mémorisé pour l'instant : les caméras et noms confirmés lors d'un import FITS apparaissent ici.",
     "mapping_forget": "Oublier",
-    "combination_missing": "combinaison supprimée"
+    "equipment_remembered": "Mémorisé pour cet appareil",
+    "equipment_filter": "Filtre d'équipement pour {name}",
+    "no_equipment_filter": "Non lié",
+    "filter_remembered": "Mémorisé pour cet appareil",
+    "filter_mapping": "{camera}: FILTER \"{value}\"",
+    "badge_hint": "Fichiers FITS liés à ce matériel par l'import",
+    "badge_intro_equipment": "L'import FITS range les fichiers de ces appareils sur cette combinaison. Oubliez-en un et le prochain import redemandera.",
+    "badge_intro_filter": "L'import FITS lie ces valeurs FILTER à ce filtre. Oubliez-en une et le prochain import redemandera."
   }
 }

@@ -251,6 +251,8 @@ async function loadAllEquipment() {
         await loadEquipmentType('filters');
         await loadEquipmentType('accessories');
         await loadEquipmentType('combinations');
+        // Cameras and filters the FITS import links to these items (badge on their cards)
+        if (typeof loadFitsMappings === 'function') await loadFitsMappings();
 
         renderAllEquipmentTabs();
     } catch (error) {
@@ -508,6 +510,7 @@ function renderCombinationCard(combo, isReadOnly) {
         titleRow.appendChild(invalidBadge);
     }
     appendHiddenBadge(titleRow, combo);
+    if (typeof appendFitsBadge === 'function') appendFitsBadge(titleRow, 'equipment', combo.id, combo.name);
     if (combo.photo_count > 0) {
         const photoBadge = document.createElement('span');
         photoBadge.className = 'badge bg-secondary';
@@ -571,7 +574,6 @@ function renderCombinationCard(combo, isReadOnly) {
 function renderCombinationsTab() {
     const container = document.getElementById('equipment-combinations-display');
     if (!container) return;
-    if (typeof renderFitsMappings === 'function') renderFitsMappings('fits-mappings-display');
 
     DOMUtils.clear(container);
 
@@ -1061,6 +1063,7 @@ function renderFilterCard(filter, isReadOnly) {
     }
     if (isReadOnly) titleRow.appendChild(createSharedBadge(filter.owner_username));
     appendHiddenBadge(titleRow, filter);
+    if (typeof appendFitsBadge === 'function') appendFitsBadge(titleRow, 'filters', filter.id, filter.name);
     body.appendChild(titleRow);
 
     if (filter.manufacturer) {

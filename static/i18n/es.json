@@ -4032,10 +4032,14 @@
     "import": "Importar al diario",
     "done": "{created} entradas añadidas, {updated} completadas",
     "failed": "La importación ha fallado.",
-    "mappings_title": "Recordado por la importación FITS",
-    "mappings_intro": "El equipo asociado a cada cámara y los nombres que asociaste a un objetivo. Olvida uno y la próxima importación volverá a preguntar.",
-    "mappings_empty": "Nada recordado todavía: las cámaras y nombres que confirmes al importar archivos FITS aparecen aquí.",
     "mapping_forget": "Olvidar",
-    "combination_missing": "combinación eliminada"
+    "equipment_remembered": "Recordado para esta cámara",
+    "equipment_filter": "Filtro del equipo para {name}",
+    "no_equipment_filter": "Sin vincular",
+    "filter_remembered": "Recordado para esta cámara",
+    "filter_mapping": "{camera}: FILTER \"{value}\"",
+    "badge_hint": "Archivos FITS vinculados a este equipo por la importación",
+    "badge_intro_equipment": "La importación FITS asigna los archivos de estas cámaras a esta combinación. Olvida una y la próxima importación volverá a preguntar.",
+    "badge_intro_filter": "La importación FITS vincula estos valores FILTER a este filtro. Olvida uno y la próxima importación volverá a preguntar."
   }
 }
