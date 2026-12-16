@@ -414,6 +414,11 @@ async function buildMoonPhaseCalendarCell(day, data, locale) {
     illum.textContent = `${Math.round(day.illumination_percent)}${i18n.t('units.percent')}`;
     cell.appendChild(illum);
 
+    // v1.10 Moon-aware filter advice: a bright Moon night is a narrowband night
+    if (day.narrowband_night) {
+        cell.appendChild(DOMUtils.createIcon('bi bi-funnel-fill moon-phase-cal-narrowband-icon'));
+    }
+
     let label = `${day.date} - ${i18n.t('moon.illumination')} ${Math.round(day.illumination_percent)}%`;
     if (day.phase_event) {
         const phaseName = fullMoon ? fullMoonTitle(fullMoon) : i18n.t(MOON_PHASE_LABEL_KEYS[day.phase_event.type]);
@@ -429,8 +434,9 @@ async function buildMoonPhaseCalendarCell(day, data, locale) {
         label = `${day.date} - ${phaseName} ${eventClock}`;
         if (fullMoon) label += ` - ${fullMoonSummary(fullMoon, locale)}`;
     } else if (day.moonless) {
-        label += ` - ${i18n.t('moon.phase_calendar_moonless')}`;
+        label += ` - ${i18n.t('moon.phase_calendar_galaxy_nights')}`;
     }
+    if (day.narrowband_night) label += ` - ${i18n.t('moon.phase_calendar_narrowband_nights')}`;
     cell.title = label;
     cell.setAttribute('aria-label', label);
 
@@ -557,8 +563,16 @@ async function buildMoonPhaseCalendarCard(data, locale, startOnMonday) {
     }
     const moonlessItem = document.createElement('span');
     moonlessItem.className = 'moon-phase-cal-legend-item moon-phase-cal-legend-item--moonless';
-    moonlessItem.textContent = i18n.t('moon.phase_calendar_moonless');
+    moonlessItem.textContent = i18n.t('moon.phase_calendar_galaxy_nights');
     footer.appendChild(moonlessItem);
+    const narrowbandItem = document.createElement('span');
+    narrowbandItem.className = 'moon-phase-cal-legend-item';
+    DOMUtils.append(
+        narrowbandItem,
+        DOMUtils.createIcon('bi bi-funnel-fill icon-inline moon-phase-cal-narrowband-icon--legend'),
+        i18n.t('moon.phase_calendar_narrowband_nights')
+    );
+    footer.appendChild(narrowbandItem);
     card.appendChild(footer);
 
     return card;

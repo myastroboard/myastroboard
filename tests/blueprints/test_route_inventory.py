@@ -304,6 +304,7 @@ EXPECTED_ROUTES = {
     ('/api/skytonight/data/bodies', ('GET',)),
     ('/api/skytonight/data/comets', ('GET',)),
     ('/api/skytonight/data/dso', ('GET',)),
+    ('/api/skytonight/moon-advice', ('GET',)),
     ('/api/skytonight/dataset/rebuild', ('POST',)),
     ('/api/skytonight/dataset/status', ('GET',)),
     ('/api/skytonight/log', ('GET',)),

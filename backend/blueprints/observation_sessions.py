@@ -201,6 +201,37 @@ def _apply_resolved_entry_combination(payload: dict[str, Any], user: User) -> No
         payload['equipment_snapshot'] = None
 
 
+def _apply_resolved_breakdown_filters(payload: dict[str, Any], user: User) -> None:
+    """Keep a breakdown row's ``filter_id`` only when it names a filter the user can use.
+
+    Same access rule as an entry's combination: the user's own filters, or one shared
+    with them. An unknown id is dropped and the row keeps its name only; a known one with
+    no name sent takes the filter's current name, frozen from then on.
+    """
+    rows = payload.get('filter_breakdown')
+    if not isinstance(rows, list) or not any(isinstance(row, dict) and row.get('filter_id') for row in rows):
+        return
+    accessible = {
+        str(item.get('id')): item
+        for item in [
+            *equipment_profiles.load_user_filters(user.user_id).get('items', []),
+            *equipment_profiles.load_all_shared_equipment('filters', user.user_id),
+        ]
+        if isinstance(item, dict) and item.get('id')
+    }
+    resolved: list[Any] = []
+    for row in rows:
+        if isinstance(row, dict) and row.get('filter_id'):
+            row = dict(row)
+            equipment_filter = accessible.get(str(row['filter_id']))
+            if equipment_filter is None:
+                row['filter_id'] = None
+            elif not str(row.get('filter') or '').strip():
+                row['filter'] = equipment_filter.get('name')
+        resolved.append(row)
+    payload['filter_breakdown'] = resolved
+
+
 def _resolve_session_location_snapshot(
     location_id: str | None,
     user: User,
@@ -660,6 +691,7 @@ def add_observation_session_entry(session_id: str):
             return jsonify({'error': rating_error}), 400
 
         _apply_resolved_entry_combination(payload, user)
+        _apply_resolved_breakdown_filters(payload, user)
 
         session = observation_sessions.get_session(user.user_id, session_id)
         if not session:
@@ -702,6 +734,7 @@ def update_observation_session_entry(session_id: str, entry_id: str) -> Response
                 return jsonify({'error': rating_error}), 400
 
         _apply_resolved_entry_combination(payload, user)
+        _apply_resolved_breakdown_filters(payload, user)
 
         if payload.get('night_id'):
             session = observation_sessions.get_session(user.user_id, session_id)

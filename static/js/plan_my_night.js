@@ -136,6 +136,18 @@ function patchPlanMyNightView(payload) {
     return true;
 }
 
+// Combination the Moon advice banner was last rendered for (undefined = never rendered).
+let _planMoonAdviceCombinationId;
+
+/** Tonight's Moon advice above the plan (moon_advice.js), for the plan's combination. A silent
+ * poll re-renders it only when the combination changed, so the banner does not flicker. */
+function _planRenderMoonAdvice(force) {
+    if (typeof renderMoonAdvice !== 'function') return;
+    if (!force && _planMoonAdviceCombinationId === currentPlanCombinationId) return;
+    _planMoonAdviceCombinationId = currentPlanCombinationId;
+    renderMoonAdvice('plan-moon-advice', { combinationId: currentPlanCombinationId || null });
+}
+
 async function loadPlanMyNight(options = {}) {
     const {
         silent = false,
@@ -191,6 +203,7 @@ async function loadPlanMyNight(options = {}) {
             ? `?combination_id=${encodeURIComponent(currentPlanCombinationId)}`
             : '';
         const payload = await fetchJSON(`/api/plan-my-night${combinationIdParam}`);
+        _planRenderMoonAdvice(!silent);
         const nextStructureSnapshot = getPlanMyNightStructureSnapshot(payload);
         const canPatchInPlace = silent && planMyNightStructureSnapshot === nextStructureSnapshot;
         const patchedInPlace = patchPlanMyNightView(payload);

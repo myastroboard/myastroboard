@@ -1606,6 +1606,7 @@ async function showFilterModal(id = null) {
                 <select class="form-select" id="filter-type" name="filter_type" required>
                     <option value="LRGB" ${filter?.filter_type === 'LRGB' ? 'selected' : ''}>${i18n.t('equipment.form_lrgb')}</option>
                     <option value="Narrowband" ${filter?.filter_type === 'Narrowband' ? 'selected' : ''}>${i18n.t('equipment.form_narrowband')}</option>
+                    <option value="Dual-band" ${filter?.filter_type === 'Dual-band' ? 'selected' : ''}>${i18n.t('equipment.form_dual_band')}</option>
                     <option value="Broadband" ${filter?.filter_type === 'Broadband' ? 'selected' : ''}>${i18n.t('equipment.form_broadband')}</option>
                     <option value="Luminance" ${filter?.filter_type === 'Luminance' ? 'selected' : ''}>${i18n.t('equipment.form_luminance')}</option>
                     <option value="RGB" ${filter?.filter_type === 'RGB' ? 'selected' : ''}>${i18n.t('equipment.form_rgb')}</option>

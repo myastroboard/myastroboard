@@ -391,7 +391,7 @@ not rewritten.
 
 | Field | Description |
 |-------|-------------|
-| `filter_type` | `LRGB`, `Narrowband`, `Broadband`, `Luminance`, `RGB`, `H-Alpha`, `OIII`, `SII`, `UHC`, `Light Pollution Reduction`, `Solar`, `Other` |
+| `filter_type` | `LRGB`, `Narrowband`, `Dual-band` (v1.10: an H-alpha + OIII filter for colour cameras), `Broadband`, `Luminance`, `RGB`, `H-Alpha`, `OIII`, `SII`, `UHC`, `Light Pollution Reduction`, `Solar`, `Other` |
 | `central_wavelength_nm` | Centre of the passband in nm |
 | `bandwidth_nm` | Full-width at half-maximum in nm |
 | `intended_use` | e.g. "emission nebulae", "broadband imaging" |

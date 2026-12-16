@@ -75,6 +75,7 @@ class TestNextNNights:
 
     def _fake_night_data(self, date):
         return {
+            "hours_astronomical": 8.0,
             "hours_strict": 5.0,
             "hours_practical": 6.0,
             "hours_illumination": 7.0,
@@ -173,6 +174,7 @@ class TestNightDataRealComputation:
         planner = MoonPlanner(45.5, -73.5, "America/Montreal")
         result = planner._night_data(datetime.date(2026, 1, 15))
         assert set(result.keys()) == {
+            "hours_astronomical",
             "hours_strict",
             "hours_practical",
             "hours_illumination",
@@ -183,6 +185,8 @@ class TestNightDataRealComputation:
         assert -90.0 <= result["moon_max_alt"] <= 90.0
         # Strict mode (moon below horizon) can never exceed practical mode (moon < 5deg)
         assert result["hours_strict"] <= result["hours_practical"]
+        # Every mode counts a part of the astronomical night
+        assert result["hours_practical"] <= result["hours_astronomical"]
 
     def test_night_data_illumination_hours_positive_near_new_moon(self):
         planner = MoonPlanner(45.5, -73.5, "America/Montreal")

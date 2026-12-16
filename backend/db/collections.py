@@ -79,6 +79,13 @@ KINDS: dict[str, Node] = {
                 schema.observation_entries,
                 'entries',
                 ('night_id', 'name', 'catalogue', 'combination_id', 'astrodex_item_id', 'astrodex_picture_id'),
+                children=(
+                    Node(
+                        schema.observation_entry_filters,
+                        'filter_breakdown',
+                        ('filter', 'filter_id', 'frame_count', 'sub_exposure_seconds'),
+                    ),
+                ),
             ),
             Node(schema.observation_attachments, 'attachments', ('filename',)),
         ),
@@ -124,6 +131,7 @@ COLLECTION_TABLES: tuple[Table, ...] = (
     schema.astrodex_pictures,
     schema.astrodex_items,
     schema.observation_nights,
+    schema.observation_entry_filters,
     schema.observation_entries,
     schema.observation_attachments,
     schema.observation_sessions,

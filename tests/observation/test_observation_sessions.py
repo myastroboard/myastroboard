@@ -475,6 +475,197 @@ class TestFrozenEquipment:
         assert changed['equipment_snapshot'] == {'x': 1}
 
 
+class TestFilterBreakdown:
+    """The optional per-filter breakdown of an entry, and the totals derived from it."""
+
+    _ROWS = [
+        {'filter': 'Ha', 'frame_count': 20, 'sub_exposure_seconds': 300},
+        {'filter': 'OIII', 'frame_count': 15, 'sub_exposure_seconds': 300},
+    ]
+
+    def test_entry_without_breakdown_keeps_its_own_totals(self, temp_data_dir, user_id):
+        """No breakdown: the aggregate fields stay exactly as entered, and the breakdown is empty."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id, session['id'], {'name': 'M42', 'frame_count': 7, 'integration_minutes': 99}
+        )
+        assert entry['filter_breakdown'] == []
+        assert entry['frame_count'] == 7
+        assert entry['integration_minutes'] == 99
+
+    def test_breakdown_derives_the_entry_totals(self, temp_data_dir, user_id):
+        """Frames and integration are the sums of the rows, overriding the values sent."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {'name': 'NGC 7000', 'filter_breakdown': self._ROWS, 'frame_count': 1, 'integration_minutes': 1},
+        )
+        assert [row['filter'] for row in entry['filter_breakdown']] == ['Ha', 'OIII']
+        assert entry['frame_count'] == 35
+        assert entry['sub_exposure_seconds'] == 300
+        assert entry['integration_minutes'] == 175
+
+    def test_mixed_sub_exposures_leave_no_single_sub_exposure(self, temp_data_dir, user_id):
+        """Rows with different sub-exposures have no common value: it is stored as None."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {
+                'name': 'M31',
+                'sub_exposure_seconds': 60,
+                'filter_breakdown': [
+                    {'filter': 'L', 'frame_count': 100, 'sub_exposure_seconds': 60},
+                    {'filter': 'R', 'frame_count': 13, 'sub_exposure_seconds': 30},
+                ],
+            },
+        )
+        assert entry['sub_exposure_seconds'] is None
+        assert entry['frame_count'] == 113
+        assert entry['integration_minutes'] == 106.5
+
+    def test_incomplete_and_invalid_rows_are_dropped(self, temp_data_dir, user_id):
+        """A row without a name, with no frames or a non-positive sub-exposure is not kept."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {
+                'name': 'M42',
+                'filter_breakdown': [
+                    {'filter': '', 'frame_count': 5, 'sub_exposure_seconds': 60},
+                    {'filter': 'Ha', 'frame_count': 0, 'sub_exposure_seconds': 60},
+                    {'filter': 'Ha', 'frame_count': 5, 'sub_exposure_seconds': 0},
+                    {'filter': 'Ha', 'frame_count': 'x', 'sub_exposure_seconds': 60},
+                    'not a row',
+                    {'filter': '  SII  ', 'frame_count': '4', 'sub_exposure_seconds': '120.5'},
+                ],
+            },
+        )
+        [row] = entry['filter_breakdown']
+        assert {key: row[key] for key in ('filter', 'filter_id', 'frame_count', 'sub_exposure_seconds')} == {
+            'filter': 'SII',
+            'filter_id': None,
+            'frame_count': 4,
+            'sub_exposure_seconds': 120.5,
+        }
+        assert row['id']
+
+    def test_breakdown_is_bounded(self, temp_data_dir, user_id):
+        """Row count, filter name length and the numeric ranges are capped."""
+        session = _create_session(user_id)
+        too_many = [{'filter': f'F{i}', 'frame_count': 1, 'sub_exposure_seconds': 1} for i in range(50)]
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'filter_breakdown': too_many})
+        assert len(entry['filter_breakdown']) == observation_sessions.FILTER_BREAKDOWN_MAX_ROWS
+
+        rows = observation_sessions._coerce_filter_breakdown(
+            [
+                {'filter': 'x' * 200, 'frame_count': 1, 'sub_exposure_seconds': 1},
+                {'filter': 'Ha', 'frame_count': 10**9, 'sub_exposure_seconds': 1},
+                {'filter': 'Ha', 'frame_count': 1, 'sub_exposure_seconds': 10**9},
+            ]
+        )
+        assert [(row['filter'], row['frame_count'], row['sub_exposure_seconds']) for row in rows] == [
+            ('x' * observation_sessions.FILTER_NAME_MAX_LENGTH, 1, 1.0)
+        ]
+
+    def test_breakdown_that_is_not_a_list_is_empty(self):
+        """Anything but a list normalizes to an empty breakdown."""
+        assert observation_sessions._coerce_filter_breakdown({'filter': 'Ha'}) == []
+        assert observation_sessions._coerce_filter_breakdown(None) == []
+
+    def test_update_sets_and_keeps_the_totals_in_step(self, temp_data_dir, user_id):
+        """Setting a breakdown on update derives the totals, and a later update of the
+        aggregate fields alone cannot make them disagree with the breakdown."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'frame_count': 3})
+        updated = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'filter_breakdown': self._ROWS}
+        )
+        assert updated['frame_count'] == 35
+        again = observation_sessions.update_entry(user_id, session['id'], entry['id'], {'frame_count': 2, 'rating': 4})
+        assert again['frame_count'] == 35
+        assert again['integration_minutes'] == 175
+        assert again['rating'] == 4
+
+    def test_clearing_the_breakdown_frees_the_totals(self, temp_data_dir, user_id):
+        """An empty breakdown hands the aggregate fields back to manual entry."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'filter_breakdown': self._ROWS})
+        cleared = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'filter_breakdown': [], 'frame_count': 9, 'integration_minutes': 30}
+        )
+        assert cleared['filter_breakdown'] == []
+        assert cleared['frame_count'] == 9
+        assert cleared['integration_minutes'] == 30
+
+    def test_breakdown_round_trips_through_storage(self, temp_data_dir, user_id):
+        """The breakdown is read back from the database exactly as saved."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'filter_breakdown': self._ROWS})
+        stored = observation_sessions.get_session(user_id, session['id'])
+        stored_entry = next(item for item in stored['entries'] if item['id'] == entry['id'])
+        assert stored_entry['filter_breakdown'] == entry['filter_breakdown']
+
+    def test_breakdown_rows_are_stored_in_their_own_table(self, temp_data_dir, user_id):
+        """Each row is one row of observation_entry_filters, with its query columns filled."""
+        from sqlalchemy import select
+
+        from db import schema
+        from db.engine import read
+
+        session = _create_session(user_id)
+        rows = [{**self._ROWS[0], 'filter_id': 'flt-1'}, self._ROWS[1]]
+        observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'filter_breakdown': rows})
+        table = schema.observation_entry_filters
+        with read() as conn:
+            stored = conn.execute(
+                select(table.c.filter, table.c.filter_id, table.c.frame_count, table.c.sub_exposure_seconds)
+                .where(table.c.user_id == user_id)
+                .order_by(table.c.position)
+            ).all()
+        assert [tuple(row) for row in stored] == [('Ha', 'flt-1', 20, 300.0), ('OIII', None, 15, 300.0)]
+
+    def test_row_id_and_filter_link_survive_an_update(self, temp_data_dir, user_id):
+        """A row sent back with its id keeps it, and its equipment link is stored as given."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id, session['id'], {'name': 'M42', 'filter_breakdown': [{**self._ROWS[0], 'filter_id': 'flt-1'}]}
+        )
+        [row] = entry['filter_breakdown']
+        updated = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'filter_breakdown': [{**row, 'frame_count': 30}]}
+        )
+        [updated_row] = updated['filter_breakdown']
+        assert updated_row['id'] == row['id']
+        assert updated_row['filter_id'] == 'flt-1'
+        assert updated['frame_count'] == 30
+
+    def test_pdf_lists_the_breakdown(self, monkeypatch):
+        """The session PDF writes one "filter frames x sub-exposure" item per row."""
+        import matplotlib
+
+        matplotlib.use('Agg', force=True)
+        written: list[str] = []
+        original = observation_sessions._pdf_text
+
+        def recording(target, *args, **kwargs):
+            if len(args) >= 3 and isinstance(args[2], str):
+                written.append(args[2])
+            return original(target, *args, **kwargs)
+
+        monkeypatch.setattr(observation_sessions, '_pdf_text', recording)
+        session = {
+            'id': 's1',
+            'nights': [{'id': 'n1', 'date': '2026-07-14'}],
+            'entries': [{'id': 'e1', 'name': 'NGC 7000', 'night_id': 'n1', 'filter_breakdown': self._ROWS}],
+        }
+        result = observation_sessions.generate_session_pdf(session, {}, I18nManager('en'))
+        assert result.getvalue().startswith(b'%PDF')
+        assert any('Ha 20x300s, OIII 15x300s' in text for text in written)
+
+
 class TestAttachments:
     """add/delete of session-level file attachments (v1.3.1)."""
 

@@ -397,8 +397,9 @@ the earliest night's date (`session_date_range(session)[0]`) for a single value,
 | `source_plan_entry_id` | str \| null | Set only on Import from Plan; makes re-import idempotent |
 | `planned_minutes` | float \| null | Frozen snapshot of the plan target's scheduled duration, carried straight from Plan My Night's own `planned_minutes` on import; `null` for a manually-added entry with no plan origin. Shown next to `integration_minutes` so what was scheduled can be compared against what was actually captured - never recomputed or reconciled server-side |
 | `frame_count` | int \| null | |
-| `sub_exposure_seconds` | float \| null | Optional; when present alongside `frame_count`, the frontend auto-computes `integration_minutes` as a convenience. Never recomputed server-side |
+| `sub_exposure_seconds` | float \| null | Optional; when present alongside `frame_count`, the frontend auto-computes `integration_minutes` as a convenience. Never recomputed server-side, except from a `filter_breakdown` |
 | `integration_minutes` | float \| null | The one guaranteed-summable value for future aggregation, regardless of whether sub-exposure length was tracked |
+| `filter_breakdown` | list | Optional per-filter detail (v1.10), one row per filter, stored in the `observation_entry_filters` table: `{id, filter, filter_id, frame_count, sub_exposure_seconds}`. `filter` is the name shown everywhere, frozen when the row is saved (at most 64 characters, e.g. `Ha`); `filter_id` optionally links the row to one of the user's equipment filters, own or shared (checked server-side like the entry's combination: an unknown id is dropped, and a known one sent without a name takes the filter's name). Deleting or renaming that filter later never changes the row. `frame_count` is an integer of at least 1, `sub_exposure_seconds` a positive number; at most 20 rows, an incomplete row is dropped, and a row keeps the `id` it is sent back with. Empty (`[]`, or absent on an entry logged before v1.10) means no breakdown. When it holds rows, the server derives `frame_count` (sum), `integration_minutes` (sum of frames x sub-exposure, 2 decimals) and `sub_exposure_seconds` (the common value, `null` when the rows differ) from it, overriding the values sent |
 | `rating` | float \| null | 0-5 in 0.5 steps - the same widget and validation contract as Astrodex picture ratings (a deliberate correction of the roadmap's "1-5", so the app has exactly one rating convention) |
 | `notes` | str | Per-target notes |
 | `combination_id` | str \| null | The equipment actually used for this one target (e.g. switched telescopes mid-session). Resolved/access-checked server-side exactly like the session's own field. The Observation Log UI pre-selects and freezes the session's own combination as this value at add time - never a live reference - so editing the session's default equipment afterwards never silently reshapes an already-logged target's equipment history; `null` is only the fallback for entries added directly through the API without one, or logged before this field existed, and is displayed as "whatever the session's own equipment currently is" |
@@ -410,7 +411,7 @@ the earliest night's date (`session_date_range(session)[0]`) for a single value,
 | `created_at` / `updated_at` | iso8601 str | |
 
 Only the "what actually happened" fields (`night_id`, `frame_count`, `sub_exposure_seconds`,
-`integration_minutes`, `rating`, `notes`, `combination_id`, `combination_name`,
+`integration_minutes`, `filter_breakdown`, `rating`, `notes`, `combination_id`, `combination_name`,
 `combination_used_components`) are writable through the update route - `night_id` is reassignable both
 when adding an entry and afterwards (unlike the frozen identity fields), so a target logged under the
 wrong night can be moved. The target identity snapshot is frozen, and the two `astrodex_*` pointers are
@@ -436,8 +437,8 @@ belongs to the whole night's session, not one specific target. See [Attachments]
 
 Mechanically identical to `backend/observation/astrodex.py`:
 
-- Database tables `observation_sessions`, `observation_nights`, `observation_entries` and
-  `observation_attachments`, one row per object (`observation_sessions/<user_id>_sessions.json`
+- Database tables `observation_sessions`, `observation_nights`, `observation_entries`,
+  `observation_entry_filters` (an entry's per-filter rows) and `observation_attachments`, one row per object (`observation_sessions/<user_id>_sessions.json`
   inside a backup ZIP).
 - Attachment files: `data/observation_sessions/attachments/` (flat, mirroring `data/astrodex/images/`)
   - see [Attachments](#attachments).
@@ -493,8 +494,8 @@ this feature's.
 
 ## Out of scope for v1.3
 
-- **Per-filter sub-exposure breakdown** (Ha 20×300s + OIII 15×300s within one entry). v1 keeps one
-  aggregate `frame_count` / `integration_minutes` per entry.
+- ~~**Per-filter sub-exposure breakdown**~~ - shipped in v1.10 as the entry's optional
+  `filter_breakdown` (see [Entry object](#entry-object-one-per-target)).
 - **Session sharing / multi-user visibility.** Sessions are always private; there is no
   `private_mode` toggle and no merged view.
 - **Full analytics** (integration hours over time, equipment usage breakdowns, sky-coverage maps) -

@@ -186,6 +186,17 @@ observation_entries = _collection_table(
     parent="observation_sessions",
 )
 Index("ix_observation_entries_combination_id", observation_entries.c.combination_id)
+# An entry's optional per-filter breakdown (v1.10): one row per filter, with the frozen
+# filter name and, when the filter is one of the user's equipment filters, its id.
+observation_entry_filters = _collection_table(
+    "observation_entry_filters",
+    Column("filter", String(64)),
+    Column("filter_id", String(64)),
+    Column("frame_count", Integer),
+    Column("sub_exposure_seconds", Float),
+    parent="observation_entries",
+)
+Index("ix_observation_entry_filters_filter_id", observation_entry_filters.c.filter_id)
 observation_attachments = _collection_table(
     "observation_attachments",
     Column("filename", String(255)),

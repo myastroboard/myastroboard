@@ -32,7 +32,7 @@
       "id": "zwo_duoband",
       "label": "Duo-Band Filter",
       "manufacturer": "ZWO",
-      "filter_type": "Narrowband",
+      "filter_type": "Dual-band",
       "central_wavelength_nm": null,
       "bandwidth_nm": null,
       "intended_use": "Dual-band H-alpha 656nm (15nm) + OIII 501nm (35nm) nebula imaging with OSC/mono cameras",

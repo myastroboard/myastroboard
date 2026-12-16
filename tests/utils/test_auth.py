@@ -638,7 +638,15 @@ class TestUserManagerDeleteUser:
                     {
                         'id': 's',
                         'nights': [{'id': 'n', 'date': 'd'}],
-                        'entries': [{'id': 'e', 'night_id': 'n'}],
+                        'entries': [
+                            {
+                                'id': 'e',
+                                'night_id': 'n',
+                                'filter_breakdown': [
+                                    {'id': 'f', 'filter': 'Ha', 'frame_count': 1, 'sub_exposure_seconds': 60}
+                                ],
+                            }
+                        ],
                         'attachments': [{'id': 'a', 'filename': 'f.txt'}],
                     }
                 ]

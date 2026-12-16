@@ -99,7 +99,17 @@ ENTRY_UPDATABLE_FIELDS = (
     'combination_name',
     'combination_used_components',
     'equipment_snapshot',
+    'filter_breakdown',
 )
+
+# Optional per-filter breakdown of an entry ("Ha 20 x 300 s + OIII 15 x 300 s"). A row is
+# identified by the filter's name, the value a FITS FILTER header, an AstroBin acquisition
+# and an imaging-project goal all carry; when the breakdown is filled, the entry's
+# frame_count / sub_exposure_seconds / integration_minutes are derived from it.
+FILTER_BREAKDOWN_MAX_ROWS = 20
+FILTER_NAME_MAX_LENGTH = 64
+FILTER_FRAME_COUNT_MAX = 100_000
+FILTER_SUB_EXPOSURE_MAX_SECONDS = 86_400
 
 # Equipment fields frozen with the combination they describe: the name and the snapshot of its
 # components (equipment/equipment_snapshot.py) are taken when a combination is chosen and kept
@@ -150,6 +160,56 @@ def _coerce_optional_int(value: Any, minimum: int | None = None, maximum: int | 
     if maximum is not None and parsed > maximum:
         return None
     return parsed
+
+
+def _coerce_filter_breakdown(value: Any) -> list[dict[str, Any]]:
+    """Normalize a client-supplied per-filter breakdown into a list of valid rows.
+
+    Each row needs a filter name, a frame count of at least 1 and a positive
+    sub-exposure; an incomplete or out-of-range row is dropped rather than rejecting the
+    whole entry, the same trust level as the entry's other numeric fields. ``filter`` is
+    the frozen name shown everywhere; ``filter_id`` optionally links the row to one of the
+    user's equipment filters (checked by the blueprint, which knows the user's equipment).
+    A row keeps the ``id`` it was sent with, so editing an entry never renumbers its rows.
+    """
+    if not isinstance(value, list):
+        return []
+    rows: list[dict[str, Any]] = []
+    for item in value[:FILTER_BREAKDOWN_MAX_ROWS]:
+        if not isinstance(item, dict):
+            continue
+        name = _clean_text(item.get('filter'), FILTER_NAME_MAX_LENGTH)
+        frame_count = _coerce_optional_int(item.get('frame_count'), 1, FILTER_FRAME_COUNT_MAX)
+        sub_exposure = _coerce_optional_float(item.get('sub_exposure_seconds'), 0, FILTER_SUB_EXPOSURE_MAX_SECONDS)
+        if not name or frame_count is None or not sub_exposure:
+            continue
+        rows.append(
+            {
+                'id': _optional_text(item.get('id'), 64) or str(uuid.uuid4()),
+                'filter': name,
+                'filter_id': _optional_text(item.get('filter_id'), 64),
+                'frame_count': frame_count,
+                'sub_exposure_seconds': sub_exposure,
+            }
+        )
+    return rows
+
+
+def _apply_filter_breakdown_totals(entry: dict[str, Any]) -> None:
+    """Derive the entry's aggregate capture fields from its per-filter breakdown.
+
+    Without a breakdown the aggregate fields stay as entered. With one, they always match
+    it: the frame count and integration are its sums, and the sub-exposure is kept only
+    when every row shares the same value (a single number would otherwise be wrong).
+    """
+    rows = entry.get('filter_breakdown') or []
+    if not rows:
+        return
+    entry['frame_count'] = sum(row['frame_count'] for row in rows)
+    sub_exposures = {row['sub_exposure_seconds'] for row in rows}
+    entry['sub_exposure_seconds'] = sub_exposures.pop() if len(sub_exposures) == 1 else None
+    total_seconds = sum(row['frame_count'] * row['sub_exposure_seconds'] for row in rows)
+    entry['integration_minutes'] = round(total_seconds / 60.0, 2)
 
 
 def _coerce_sky_scale(value: Any):
@@ -826,7 +886,7 @@ def _build_entry_payload(entry_data: dict[str, Any]) -> dict[str, Any]:
     catalogue_aliases = entry_data.get('catalogue_aliases')
     used_components = entry_data.get('combination_used_components')
 
-    return {
+    entry = {
         'id': str(uuid.uuid4()),
         'night_id': _optional_text(entry_data.get('night_id'), 80),
         'name': _clean_text(entry_data.get('name'), 200),
@@ -851,11 +911,14 @@ def _build_entry_payload(entry_data: dict[str, Any]) -> dict[str, Any]:
         'combination_name': _optional_text(entry_data.get('combination_name')),
         'combination_used_components': used_components if isinstance(used_components, dict) else None,
         'equipment_snapshot': _coerce_snapshot(entry_data.get('equipment_snapshot')),
+        'filter_breakdown': _coerce_filter_breakdown(entry_data.get('filter_breakdown')),
         'astrodex_item_id': None,
         'astrodex_picture_id': None,
         'created_at': now,
         'updated_at': now,
     }
+    _apply_filter_breakdown_totals(entry)
+    return entry
 
 
 def add_entry(user_id: str, session_id: str, entry_data: dict[str, Any]) -> dict[str, Any] | None:
@@ -919,6 +982,8 @@ def update_entry(user_id: str, session_id: str, entry_id: str, updates: dict[str
                     entry[field] = value if isinstance(value, dict) else None
                 elif field == 'equipment_snapshot':
                     entry[field] = _coerce_snapshot(value)
+                elif field == 'filter_breakdown':
+                    entry[field] = _coerce_filter_breakdown(value)
                 elif field in ('combination_id', 'combination_name'):
                     entry[field] = _optional_text(value)
                 elif field == 'night_id':
@@ -926,6 +991,7 @@ def update_entry(user_id: str, session_id: str, entry_id: str, updates: dict[str
                 else:
                     entry[field] = _clean_text(value)
 
+            _apply_filter_breakdown_totals(entry)
             entry['updated_at'] = _now_iso()
             session['updated_at'] = entry['updated_at']
 
@@ -1480,6 +1546,12 @@ def _pdf_render_entry_row(
         stats.append(
             f"{t('observation_log.planned_minutes') or 'Planned'}: {_pdf_fmt_integration(entry['planned_minutes'])}"
         )
+    breakdown = entry.get('filter_breakdown') or []
+    if breakdown:
+        rows_text = ', '.join(
+            f"{row['filter']} {row['frame_count']}x{row['sub_exposure_seconds']:g}s" for row in breakdown
+        )
+        stats.append(f"{t('observation_log.filter_breakdown') or 'Filters'}: {rows_text}")
     if entry.get('rating') is not None:
         stats.append(f"{t('observation_log.rating') or 'Rating'}: {entry['rating']:.1f}/5")
 

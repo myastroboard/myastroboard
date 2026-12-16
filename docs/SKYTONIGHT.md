@@ -68,6 +68,67 @@ to "all".
 
 ---
 
+## Moon-aware filter advice
+
+*v1.10.* A one-line banner above the Deep Sky Objects table and in Plan My Night says what tonight's
+Moon allows, for example "Moon at 85 % and up most of the night: favour emission nebulae with a
+narrowband or dual-band filter, and keep galaxies for 28 Dec." A **Suits tonight's Moon** button in
+the banner filters the table. It is **advice only**: the AstroScore is not changed.
+
+**Shooting mode of a target** (`shooting_mode` on every DSO row, `backend/utils/moon_filter_advice.py`):
+
+| Mode | Object types |
+|---|---|
+| `narrowband` | Emission nebula, HII region, planetary nebula, supernova remnant, Wolf-Rayet nebula |
+| `broadband` | Galaxies and galaxy groups or clusters, open and globular clusters, reflection and dark nebulae, molecular clouds, stars, comets |
+| `null` (undetermined) | Anything else ("Nebula", "Star cluster + Nebula", unknown type) |
+
+When the type alone does not decide, the source catalogue does: Sharpless (HII regions) and Abell
+planetary nebulae count as `narrowband`, Barnard (dark nebulae) and vdB (reflection nebulae) as
+`broadband`. Otherwise the target stays undetermined: it is never guessed.
+
+**Tonight's Moon** comes from the Moon planner of the active location (the same 23:00 illumination
+as the phase calendar, and the hours of astronomical night with the Moon below the horizon):
+
+| Level | Rule |
+|---|---|
+| `dark` | Illumination under 15 %, or the Moon below the horizon for the whole astronomical night |
+| `partial` | At least 2 hours of astronomical night without the Moon |
+| `moderate` | The Moon up most of the night, under 50 % |
+| `moonlit` | The Moon up most of the night, 50 % or more |
+
+Before the Moon planner has run for a location, only the illumination of the SkyTonight calculation
+is known and the level comes from it alone.
+
+**Suits tonight's Moon**: every target on a `dark` or `partial` night (broadband targets in the
+Moon-free hours); under a `moderate` Moon, `narrowband` targets and `broadband` targets at least 90
+degrees from the Moon; under a `moonlit` sky, `narrowband` targets only. Like the other advanced
+filters it runs server-side (`moon_suited=true`) before the result-set cut, and needs a SkyTonight
+calculation.
+
+**Your equipment** (when a combination is chosen in the advanced filters, or the plan's own
+combination in Plan My Night), on a `moderate` or `moonlit` night only:
+
+- a mono camera with a narrowband filter: H-alpha copes best with moonlight and OIII worst
+  (moonlight is scattered sunlight, strongest in the blue), so the H-alpha filter is named;
+- a colour camera with a narrowband or dual-band filter (the `Dual-band` filter type, or
+  `Narrowband`): that filter is named;
+- no such filter: the banner says a narrowband or dual-band filter would help.
+
+The **next moonless night** (illumination under 15 % at 23:00) is searched up to 35 days ahead.
+
+**Origin of the thresholds.** They are rules of usage, not laws of physics, and are shown as
+advice. 15 % is the app's existing "moonless" threshold (phase calendar, Moon planner). 50 %, about
+a quarter Moon, is the usual point where imagers switch from broadband to narrowband while the Moon
+is up. 2 hours is a short session's worth of subs. 90 degrees is where the scattered moonlight
+gradient is weakest, as far as possible from the Moon. Narrowband imaging under a full Moon stays
+worse than without a Moon: the banner never promises a result.
+
+The Moon phase calendar marks the same nights: the moonless days are the **galaxy nights**, and the
+days at 50 % or more the **narrowband nights** (`narrowband_night` on each day).
+
+API: `GET /api/skytonight/moon-advice` ([API_ENDPOINTS.md](API_ENDPOINTS.md)).
+
 ## Altitude-vs-time chart
 
 The chart button of a target (SkyTonight tables, Plan My Night, Observation Log, Notable Events)

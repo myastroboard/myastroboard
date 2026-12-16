@@ -3731,3 +3731,187 @@ class TestVisibilityHeatmapRoute:
     def test_requires_login(self, client):
         """Anonymous callers are refused."""
         assert client.get('/api/skytonight/visibility-heatmap?source=wishlist').status_code == 401
+
+
+# --- v1.10 Moon-aware filter advice -------------------------------------------------------
+
+
+def _moon_items():
+    """One emission nebula, one galaxy far from the Moon, one galaxy close to it, one undetermined."""
+    base = {'catalogue_names': {}, 'magnitude': 8.0, 'size_arcmin': 10.0, 'astro_score': 0.8, 'observation': {}}
+    return [
+        {
+            **base,
+            'target_id': 'a',
+            'preferred_name': 'NGC 7000',
+            'object_type': 'Emission Nebula',
+            'moon_angular_distance': 20.0,
+        },
+        {**base, 'target_id': 'b', 'preferred_name': 'M 31', 'object_type': 'Galaxy', 'moon_angular_distance': 120.0},
+        {**base, 'target_id': 'c', 'preferred_name': 'M 33', 'object_type': 'Galaxy', 'moon_angular_distance': 40.0},
+        {
+            **base,
+            'target_id': 'd',
+            'preferred_name': 'NGC 9',
+            'object_type': 'Nebula',
+            'source_catalogues': ['LBN'],
+            'moon_angular_distance': 150.0,
+        },
+    ]
+
+
+def _moon_names(monkeypatch, moon_context, **filter_overrides):
+    _patch_dso_calc(monkeypatch, _moon_items())
+    monkeypatch.setattr(skytonight_api_module, '_tonight_moon_context', lambda *_a, **_k: moon_context)
+    payload = skytonight_api_module._build_dso_section_payload(None, 'uid-1', 'U', filters=_filters(**filter_overrides))
+    return payload, {row['target name'] for row in payload['report']}
+
+
+def test_dso_rows_carry_their_shooting_mode(monkeypatch):
+    """Every DSO row says whether it is a narrowband or broadband subject (None when undetermined)."""
+    payload, _ = _moon_names(monkeypatch, (85.0, 0.0, 8.0))
+    modes = {row['target name']: row['shooting_mode'] for row in payload['report']}
+    assert modes == {'NGC 7000': 'narrowband', 'M 31': 'broadband', 'M 33': 'broadband', 'NGC 9': None}
+
+
+def test_moon_suited_filter_under_a_moonlit_sky(monkeypatch):
+    """A bright Moon up all night keeps the emission targets only."""
+    payload, names = _moon_names(monkeypatch, (85.0, 0.5, 8.0), moon_suited=True)
+    assert names == {'NGC 7000'}
+    assert payload['advanced_filters']['moon_suited'] is True
+    assert payload['advanced_filters']['moon_level'] == 'moonlit'
+    assert payload['advanced_filters']['active'] is True
+
+
+def test_moon_suited_filter_under_a_moderate_moon(monkeypatch):
+    """A moderate Moon also keeps broadband targets at least 90 degrees away from it."""
+    _, names = _moon_names(monkeypatch, (30.0, 0.5, 8.0), moon_suited=True)
+    assert names == {'NGC 7000', 'M 31'}
+
+
+def test_moon_suited_filter_on_a_dark_night_keeps_everything(monkeypatch):
+    _, names = _moon_names(monkeypatch, (5.0, 8.0, 8.0), moon_suited=True)
+    assert names == {'NGC 7000', 'M 31', 'M 33', 'NGC 9'}
+
+
+def test_moon_suited_is_parsed_from_the_query():
+    filters = skytonight_api_module._parse_dso_advanced_filters({'moon_suited': 'true'}, {})
+    assert filters['moon_suited'] is True
+    assert skytonight_api_module._parse_dso_advanced_filters({}, {})['moon_suited'] is False
+
+
+def test_moon_suited_needs_a_calculation():
+    """The static-dataset fallback cannot apply it (no Moon distance there): the UI is told."""
+    assert skytonight_api_module._dso_advanced_filters_need_calculation(_filters(moon_suited=True)) is True
+
+
+class TestTonightMoonContext:
+    """Tonight's figures come from the Moon planner cache, with a fallback on the calculation."""
+
+    def test_reads_tonight_from_the_moon_planner(self, monkeypatch):
+        today = skytonight_api_module.datetime.now(skytonight_api_module.ZoneInfo('Europe/Paris')).date().isoformat()
+        night = {
+            'date': today,
+            'dark_hours': {'strict': 3.5},
+            'moon': {'illumination_percent': 72.0},
+            'astronomical_night_hours': 9.0,
+        }
+        monkeypatch.setattr(
+            skytonight_api_module.cache_store,
+            'load_location_cache',
+            lambda *_a, **_k: {'data': {'next_7_nights': [night]}},
+        )
+        result = skytonight_api_module._tonight_moon_context({'id': 'loc-1', 'timezone': 'Europe/Paris'})
+        assert result == (72.0, 3.5, 9.0)
+
+    def test_falls_back_on_the_calculation_illumination(self, monkeypatch):
+        monkeypatch.setattr(skytonight_api_module.cache_store, 'load_location_cache', lambda *_a, **_k: {'data': None})
+        result = skytonight_api_module._tonight_moon_context(
+            {'id': 'loc-1', 'timezone': 'Bad/Zone'}, {'moon_phase': 0.42}
+        )
+        assert result == (42.0, None, None)
+
+    def test_nothing_known(self, monkeypatch):
+        monkeypatch.setattr(skytonight_api_module.cache_store, 'load_location_cache', lambda *_a, **_k: {})
+        assert skytonight_api_module._tonight_moon_context({'id': 'loc-1'}) == (None, None, None)
+
+
+def test_next_moonless_date_is_the_first_moonless_night(monkeypatch):
+    """The search walks forward from tomorrow and stops at the first moonless sample."""
+    calls = []
+
+    def fake_phase_at(instant):
+        calls.append(instant)
+        return {'moonless': len(calls) == 3}
+
+    monkeypatch.setattr(skytonight_api_module.moon_calendar, 'phase_at', fake_phase_at)
+    result = skytonight_api_module._next_moonless_date('Europe/Paris')
+    tomorrow = calls[0].date()
+    assert result == (tomorrow + skytonight_api_module.timedelta(days=2)).isoformat()
+    assert all(instant.hour == 23 for instant in calls)
+
+
+def test_next_moonless_date_gives_up_after_a_lunation(monkeypatch):
+    monkeypatch.setattr(skytonight_api_module.moon_calendar, 'phase_at', lambda _i: {'moonless': False})
+    assert skytonight_api_module._next_moonless_date(None) is None
+
+
+def test_combination_moon_equipment(monkeypatch):
+    """The combination's own filters and camera feed the equipment advice."""
+    monkeypatch.setattr(
+        skytonight_api_module.equipment_profiles,
+        'get_combination',
+        lambda *_a, **_k: {'id': 'combo-1', 'name': 'Refractor', 'camera_id': 'cam-1', 'filter_ids': ['f1', 'gone']},
+    )
+    monkeypatch.setattr(
+        skytonight_api_module.equipment_profiles,
+        'load_user_filters',
+        lambda *_a, **_k: {'items': [{'id': 'f1', 'name': 'Antlia Ha', 'filter_type': 'H-Alpha'}]},
+    )
+    monkeypatch.setattr(skytonight_api_module.equipment_profiles, 'load_all_shared_equipment', lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        skytonight_api_module.equipment_profiles,
+        'index_telescopes_and_cameras',
+        lambda *_a, **_k: ({}, {'cam-1': {'sensor_type': 'CMOS Mono'}}),
+    )
+    result = skytonight_api_module._combination_moon_equipment('uid-1', 'combo-1')
+    assert result == {'kind': 'mono_line', 'filter_name': 'Antlia Ha', 'combination_name': 'Refractor'}
+
+
+def test_combination_moon_equipment_unknown_or_missing(monkeypatch):
+    monkeypatch.setattr(skytonight_api_module.equipment_profiles, 'get_combination', lambda *_a, **_k: None)
+    monkeypatch.setattr(skytonight_api_module.equipment_profiles, 'load_all_shared_combinations', lambda *_a, **_k: [])
+    assert skytonight_api_module._combination_moon_equipment('uid-1', 'nope') is None
+    assert skytonight_api_module._combination_moon_equipment('uid-1', None) is None
+
+
+class TestMoonAdviceRoute:
+    """GET /api/skytonight/moon-advice."""
+
+    def _patch(self, monkeypatch, moon_context):
+        monkeypatch.setattr(skytonight_api_module, 'has_dso_results', lambda *_a, **_k: False)
+        monkeypatch.setattr(skytonight_api_module, '_tonight_moon_context', lambda *_a, **_k: moon_context)
+        monkeypatch.setattr(skytonight_api_module, '_next_moonless_date', lambda *_a, **_k: '2027-01-07')
+
+    def test_moonlit_night(self, client_admin, monkeypatch):
+        self._patch(monkeypatch, (88.0, 0.0, 9.0))
+        response = client_admin.get('/api/skytonight/moon-advice')
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data['level'] == 'moonlit'
+        assert data['next_dark_date'] == '2027-01-07'
+        assert data['equipment'] is None
+
+    def test_dark_night_has_no_next_date(self, client_admin, monkeypatch):
+        self._patch(monkeypatch, (3.0, 9.0, 9.0))
+        data = client_admin.get('/api/skytonight/moon-advice').get_json()
+        assert data['level'] == 'dark'
+        assert data['next_dark_date'] is None
+
+    def test_invalid_combination_id_is_rejected(self, client_admin):
+        assert client_admin.get('/api/skytonight/moon-advice?combination_id=../x').status_code == 400
+
+    def test_requires_login(self):
+        app_module.app.config['TESTING'] = True
+        with app_module.app.test_client() as anonymous:
+            assert anonymous.get('/api/skytonight/moon-advice').status_code == 401

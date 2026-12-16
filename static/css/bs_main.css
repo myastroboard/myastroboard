@@ -2261,3 +2261,91 @@ html[data-theme="red"] .text-bg-primary {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* Moon-aware filter advice banner (v1.10, static/js/moon_advice.js) - SkyTonight and Plan My Night */
+.moon-advice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.5rem 0.75rem;
+    padding: 0.6rem 0.8rem;
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--surface-border-strong);
+    border-left-width: 4px;
+    border-radius: var(--border-radius);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+}
+
+.moon-advice-icon {
+    font-size: 1.25rem;
+    line-height: 1.2;
+}
+
+.moon-advice-body {
+    flex: 1 1 16rem;
+    min-width: 0;
+}
+
+.moon-advice-text {
+    font-weight: var(--font-medium);
+}
+
+.moon-advice-equipment {
+    margin-top: 0.15rem;
+}
+
+.moon-advice-hint {
+    margin-top: 0.15rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+/* "Suits tonight's Moon" is on: the banner says so, next to the table it filters. */
+.moon-advice--filtering {
+    background: var(--accent-soft);
+    border-color: var(--accent-1);
+}
+
+.moon-advice-status {
+    margin-top: 0.35rem;
+    font-weight: var(--font-medium);
+    color: var(--accent-1);
+}
+
+.moon-advice-toggle {
+    align-self: center;
+    white-space: nowrap;
+}
+
+.moon-advice--dark {
+    border-left-color: var(--quality-excellent-text);
+}
+
+.moon-advice--dark .moon-advice-icon {
+    color: var(--quality-excellent-text);
+}
+
+.moon-advice--partial {
+    border-left-color: var(--quality-good-text);
+}
+
+.moon-advice--partial .moon-advice-icon {
+    color: var(--quality-good-text);
+}
+
+.moon-advice--moderate {
+    border-left-color: var(--quality-fair-text);
+}
+
+.moon-advice--moderate .moon-advice-icon {
+    color: var(--quality-fair-text);
+}
+
+.moon-advice--moonlit {
+    border-left-color: var(--quality-poor-text);
+}
+
+.moon-advice--moonlit .moon-advice-icon {
+    color: var(--quality-poor-text);
+}

@@ -1320,6 +1320,13 @@ function _buildSkyTonightSectionButtons() {
             DOMUtils.append(h2, DOMUtils.createIcon(`bi ${sec.icon} icon-inline`), ' ', _h2Span);
             wrapper.appendChild(h2);
 
+            // v1.10: tonight's Moon advice above the Deep Sky Objects table (moon_advice.js)
+            if (sec.key === 'report') {
+                const adviceDiv = document.createElement('div');
+                adviceDiv.id = 'skytonight-moon-advice';
+                wrapper.appendChild(adviceDiv);
+            }
+
             const dataDiv = document.createElement('div');
             dataDiv.id = `skytonight-${sec.key}-data`;
             wrapper.appendChild(dataDiv);
@@ -1369,7 +1376,59 @@ async function _showSkyTonightSectionData(sectionKey) {
         return;
     }
 
+    if (sectionKey === 'report') _skytRenderMoonAdvice(true);
     await _showSkyTonightDataSection(sectionKey, dataDiv);
+}
+
+// Combination the Moon advice banner was last rendered for (undefined = not rendered yet).
+let _skytMoonAdviceCombinationId;
+// Set while the Moon toggle refreshes the table, so the page does not jump down to it.
+let _skytKeepScrollOnRender = false;
+
+/** Targets left in the DSO table after the server and client-side filters. */
+function _skytShownTargetCount() {
+    const filtered = _skytFilteredData.report;
+    if (filtered !== null && filtered !== undefined) return filtered.length;
+    return _skytSectionCache.report?.report?.length ?? 0;
+}
+
+/** Tonight's Moon advice banner above the DSO table, with its "Suits tonight's Moon" toggle,
+ * which re-fetches the table server-side like the advanced filters (moon_suited=true). The
+ * advice takes the advanced filters' combination into account when one is chosen, so it is
+ * fetched again only when that combination changes (`force` on the section's first show). */
+async function _skytRenderMoonAdvice(force = false) {
+    if (typeof renderMoonAdvice !== 'function') return;
+    const combinationId = _skytFilterState.advanced?.combinationId || null;
+    if (!force && combinationId === _skytMoonAdviceCombinationId) {
+        if (_skytFilterState.moonSuited) {
+            setMoonAdviceToggleState('skytonight-moon-advice', true, { shown: _skytShownTargetCount() });
+        }
+        return;
+    }
+    _skytMoonAdviceCombinationId = combinationId;
+    const advice = await renderMoonAdvice('skytonight-moon-advice', {
+        combinationId,
+        withToggle: true,
+        toggled: Boolean(_skytFilterState.moonSuited),
+        onToggle: async (state) => {
+            _skytFilterState.moonSuited = state;
+            setMoonAdviceToggleState('skytonight-moon-advice', state, { busy: true });
+            _skytKeepScrollOnRender = true;
+            try {
+                await _skytApplyAdvancedFilters('SkyTonight', 'report');
+            } finally {
+                _skytKeepScrollOnRender = false;
+                setMoonAdviceToggleState('skytonight-moon-advice', state, { shown: _skytShownTargetCount() });
+            }
+        },
+    });
+    if (advice?.has_toggle && _skytFilterState.moonSuited) {
+        setMoonAdviceToggleState('skytonight-moon-advice', true, { shown: _skytShownTargetCount() });
+    } else if (!advice?.has_toggle && _skytFilterState.moonSuited) {
+        // Tonight suits every target: never leave a filter on that the page no longer shows.
+        _skytFilterState.moonSuited = false;
+        await _skytApplyAdvancedFilters('SkyTonight', 'report');
+    }
 }
 
 /**
@@ -3441,7 +3500,8 @@ async function _skytSetupAdvancedFilters(catalogue, type) {
 /** Refresh the size-band hint, active-filter badge and result note from the last payload. */
 function _skytUpdateAdvancedFilterMeta(catalogue, type) {
     const vals = _skytReadAdvancedFilterInputs(catalogue, type);
-    const count = _skytAdvancedActiveCount(vals);
+    // The Moon toggle lives in the banner above, but it filters the same table: count it too.
+    const count = _skytAdvancedActiveCount(vals) + (_skytFilterState.moonSuited ? 1 : 0);
     const badge = document.getElementById(`skyt-adv-count-${catalogue}-${type}`);
     if (badge) {
         badge.textContent = String(count);
@@ -3493,6 +3553,7 @@ async function _skytApplyAdvancedFilters(catalogue, type) {
     if (vals.combinationId) params.set('combination_id', vals.combinationId);
     if (vals.fovFit) params.set('fov_fit', 'true');
     if (vals.maxIntegration !== '') params.set('max_integration_h', vals.maxIntegration);
+    if (_skytFilterState.moonSuited) params.set('moon_suited', 'true');
 
     const spinner = document.getElementById(`skyt-adv-spinner-${catalogue}-${type}`);
     if (spinner) spinner.hidden = false;
@@ -3521,6 +3582,7 @@ async function _skytApplyAdvancedFilters(catalogue, type) {
     } finally {
         if (spinner) spinner.hidden = true;
         _skytUpdateAdvancedFilterMeta(catalogue, type);
+        if (type === 'report') _skytRenderMoonAdvice();
     }
 }
 
@@ -3642,7 +3704,7 @@ async function _reRenderTablePage(sectionKey, page) {
         generateReportTable(tableData, 'SkyTonight', tableType, displayAstrodex, page, true)
     );
     targetDiv.appendChild(fragment);
-    dataDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!_skytKeepScrollOnRender) dataDiv.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function generateReportTable(report, catalogue, type, displayAstrodex = true, page = 0, isRerender = false) {

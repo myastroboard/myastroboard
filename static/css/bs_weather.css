@@ -650,6 +650,7 @@
 }
 
 .moon-phase-cal-cell {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -739,6 +740,19 @@
 .moon-phase-cal-cell--moonless {
     background: rgba(56, 189, 248, 0.16);
     border-color: rgba(56, 189, 248, 0.38);
+}
+
+/* v1.10: a narrowband night (Moon 50 % or more), see utils/moon_filter_advice.py */
+.moon-phase-cal-narrowband-icon {
+    position: absolute;
+    top: 3px;
+    right: 4px;
+    font-size: 0.6rem;
+    color: rgba(244, 114, 182, 0.9);
+}
+
+.moon-phase-cal-narrowband-icon--legend {
+    color: rgba(244, 114, 182, 0.9);
 }
 
 .moon-phase-cal-footer {

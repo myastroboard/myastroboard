@@ -34,16 +34,18 @@ class TestPhaseAt:
 
     def test_shape_and_ranges(self):
         result = phase_at(datetime.datetime(2026, 9, 15, 20, 0, tzinfo=ZoneInfo(PARIS)))
-        assert set(result) == {"illumination_percent", "waxing", "moonless"}
+        assert set(result) == {"illumination_percent", "waxing", "moonless", "narrowband_night"}
         assert 0.0 <= result["illumination_percent"] <= 100.0
         assert isinstance(result["waxing"], bool)
         assert result["moonless"] is (result["illumination_percent"] < 15.0)
+        assert result["narrowband_night"] is (result["illumination_percent"] >= 50.0)
 
     def test_near_full_moon_is_waning_and_bright(self):
         # 2026 full moon is ~2026-09-26 18:49 local; a day later it is waning.
         result = phase_at(datetime.datetime(2026, 9, 27, 18, 0, tzinfo=ZoneInfo(PARIS)))
         assert result["waxing"] is False
         assert result["illumination_percent"] > 90.0
+        assert result["narrowband_night"] is True
 
     def test_illumination_changes_within_the_same_day(self):
         tz = ZoneInfo(PARIS)
@@ -82,10 +84,19 @@ class TestDayGrid:
 
     def test_each_day_has_expected_fields_and_ranges(self):
         for day in build_phase_calendar(2026, 9, PARIS)["days"]:
-            assert set(day) == {"date", "day", "illumination_percent", "waxing", "moonless", "phase_event"}
+            assert set(day) == {
+                "date",
+                "day",
+                "illumination_percent",
+                "waxing",
+                "moonless",
+                "narrowband_night",
+                "phase_event",
+            }
             assert 0.0 <= day["illumination_percent"] <= 100.0
             assert isinstance(day["waxing"], bool)
             assert day["moonless"] is (day["illumination_percent"] < 15.0)
+            assert day["narrowband_night"] is (day["illumination_percent"] >= 50.0)
             assert day["date"] == f"2026-09-{day['day']:02d}"
 
 

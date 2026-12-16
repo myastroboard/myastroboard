@@ -27,6 +27,11 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Lunar X` for MQTT (lovelace-myastroboard-card) and MyAstroDisplay ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#special-phenomena)).
 - SkyTonight: the calculation log leaves the SkyTonight sub-tab bar for *App settings -> Logs*, next to the system
   logs ([CONFIGURATION.md](docs/CONFIGURATION.md)).
+- Observation Log: an optional per-filter breakdown on each target (filter, frames, sub-exposure), whose totals fill
+  the target's frames and integration ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#entry-object-one-per-target)).
+- SkyTonight and Plan My Night: tonight's Moon advice (galaxy night or narrowband night, with your filters), a
+  "Suits tonight's Moon" filter, and galaxy / narrowband nights in the lunar calendar
+  ([SKYTONIGHT.md](docs/SKYTONIGHT.md#moon-aware-filter-advice)).
 
 ### Fixes
 

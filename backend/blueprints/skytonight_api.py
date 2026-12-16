@@ -55,7 +55,7 @@ from skytonight.skytonight_storage import (
 from skytonight.skytonight_storage import (
     get_scheduler_trigger_file as get_skytonight_scheduler_trigger_file,
 )
-from utils import load_json_file
+from utils import load_json_file, moon_filter_advice
 from utils import normalize_catalogue_key as _normalize_catalogue_key
 from utils.auth import admin_required, get_current_user, login_required, user_manager
 from utils.constants import (
@@ -725,6 +725,7 @@ def _parse_dso_advanced_filters(args: Any, constraints: dict[str, Any]) -> dict[
         'combination_id': (args.get('combination_id') or '').strip() or None,
         'fov_fit': str(args.get('fov_fit', '')).lower() in ('1', 'true', 'yes'),
         'max_integration_h': _clamp_optional_float(args.get('max_integration_h'), 0.1, 10000.0),
+        'moon_suited': str(args.get('moon_suited', '')).lower() in ('1', 'true', 'yes'),
         'size_band': [band_min, band_max],
     }
 
@@ -734,7 +735,15 @@ def _dso_advanced_filters_active(filters: dict[str, Any] | None) -> bool:
         return False
     return any(
         filters.get(key) not in (None, False)
-        for key in ('size_min', 'size_max', 'sb_max', 'alt_window_min_deg', 'fov_fit', 'max_integration_h')
+        for key in (
+            'size_min',
+            'size_max',
+            'sb_max',
+            'alt_window_min_deg',
+            'fov_fit',
+            'max_integration_h',
+            'moon_suited',
+        )
     )
 
 
@@ -750,7 +759,7 @@ def _dso_advanced_filters_need_calculation(filters: dict[str, Any] | None) -> bo
         return False
     return any(
         filters.get(key) not in (None, False)
-        for key in ('sb_max', 'alt_window_min_deg', 'fov_fit', 'max_integration_h')
+        for key in ('sb_max', 'alt_window_min_deg', 'fov_fit', 'max_integration_h', 'moon_suited')
     )
 
 
@@ -899,6 +908,103 @@ def _dso_row_passes_advanced_filters(
     return True
 
 
+# How far ahead the Moon advice looks for the next moonless night: one lunation plus margin.
+_NEXT_MOONLESS_SEARCH_DAYS = 35
+# Local hour a night's Moon is sampled at: the same 23:00 as the phase calendar and the
+# Moon planner, so the advice's "next moonless night" matches the calendar's dark cells.
+_MOON_SAMPLE_HOUR = 23
+
+
+def _tonight_moon_context(
+    location: dict[str, Any], night_metadata: dict[str, Any] | None = None
+) -> tuple[float | None, float | None, float | None]:
+    """Tonight's Moon illumination (%), Moon-free astronomical-night hours and astronomical-night hours.
+
+    Read from the location's Moon planner cache (its night dated today). Before that cache
+    exists, only the illumination of the SkyTonight calculation's night is known.
+    """
+    entry = cache_store.load_location_cache('moon_planner', location.get('id'))
+    data = entry.get('data') if isinstance(entry, dict) else None
+    nights = data.get('next_7_nights') if isinstance(data, dict) else None
+    try:
+        today = datetime.now(ZoneInfo(str(location.get('timezone') or 'UTC'))).date().isoformat()
+    except Exception:
+        today = datetime.now(UTC).date().isoformat()
+    tonight = next((n for n in nights or [] if isinstance(n, dict) and n.get('date') == today), None)
+    if tonight:
+        return (
+            _to_float((tonight.get('moon') or {}).get('illumination_percent')),
+            _to_float((tonight.get('dark_hours') or {}).get('strict')),
+            _to_float(tonight.get('astronomical_night_hours')),
+        )
+    phase = _to_float((night_metadata or {}).get('moon_phase'))
+    return (phase * 100.0 if phase is not None else None), None, None
+
+
+def _next_moonless_date(timezone: str | None) -> str | None:
+    """The first night after tonight whose Moon is below the moonless threshold, as a local date."""
+    try:
+        tz = ZoneInfo(str(timezone or 'UTC'))
+    except Exception:
+        tz = ZoneInfo('UTC')
+    today = datetime.now(tz).date()
+    for offset in range(1, _NEXT_MOONLESS_SEARCH_DAYS + 1):
+        day = today + timedelta(days=offset)
+        instant = datetime(day.year, day.month, day.day, _MOON_SAMPLE_HOUR, tzinfo=tz)
+        if moon_calendar.phase_at(instant)['moonless']:
+            return day.isoformat()
+    return None
+
+
+def _combination_moon_equipment(user_id: str, combination_id: str | None) -> dict[str, Any] | None:
+    """The equipment part of the Moon advice for one combination (own or shared), or None."""
+    if not combination_id:
+        return None
+    combo = equipment_profiles.get_combination(user_id, combination_id) or next(
+        (c for c in equipment_profiles.load_all_shared_combinations(user_id) if c.get('id') == combination_id),
+        None,
+    )
+    if combo is None:
+        return None
+    filters_by_id = {
+        str(item.get('id')): item
+        for item in [
+            *equipment_profiles.load_user_filters(user_id).get('items', []),
+            *equipment_profiles.load_all_shared_equipment('filters', user_id),
+        ]
+        if isinstance(item, dict) and item.get('id')
+    }
+    filters = [filters_by_id[fid] for fid in combo.get('filter_ids') or [] if fid in filters_by_id]
+    _, cameras = equipment_profiles.index_telescopes_and_cameras(user_id)
+    camera = cameras.get(combo.get('camera_id') or '') or {}
+    return {
+        **moon_filter_advice.equipment_advice(filters, camera.get('sensor_type')),
+        'combination_name': combo.get('name'),
+    }
+
+
+def _build_moon_advice(user_id: str, combination_id: str | None = None) -> dict[str, Any]:
+    """Tonight's Moon advice for the requesting user's active location and, optionally, a combination."""
+    location = _skytonight_request_location()
+    metadata: dict[str, Any] = {}
+    if has_dso_results(location.get('id')):
+        metadata = load_shared_json(get_dso_results_file(location.get('id')), default={}).get('metadata', {}) or {}
+    illumination, moonless_hours, night_hours = _tonight_moon_context(location, metadata)
+    level = moon_filter_advice.moon_level(illumination, moonless_hours, night_hours)
+    next_dark = (
+        _next_moonless_date(location.get('timezone'))
+        if level in (moon_filter_advice.LEVEL_MODERATE, moon_filter_advice.LEVEL_MOONLIT)
+        else None
+    )
+    return moon_filter_advice.build_moon_advice(
+        illumination,
+        moonless_hours,
+        night_hours,
+        next_dark,
+        _combination_moon_equipment(user_id, combination_id),
+    )
+
+
 def _build_dso_section_payload(
     catalogue: str | None,
     user_id: str,
@@ -932,6 +1038,9 @@ def _build_dso_section_payload(
         # Shared, read-only copy: rows below are new dicts (see utils.json_file_cache).
         data = load_shared_json(get_dso_results_file(location_id), default={})
         alttime_files = list_alttime_files(get_alttime_dir(location_id))
+        moon_level = None
+        if filters.get('moon_suited'):
+            moon_level = moon_filter_advice.moon_level(*_tonight_moon_context(request_location, data.get('metadata')))
         rows = []
         rows_added = 0
         for calc_item in data.get('deep_sky', []):
@@ -980,9 +1089,16 @@ def _build_dso_section_payload(
                 'alttime_file': alttime_file_if_present(calc_item.get('target_id', ''), alttime_files),
                 'source_type': 'calculated',
                 'plan_state': plan_state,
+                'shooting_mode': moon_filter_advice.shooting_mode(
+                    calc_item.get('object_type'), calc_item.get('source_catalogues')
+                ),
             }
             # v1.4 advanced filters run here, before the max_rows cut.
             if not _dso_row_passes_advanced_filters(row, calc_item, filters, optics, location_bortle, location_sqm):
+                continue
+            if filters.get('moon_suited') and not moon_filter_advice.suits_tonight(
+                row['shooting_mode'], moon_level, calc_item.get('moon_angular_distance')
+            ):
                 continue
             _annotate_skytonight_item(
                 row,
@@ -1010,6 +1126,8 @@ def _build_dso_section_payload(
                 'combination_id': filters.get('combination_id'),
                 'combination_name': optics.get('combination_name') if optics else None,
                 'combination_resolved': optics is not None,
+                'moon_suited': bool(filters.get('moon_suited')),
+                'moon_level': moon_level,
                 'degraded_no_calculation': False,
             },
         }
@@ -1052,6 +1170,9 @@ def _build_dso_section_payload(
             'foto': None,
             'alttime_file': '',
             'source_type': 'dataset',
+            'shooting_mode': moon_filter_advice.shooting_mode(
+                _target_attr(target, 'object_type', None), _target_attr(target, 'source_catalogues', None)
+            ),
             'in_astrodex': False,
             'in_plan_my_night': False,
             'catalogue_group_id': '',
@@ -1925,7 +2046,8 @@ def get_skytonight_data_dso_api():
       - v1.4 advanced filters, all applied server-side before the result-set cut:
         ``size_min``, ``size_max``, ``sb_max``, ``alt_window_min_deg``,
         ``alt_window_start``, ``alt_window_end``, ``combination_id``, ``fov_fit``,
-        ``max_integration_h``. Malformed values are ignored rather than rejected.
+        ``max_integration_h``, and (v1.10) ``moon_suited`` for the targets that suit
+        tonight's Moon. Malformed values are ignored rather than rejected.
     """
     try:
         user = get_current_user()
@@ -1943,6 +2065,28 @@ def get_skytonight_data_dso_api():
         return jsonify(_build_dso_section_payload(catalogue, user.user_id, user.username, filters=filters))
     except Exception:
         logger.exception('Error building DSO section payload')
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+@skytonight_bp.route('/api/skytonight/moon-advice', methods=['GET'])
+@login_required
+def get_skytonight_moon_advice_api():
+    """Tonight's Moon-aware filter advice for the active location (v1.10).
+
+    Optional query param ``combination_id`` (own or shared) adds what that equipment's
+    filters and camera change to the advice. The sentence is built by the browser from the
+    returned level and figures (i18n), never sent as text.
+    """
+    try:
+        user = get_current_user()
+        if not user:  # pragma: no cover
+            return jsonify({'error': 'User not authenticated'}), 401
+        combination_id = (request.args.get('combination_id') or '').strip() or None
+        if combination_id and not re.match(r'^[A-Za-z0-9_-]{1,64}$', combination_id):
+            return jsonify({'error': 'Invalid combination id'}), 400
+        return jsonify(_build_moon_advice(user.user_id, combination_id))
+    except Exception:
+        logger.exception('Error building the Moon advice')
         return jsonify({'error': 'Internal server error'}), 500
 
 
