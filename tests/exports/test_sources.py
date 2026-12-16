@@ -3,6 +3,7 @@
 import pytest
 
 from exports import sources
+from skytonight.skytonight_models import SkyTonightTarget
 
 
 @pytest.mark.usefixtures('fake_dataset')
@@ -82,6 +83,26 @@ class TestPlanAndWishlist:
         (target,) = sources.targets_from_plan(payload)
         assert target.common_name == 'Cave Nebula'
 
+    def test_plan_and_wishlist_skip_malformed_or_nameless_rows(self):
+        rows = ['NGC 7000', {'name': ''}, {'name': 'M 42'}]
+        assert [target.designation for target in sources.targets_from_plan({'plan': {'entries': rows}})] == ['M 42']
+        assert [target.designation for target in sources.targets_from_wishlist(rows)] == ['M 42']
+
+    def test_wishlist_item_without_frozen_position_takes_the_datasets(self):
+        (target,) = sources.targets_from_wishlist([{'name': 'NGC 7000', 'ra_deg': None}])
+        assert target.ra_deg == pytest.approx(20.988 * 15)
+
+    def test_designation_falls_back_to_the_preferred_name(self):
+        """A target known only by its familiar name keeps that name as designation."""
+        target = SkyTonightTarget(
+            target_id='dso-custom-1',
+            category='dso',
+            object_type='Nebula',
+            preferred_name='Lonely Nebula',
+            catalogue_names={'CommonName': 'Lonely Nebula'},
+        )
+        assert sources.designation_of(target) == 'Lonely Nebula'
+
     def test_wishlist_frozen_position_wins(self):
         (target,) = sources.targets_from_wishlist([{'name': 'NGC 7000', 'ra_deg': 315.0, 'dec_deg': 44.0}])
         assert (target.ra_deg, target.dec_deg) == (315.0, 44.0)
@@ -151,3 +172,31 @@ class TestAcquisition:
 
     def test_no_pairs(self):
         assert sources.acquisition_from_entries([], {}) is None
+
+    def test_a_snapshot_that_is_not_an_object_names_no_equipment(self):
+        entry = {'name': 'M 42', 'frame_count': 1, 'sub_exposure_seconds': 1}
+        session = _session([entry], snapshot='Scope')
+        assert sources.acquisition_from_entries([(session, entry)], {}).equipment == ()
+
+
+class TestPairs:
+    """Finding the log entries an export reads."""
+
+    def test_entry_pairs_finds_only_the_named_entry(self, monkeypatch):
+        session = {'id': 's1', 'entries': ['junk', {'id': 'e1'}, {'id': 'e2'}]}
+        monkeypatch.setattr(sources.observation_sessions, 'get_session', lambda *args: session)
+        assert sources.entry_pairs('u', 's1', 'e2') == [(session, {'id': 'e2'})]
+        assert sources.entry_pairs('u', 's1', 'missing') == []
+
+    def test_entry_pairs_of_an_unknown_session(self, monkeypatch):
+        monkeypatch.setattr(sources.observation_sessions, 'get_session', lambda *args: None)
+        assert sources.entry_pairs('u', 's1', 'e1') == []
+
+    def test_astrodex_item_pairs_gathers_entries_across_sessions(self, monkeypatch):
+        first = {'id': 's1', 'entries': [{'id': 'e1', 'astrodex_item_id': 'a1'}, {'id': 'e2', 'astrodex_item_id': 'b'}]}
+        second = {'id': 's2', 'entries': [{'id': 'e3', 'astrodex_item_id': 'a1'}]}
+        monkeypatch.setattr(
+            sources.observation_sessions, 'load_user_sessions', lambda *args: {'sessions': ['junk', first, second]}
+        )
+        pairs = sources.astrodex_item_pairs('u', 'a1')
+        assert [(session['id'], entry['id']) for session, entry in pairs] == [('s1', 'e1'), ('s2', 'e3')]

@@ -177,6 +177,11 @@ class TestCaption:
         acquisition = Acquisition('M 31', rows=(AcquisitionRow('2026-12-14', 90, 20),))
         assert _format('caption', acquisition) == 'M 31 | 90x20s | Total integration: 30m\n'
 
+    def test_nothing_captured_leaves_the_target_name_only(self):
+        """A row without frames counts for nothing: no summary, no total."""
+        acquisition = Acquisition('M 31', rows=(AcquisitionRow('2026-12-14', 0, 20),))
+        assert _format('caption', acquisition) == 'M 31\n'
+
     @pytest.mark.parametrize(
         ('seconds', 'expected'),
         [(30, '30s'), (59.6, '1m'), (2700, '45m'), (3600, '1h'), (10500, '2h 55m'), (7199, '2h')],

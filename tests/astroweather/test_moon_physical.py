@@ -113,6 +113,29 @@ class TestLunarX:
         gaps = [float((b - a).to_value(u.day)) for a, b in zip(crossings, crossings[1:], strict=False)]
         assert all(29.0 < gap < 30.2 for gap in gaps)
 
+    def test_a_coarse_step_still_finds_the_published_appearance(self):
+        """Sampled every two days instead of six hours, the crossing is refined to the same instant."""
+        crossings = mp.sunrise_crossings(
+            Time('2025-06-28'), Time('2025-07-08'), mp.LUNAR_X_LAT, mp.LUNAR_X_LON, mp.LUNAR_X_SUN_ALTITUDE, 48.0
+        )
+        assert len(crossings) == 1
+        assert abs(float((crossings[0] - Time('2025-07-03 00:15')).to_value(u.min))) < 20
+
+    def test_a_capped_refinement_returns_its_best_estimate(self, monkeypatch):
+        """Stopped after one secant step, the crossing is still placed within minutes."""
+        monkeypatch.setattr(mp, '_SECANT_STEPS', 1)
+        crossings = mp.sunrise_crossings(
+            Time('2025-06-28'), Time('2025-07-06'), mp.LUNAR_X_LAT, mp.LUNAR_X_LON, mp.LUNAR_X_SUN_ALTITUDE
+        )
+        assert len(crossings) == 1
+        assert abs(float((crossings[0] - Time('2025-07-03 00:15')).to_value(u.min))) < 30
+
+    def test_an_appearance_under_way_at_the_start_is_listed(self):
+        """Started an hour before the asked time, the X is still on: it is listed."""
+        florida = EarthLocation(lat=27.34 * u.deg, lon=-82.53 * u.deg, height=5 * u.m)
+        events = mp.lunar_x_events(Time('2025-12-27 02:15'), 1.0, florida)
+        assert len(events) == 1 and events[0]['start'].startswith('2025-12-27T01:')
+
     def test_empty_span_has_no_crossing(self):
         """A span that ends before it starts yields nothing."""
         assert mp.sunrise_crossings(Time('2026-01-02'), Time('2026-01-01'), 0.0, 0.0, 0.0) == []
@@ -185,7 +208,19 @@ def test_vendored_feature_list_is_the_iau_gazetteer_extract():
     assert all(-90.0 <= feature['lon'] <= 90.0 for feature in features)
 
 
+def test_an_unreadable_feature_list_gives_no_features(monkeypatch, tmp_path):
+    monkeypatch.setattr(mp, '_features_cache', None)
+    monkeypatch.setattr(mp, '_FEATURES_FILE', str(tmp_path / 'missing.json'))
+    assert mp.load_lunar_features() == []
+
+
 class TestBuildMoonTonight:
+    def test_midnight_sun_keeps_the_moon_out_of_a_dark_sky(self):
+        """At 80 deg N in late June the sky never darkens: described now, flagged not up."""
+        data = mp.build_moon_tonight(80.0, 15.0, 0.0, now=datetime(2026, 6, 21, 0, 0))
+        assert data['moon_up'] is False
+        assert data['time'] == '2026-06-21T00:00:00Z'
+
     def test_waxing_moon_shows_the_morning_terminator(self):
         """Four days after New Moon: colongitude near 320, sunrise terminator, features listed."""
         data = mp.build_moon_tonight(48.85, 2.35, 50.0, now=datetime(2026, 12, 13, 12, 0))

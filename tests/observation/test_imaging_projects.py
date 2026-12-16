@@ -159,6 +159,33 @@ class TestStorage:
         assert (updated['combination_id'], updated['combination_name']) == ('c1', 'Refractor')
         assert updated['notes'] == 'mosaic later'
 
+    def test_setting_the_same_status_keeps_the_completion_date(self):
+        project = _create()
+        done = imaging_projects.update_project(UID, project['id'], {'status': 'done'})
+        again = imaging_projects.update_project(UID, project['id'], {'status': 'done'})
+        assert again is not None and again['completed_at'] == done['completed_at']
+
+    def test_the_combination_name_alone_can_be_changed(self):
+        project = _create(combination_id='c1', combination_name='Refractor')
+        updated = imaging_projects.update_project(UID, project['id'], {'combination_name': 'Refractor v2'})
+        assert updated is not None
+        assert (updated['combination_id'], updated['combination_name']) == ('c1', 'Refractor v2')
+
+    def test_a_failed_save_is_reported_on_every_write(self, monkeypatch):
+        project = _create()
+        monkeypatch.setattr(imaging_projects, 'save_user_projects', lambda *args, **kwargs: False)
+        for write in (
+            lambda: _create(name='M 31'),
+            lambda: imaging_projects.update_project(UID, project['id'], {'notes': 'x'}),
+            lambda: imaging_projects.set_framing(UID, project['id'], None),
+        ):
+            with pytest.raises(imaging_projects.ProjectError) as raised:
+                write()
+            assert raised.value.code == 'save_failed'
+
+    def test_an_invalid_document_is_not_saved(self):
+        assert imaging_projects.save_user_projects(UID, {'projects': 'x'}) is False
+
     def test_update_of_an_unknown_project_returns_none(self):
         assert imaging_projects.update_project(UID, 'nope', {'notes': 'x'}) is None
         assert imaging_projects.set_framing(UID, 'nope', None) is None
@@ -311,6 +338,18 @@ class TestProgress:
         # A filter logged without a goal is still reported, with no percentage
         assert by_filter['SII']['done_minutes'] == 50
         assert by_filter['SII']['percent'] is None
+
+    def test_malformed_goals_and_undated_entries_are_tolerated(self):
+        """A broken goal row is ignored; an entry without night date counts but adds no night."""
+        project = {'goal_minutes': 60, 'filter_goals': ['junk', {'filter': 'Ha', 'goal_minutes': 60}]}
+        logged = [
+            ('', {'integration_minutes': 30}),
+            ('2026-12-02', {'filter_breakdown': [{'filter': 'Ha', 'frame_count': 0}]}),
+        ]
+        progress = imaging_projects.compute_progress(project, logged)
+        assert [row['filter'] for row in progress['filters']] == ['Ha']
+        assert progress['done_minutes'] == 30
+        assert progress['entry_count'] == 2 and progress['night_count'] == 1
 
     def test_percent_stops_at_one_hundred(self):
         progress = imaging_projects.compute_progress(

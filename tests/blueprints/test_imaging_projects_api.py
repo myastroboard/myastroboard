@@ -266,3 +266,40 @@ class TestTonight:
         assert client.get('/api/imaging-projects/tonight').get_json()['projects'] == []
         listed = client.get('/api/imaging-projects').get_json()
         assert listed['projects'][0]['outlook'] == {}
+
+
+class TestFailures:
+    """Refused updates and unexpected errors on every project route."""
+
+    @staticmethod
+    def _boom(*args, **kwargs):
+        raise RuntimeError('boom')
+
+    def test_patch_with_a_combination_the_user_cannot_use_is_refused(self, client):
+        project_id = _create(client).get_json()['data']['id']
+        response = client.patch(f'/api/imaging-projects/{project_id}', json={'combination_id': 'not-mine'})
+        assert response.status_code == 400
+
+    def test_framing_save_failure_is_reported(self, client, monkeypatch):
+        project_id = _create(client).get_json()['data']['id']
+        monkeypatch.setattr(imaging_projects, 'save_user_projects', lambda *args, **kwargs: False)
+        url = f'/api/imaging-projects/{project_id}/framing'
+        saved = client.put(url, json={'ra_deg': 83.8, 'dec_deg': -5.4})
+        assert saved.status_code == 500 and saved.get_json()['error'] == 'save_failed'
+        cleared = client.delete(url)
+        assert cleared.status_code == 500 and cleared.get_json()['error'] == 'save_failed'
+
+    def test_unexpected_errors_are_500s(self, client, monkeypatch):
+        project_id = _create(client).get_json()['data']['id']
+        monkeypatch.setattr(imaging_projects_bp_module, '_logged_by_project', self._boom)
+        monkeypatch.setattr(imaging_projects, 'delete_project', self._boom)
+        monkeypatch.setattr(imaging_projects, 'set_framing', self._boom)
+        url = f'/api/imaging-projects/{project_id}'
+        assert client.get('/api/imaging-projects').status_code == 500
+        assert _create(client, name='M 31').status_code == 500
+        assert client.get('/api/imaging-projects/tonight').status_code == 500
+        assert client.get(url).status_code == 500
+        assert client.patch(url, json={'notes': 'x'}).status_code == 500
+        assert client.delete(url).status_code == 500
+        assert client.put(f'{url}/framing', json={'ra_deg': 1, 'dec_deg': 1}).status_code == 500
+        assert client.delete(f'{url}/framing').status_code == 500

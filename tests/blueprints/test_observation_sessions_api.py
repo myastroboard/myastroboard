@@ -553,6 +553,28 @@ class TestEntryRoutes:
         ).get_json()['data']
         assert entry['filter_breakdown'][0]['filter_id'] == shared['id']
 
+    def test_breakdown_rows_without_link_are_kept_next_to_a_linked_one(self, client, admin_user_id):
+        own = equipment_profiles.create_filter(admin_user_id, {'name': 'Ha 7nm', 'filter_type': 'Narrowband'})
+        session = _create_session(client)
+        entry = _add_entry(
+            client,
+            session['id'],
+            filter_breakdown=[
+                {'filter': 'L', 'frame_count': 2, 'sub_exposure_seconds': 60},
+                {'filter': 'Ha', 'filter_id': own['id'], 'frame_count': 4, 'sub_exposure_seconds': 600},
+            ],
+        ).get_json()['data']
+        assert [(row['filter'], row['filter_id']) for row in entry['filter_breakdown']] == [
+            ('L', None),
+            ('Ha', own['id']),
+        ]
+
+    def test_new_entry_with_an_unknown_project_is_refused(self, client):
+        session = _create_session(client)
+        response = _add_entry(client, session['id'], project_id='not-a-project')
+        assert response.status_code == 400
+        assert response.get_json()['error'] == 'Unknown imaging project'
+
     def test_breakdown_drops_an_unknown_filter_id(self, client):
         """An id that is not a filter the user can use is dropped; the row keeps its name."""
         session = _create_session(client)

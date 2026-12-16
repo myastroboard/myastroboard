@@ -3649,7 +3649,9 @@ class TestVisibilityHeatmapRoute:
         calls = {}
 
         def _build(targets, location, start, full_moons, weeks):
-            calls.update(targets=list(targets), start=start, full_moons=list(full_moons), weeks=weeks)
+            calls.update(
+                targets=list(targets), location=location, start=start, full_moons=list(full_moons), weeks=weeks
+            )
             return {'weeks': [], 'rows': [{'id': t['id']} for t in targets], 'max_hours': 0.0, 'constraints': {}}
 
         monkeypatch.setattr(skytonight_api_module.visibility_heatmap, 'build_heatmap', _build)
@@ -3731,6 +3733,19 @@ class TestVisibilityHeatmapRoute:
     def test_requires_login(self, client):
         """Anonymous callers are refused."""
         assert client.get('/api/skytonight/visibility-heatmap?source=wishlist').status_code == 401
+
+    def test_an_unknown_time_zone_reads_the_heatmap_in_utc(self, client_admin, captured, monkeypatch):
+        """Start date, full moons and the engine's location all fall back to UTC together."""
+        monkeypatch.setattr(skytonight_api_module, '_skytonight_request_location', lambda: {'timezone': 'Not/AZone'})
+        monkeypatch.setattr(
+            skytonight_api_module.visibility_heatmap,
+            'resolve_dataset_targets',
+            lambda ids: ([{'id': i, 'name': i, 'ra_deg': 10.0, 'dec_deg': 40.0} for i in ids], []),
+        )
+        resp = client_admin.get('/api/skytonight/visibility-heatmap?targets=dso-m31')
+        assert resp.status_code == 200
+        assert captured['start'] == skytonight_api_module.datetime.now(skytonight_api_module.UTC).date()
+        assert captured['location']['timezone'] == 'UTC'
 
 
 # --- v1.10 Moon-aware filter advice -------------------------------------------------------
@@ -3851,6 +3866,14 @@ def test_next_moonless_date_is_the_first_moonless_night(monkeypatch):
     assert all(instant.hour == 23 for instant in calls)
 
 
+def test_next_moonless_date_with_an_unknown_time_zone_counts_in_utc(monkeypatch):
+    monkeypatch.setattr(skytonight_api_module.moon_calendar, 'phase_at', lambda instant: {'moonless': True})
+    tomorrow = skytonight_api_module.datetime.now(skytonight_api_module.UTC).date() + skytonight_api_module.timedelta(
+        days=1
+    )
+    assert skytonight_api_module._next_moonless_date('Not/AZone') == tomorrow.isoformat()
+
+
 def test_next_moonless_date_gives_up_after_a_lunation(monkeypatch):
     monkeypatch.setattr(skytonight_api_module.moon_calendar, 'phase_at', lambda _i: {'moonless': False})
     assert skytonight_api_module._next_moonless_date(None) is None
@@ -3910,6 +3933,29 @@ class TestMoonAdviceRoute:
 
     def test_invalid_combination_id_is_rejected(self, client_admin):
         assert client_admin.get('/api/skytonight/moon-advice?combination_id=../x').status_code == 400
+
+    def test_the_calculation_metadata_feeds_the_moon_context(self, client_admin, monkeypatch):
+        """With SkyTonight results, their night metadata is what the context reads."""
+        seen = []
+        monkeypatch.setattr(skytonight_api_module, 'has_dso_results', lambda *_a, **_k: True)
+        monkeypatch.setattr(
+            skytonight_api_module, 'load_shared_json', lambda *_a, **_k: {'metadata': {'moon_phase': 0.5}}
+        )
+
+        def context(location, metadata):
+            seen.append(metadata)
+            return (3.0, 9.0, 9.0)
+
+        monkeypatch.setattr(skytonight_api_module, '_tonight_moon_context', context)
+        assert client_admin.get('/api/skytonight/moon-advice').status_code == 200
+        assert seen == [{'moon_phase': 0.5}]
+
+    def test_unexpected_error_is_a_500(self, client_admin, monkeypatch):
+        def fail(*_a, **_k):
+            raise RuntimeError('boom')
+
+        monkeypatch.setattr(skytonight_api_module, '_build_moon_advice', fail)
+        assert client_admin.get('/api/skytonight/moon-advice').status_code == 500
 
     def test_requires_login(self):
         app_module.app.config['TESTING'] = True

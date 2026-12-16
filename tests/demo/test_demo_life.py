@@ -1022,3 +1022,50 @@ def test_closed_projects_older_than_the_history_window_are_removed(demo_env):
     demo_life._prune_history(user, date.today())
 
     assert [project['name'] for project in _projects(user)] == ['M13']
+
+
+def test_ensure_filters_skips_a_filter_or_combination_the_store_refuses(monkeypatch):
+    """A filter that cannot be created is left out; a refused combination update keeps the old one."""
+    refractor = {'id': 'k', 'name': 'Refractor', 'filter_ids': []}
+    monkeypatch.setattr(demo_life.equipment_profiles, 'load_user_filters', lambda user_id: {'items': []})
+    created = iter([None, {'id': 'f2', 'name': 'UV/IR Cut'}])
+    monkeypatch.setattr(demo_life.equipment_profiles, 'create_filter', lambda user_id, data: next(created))
+    updates = []
+
+    def refuse(user_id, combination_id, data):
+        updates.append(data['filter_ids'])
+
+    monkeypatch.setattr(demo_life.equipment_profiles, 'update_combination', refuse)
+    assert demo_life._ensure_filters(_User(), {'refractor': refractor}) == {'refractor': refractor}
+    assert updates == [['f2']]
+
+
+def test_start_project_gives_up_when_the_project_is_refused(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise imaging_projects.ProjectError('too_many_projects')
+
+    monkeypatch.setattr(demo_life.imaging_projects, 'create_project', refuse)
+    monkeypatch.setattr(demo_life.imaging_projects, 'set_framing', lambda *args: pytest.fail('no project'))
+    monkeypatch.setattr(demo_life, '_setup_filters', lambda *args: [])
+    setup = demo_life._setup_by_key('refractor')
+    demo_life._start_project(_User(), setup, {'id': 'k'}, {'preferred_name': 'IC 1396', 'coordinates': {}})
+
+
+def test_start_project_without_coordinates_saves_no_framing(monkeypatch):
+    """A target without a known position still gets its project, only without framing."""
+    monkeypatch.setattr(demo_life.imaging_projects, 'create_project', lambda *args, **kwargs: {'id': 'p1'})
+    monkeypatch.setattr(demo_life.imaging_projects, 'set_framing', lambda *args: pytest.fail('no framing'))
+    monkeypatch.setattr(demo_life, '_setup_filters', lambda *args: [])
+    setup = demo_life._setup_by_key('refractor')
+    demo_life._start_project(_User(), setup, {'id': 'k'}, {'preferred_name': 'IC 1396', 'coordinates': None})
+
+
+def test_close_reached_projects_leaves_projects_not_in_progress_alone(monkeypatch):
+    monkeypatch.setattr(demo_life.observation_sessions, 'load_user_sessions', lambda *args: {'sessions': []})
+    monkeypatch.setattr(
+        demo_life.imaging_projects,
+        'load_user_projects',
+        lambda *args: {'projects': [{'id': 'p1', 'status': 'paused', 'goal_minutes': 1}]},
+    )
+    monkeypatch.setattr(demo_life.imaging_projects, 'update_project', lambda *args: pytest.fail('left alone'))
+    demo_life._close_reached_projects(_User())

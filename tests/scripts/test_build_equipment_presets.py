@@ -313,6 +313,8 @@ def _rename_resolution(p: dict[str, dict[str, Any]]) -> None:
         (lambda p: p['mount'].update(payload_capacity_kg=3), "mount 'acme_scope_mount' carries 3.00 kg"),
         (lambda p: p['scope']['bundle'].append('acme_tripod'), "mount 'acme_scope_mount' carries 3.60 kg"),
         (lambda p: p['scope'].update(label='Scope ’ pro'), 'use ASCII text only'),
+        (lambda p: p['scope'].update(bundle='acme_scope_camera'), 'bundle must be a list of preset ids'),
+        (lambda p: p['tripod'].pop('id'), "missing key 'id'"),
     ],
     ids=[
         'stored-field-name',
@@ -338,6 +340,8 @@ def _rename_resolution(p: dict[str, dict[str, Any]]) -> None:
         'mount-too-weak-for-unit',
         'bundled-accessory-weight-counts',
         'non-ascii',
+        'bundle-not-a-list',
+        'preset-without-id',
     ],
 )
 def test_preset_rule_violation_is_reported(
@@ -378,3 +382,69 @@ def test_missing_rule_source_raises(tree: Path):
 
     with pytest.raises(LookupError, match='EQUIPMENT_PRESET_SENSOR_TYPE_MAP'):
         build.run(tree, check_only=True)
+
+
+def test_bundle_with_two_mounts_is_reported(tree: Path):
+    second = copy.deepcopy(MOUNT) | {'id': 'acme_scope_mount_2'}
+    _write_source(tree, 'mounts', 'acme-optics', [copy.deepcopy(MOUNT), second])
+    scope = copy.deepcopy(SCOPE) | {'bundle': [*SCOPE['bundle'], 'acme_scope_mount_2']}
+    _write_source(tree, 'telescopes', 'acme-optics', [scope])
+
+    assert any('a bundle holds at most one mount' in problem for problem in _problems_after_build(tree))
+
+
+def test_file_without_presets_is_reported(tree: Path):
+    _write_source(tree, 'filters', 'acme-optics', [])
+
+    assert 'presets/equipment/filters/acme-optics.json: no presets' in _problems_after_build(tree)
+
+
+def test_file_that_is_not_json_is_reported(tree: Path):
+    (tree / build.SOURCE_SUBDIR / 'telescopes' / 'notes.txt').write_text('x', encoding='utf-8')
+
+    assert 'presets/equipment/telescopes/notes.txt: not a .json file' in _problems_after_build(tree)
+
+
+def test_missing_source_folder_is_reported(tmp_path: Path):
+    assert build.load_sources(tmp_path, errors := []) == {}
+    assert errors == ['presets/equipment: folder not found']
+
+
+def test_check_reports_a_stale_schema(tree: Path):
+    """A schema edited by hand (or left behind by a rule change) must be rebuilt."""
+    assert _problems_after_build(tree) == []
+    schema_name = sorted(build.SCHEMA_FILES)[0]
+    (tree / build.SOURCE_SUBDIR / schema_name).write_text('{}\n', encoding='utf-8')
+
+    assert build.run(tree, check_only=True) == [
+        f'presets/equipment/{schema_name}: out of date; run python scripts/build_equipment_presets.py'
+    ]
+
+
+@pytest.mark.parametrize(
+    'rel_attr, text, message',
+    [
+        (
+            'EQUIPMENT_JS',
+            EQUIPMENT_JS.split('<select class="form-select" id="mount-type"')[0] + '`;',
+            'select #mount-type',
+        ),
+        ('ROUTES_PY', ROUTES_PY.split('def _validate_accessory_data')[0], 'range checks not found for accessory'),
+    ],
+    ids=['form-select', 'route-validator'],
+)
+def test_a_missing_form_select_or_route_validator_raises(tree: Path, rel_attr: str, text: str, message: str):
+    (tree / getattr(build, rel_attr)).write_text(text, encoding='utf-8')
+
+    with pytest.raises(LookupError, match=message):
+        build.run(tree, check_only=True)
+
+
+def test_each_preset_of_a_file_holding_two_manufacturers_is_reported(tree: Path):
+    """Without one manufacturer for the file, every preset's manufacturer is flagged."""
+    other = dict(TRIPOD) | {'id': 'zed_tripod', 'manufacturer': 'Zed'}
+    _write_source(tree, 'accessories', 'acme-optics', [dict(TRIPOD), other])
+
+    problems = _problems_after_build(tree)
+    assert any("acme_tripod: manufacturer 'Acme Optics' does not match the file" in p for p in problems)
+    assert any("zed_tripod: manufacturer 'Zed' does not match the file" in p for p in problems)

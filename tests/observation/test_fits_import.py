@@ -105,6 +105,10 @@ class TestCleaning:
     def test_unknown_time_zone_falls_back_to_utc(self):
         assert fits_import.timezone_for('Not/AZone').key == 'UTC'
 
+    def test_date_obs_with_an_offset_is_converted_to_utc(self):
+        frame = fits_import.coerce_frame(_frame(date_obs='2026-10-04T23:00:00+02:00'))
+        assert frame is not None and frame['date_obs'].isoformat() == '2026-10-04T21:00:00+00:00'
+
 
 class TestGrouping:
     def test_unit_frames_are_grouped_per_filter_and_sub_exposure(self):
@@ -171,6 +175,30 @@ class TestGrouping:
         nights, _skipped = fits_import.group_frames([_frame(exposure=None)], PARIS)
         assert nights[0]['groups'][0]['integration_minutes'] is None
 
+    def test_a_smaller_stack_saved_later_does_not_replace_the_largest(self):
+        frames = [
+            _frame(stack_count=605, total_exposure=6050, exposure=10),
+            _frame(stack_count=60, total_exposure=600, exposure=10, date_obs='2026-10-04T23:00:00'),
+        ]
+        nights, _skipped = fits_import.group_frames(frames, PARIS)
+        assert nights[0]['groups'][0]['frame_count'] == 605
+
+    def test_stack_without_sub_exposure_derives_it_from_the_total(self):
+        nights, _skipped = fits_import.group_frames(
+            [_frame(stack_count=100, total_exposure=1000, exposure=None)], PARIS
+        )
+        group = nights[0]['groups'][0]
+        assert group['filters'][0]['sub_exposure_seconds'] == 10.0
+        assert group['integration_minutes'] == round(1000 / 60, 2)
+
+    def test_stack_without_total_uses_frames_times_sub_exposure(self):
+        nights, _skipped = fits_import.group_frames([_frame(stack_count=30, total_exposure=None, exposure=20)], PARIS)
+        assert nights[0]['groups'][0]['integration_minutes'] == 10.0
+
+    def test_stack_without_any_exposure_leaves_integration_unknown(self):
+        nights, _skipped = fits_import.group_frames([_frame(stack_count=30, total_exposure=None, exposure=None)], PARIS)
+        assert nights[0]['groups'][0]['integration_minutes'] is None
+
 
 class TestTargets:
     def test_resolved_target_keeps_the_designation_the_file_used(self):
@@ -184,6 +212,20 @@ class TestTargets:
 
     def test_unknown_target_is_none(self):
         assert fits_import.resolve_target('My comet') is None
+
+    def test_a_name_not_among_the_aliases_takes_the_preferred_designation(self):
+        aliases = {'CommonName': 'Andromeda Galaxy', 'OpenNGC': 'NGC 0224', 'Messier': 'M 31'}
+        assert fits_import._alias_catalogue(aliases, 'Andromeda') == ('Messier', 'M 31')
+
+    def test_without_aliases_the_name_is_kept_as_written(self):
+        assert fits_import._alias_catalogue({'CommonName': 'Andromeda Galaxy'}, 'Andromeda') == ('', 'Andromeda')
+
+    def test_a_remembered_target_that_no_longer_resolves_falls_back_to_the_object(self):
+        """The mapping points to a name the dataset lost: the OBJECT is resolved instead."""
+        mappings = fits_import._empty_mappings()
+        fits_import.remember_object(mappings, 'M 31', 'Gone object')
+        target, remembered = fits_import._target_for('M 31', mappings)
+        assert target is not None and target['name'] == 'M 31' and remembered is False
 
 
 class TestMappings:
@@ -216,6 +258,46 @@ class TestMappings:
         assert fits_import.delete_mapping(user.user_id, 'objects', mapping_id)
         assert not fits_import.delete_mapping(user.user_id, 'objects', mapping_id)
         assert not fits_import.delete_mapping(user.user_id, 'nonsense', mapping_id)
+
+    def test_stored_mappings_of_the_wrong_shape_are_ignored(self, monkeypatch):
+        monkeypatch.setattr(
+            fits_import.documents, 'get_document', lambda *args: {'equipment': 'junk', 'objects': [{'key': 'm31'}, 3]}
+        )
+        mappings = fits_import.load_mappings('someone')
+        assert mappings == {'equipment': [], 'objects': [{'key': 'm31'}], 'filters': []}
+
+    def test_a_failed_save_is_reported(self, monkeypatch):
+        def fail(*args: Any) -> None:
+            raise OSError('disk full')
+
+        monkeypatch.setattr(fits_import.documents, 'put_document', fail)
+        assert fits_import.save_mappings('someone', fits_import._empty_mappings()) is False
+
+    def test_object_names_are_looked_up_among_several(self):
+        mappings = fits_import._empty_mappings()
+        fits_import.remember_object(mappings, 'Andromeda wide', 'M 31')
+        fits_import.remember_object(mappings, 'Veil east', 'NGC 6992')
+        assert fits_import.find_object_mapping(mappings, 'veil EAST')['target'] == 'NGC 6992'
+
+    def test_remembering_an_object_again_updates_its_target(self):
+        mappings = fits_import._empty_mappings()
+        fits_import.remember_object(mappings, 'Andromeda wide', 'M 31')
+        fits_import.remember_object(mappings, 'Andromeda_Wide', 'NGC 224')
+        assert len(mappings['objects']) == 1
+        assert mappings['objects'][0]['target'] == 'NGC 224' and mappings['objects'][0]['object'] == 'Andromeda_Wide'
+
+    def test_remembering_an_object_needs_a_name_and_a_target(self):
+        mappings = fits_import._empty_mappings()
+        fits_import.remember_object(mappings, '', 'M 31')
+        fits_import.remember_object(mappings, 'Andromeda', '')
+        assert mappings['objects'] == []
+
+    def test_object_name_count_is_capped(self, monkeypatch):
+        monkeypatch.setattr(fits_import, 'MAX_MAPPINGS', 2)
+        mappings = fits_import._empty_mappings()
+        for index in range(3):
+            fits_import.remember_object(mappings, f'Field {index}', 'M 31')
+        assert [row['object'] for row in mappings['objects']] == ['Field 1', 'Field 2']
 
     def test_mapping_count_is_capped(self, user, monkeypatch):
         monkeypatch.setattr(fits_import, 'MAX_MAPPINGS', 2)
@@ -263,10 +345,38 @@ class TestFilterLinks:
         merged = fits_import.merge_filter_rows(existing, imported)
         assert len(merged) == 1 and merged[0]['frame_count'] == 8 and merged[0]['id'] == 'r1'
 
-    def test_merge_links_an_existing_row_that_had_no_filter(self):
+    def test_merge_without_links_matches_rows_on_their_name(self):
         existing = [{'id': 'r1', 'filter': 'LP', 'frame_count': 5, 'sub_exposure_seconds': 10}]
         imported = [{'filter': 'LP', 'filter_id': None, 'frame_count': 3, 'sub_exposure_seconds': 10}]
         assert fits_import.merge_filter_rows(existing, imported)[0]['frame_count'] == 5
+
+    def test_merge_links_an_existing_row_that_had_no_filter(self):
+        """A hand-typed 'LP' row and an imported 'LP' linked to the LP filter are one row, now linked."""
+        existing = [{'id': 'r1', 'filter': 'LP', 'frame_count': 5, 'sub_exposure_seconds': 10}, 'junk']
+        imported = [{'filter': 'LP', 'filter_id': 'f-lp', 'frame_count': 3, 'sub_exposure_seconds': 10}]
+        merged = fits_import.merge_filter_rows(existing, imported)
+        assert len(merged) == 1
+        assert merged[0]['id'] == 'r1' and merged[0]['filter_id'] == 'f-lp' and merged[0]['frame_count'] == 5
+
+    def test_merge_keeps_a_row_linked_to_another_filter_apart(self):
+        """Same name, but already linked to another equipment filter: a separate row."""
+        existing = [{'id': 'r1', 'filter': 'LP', 'filter_id': 'f-other', 'frame_count': 5, 'sub_exposure_seconds': 10}]
+        imported = [{'filter': 'LP', 'filter_id': 'f-lp', 'frame_count': 3, 'sub_exposure_seconds': 10}]
+        assert len(fits_import.merge_filter_rows(existing, imported)) == 2
+
+    def test_remembering_a_filter_needs_a_value_and_a_filter(self):
+        mappings = fits_import._empty_mappings()
+        fits_import.remember_filter(mappings, 'S50_1', '', 'f-lp')
+        fits_import.remember_filter(mappings, 'S50_1', 'LP', '')
+        assert mappings['filters'] == []
+
+    def test_filter_link_count_is_capped(self, monkeypatch):
+        """Past the cap, the oldest link is dropped for the new one."""
+        monkeypatch.setattr(fits_import, 'MAX_MAPPINGS', 2)
+        mappings = fits_import._empty_mappings()
+        for index in range(3):
+            fits_import.remember_filter(mappings, 'S50_1', f'F{index}', 'f-lp')
+        assert [row['filter'] for row in mappings['filters']] == ['F1', 'F2']
 
 
 class TestPreview:
@@ -292,6 +402,22 @@ class TestPreview:
         assert night['groups'][0]['existing_entry']['frame_count'] == 4
         other_place = fits_import.build_preview(user.user_id, [_frame()], {'location_id': 'loc-2'}, 'Europe/Paris', [])
         assert other_place['nights'][0]['existing_session_id'] is None
+
+    def test_a_session_at_this_place_on_other_nights_is_not_offered(self):
+        sessions = [{'id': 's1', 'location_id': 'loc-1', 'nights': ['junk', {'id': 'n1', 'date': '2026-10-03'}]}]
+        assert fits_import.find_existing_night(sessions, '2026-10-04', {'location_id': 'loc-1'}) is None
+
+    def test_another_target_on_the_logged_night_is_a_new_entry(self, user):
+        """The night is offered for merge, but NGC 7000 has no entry there yet."""
+        session = observation_sessions.create_session(
+            user.user_id, user.username, {'date': '2026-10-04', 'location_id': 'loc-1'}
+        )
+        observation_sessions.add_entry(user.user_id, session['id'], {'name': 'M 31', 'catalogue': 'Messier'})
+        frame = _frame(object='NGC 7000')
+        preview = fits_import.build_preview(user.user_id, [frame], {'location_id': 'loc-1'}, 'Europe/Paris', [])
+        night = preview['nights'][0]
+        assert night['existing_session_id'] == session['id']
+        assert night['groups'][0]['existing_entry'] is None
 
 
 def _reviewed(preview: dict[str, Any], **group_fields: Any) -> list[dict[str, Any]]:
@@ -367,6 +493,42 @@ class TestApply:
         preview = fits_import.build_preview(user.user_id, [_frame()], location, 'Europe/Paris', [])
         fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
         assert observation_sessions.get_session(user.user_id, session['id'])['entries'][0]['frame_count'] == 50
+
+    def test_merge_without_named_filter_raises_plain_totals(self, user):
+        """An entry logged with plain totals takes the larger count from unnamed files."""
+        location = {'location_id': 'loc-1'}
+        session = observation_sessions.create_session(
+            user.user_id, user.username, {'date': '2026-10-04', 'location_id': 'loc-1'}
+        )
+        observation_sessions.add_entry(
+            user.user_id, session['id'], {'name': 'M 31', 'catalogue': 'Messier', 'frame_count': 2}
+        )
+        frames = [_frame(filter='', exposure=60) for _ in range(3)]
+        preview = fits_import.build_preview(user.user_id, frames, location, 'Europe/Paris', [])
+        result = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
+        assert result['updated_entries'] == 1
+        entry = observation_sessions.get_session(user.user_id, session['id'])['entries'][0]
+        assert entry['frame_count'] == 3 and entry['integration_minutes'] == 3.0
+        assert entry['sub_exposure_seconds'] == 60.0 and not entry.get('filter_breakdown')
+
+    def test_reimporting_unnamed_files_changes_nothing(self, user):
+        location = {'location_name': 'Field'}
+        frames = [_frame(filter='') for _ in range(2)]
+        preview = fits_import.build_preview(user.user_id, frames, location, 'UTC', [])
+        first = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
+        preview = fits_import.build_preview(user.user_id, frames, location, 'UTC', [])
+        second = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
+        assert second['updated_entries'] == 1
+        entry = observation_sessions.get_session(user.user_id, first['session_ids'][0])['entries'][0]
+        assert entry['frame_count'] == 2
+
+    def test_a_night_without_date_is_skipped(self, user):
+        preview = fits_import.build_preview(user.user_id, [_frame()], {}, 'UTC', [])
+        nights = _reviewed(preview)
+        nights[0]['date'] = ''
+        with pytest.raises(fits_import.ImportError_) as error:
+            fits_import.apply_import(user.user_id, user.username, nights, {})
+        assert error.value.code == 'nothing_to_import'
 
     def test_group_without_named_filter_keeps_plain_totals(self, user):
         preview = fits_import.build_preview(user.user_id, [_frame(filter=''), _frame(filter='')], {}, 'UTC', [])

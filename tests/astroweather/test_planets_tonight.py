@@ -91,6 +91,14 @@ def test_polar_night_is_capped_at_one_day():
     assert end.ut - start.ut == pytest.approx(1.0)
 
 
+def test_last_days_of_the_polar_night_are_capped_at_one_day():
+    """At the end of the polar night the next civil dawn is over a day away: the window stops at one day."""
+    now = Time.Make(2026, 1, 29, 0, 0, 0)
+    start, end = night_window(Observer(78.22, 15.65, 0.0), now)
+    assert start.ut == pytest.approx(now.ut)
+    assert end.ut - start.ut == pytest.approx(1.0)
+
+
 @pytest.fixture(scope='module')
 def greenwich_night():
     """Payload for Greenwich, built in the afternoon of 2026-12-12."""

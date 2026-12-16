@@ -1338,6 +1338,13 @@ class TestProjectLink:
             observation_sessions.set_entries_project(user_id, None, lambda entry: entry.get('project_id') == 'p1') == 2
         )
 
+    def test_set_entries_project_skips_malformed_sessions(self, user_id, monkeypatch):
+        data = {'sessions': ['junk', {'id': 's1', 'entries': [{'id': 'e1', 'name': 'M 42'}]}]}
+        monkeypatch.setattr(observation_sessions, 'load_user_sessions', lambda *args, **kwargs: data)
+        monkeypatch.setattr(observation_sessions, 'save_user_sessions', lambda *args, **kwargs: True)
+        assert observation_sessions.set_entries_project(user_id, 'p1', lambda entry: True) == 1
+        assert data['sessions'][1]['entries'][0]['project_id'] == 'p1'
+
     def test_set_entries_project_reports_nothing_when_the_save_fails(self, temp_data_dir, user_id, monkeypatch):
         session = self._session(user_id)
         observation_sessions.add_entry(user_id, session['id'], {'name': 'M 42'})
@@ -1495,6 +1502,12 @@ class TestPdfHelpers:
         snapshot = {'telescope': None, 'lens': {'focal_length_mm': 135.0, 'focal_ratio': 2.0}, 'camera': None}
         assert observation_sessions._pdf_equipment_summary(snapshot, t) == '135 mm f/2.0'
         assert observation_sessions._pdf_equipment_summary(None, t) == ''
+
+    def test_equipment_summary_needs_both_focal_length_and_ratio(self):
+        """A focal length without its ratio is left out rather than half-written."""
+        t = I18nManager('en').t
+        snapshot = {'telescope': {'effective_focal_length_mm': 500.0}, 'camera': {'pixel_size_um': 3.76}}
+        assert observation_sessions._pdf_equipment_summary(snapshot, t) == '3.76 µm pixels'
 
     def test_fmt_hm_utc_invalid_timestamp_returns_placeholder(self):
         assert observation_sessions._pdf_fmt_hm_utc('not-a-timestamp') == '--:--'

@@ -160,6 +160,24 @@ class TestPreview:
         ).get_json()
         assert browser['timezone'] == 'Europe/Paris' and browser['nights'][0]['date'] == '2026-10-04'
 
+    def test_a_preset_the_user_cannot_use_or_without_zone_gives_the_browsers_zone(self, client, monkeypatch):
+        monkeypatch.setattr(sessions_bp_module, 'get_locations_for_user', lambda config, user: [{'id': 'loc-1'}])
+        monkeypatch.setattr(sessions_bp_module, 'get_location_by_id', lambda config, location_id: {'timezone': ''})
+        for location_id in ('loc-1', 'someone-elses'):
+            data = client.post(
+                '/api/observation-sessions/import/preview',
+                json={'frames': [_frame()], 'location_id': location_id, 'timezone': 'Europe/Paris'},
+            ).get_json()
+            assert data['timezone'] == 'Europe/Paris'
+
+    def test_unexpected_error_is_a_500(self, client, monkeypatch):
+        def fail(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError('boom')
+
+        monkeypatch.setattr(fits_import, 'build_preview', fail)
+        response = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]})
+        assert response.status_code == 500
+
     def test_preview_resolves_the_target(self, client):
         data = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
         group = data['nights'][0]['groups'][0]
@@ -225,6 +243,41 @@ class TestImport:
         entry = observation_sessions.get_session(user.user_id, result['session_ids'][0])['entries'][0]
         assert entry['name'] == 'Comet C/2026 A1'
 
+    def test_malformed_nights_and_nameless_groups_are_left_out(self, client, user):
+        """A night that is not an object, or a group whose target name was cleared, is skipped."""
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        nights = _reviewed(preview)
+        nights[0]['groups'].append({**nights[0]['groups'][0], 'target_name': ''})
+        response = client.post('/api/observation-sessions/import', json={'nights': ['junk', *nights]})
+        assert response.status_code == 201 and response.get_json()['created_entries'] == 1
+
+    def test_a_combination_chosen_for_files_without_camera_is_not_remembered(self, client, user):
+        combination = _combination(user)
+        preview = client.post(
+            '/api/observation-sessions/import/preview', json={'frames': [_frame(telescop='')]}
+        ).get_json()
+        nights = _reviewed(preview, combination_id=combination['id'])
+        result = client.post('/api/observation-sessions/import', json={'nights': nights}).get_json()
+        session = observation_sessions.get_session(user.user_id, result['session_ids'][0])
+        assert session['combination_id'] == combination['id']
+        assert fits_import.load_mappings(user.user_id)['equipment'] == []
+
+    def test_an_entry_gone_before_the_astrodex_link_is_skipped(self, client, user, monkeypatch):
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        monkeypatch.setattr(sessions_bp_module.observation_sessions, 'get_session', lambda *args: None)
+        response = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview)})
+        assert response.status_code == 201
+        assert not astrodex.find_item_in_astrodex(user.user_id, 'M 31', 'Messier')
+
+    def test_unexpected_error_is_a_500(self, client, monkeypatch):
+        def fail(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError('boom')
+
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        monkeypatch.setattr(fits_import, 'apply_import', fail)
+        response = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview)})
+        assert response.status_code == 500
+
     def test_nothing_selected_is_a_400(self, client):
         preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
         assert client.post('/api/observation-sessions/import', json={'nights': []}).status_code == 400
@@ -253,6 +306,22 @@ class TestFilterLinks:
         listed = client.get('/api/fits-mappings').get_json()['filters']
         assert [(row['filter'], row['filter_name']) for row in listed] == [('IRCUT', 'UV/IR Cut')]
 
+    def test_a_linked_row_without_header_value_takes_the_filter_name_only(self, client, user):
+        """Nothing to remember without a FILTER value; malformed rows are dropped."""
+        equipment_filter = equipment_profiles.create_filter(user.user_id, {'name': 'L-Pro', 'filter_type': 'Broadband'})
+        preview = client.post(
+            '/api/observation-sessions/import/preview', json={'frames': [_frame(filter='')]}
+        ).get_json()
+        nights = _reviewed(preview)
+        group = nights[0]['groups'][0]
+        group['filters'] = ['junk', {**group['filters'][0], 'filter_id': equipment_filter['id']}]
+        result = client.post('/api/observation-sessions/import', json={'nights': nights}).get_json()
+        entry = observation_sessions.get_session(user.user_id, result['session_ids'][0])['entries'][0]
+        assert [(row['filter'], row['filter_id']) for row in entry['filter_breakdown']] == [
+            ('L-Pro', equipment_filter['id'])
+        ]
+        assert fits_import.load_mappings(user.user_id)['filters'] == []
+
     def test_a_filter_the_user_cannot_use_is_dropped(self, client, user):
         preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
         nights = _reviewed(preview)
@@ -277,6 +346,15 @@ class TestMappings:
         assert client.delete(f'/api/fits-mappings/equipment/{mapping_id}').status_code == 200
         assert client.delete(f'/api/fits-mappings/equipment/{mapping_id}').status_code == 404
         assert client.get('/api/fits-mappings').get_json()['equipment'] == []
+
+    def test_unexpected_errors_are_500s(self, client, monkeypatch):
+        def fail(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError('boom')
+
+        monkeypatch.setattr(fits_import, 'load_mappings', fail)
+        monkeypatch.setattr(fits_import, 'delete_mapping', fail)
+        assert client.get('/api/fits-mappings').status_code == 500
+        assert client.delete('/api/fits-mappings/equipment/x').status_code == 500
 
     def test_mappings_are_private(self, client, user):
         mappings = fits_import.load_mappings(user.user_id)

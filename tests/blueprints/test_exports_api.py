@@ -183,3 +183,44 @@ class TestAcquisitions:
             assert response.get_json()['reason'] == 'empty'
         finally:
             client.delete(f"/api/observation-sessions/{session['id']}")
+
+
+class TestFailures:
+    """Unknown formats and unexpected errors on every export route."""
+
+    @pytest.fixture
+    def boom(self):
+        def fail(*args, **kwargs):
+            raise RuntimeError('boom')
+
+        return fail
+
+    def test_unknown_format_on_every_route(self, client):
+        assert client.get('/api/wishlist/export/skysafari').status_code == 400
+        assert client.post('/api/skytonight/export/skysafari', json={'targets': []}).status_code == 400
+        assert client.get('/api/astrodex/items/x/export/nina').status_code == 400
+
+    def test_unexpected_errors_are_500s(self, client, monkeypatch, boom):
+        monkeypatch.setattr(exports_bp_module.plan_my_night, 'get_plan_with_timeline', boom)
+        monkeypatch.setattr(exports_bp_module.wishlist, 'load_user_wishlist', boom)
+        monkeypatch.setattr(exports_bp_module.sources, 'targets_from_records', boom)
+        monkeypatch.setattr(exports_bp_module.sources, 'entry_pairs', boom)
+        monkeypatch.setattr(exports_bp_module.astrodex, 'get_astrodex_item', boom)
+        assert client.get('/api/plan-my-night/export/csv').status_code == 500
+        assert client.get('/api/wishlist/export/csv').status_code == 500
+        assert client.post('/api/skytonight/export/csv', json={'targets': []}).status_code == 500
+        assert client.get('/api/observation-sessions/s/entries/e/export/caption').status_code == 500
+        assert client.get('/api/astrodex/items/x/export/caption').status_code == 500
+
+    @pytest.mark.usefixtures('fake_dataset')
+    def test_an_unreadable_location_dates_the_list_in_utc(self, client, monkeypatch, boom):
+        """The list is still sent; only its date falls back to UTC."""
+        monkeypatch.setattr(exports_bp_module, '_resolve_active_location', boom)
+        response = client.post('/api/skytonight/export/csv', json={'targets': [{'name': 'M 31'}]})
+        assert response.status_code == 200
+
+    @pytest.mark.usefixtures('fake_dataset')
+    def test_a_location_without_timezone_dates_the_list_in_utc(self, client, monkeypatch):
+        monkeypatch.setattr(exports_bp_module, '_resolve_active_location', lambda: {'timezone': ''})
+        response = client.post('/api/skytonight/export/csv', json={'targets': [{'name': 'M 31'}]})
+        assert response.status_code == 200

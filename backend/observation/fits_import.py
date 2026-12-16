@@ -24,8 +24,9 @@ Rules decided with the maintainer (feature-fits-import.md):
 The equipment a camera maps to is remembered per user, keyed on (TELESCOP, EQMODE):
 the same Seestar sits in an alt-az and an equatorial bundle, so the device alone does
 not name one combination. A free-text OBJECT the user associated by hand is
-remembered the same way. Both live in the ``fits_mappings`` document, shown and
-deletable in the Equipment tab.
+remembered the same way, and so is the equipment filter a FILTER value is linked to.
+All live in the ``fits_mappings`` document; the equipment and filter links show as a
+FITS badge on their Equipment cards, where they can be forgotten.
 """
 
 import re
@@ -148,9 +149,8 @@ def split_panel(object_text: str) -> tuple[str, str | None]:
     text = _MOSAIC_PREFIX.sub('', object_text).strip()
     match = _PANEL_SUFFIX.search(text)
     if match and match.start() > 0:
-        base = text[: match.start()].strip(' _-')
-        if base:
-            return base, match.group(1)
+        # A prefix made only of separators would have been part of the match
+        return text[: match.start()].strip(' _-'), match.group(1)
     return text, None
 
 
@@ -574,14 +574,21 @@ def find_existing_entry(session: dict[str, Any], night_id: str, target: dict[str
     return None
 
 
+def _rounded_sub(row: dict[str, Any]) -> float | None:
+    sub = row.get('sub_exposure_seconds')
+    return round(float(sub), 3) if isinstance(sub, (int, float)) else None
+
+
+def _name_key(row: dict[str, Any]) -> tuple[str, float | None]:
+    return _text(row.get('filter'), 64).lower(), _rounded_sub(row)
+
+
 def _row_key(row: dict[str, Any]) -> tuple[str, float | None]:
     """Rows match on their equipment filter when they have one, else on the name."""
-    sub = row.get('sub_exposure_seconds')
-    rounded = round(float(sub), 3) if isinstance(sub, (int, float)) else None
     filter_id = _text(row.get('filter_id'), 64)
     if filter_id:
-        return f'id:{filter_id}', rounded
-    return _text(row.get('filter'), 64).lower(), rounded
+        return f'id:{filter_id}', _rounded_sub(row)
+    return _name_key(row)
 
 
 def merge_filter_rows(existing: Sequence[dict[str, Any]], imported: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -601,6 +608,9 @@ def merge_filter_rows(existing: Sequence[dict[str, Any]], imported: Sequence[dic
     for row in imported:
         key = _row_key(row)
         current = rows.get(key)
+        if current is None and key[0].startswith('id:'):
+            # A linked row completes the same filter typed by hand without a link
+            current = rows.get(_name_key(row))
         if current is None:
             rows[key] = {
                 'filter': _text(row.get('filter'), 64),

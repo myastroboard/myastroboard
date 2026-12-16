@@ -1767,6 +1767,9 @@ def get_skytonight_visibility_heatmap_api():
     try:
         start = datetime.now(ZoneInfo(tz_name)).date()
     except Exception:
+        # An unreadable zone: the whole heatmap (start, full moons, nights) is read in UTC
+        tz_name = 'UTC'
+        location = {**location, 'timezone': tz_name}
         start = datetime.now(UTC).date()
 
     try:
