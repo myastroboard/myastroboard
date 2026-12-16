@@ -831,6 +831,15 @@ html[data-theme="red"] .whats-new-group-title.is-feature {
     transform: translateY(0) scale(1);
 }
 
+/* Bounce of a modal that refuses to close (openModal plays it, see _bindStaticBounce) */
+.modal.show.modal-static .modal-dialog {
+    transform: scale(1.02);
+}
+
+.modal.modal-static-noscroll {
+    overflow-y: hidden;
+}
+
 .modal-title {
     color: var(--text-color);
     font-weight: var(--font-bold);
@@ -2348,4 +2357,31 @@ html[data-theme="red"] .text-bg-primary {
 
 .moon-advice--moonlit .moon-advice-icon {
     color: var(--quality-poor-text);
+}
+
+/* -- Export menu (static/js/exports.js) -- */
+.export-menu-list {
+    min-width: min(17rem, 85vw);
+    max-width: min(24rem, 90vw);
+}
+
+.export-menu-item {
+    display: flex;
+    flex-direction: column;
+    white-space: normal;
+}
+
+.export-menu-hint {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+/* The block holding an open Export menu, above its siblings (.bg-sub-container > * are z-index 1). */
+.bg-sub-container > .export-menu-raised {
+    z-index: 2;
+}
+
+.export-paste-text {
+    font-family: var(--bs-font-monospace);
+    font-size: 0.85rem;
 }

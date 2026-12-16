@@ -32,9 +32,17 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - SkyTonight and Plan My Night: tonight's Moon advice (galaxy night or narrowband night, with your filters), a
   "Suits tonight's Moon" filter, and galaxy / narrowband nights in the lunar calendar
   ([SKYTONIGHT.md](docs/SKYTONIGHT.md#moon-aware-filter-advice)).
+- Exports to other tools: Plan My Night, the Wishlist and SkyTonight to N.I.N.A., Stellarium or CSV; a log target or an
+  Astrodex object as an AstroBin acquisition CSV or a caption ([EXPORTS.md](docs/EXPORTS.md)).
+- Plan My Night moves to the SkyTonight tab, after Comets, next to the tables that fill it; old links, startup
+  preferences and notifications open it there ([PLAN_MY_NIGHT.md](docs/PLAN_MY_NIGHT.md)).
 
 ### Fixes
 
+- My settings: the startup tab list offers every tab and sub-tab again (SkyTonight, Community, Observatory, the
+  newer Astrodex, Equipment and settings sub-tabs), hides the ones you turned off, and moves an old choice along.
+- A window that refuses to close (click outside it, in the Observation Log for example) no longer throws a
+  console error when it is closed during its bounce, and the bounce is visible again.
 - SkyTonight: the altitude-vs-time chart keeps a usable height on a phone (it shrank to about 140 px).
 - Spaceflight: the live launch webcast now plays in YouTube's privacy-enhanced mode (`youtube-nocookie.com`), so
   no YouTube cookie is set before the video is started ([PRIVACY.md](docs/PRIVACY.md#cookies)).

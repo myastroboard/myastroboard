@@ -257,7 +257,7 @@ def _check_n1_plan_start(user: Any, plan_payload: dict[str, Any] | None, multi_l
                     plan.get('location_name'),
                     bool(multi_location),
                 ),
-                '/#astrodex/plan-my-night',
+                '/#skytonight/plan-my-night',
                 ttl=int(ms_until),
             )
     except Exception as e:
@@ -320,7 +320,7 @@ def _check_n2_next_target(user: Any, plan_payload: dict[str, Any] | None, multi_
                     (plan_payload.get('plan') or {}).get('location_name'),
                     bool(multi_location),
                 ),
-                '/#astrodex/plan-my-night',
+                '/#skytonight/plan-my-night',
                 ttl=int(ms_until),
             )
             notified = True

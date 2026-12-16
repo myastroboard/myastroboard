@@ -222,6 +222,10 @@ function _wlRenderHeader(container) {
         header.appendChild(heatmapBtn);
     }
 
+    if (typeof buildExportMenu === 'function') {
+        header.appendChild(buildExportMenu('targets', (format) => downloadTargetExport(appUrl(`/api/wishlist/export/${format.key}`))));
+    }
+
     if (wishlistData.progress.captured > 0) {
         const archiveBtn = document.createElement('button');
         archiveBtn.type = 'button';

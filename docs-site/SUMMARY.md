@@ -21,6 +21,7 @@
   - [Astrodex](ASTRODEX.md)
   - [Your Sky and Wishlist](SESSION_ANALYTICS.md)
   - [Share Cards](SHARE_CARDS.md)
+  - [Exports to other tools](EXPORTS.md)
   - [My Progress](MY_PROGRESS.md)
   - [Profiles and Community](COMMUNITY.md)
 - [Equipment]()

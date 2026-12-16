@@ -2,6 +2,10 @@
 
 Plan My Night lets each `admin` or `user` build a private target timeline for a single observing night.
 
+It is the last sub-tab of the **SkyTonight** tab, after Comets: the tables that fill a plan come
+just before it. Until v1.10 it lived in the Astrodex tab; old `#astrodex/plan-my-night` links,
+startup-tab preferences and notifications still open it in its new place.
+
 ## SkyTonight Integration
 
 From SkyTonight report tables (deep sky, bodies, comets), a dedicated **Plan My Night** column is available:
@@ -79,6 +83,8 @@ See [OBSERVATION_LOG.md](OBSERVATION_LOG.md#import-from-plan) for the full contr
 
 - CSV export: `GET /api/plan-my-night/export.csv`
 - PDF export: `GET /api/plan-my-night/export.pdf`
+- Other tools (v1.10): the **Export** menu sends the plan to N.I.N.A. or Stellarium,
+  `GET /api/plan-my-night/export/<format>` - see [EXPORTS.md](EXPORTS.md)
 
 ## Plan States
 
@@ -97,7 +103,7 @@ A plan is **pinned to the user's active location at creation time** (`location_i
 ## Access Rules
 
 - `admin` and `user` can create, edit, reorder, complete, and clear plans.
-- `read-only` users can view the Astrodex tab but cannot access Plan My Night actions.
+- `read-only` users can open the Plan My Night sub-tab but cannot access its actions.
 - Plans are stored per user, one per equipment combination (database tables `plans` and `plan_entries`, keyed by the combination id, or `default` for the plan with no combination selected). A user can hold a separate plan per combination at once.
 
 ## Legacy Plan Purge

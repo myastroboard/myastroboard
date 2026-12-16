@@ -2727,3 +2727,48 @@ def test_active_combinations_for_user_tolerates_a_malformed_document(monkeypatch
     monkeypatch.setattr(profiles, 'load_all_shared_combinations', lambda user_id: [])
 
     assert profiles.active_combinations_for_user('u1') == []
+
+
+class TestFilterAstrobinId:
+    """The optional AstroBin id of a filter, used by the AstroBin acquisition export."""
+
+    @pytest.mark.parametrize(
+        ('value', 'expected'),
+        [
+            ('1234', '1234'),
+            (' 1234 ', '1234'),
+            (1234, '1234'),
+            ('https://app.astrobin.com/equipment/explorer/filter/1234/baader-h-alpha-7nm', '1234'),
+            ('https://app.astrobin.com/equipment/explorer/filter/987?tab=images', '987'),
+            ('https://app.astrobin.com/equipment/explorer/filter/42', '42'),
+            ('', ''),
+            (None, ''),
+            ('Baader Ha', ''),
+            ('12a4', ''),
+            ('1234567890123', ''),
+            ('https://app.astrobin.com/equipment/explorer/camera/1234/asi2600', ''),
+        ],
+    )
+    def test_clean_astrobin_id(self, value, expected):
+        """A bare number or a pasted filter page URL; anything else is dropped."""
+        assert equipment_profiles.clean_astrobin_id(value) == expected
+
+    def test_create_and_update_keep_the_id(self, temp_data_dir, test_user_id):
+        created = equipment_profiles.create_filter(
+            test_user_id,
+            {
+                'name': 'Ha 7nm',
+                'filter_type': 'H-Alpha',
+                'astrobin_id': 'https://app.astrobin.com/equipment/explorer/filter/1234/ha',
+            },
+        )
+        assert created['astrobin_id'] == '1234'
+        updated = equipment_profiles.update_filter(
+            test_user_id, created['id'], {'name': 'Ha 7nm', 'filter_type': 'H-Alpha', 'astrobin_id': '5678'}
+        )
+        assert updated['astrobin_id'] == '5678'
+        assert equipment_profiles.get_filter(test_user_id, created['id'])['astrobin_id'] == '5678'
+
+    def test_absent_id_is_empty(self, temp_data_dir, test_user_id):
+        created = equipment_profiles.create_filter(test_user_id, {'name': 'L', 'filter_type': 'Luminance'})
+        assert created['astrobin_id'] == ''

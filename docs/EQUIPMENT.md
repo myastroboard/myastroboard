@@ -395,6 +395,7 @@ not rewritten.
 | `central_wavelength_nm` | Centre of the passband in nm |
 | `bandwidth_nm` | Full-width at half-maximum in nm |
 | `intended_use` | e.g. "emission nebulae", "broadband imaging" |
+| `astrobin_id` | Optional (v1.10): the filter's number in AstroBin's equipment database, which fills the filter column of the [AstroBin acquisition export](EXPORTS.md#astrobin-acquisition-csv). The form takes the number or the whole address of the filter's AstroBin page, and keeps only the number. |
 
 ---
 

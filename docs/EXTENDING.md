@@ -14,7 +14,7 @@ i18n namespace, its own cache jobs - that is a core change, not an extension. Op
 | Translation | A new UI language, or fixes to an existing one | Available | [7.TRANSLATIONS.md](7.TRANSLATIONS.md) |
 | Target catalogue | Cross-references or standalone deep-sky objects in SkyTonight | Available | [below](#target-catalogue) |
 | Connector | A bridge to an external astronomy tool, surfaced in the app tabs it declares | Available | [CONNECTORS.md - Adding a new connector](CONNECTORS.md#adding-a-new-connector) |
-| Export formatter | A new "export Plan My Night / SkyTonight as X" format (Stellarium, SkySafari, NINA...) | Planned for v2.1 - no stable contract yet | - |
+| Export formatter | A new format in the Export menus: a target list for another tool, or an acquisition to paste | Available | [below](#export-formatter) |
 
 Every extension follows the project-wide rules in
 [CONTRIBUTING.md](../CONTRIBUTING.md): English only, all 6 i18n files, centralized logging, tests
@@ -118,11 +118,37 @@ New connectors land directly in `backend/connectors/` by PR, same as AllSky and 
 
 ## Export formatter
 
-Planned for v2.1. Today, Plan My Night has two hard-coded export routes
-(`/api/plan-my-night/export.csv`, `/api/plan-my-night/export.pdf`). v2.1 introduces a small
-registry of formatters (Stellarium `.stel`, SkySafari `.skylist`, NINA target-list XML, extended
-CSV) so a new format is one formatter class plus a test. This section will carry the recipe once
-that contract exists.
+The Export menus of Plan My Night, the Wishlist, SkyTonight, the Observation Log and Astrodex are
+built from a small registry (`backend/exports/`); what each format does for the user is in
+[EXPORTS.md](EXPORTS.md). A format reads neutral rows and returns text, so it never knows which
+feature the rows came from:
+
+- a **targets** format renders `list[ExportTarget]` (designation, common name, J2000 position or
+  none for a moving target, type, constellation, magnitude, size, planned times) as a file;
+- an **acquisition** format renders an `Acquisition` (target, equipment names, one
+  `AcquisitionRow` per night and filter) as text to paste.
+
+To add one:
+
+1. **Read the receiving tool's own definition of the format** - its documentation or, better, the
+   code that imports it - and write it down in the module docstring with where it came from. A
+   format written from memory is not accepted: if the tool publishes nothing, the format waits
+   (see SkySafari in [EXPORTS.md](EXPORTS.md#not-available)).
+2. Create `backend/exports/formats/<name>.py` with a `render(rows, context)` function and a
+   module-level `FORMAT = ExportFormat(key=..., kind=KIND_TARGETS or KIND_ACQUISITION,
+   extension=..., mimetype=..., render=render)`. Set `needs_coordinates=True` when moving targets
+   must be left out, `paste=True` for text to paste. Write coordinates with
+   `exports.coordinates` (it carries rounded seconds into minutes). Words the user reads come
+   from `context.labels`, filled by the route through i18n.
+3. Add `FORMAT` to `_FORMATS` in `backend/exports/registry.py`; the order is the menu order. The
+   routes and the menus pick it up from there.
+4. Add `exports.format_<key>` and `exports.format_<key>_hint` (and `exports.format_<key>_howto` for
+   a paste format) to the 6 files in `static/i18n/`.
+5. Add the exact expected output to `tests/exports/reference/` and its case to
+   `tests/exports/test_formats.py`. The reference files are compared byte for byte
+   (`.gitattributes` keeps their line endings).
+6. Document it in [EXPORTS.md](EXPORTS.md), with the source of the format, and add a
+   `CHANGELOG.md` line.
 
 ---
 

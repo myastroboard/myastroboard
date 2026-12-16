@@ -184,8 +184,8 @@ def push_delete_all_subscriptions():
 def push_test_trigger(trigger_id: str):
     """Fire a realistic test push for a specific trigger (N1–N9), bypassing condition checks."""
     _TRIGGER_PAYLOADS = {
-        'N1': ('push_n1_title', 'push_n1_body', {'minutes': 14}, '/#astrodex/plan-my-night', 'normal'),
-        'N2': ('push_n2_title', 'push_n2_body', {'name': 'M42', 'minutes': 4}, '/#astrodex/plan-my-night', 'normal'),
+        'N1': ('push_n1_title', 'push_n1_body', {'minutes': 14}, '/#skytonight/plan-my-night', 'normal'),
+        'N2': ('push_n2_title', 'push_n2_body', {'name': 'M42', 'minutes': 4}, '/#skytonight/plan-my-night', 'normal'),
         'N3': ('push_n3_title', 'push_n3_solar_body', {'minutes': 8}, '/#spaceflight/iss', 'high'),
         'N4': ('push_n4_title', 'push_n4_body', {'minutes': 28}, '/#forecast-astro/moon', 'normal'),
         'N5': ('push_n5_title', 'push_n5_body', {'minutes': 22}, '/#forecast-astro/sun', 'normal'),

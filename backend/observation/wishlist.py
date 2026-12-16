@@ -57,7 +57,7 @@ MOVING_CATEGORIES = ('bodies', 'comets')
 _MOVING_TYPE_TOKENS = ('planet', 'comet', 'asteroid', 'moon', 'minor')
 
 
-def _is_moving_target(category: Any, object_type: Any) -> bool:
+def is_moving_target(category: Any, object_type: Any) -> bool:
     """Whether a resolved target's position changes over the horizon of a wishlist."""
     if str(category or '').strip().lower() in MOVING_CATEGORIES:
         return True
@@ -241,7 +241,7 @@ def _build_item(target: dict[str, Any]) -> dict[str, Any] | None:
 
     # A moving target keeps its wish but never a frozen position: storing one would make
     # the visibility pass report a window the object has already left.
-    moving = _is_moving_target(identity['category'], target.get('type') or identity['object_type'])
+    moving = is_moving_target(identity['category'], target.get('type') or identity['object_type'])
     ra_deg = None if moving else identity['ra_deg']
     dec_deg = None if moving else identity['dec_deg']
 

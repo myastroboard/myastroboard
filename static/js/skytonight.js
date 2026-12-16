@@ -4,7 +4,7 @@ let catalogueResults = {};
 let currentCatalogueTab = 'SkyTonight'; // Always 'SkyTonight' in the new single-section layout
 let skytonightDisplayAstrodexCache = null;
 let skytonightDisplayAstrodexPromise = null;
-let _skytCurrentSection = 'plot'; // Active section: 'plot' | 'report' | 'beginner' | 'bodies' | 'comets' | 'debug'
+let _skytCurrentSection = 'plot'; // Active section: 'plot' | 'report' | 'beginner' | 'bodies' | 'comets' | 'plan' | 'debug'
 let _skytSectionCache = {};       // Cached response per section key
 const SKYT_PAGE_SIZE = 100;       // Rows rendered per page in the DSO/bodies/comets tables
 let _skytCurrentPages = {};       // sectionKey -> current page number
@@ -1244,8 +1244,17 @@ async function loadCatalogues() {
 }
 
 // ======================
-// SkyTonight Section UI  (5 direct section buttons replacing the old subtab)
+// SkyTonight Section UI  (one button per section; Plan My Night sits after Comets)
 // ======================
+
+// Plan My Night keeps its own sub-tab name (old links, saved startup preferences and
+// notifications point at it) and its static pane in index.html.
+const _SKYT_PLAN_SUBTAB = 'plan-my-night';
+
+/** Sub-tab name of a SkyTonight section key. */
+function _skytSubtabName(sectionKey) {
+    return sectionKey === 'plan' ? _SKYT_PLAN_SUBTAB : `skytonight-${sectionKey}`;
+}
 
 /**
  * Main entry point - called when the SkyTonight tab is activated,
@@ -1259,12 +1268,15 @@ async function loadSkyTonightResultsTabs() {
 
     _buildSkyTonightSectionButtons();
     // Show + load the current (or default) section
-    activateSubTab('skytonight', `skytonight-${_skytCurrentSection}`);
+    activateSubTab('skytonight', _skytSubtabName(_skytCurrentSection));
+    // Plan My Night loads itself: its sub-tab switch already did, and the plan actions
+    // call this function only to refresh the "in plan" badges of the tables.
+    if (_skytCurrentSection === 'plan') return;
     await _showSkyTonightSectionData(_skytCurrentSection);
 }
 
 /**
- * Build the 5 section navigation buttons in #skytonight-subtabs and ensure
+ * Build the section navigation buttons in #skytonight-subtabs and ensure
  * the corresponding sub-tab-content divs exist in #skytonight-tab.
  * Follows the same pattern as other tabs (sub-tab-btn / sub-tab-content).
  */
@@ -1281,6 +1293,8 @@ function _buildSkyTonightSectionButtons() {
         { key: 'beginner', icon: 'bi-book text-primary', labelKey: 'beginner_catalog_tab_label' },
         { key: 'bodies', icon: 'bi-globe2 text-warning', labelKey: 'bodies' },
         { key: 'comets', icon: 'bi-comet text-warning', labelKey: 'comets' },
+        // After the last section that can fill a plan
+        { key: 'plan', icon: 'bi-moon-stars-fill text-info', label: () => i18n.t('navbar.plan_my_night') },
         { key: 'debug', icon: 'bi-question-circle text-info', labelKey: 'target_debug' },
     ].filter(sec => sec.key !== 'beginner' || currentUserPreferences?.beginner_catalog_enabled !== false);
 
@@ -1290,7 +1304,8 @@ function _buildSkyTonightSectionButtons() {
     }
 
     sections.forEach(sec => {
-        const subtabName = `skytonight-${sec.key}`;
+        const subtabName = _skytSubtabName(sec.key);
+        const label = sec.label ? sec.label() : tSkyTonightCompat(sec.labelKey);
 
         // ── Nav button ──────────────────────────────────────────────────────
         const li = document.createElement('li');
@@ -1300,7 +1315,7 @@ function _buildSkyTonightSectionButtons() {
         a.href = `#skytonight/${subtabName}`;
         a.setAttribute('data-subtab', subtabName);
         const _navSpan = document.createElement('span');
-        _navSpan.textContent = tSkyTonightCompat(sec.labelKey);
+        _navSpan.textContent = label;
         DOMUtils.append(a, DOMUtils.createIcon(`bi ${sec.icon} icon-inline`), ' ', _navSpan);
         li.appendChild(a);
         navContainer.appendChild(li);
@@ -1316,7 +1331,7 @@ function _buildSkyTonightSectionButtons() {
 
             const h2 = document.createElement('h2');
             const _h2Span = document.createElement('span');
-            _h2Span.textContent = tSkyTonightCompat(sec.labelKey);
+            _h2Span.textContent = label;
             DOMUtils.append(h2, DOMUtils.createIcon(`bi ${sec.icon} icon-inline`), ' ', _h2Span);
             wrapper.appendChild(h2);
 
@@ -1341,10 +1356,15 @@ function _buildSkyTonightSectionButtons() {
  * Called by app.js switchSubTab when a skytonight-* subtab is activated.
  * Loads data into the already-visible sub-tab-content div.
  *
- * @param {string} sectionKey  'plot' | 'report' | 'beginner' | 'bodies' | 'comets' | 'debug'
+ * @param {string} sectionKey  'plot' | 'report' | 'beginner' | 'bodies' | 'comets' | 'plan' | 'debug'
  */
 async function _showSkyTonightSectionData(sectionKey) {
     _skytCurrentSection = sectionKey;
+
+    if (sectionKey === 'plan') {
+        await loadPlanMyNight();
+        return;
+    }
 
     const dataDiv = document.getElementById(`skytonight-${sectionKey}-data`);
     if (!dataDiv) return;
@@ -3453,6 +3473,7 @@ async function _skytSetupAdvancedFilters(catalogue, type) {
     if (typeof saveUserPreferences === 'function') panel.before(_skytBuildSavedViewsBar(catalogue, type));
 
     // Year heatmap of the targets currently listed (filters applied), up to the server cap.
+    let listActionsAnchor = panel;
     if (typeof openTargetsVisibilityHeatmap === 'function') {
         const heatmapBtn = document.createElement('button');
         heatmapBtn.type = 'button';
@@ -3467,6 +3488,25 @@ async function _skytSetupAdvancedFilters(catalogue, type) {
             openTargetsVisibilityHeatmap(rows.slice(0, 60).map(row => row.alttime_file || row.id).filter(Boolean));
         });
         panel.after(heatmapBtn);
+        listActionsAnchor = heatmapBtn;
+    }
+
+    // The targets currently listed (filters applied) as a file for another tool.
+    if (typeof buildExportMenu === 'function') {
+        const exportMenu = buildExportMenu('targets', (format) => {
+            const rows = _skytFilteredData[type] || _skytSectionCache[type]?.[type] || [];
+            const targets = rows.slice(0, 1000).map(row => ({
+                name: row.id || row.name || '',
+                catalogue: row.catalogue || '',
+                ra: row['right ascension'] ?? null,
+                dec: row.declination ?? null,
+                type: row.type || '',
+                constellation: row.constellation || '',
+            }));
+            downloadTargetExport(appUrl(`/api/skytonight/export/${format.key}`), { targets });
+        });
+        exportMenu.classList.add('d-inline-block', 'mt-2', 'ms-2');
+        listActionsAnchor.after(exportMenu);
     }
 
     // Debounced server-side re-fetch on any change.

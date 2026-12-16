@@ -11,7 +11,7 @@ This document describes features that could potentially be integrated into MyAst
 MyAstroBoard is an **opinionated core, not a plugin platform.** Extensibility is delivered through narrow, documented extension points where a contributor can add value as one reviewable unit - not through a feature-level plugin system that a stranger cannot safely write anyway:
 
 - **Catalogues** - JSON cross-ref / standalone files (already the mechanism for Pensack 500, LBN, GaryImm, Arp, Sharpless, Barnard, vdB, Abell). Adding one is a JSON file plus a short registration block.
-- **Export formatters** - a small registry shipped with v1.10 (Stellarium, SkySafari, NINA, ASIAIR, AstroBin, CSV).
+- **Export formatters** - a small registry shipped with v1.10 (Stellarium, NINA, AstroBin, CSV, caption; SkySafari once someone can check an import in the app: the `.skylist` format is known from a real export (`SkyObject=BeginObject` blocks with `CommonName` / `CatalogNumber=NGC 205` lines), but each block also carries SkySafari's internal `ObjectID`, which we cannot compute, and whether SkySafari finds an object from its catalogue number alone is untested; ASIAIR has no target-list import).
 - **Connectors** - the `BaseConnector` contract (talk to an external system, return data), hardened in-tree one connector at a time - see [below](#on-the-former-connector-sdk-and-mab-plugins-was-v16).
 
 The recipe per extension type lives in [docs/EXTENDING.md](docs/EXTENDING.md); the connector recipe is already filled in, the export-formatter section is filled in as v1.10 lands.

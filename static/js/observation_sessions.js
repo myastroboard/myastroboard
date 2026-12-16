@@ -1265,6 +1265,15 @@ function _obsBuildEntryActions(session, entry) {
         actions.appendChild(chartButton);
     }
 
+    // What was captured on this target, as an AstroBin acquisition CSV or a caption to paste.
+    if (typeof buildExportMenu === 'function' && (entry.frame_count || 0) > 0) {
+        actions.appendChild(buildExportMenu('acquisition', (format) => openAcquisitionExport(
+            `${OBSERVATION_LOG_API}/${encodeURIComponent(session.id)}/entries/${encodeURIComponent(entry.id)}/export/${format.key}`,
+            format,
+            entry.name || ''
+        )));
+    }
+
     if (!observationLogData.canEdit) return actions;
 
     const editButton = document.createElement('button');

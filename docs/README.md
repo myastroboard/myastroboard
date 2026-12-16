@@ -36,6 +36,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 ### Planning and logging
 
 - [Plan My Night](PLAN_MY_NIGHT.md) - the night's timeline, optimizer, exports
+- [Exports](EXPORTS.md) - target lists for N.I.N.A. and Stellarium, acquisitions for AstroBin, captions
 - [Observation Log](OBSERVATION_LOG.md) - one record per night, what you shot and in which conditions
 - [Astrodex](ASTRODEX.md) - your collection of imaged objects, pictures, Photo Map, Catalogue Collection
 - [Your Sky and Wishlist](SESSION_ANALYTICS.md) - progress, sky coverage, best months, what to image next

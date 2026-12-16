@@ -4,9 +4,9 @@ The Observation Log (v1.3) is the **Log** step of the `Plan -> Observe -> Log ->
 private, chronological record of what actually happened on a given night, and what was actually
 captured.
 
-It lives as the 3rd sub-tab of the **Astrodex** main tab, after Astrodex and Plan My Night and before
-Your Sky, Progress, Wishlist, Photo Map and Catalogue Collection - so the whole loop stays under one
-navigational roof.
+It lives as the 2nd sub-tab of the **Astrodex** main tab, after Astrodex and before Your Sky,
+Progress, Wishlist, Photo Map and Catalogue Collection. The **Plan** step itself sits in the
+**SkyTonight** tab, after Comets, next to the tables you build a plan from (since v1.10).
 
 ---
 

@@ -305,6 +305,17 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `GET /api/observation-sessions/<session_id>/export.pdf` - One session as a PDF (common info + every logged target, with its attached photo when there is one)
 - `GET /api/observation-sessions/export.pdf` - Every own session as one PDF (cover + summary + per-session pages); optional `from_date`/`to_date`/`order` (`asc`/`desc`, default `asc`)
 
+## Exports to other tools (see docs/EXPORTS.md)
+
+- `GET /api/exports/formats` - The registered export formats per kind (`targets`, `acquisition`), for the Export menus (v1.10)
+- `GET /api/plan-my-night/export/<format_key>` - The current plan (optional `combination_id`) as a target list: `nina` or `stellarium` (also `csv`)
+- `GET /api/wishlist/export/<format_key>` - The wishlist as a target list: `csv`, `nina`, `stellarium`
+- `POST /api/skytonight/export/<format_key>` - The SkyTonight rows posted as `{"targets": [{name, catalogue, ra, dec, type, constellation}]}` (at most 1000) as a target list
+- `GET /api/observation-sessions/<session_id>/entries/<entry_id>/export/<format_key>` - What was captured on one log target as text to paste: `astrobin` or `caption`; returns `{format, content, filename}`
+- `GET /api/astrodex/items/<item_id>/export/<format_key>` - Every log entry linked to one Astrodex object, nights together, as `astrobin` or `caption` text
+
+All accept `lang`. Unknown format: 400. Nothing to export (no target with a fixed position, no frames logged): 404 with `reason: "empty"`.
+
 ## Session Analytics and Wishlist (see docs/SESSION_ANALYTICS.md)
 
 All self-scoped: a user only ever sees aggregates of their own Observation Log and Astrodex.

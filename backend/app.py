@@ -179,6 +179,7 @@ from blueprints.connectors_mqtt import connectors_mqtt_bp
 from blueprints.connectors_myastrodisplay import connectors_myastrodisplay_bp
 from blueprints.connectors_myastroshine import connectors_myastroshine_bp
 from blueprints.equipment import equipment_bp
+from blueprints.exports import exports_bp
 from blueprints.locations import locations_bp
 from blueprints.misc import misc_bp
 from blueprints.mqtt_connections import mqtt_connections_bp
@@ -217,6 +218,7 @@ app.register_blueprint(observation_sessions_bp)
 app.register_blueprint(session_analytics_bp)
 app.register_blueprint(progress_bp)
 app.register_blueprint(community_bp)
+app.register_blueprint(exports_bp)
 
 
 # ============================================================

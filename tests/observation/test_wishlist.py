@@ -494,9 +494,9 @@ class TestMovingTargets:
         assert item['ra_deg'] is not None
 
     def test_detector_recognises_categories_and_types(self):
-        assert wishlist._is_moving_target('bodies', '') is True
-        assert wishlist._is_moving_target('comets', '') is True
-        assert wishlist._is_moving_target('', 'Dwarf Planet') is True
-        assert wishlist._is_moving_target('', 'Minor Planet') is True
-        assert wishlist._is_moving_target('deep_sky', 'Galaxy') is False
-        assert wishlist._is_moving_target(None, None) is False
+        assert wishlist.is_moving_target('bodies', '') is True
+        assert wishlist.is_moving_target('comets', '') is True
+        assert wishlist.is_moving_target('', 'Dwarf Planet') is True
+        assert wishlist.is_moving_target('', 'Minor Planet') is True
+        assert wishlist.is_moving_target('deep_sky', 'Galaxy') is False
+        assert wishlist.is_moving_target(None, None) is False

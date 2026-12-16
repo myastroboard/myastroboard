@@ -660,7 +660,18 @@
                 <ul class="nav nav-pills sub-tabs" id="skytonight-subtabs">
                 </ul>
             </div>
-            <!-- sub-tab-content divs are injected by skytonight.js -->
+            <!-- the section sub-tab-content divs are injected by skytonight.js -->
+            <!-- Plan My Night Sub-tab (its nav button is built by skytonight.js, after Comets) -->
+            <div id="plan-my-night-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container equipment-subtab">
+                    <h2>
+                        <i class="bi bi-moon-stars-fill text-info icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.plan_my_night">Plan My Night</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="plan_my_night.section_intro">Build a private timeline for tonight directly from SkyTonight targets.</p>
+                    <div id="plan-moon-advice"></div>
+                    <div id="plan-my-night-display"></div>
+                </div>
+            </div>
         </div>
 
         <!-- Spaceflight Section -->
@@ -759,11 +770,6 @@
                     <li class="nav-item">
                         <a class="nav-link sub-tab-btn active" href="#" data-subtab="astrodex">
                             <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.astrodex">Astrodex</span>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link sub-tab-btn" aria-current="page" href="#" data-subtab="plan-my-night">
-                            <i class="bi bi-moon-stars-fill text-info icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.plan_my_night">Plan My Night</span>
                         </a>
                     </li>
                     <li class="nav-item">
@@ -886,18 +892,6 @@
                         </div>
                     </div>
 
-                </div>
-            </div>
-
-            <!-- Plan My Night Sub-tab -->
-            <div id="plan-my-night-subtab" class="sub-tab-content">
-                <div class="shadow p-2 mb-3 rounded bg-sub-container equipment-subtab">
-                    <h2>
-                        <i class="bi bi-moon-stars-fill text-info icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.plan_my_night">Plan My Night</span>
-                    </h2>
-                    <p class="text-muted small mb-2" data-i18n="plan_my_night.section_intro">Build a private timeline for tonight directly from SkyTonight targets.</p>
-                    <div id="plan-moon-advice"></div>
-                    <div id="plan-my-night-display"></div>
                 </div>
             </div>
 
@@ -1502,8 +1496,11 @@
                                         <option value="skytonight" data-i18n="navbar.skytonight">SkyTonight</option>
                                         <option value="spaceflight" data-i18n="navbar.spaceflight">Spaceflight</option>
                                         <option value="astrodex" data-i18n="navbar.astrodex">Astrodex</option>
+                                        <option value="community" data-i18n="navbar.community">Community</option>
+                                        <option value="observatory" data-i18n="navbar.observatory">Observatory</option>
                                         <option value="equipment" data-i18n="navbar.equipment">Equipment</option>
                                         <option value="my-settings" data-i18n="navbar.my_settings">My settings</option>
+                                        <option value="parameters" data-i18n="navbar.app_settings">App settings</option>
                                     </select>
                                 </div>
 
@@ -4076,6 +4073,7 @@
     <script src="{{ base }}/static/js/skytonight_scheduler.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/moon.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/moon_advice.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/exports.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/planets.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/sun.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/solar_eclipse.js?v={{ version }}"></script>

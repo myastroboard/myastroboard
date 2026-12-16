@@ -1392,6 +1392,13 @@ function renderPlanMyNight(payload) {
             });
             actionsRow.appendChild(exportPdfBtn);
             actionsRow.appendChild(exportCsvBtn);
+            // Other tools (N.I.N.A., Stellarium...): the plan's own CSV above already covers "csv".
+            if (typeof buildExportMenu === 'function') {
+                actionsRow.appendChild(buildExportMenu('targets', (format) => {
+                    const cidParam = currentPlanCombinationId ? `?combination_id=${encodeURIComponent(currentPlanCombinationId)}` : '';
+                    downloadTargetExport(appUrl(`/api/plan-my-night/export/${format.key}${cidParam}`));
+                }, { exclude: ['csv'] }));
+            }
         }
 
         const clearButton = makePlanActionButton('plan_my_night.clear_this_plan', 'btn btn-danger btn-sm', async () => {
@@ -1964,7 +1971,7 @@ function _checkPlanNotifications(payload) {
                     'N1',
                     i18n.t('notifications.n1_title'),
                     i18n.t('notifications.n1_body', { minutes }),
-                    { url: '#astrodex/plan-my-night' }
+                    { url: '#skytonight/plan-my-night' }
                 );
             }
         }
@@ -1987,7 +1994,7 @@ function _checkPlanNotifications(payload) {
                 'N2',
                 i18n.t('notifications.n2_title'),
                 i18n.t('notifications.n2_body', { name, minutes }),
-                { url: '#astrodex/plan-my-night' }
+                { url: '#skytonight/plan-my-night' }
             );
             break; // one at a time
         }

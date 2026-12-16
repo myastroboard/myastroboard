@@ -14,6 +14,7 @@ The SkyTonight tab shows the results of the last calculation, in sub-tabs:
 | **Deep Sky Objects** | The ranked table: sort by AstroScore, filter by type, constellation, size, magnitude or equipment fit ([Advanced DSO filters](#advanced-dso-filters)); "Tonight for you" picks a few targets for your level ([BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | **Beginner** | The curated starter list (can be hidden in My settings) |
 | **Solar System Bodies**, **Comets** | The Moon, planets and comets observable tonight |
+| **Plan My Night** | Your timeline for tonight, built from the tables above ([PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md)) |
 | **DSO not found?** | Search any object to see whether it passes tonight's constraints, and which one filters it out |
 
 From a row you can open the target's altitude chart, add it to the Astrodex or to Plan My Night,

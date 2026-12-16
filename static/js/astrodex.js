@@ -1403,6 +1403,23 @@ async function showAstrodexItemDetail(itemId) {
 
     `, 'xl');
 
+    // What was captured on this object over every logged night, as an AstroBin acquisition
+    // CSV or a caption, shown inline: this dialog is already open.
+    if (uniqueSessionIds.length > 0 && typeof buildExportMenu === 'function') {
+        const badges = document.querySelector('#modal_xl_close_body [data-action="view-observation-session"]')?.parentElement;
+        if (badges) {
+            const exportPanel = document.createElement('div');
+            exportPanel.className = 'astrodex-export-panel';
+            badges.appendChild(buildExportMenu('acquisition', (format) => openAcquisitionExport(
+                appUrl(`/api/astrodex/items/${encodeURIComponent(item.id)}/export/${format.key}`),
+                format,
+                item.name || '',
+                { container: exportPanel }
+            )));
+            badges.after(exportPanel);
+        }
+    }
+
     // openModal() no-ops the show when this shell is already on screen (e.g. opening
     // a second item straight from the first): createModal() above already refreshed
     // the body, so nothing else to do.

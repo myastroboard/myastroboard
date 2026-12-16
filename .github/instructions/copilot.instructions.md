@@ -291,7 +291,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
 - **Scope**: Preferences are always user-scoped; never shared globally across users
 - **Current Keys**:
   - `startup_main_tab`: default main tab at login
-  - `startup_subtab`: default sub-tab at login
+  - `startup_subtab`: default sub-tab at login (valid pairs: `STARTUP_SUBTABS_BY_MAIN` in `utils/auth.py`, mirrored by `startupSubtabsByMain` in `static/js/auth.js`; a test keeps them in step)
   - `time_format`: `auto` | `12h` | `24h`
   - `density`: `comfortable` | `compact`
   - `theme_mode`: `auto` | `light` | `dark` | `red`
@@ -402,7 +402,8 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - **Bodies**: Solar-system bodies table
   - **Comets**: Comets table
   - **Beginner**: Beginner Catalog (hidden when the user turns it off)
-- **Astrodex sub-tabs**: Astrodex, Plan my night, Observation Log (the "Log" step of Plan -> Observe -> Log -> Astrodex), Your Sky, Progress (hidden when the user turns achievements off), Wishlist, Photo Map, Catalogue Collection
+  - **Plan My Night**: the user's night timeline (sub-tab id `plan-my-night`, built after Comets by `skytonight.js`; moved from Astrodex in v1.10)
+- **Astrodex sub-tabs**: Astrodex, Observation Log (the "Log" step of Plan -> Observe -> Log -> Astrodex), Your Sky, Progress (hidden when the user turns achievements off), Wishlist, Photo Map, Catalogue Collection
 - **Altitude-vs-time popup**: Opens per-target modal with Chart.js line chart (astronomical night window, observable zone band); data fetched from `/api/skytonight/alttime/<id>`; chart destroyed on modal close
 - **Styling**: Modern gradient design, smooth animations, accessibility-compliant
 - **Why**: Professional appearance, better UX, easier navigation

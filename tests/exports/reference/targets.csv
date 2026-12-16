@@ -1,0 +1,4 @@
+designation,common_name,type,constellation,ra_j2000,dec_j2000,ra_deg,dec_deg,magnitude,size_arcmin,planned_start,planned_end,planned_minutes
+M 42,Great Orion Nebula,Star cluster + Nebula,Ori,05:35:16.8,-05:23:23,83.82,-5.3897,4,90,2026-12-16T21:00:00+01:00,2026-12-16T23:00:00+01:00,120
+NGC 7000,North America Nebula,HII Ionized region,Cyg,20:59:16.8,+44:31:44,314.82,44.5288,4,120,,,
+Jupiter,,Planet,,,,,,,,,,
