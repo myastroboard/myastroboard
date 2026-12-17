@@ -4031,6 +4031,7 @@
     "entry_completed": "Già registrata con {count} pose: completata",
     "import": "Importa nel diario",
     "done": "{created} voci aggiunte, {updated} completate",
+    "frames_without_exposure": "{count} pose senza tempo di esposizione non sono state aggiunte a una suddivisione per filtro esistente.",
     "failed": "L'importazione non è riuscita.",
     "mapping_forget": "Dimentica",
     "equipment_remembered": "Memorizzato per questa camera",

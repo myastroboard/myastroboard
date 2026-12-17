@@ -66,9 +66,6 @@ OUTLOOK_WEEKS = 26
 # A night counts as "visible" for a project with at least this many observable dark hours
 MIN_USEFUL_HOURS = 1.0
 
-# Logged integration with no per-filter breakdown is reported under this key
-UNFILTERED_KEY = ''
-
 # Filter names that identify a line or broadband filter when it is not one of the user's
 # equipment filters (a goal typed by hand, a FITS FILTER header): normalized name -> type
 _FILTER_NAME_TYPES = {
@@ -486,23 +483,61 @@ def _row_minutes(row: dict[str, Any]) -> float:
     return 0.0
 
 
-def compute_progress(project: dict[str, Any], logged: Iterable[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+def _goal_slot_key(
+    row: dict[str, Any],
+    by_filter: dict[str, dict[str, Any]],
+    goal_ids: dict[str, str],
+    goal_types: dict[str, str],
+    equipment_filters: dict[str, dict[str, Any]],
+) -> str:
+    """The goal a breakdown row counts towards: the same equipment filter, else the same
+    name, else the only goal of the same filter type (a capture linked to "Baader H-alpha
+    7nm" fills the goal typed "Ha"); a row matching no goal keeps a slot of its own."""
+    filter_id = str(row.get('filter_id') or '')
+    if filter_id and filter_id in goal_ids:
+        return goal_ids[filter_id]
+    key = normalize_filter_name(row.get('filter'))
+    if key in by_filter:
+        return key
+    filter_type = filter_type_of(row, equipment_filters)
+    if filter_type and filter_type in goal_types:
+        return goal_types[filter_type]
+    return key
+
+
+def compute_progress(
+    project: dict[str, Any],
+    logged: Iterable[tuple[str, dict[str, Any]]],
+    equipment_filters: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Progress of one project from its linked entries, given as ``(night date, entry)``.
 
     Integration with a per-filter breakdown counts towards that filter's goal; the rest
-    is reported as unfiltered and counts towards the total only.
+    is reported as unfiltered and counts towards the total only. *equipment_filters* (by
+    id) gives the type of a linked filter, so a capture counts towards a goal typed by hand.
     """
+    equipment_filters = equipment_filters or {}
     goal = _as_float(project.get('goal_minutes')) or 0.0
     by_filter: dict[str, dict[str, Any]] = {}
+    goal_ids: dict[str, str] = {}
+    types_seen: dict[str, list[str]] = {}
     for row in project.get('filter_goals') or []:
         if isinstance(row, dict):
-            by_filter[normalize_filter_name(row.get('filter'))] = {
+            key = normalize_filter_name(row.get('filter'))
+            by_filter[key] = {
                 'filter': row.get('filter'),
                 'filter_id': row.get('filter_id'),
                 'goal_minutes': row.get('goal_minutes'),
                 'done_minutes': 0.0,
                 'frame_count': 0,
             }
+            if row.get('filter_id'):
+                goal_ids[str(row['filter_id'])] = key
+            filter_type = filter_type_of(row, equipment_filters)
+            if filter_type:
+                types_seen.setdefault(filter_type, []).append(key)
+    # A type shared by several goals (R, G and B are all "rgb") cannot pick one of them
+    goal_types = {filter_type: keys[0] for filter_type, keys in types_seen.items() if len(keys) == 1}
 
     total = 0.0
     frames_total = 0
@@ -523,7 +558,7 @@ def compute_progress(project: dict[str, Any], logged: Iterable[tuple[str, dict[s
             unfiltered += minutes
             continue
         for row in breakdown:
-            key = normalize_filter_name(row.get('filter'))
+            key = _goal_slot_key(row, by_filter, goal_ids, goal_types, equipment_filters)
             slot = by_filter.setdefault(
                 key,
                 {

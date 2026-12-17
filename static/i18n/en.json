@@ -4031,6 +4031,7 @@
     "entry_completed": "Already logged with {count} frames: completed",
     "import": "Import into the log",
     "done": "{created} entries added, {updated} completed",
+    "frames_without_exposure": "{count} frames without an exposure time were not added to an existing per-filter breakdown.",
     "failed": "The import failed.",
     "mapping_forget": "Forget",
     "equipment_remembered": "Remembered for this camera",

@@ -101,6 +101,10 @@ as the phase calendar, and the hours of astronomical night with the Moon below t
 Before the Moon planner has run for a location, only the illumination of the SkyTonight calculation
 is known and the level comes from it alone.
 
+"Tonight" is the night in progress until it ends, named after its evening: after midnight the advice
+still describes that night, not the next evening. The end is the SkyTonight calculation's night;
+without it, a local time before 06:00 still belongs to the night before.
+
 **Suits tonight's Moon**: every target on a `dark` or `partial` night (broadband targets in the
 Moon-free hours); under a `moderate` Moon, `narrowband` targets and `broadband` targets at least 90
 degrees from the Moon; under a `moonlit` sky, `narrowband` targets only. Like the other advanced

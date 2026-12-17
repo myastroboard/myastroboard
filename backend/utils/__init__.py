@@ -135,7 +135,7 @@ def load_json_file(file_path: str, default: dict[str, Any] | None = None) -> dic
             with open(file_path, encoding='utf-8') as f:
                 return json.load(f)
     except json.JSONDecodeError, OSError, UnicodeDecodeError:
-        pass  # corrupt or unreadable file — return the caller-supplied default
+        pass  # corrupt or unreadable file, return the caller-supplied default
 
     return default
 

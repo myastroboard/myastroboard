@@ -1091,3 +1091,112 @@ def test_close_reached_projects_leaves_projects_not_in_progress_alone(monkeypatc
     )
     monkeypatch.setattr(demo_life.imaging_projects, 'update_project', lambda *args: pytest.fail('left alone'))
     demo_life._close_reached_projects(_User())
+
+
+# ---------------------------------------------------------------------------
+# A demo upgraded from 1.9 (no projects, nights logged without filters or snapshot)
+# ---------------------------------------------------------------------------
+
+
+def _strip_to_1_9(user):
+    """Remove what 1.9 did not log: the snapshot and the split by filter."""
+    data = observation_sessions.load_user_sessions(user.user_id, user.username)
+    for session in data['sessions']:
+        session['equipment_snapshot'] = None
+        for entry in session['entries']:
+            entry['filter_breakdown'] = []
+            entry['project_id'] = None
+    observation_sessions.save_user_sessions(user.user_id, data, username=user.username)
+
+
+def test_logged_nights_freeze_the_equipment(demo_env):
+    """Each logged night keeps the snapshot of its combination, filters included."""
+    first_night = datetime.now(UTC) + timedelta(hours=2)
+    _write_results(demo_env, first_night, _night_rows())
+    demo_life.run_once()
+    _write_results(demo_env, first_night + timedelta(days=1), _night_rows())
+    demo_life.run_once()
+    user = _demo_user()
+    refractor = _refractor(user)
+    for session in observation_sessions.get_user_sessions(user.user_id):
+        snapshot = session['equipment_snapshot']
+        assert snapshot and snapshot['telescope']
+        if session['combination_id'] == refractor['id']:
+            assert sorted(snapshot['filters']) == ['Optolong L-eXtreme', 'UV/IR Cut']
+
+
+def test_an_upgraded_demo_starts_its_project_on_tonights_plan(demo_env, monkeypatch):
+    """Tonight's plan was built by 1.9 (no project): the project starts at the next check,
+    on a target of that plan, so tonight's night already counts towards it."""
+    _write_results(demo_env, datetime.now(UTC) + timedelta(hours=2), _project_rows())
+    with monkeypatch.context() as patch:
+        patch.setattr(demo_life, '_project_target', lambda *args, **kwargs: None)
+        demo_life.run_once()
+    user = _demo_user()
+    assert _projects(user) == []
+    refractor = _refractor(user)
+    planned = {entry['name'] for entry in _plans(user)[refractor['name']]['entries']}
+
+    demo_life.run_once()
+    projects = _projects(user)
+    assert len(projects) == 1 and projects[0]['status'] == 'active'
+    assert projects[0]['combination_id'] == refractor['id']
+    assert projects[0]['name'] in planned
+    assert _plans(user)[refractor['name']]['entries'], 'tonight\'s plan is kept'
+
+    demo_life.run_once()
+    assert len(_projects(user)) == 1
+
+
+def test_an_upgraded_demo_does_not_start_its_project_on_a_galaxy_of_tonights_plan(demo_env, monkeypatch):
+    """Tonight's 1.9 plan holds galaxies only: the project goes to an emission nebula, as it
+    would with the next plan, never to a galaxy shot mostly through the dual-band filter."""
+    night = datetime.now(UTC) + timedelta(hours=2)
+    galaxies = [
+        _row(row['preferred_name'], row['astro_score'], row['size_arcmin'], object_type='Galaxy')
+        for row in _night_rows()
+        if row['object_type'] != 'Planet'
+    ]
+    _write_results(demo_env, night, galaxies)
+    with monkeypatch.context() as patch:
+        patch.setattr(demo_life, '_project_target', lambda *args, **kwargs: None)
+        demo_life.run_once()
+    user = _demo_user()
+    assert _plans(user)[_refractor(user)['name']]['entries']
+
+    _write_results(demo_env, night, [*galaxies, _row('NGC 7635', 0.60, 15.0, object_type='Emission Nebula')])
+    demo_life.run_once()
+    assert [project['name'] for project in _projects(user)] == ['NGC 7635']
+
+
+def test_nights_logged_before_1_10_gain_their_snapshot_and_filter_split(demo_env):
+    """The demo's own older nights are completed once; a night it did not log is left alone."""
+    first_night = datetime.now(UTC) + timedelta(hours=2)
+    _write_results(demo_env, first_night, _night_rows())
+    demo_life.run_once()
+    _write_results(demo_env, first_night + timedelta(days=1), _night_rows())
+    demo_life.run_once()
+    user = _demo_user()
+    refractor = _refractor(user)
+    before = {
+        entry['id']: (entry['frame_count'], entry['integration_minutes'])
+        for session in observation_sessions.get_user_sessions(user.user_id)
+        for entry in session['entries']
+    }
+    _strip_to_1_9(user)
+    data = observation_sessions.load_user_sessions(user.user_id, user.username)
+    hand_written = next(session for session in data['sessions'] if session['combination_id'] == refractor['id'])
+    hand_written['notes'] = 'Written by hand'
+    observation_sessions.save_user_sessions(user.user_id, data, username=user.username)
+
+    demo_life.run_once()
+    for session in observation_sessions.get_user_sessions(user.user_id):
+        if session['id'] == hand_written['id']:
+            assert session['equipment_snapshot'] is None
+            assert all(entry['filter_breakdown'] == [] for entry in session['entries'])
+            continue
+        assert session['equipment_snapshot']
+        for entry in session['entries']:
+            assert bool(entry['filter_breakdown']) == (session['combination_id'] == refractor['id'])
+            # The split keeps the figures logged before
+            assert (entry['frame_count'], entry['integration_minutes']) == before[entry['id']]

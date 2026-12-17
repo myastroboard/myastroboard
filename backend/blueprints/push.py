@@ -249,7 +249,7 @@ def push_test_trigger(trigger_id: str):
             _remove_endpoints(current_user, dead_endpoints)
 
         logger.info(
-            f"Test push [{trigger_id}] for {current_user.username}: {delivered}/{n} delivered — {payload['body']}"
+            f"Test push [{trigger_id}] for {current_user.username}: {delivered}/{n} delivered - {payload['body']}"
         )
         return jsonify(
             {

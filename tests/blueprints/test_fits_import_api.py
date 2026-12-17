@@ -285,6 +285,28 @@ class TestImport:
         assert response.status_code == 400
         assert response.get_json()['error'] == 'nothing_to_import'
 
+    def test_counts_that_are_not_numbers_are_not_a_500(self, client, user):
+        """A tampered review completing an entry is cleaned, not stored or crashed on."""
+        first = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame(filter='')]})
+        client.post('/api/observation-sessions/import', json={'nights': _reviewed(first.get_json())})
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame(filter='')]})
+        nights = _reviewed(preview.get_json(), frame_count='abc', integration_minutes={'x': 1})
+        nights[0]['groups'][0]['filters'] = [{'filter': '', 'frame_count': 1e15, 'sub_exposure_seconds': 'x'}]
+        response = client.post('/api/observation-sessions/import', json={'nights': nights})
+        assert response.status_code == 201
+        entry = observation_sessions.get_user_sessions(user.user_id)[0]['entries'][0]
+        assert entry['frame_count'] == 300 and entry['integration_minutes'] == 50.0
+
+    def test_each_new_night_gets_its_own_moon(self, client, user, monkeypatch):
+        """The Moon is computed for every night the import adds, from its own date."""
+        monkeypatch.setattr(sessions_bp_module, '_compute_moon_illumination_for_date', lambda date: float(date[-2:]))
+        frames = [_frame(), _frame(date_obs='2026-10-10T21:00:00'), _frame(date_obs='2026-10-12T21:00:00')]
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': frames}).get_json()
+        result = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview)}).get_json()
+        session = observation_sessions.get_session(user.user_id, result['session_ids'][0])
+        moons = {night['date']: night['moon_illumination_percent'] for night in session['nights']}
+        assert moons == {'2026-10-04': 4.0, '2026-10-10': 10.0, '2026-10-12': 12.0}
+
 
 class TestFilterLinks:
     def test_linked_filter_is_saved_on_the_row_and_remembered(self, client, user):
@@ -321,6 +343,23 @@ class TestFilterLinks:
             ('L-Pro', equipment_filter['id'])
         ]
         assert fits_import.load_mappings(user.user_id)['filters'] == []
+
+    def test_linking_a_filter_between_two_imports_does_not_double_it(self, client, user):
+        """First import before the filter exists, second once it is linked: one row, same count."""
+        first = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        result = client.post('/api/observation-sessions/import', json={'nights': _reviewed(first)}).get_json()
+        equipment_filter = equipment_profiles.create_filter(
+            user.user_id, {'name': 'UV/IR Cut', 'filter_type': 'Broadband'}
+        )
+        second = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+        assert second['nights'][0]['existing_session_id'] == result['session_ids'][0]
+        nights = _reviewed(second)
+        nights[0]['groups'][0]['filters'][0]['filter_id'] = equipment_filter['id']
+        client.post('/api/observation-sessions/import', json={'nights': nights})
+        entry = observation_sessions.get_session(user.user_id, result['session_ids'][0])['entries'][0]
+        assert [(row['filter'], row['filter_id'], row['frame_count']) for row in entry['filter_breakdown']] == [
+            ('IRCUT', equipment_filter['id'], 300)
+        ]
 
     def test_a_filter_the_user_cannot_use_is_dropped(self, client, user):
         preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()

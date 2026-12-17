@@ -4031,6 +4031,7 @@
     "entry_completed": "Já registada com {count} poses: completada",
     "import": "Importar para o diário",
     "done": "{created} entradas adicionadas, {updated} completadas",
+    "frames_without_exposure": "{count} exposições sem tempo de exposição não foram adicionadas a uma divisão por filtro existente.",
     "failed": "A importação falhou.",
     "mapping_forget": "Esquecer",
     "equipment_remembered": "Memorizado para esta câmara",

@@ -1,5 +1,5 @@
 """
-MyAstroShine connector — send an Astrodex photo out for re-processing and bring
+MyAstroShine connector - send an Astrodex photo out for re-processing and bring
 the enhanced result back as a new picture on the same object.
 
 A connector like any other: it talks to an optional external service over HTTP,
@@ -8,7 +8,7 @@ tab its data lands in. What sets it apart from AllSky is only *what* it carries:
 the exchange is bidirectional (the browser hands a photo to MyAstroShine, the
 MyAstroShine container posts the enhanced result back), so it authenticates with
 a token and an HMAC signing secret, and it has no browser-fetched resources or
-live sensor readings — hence no modules, and the two BaseConnector hooks for
+live sensor readings - hence no modules, and the two BaseConnector hooks for
 those keep their empty defaults.
 
 Its routes live in ``blueprints/connectors_myastroshine.py``, the same way

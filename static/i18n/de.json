@@ -4031,6 +4031,7 @@
     "entry_completed": "Schon mit {count} Aufnahmen erfasst: wird ergänzt",
     "import": "Ins Logbuch importieren",
     "done": "{created} Einträge hinzugefügt, {updated} ergänzt",
+    "frames_without_exposure": "{count} Aufnahmen ohne Belichtungszeit wurden keiner vorhandenen Aufteilung nach Filter hinzugefügt.",
     "failed": "Der Import ist fehlgeschlagen.",
     "mapping_forget": "Vergessen",
     "equipment_remembered": "Für diese Kamera gemerkt",

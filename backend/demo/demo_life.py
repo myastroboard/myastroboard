@@ -40,7 +40,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from cache import cache_store
-from equipment import equipment_profiles
+from equipment import equipment_profiles, equipment_snapshot
 from observation import astrodex, imaging_projects, observation_sessions, plan_my_night, session_analytics, wishlist
 from observation.object_info import download_dss_image
 from skytonight import skytonight_targets
@@ -476,6 +476,19 @@ def refresh_tonight(user: User, combinations: dict[str, dict[str, Any]]) -> None
         for item in astrodex.load_user_astrodex(user.user_id, user.username).get('items', [])
     }
     taken_tonight: set[str] = set()
+    # Each combination's current plan, and the targets of those already built for tonight
+    plans: dict[str, dict[str, Any] | None] = {
+        setup['key']: plan_my_night.load_user_plan(
+            user.user_id, user.username, combination_id=combinations[setup['key']]['id']
+        ).get('plan')
+        for setup in DEMO_SETUPS
+        if combinations.get(setup['key'])
+    }
+    planned_tonight = {
+        key: {_normalize(entry.get('name')) for entry in plan.get('entries', [])}
+        for key, plan in plans.items()
+        if plan and plan.get('plan_date') == night_date
+    }
     # A project's target stays with its own combination: log entries link by target
     in_projects = {
         _normalize(project.get('name'))
@@ -488,9 +501,12 @@ def refresh_tonight(user: User, combinations: dict[str, dict[str, Any]]) -> None
         if not combination:
             continue
         combination_id = combination['id']
-        plan = plan_my_night.load_user_plan(user.user_id, user.username, combination_id=combination_id).get('plan')
+        plan = plans.get(setup['key'])
         if plan and plan.get('plan_date') == night_date:
-            taken_tonight.update(_normalize(entry.get('name')) for entry in plan.get('entries', []))
+            planned = planned_tonight.get(setup['key'], set())
+            taken_tonight.update(planned)
+            others = set().union(*(names for key, names in planned_tonight.items() if key != setup['key']))
+            _ensure_project(user, setup, combination, rows, planned, in_astrodex | others)
             continue
         if plan:
             if plan.get('entries') and str(plan.get('plan_date')) < night_date:
@@ -589,6 +605,8 @@ def _log_plan(
 ) -> None:
     """Turn a finished plan into a logged session; its best target joins the Astrodex."""
     projects = imaging_projects.load_user_projects(user.user_id, user.username)['projects']
+    # The equipment as it is tonight, frozen with the session (as the from-plan route does)
+    plan = {**plan, 'equipment_snapshot': equipment_snapshot.build_equipment_snapshot(user.user_id, combination)}
     session = observation_sessions.create_session_from_plan(
         user.user_id, user.username, plan, link_project=imaging_projects.project_linker(projects)
     )
@@ -699,6 +717,39 @@ def _project_target(
     return row
 
 
+def _ensure_project(
+    user: User,
+    setup: dict[str, Any],
+    combination: dict[str, Any],
+    rows: list[dict[str, Any]],
+    planned: set[str],
+    exclude: set[str],
+) -> None:
+    """Start the combination's project when tonight's plan is already built but none runs.
+
+    A demo upgraded from a version without projects has tonight's plan already: without
+    this, its first project would wait for the next night's plan. An emission target of
+    tonight's plan is preferred, so tonight's logged night already counts towards it; else
+    the project starts as it would with the next plan (the goals are mostly line filter).
+    """
+    if not setup.get('project_goal_minutes'):
+        return
+    projects = imaging_projects.load_user_projects(user.user_id, user.username)['projects']
+    if any(
+        project.get('status') == imaging_projects.STATUS_ACTIVE and project.get('combination_id') == combination['id']
+        for project in projects
+    ):
+        return
+    in_plan = [
+        row
+        for row in rows
+        if _normalize(row.get('preferred_name')) in planned
+        and moon_filter_advice.shooting_mode(row.get('object_type')) == moon_filter_advice.NARROWBAND
+    ]
+    if not in_plan or _project_target(user, setup, combination, in_plan, exclude=exclude) is None:
+        _project_target(user, setup, combination, rows, exclude=exclude)
+
+
 def _start_project(user: User, setup: dict[str, Any], combination: dict[str, Any], row: dict[str, Any]) -> None:
     filters = _setup_filters(user, setup, combination)
     goals = [
@@ -751,10 +802,15 @@ def _close_reached_projects(user: User) -> None:
     for _session, night, entry in session_analytics.iter_entries(sessions):
         if entry.get('project_id'):
             logged.setdefault(str(entry['project_id']), []).append((session_analytics.entry_date(night), entry))
+    filters = {
+        str(item['id']): item
+        for item in equipment_profiles.load_user_filters(user.user_id).get('items', [])
+        if isinstance(item, dict) and item.get('id')
+    }
     for project in imaging_projects.load_user_projects(user.user_id, user.username)['projects']:
         if project.get('status') != imaging_projects.STATUS_ACTIVE:
             continue
-        progress = imaging_projects.compute_progress(project, logged.get(str(project.get('id')), []))
+        progress = imaging_projects.compute_progress(project, logged.get(str(project.get('id')), []), filters)
         if progress['remaining_minutes'] <= 0:
             imaging_projects.update_project(user.user_id, project['id'], {'status': imaging_projects.STATUS_DONE})
             logger.info(f"Demo mode: the project on {project.get('name')!r} reached its goal")
@@ -773,10 +829,59 @@ def repair_demo_data(user: User, combinations: dict[str, dict[str, Any]], today:
       translates.
     - An Astrodex item without its picture (no survey server answered when it was
       added) gets another try.
+    - Nights logged before 1.10 get what that version logs: the equipment snapshot and,
+      for a combination with filters, the split by filter.
     """
     _prune_history(user, today)
     _expand_constellations(user)
+    _complete_older_nights(user, combinations)
     _retry_missing_pictures(user, combinations, today)
+
+
+def _complete_older_nights(user: User, combinations: dict[str, dict[str, Any]]) -> None:
+    """Give the nights the demo logged before 1.10 their snapshot and per-filter split.
+
+    Only the demo's own nights (their note says so), and only what is missing: a night
+    already complete is left as it is, so this costs one read once the history is done.
+    """
+    by_id = {
+        combination['id']: (setup, combination)
+        for setup in DEMO_SETUPS
+        if (combination := combinations.get(setup['key']))
+    }
+    filters_by_id: dict[str, list[dict[str, Any]]] = {}
+    data = observation_sessions.load_user_sessions(user.user_id, user.username)
+    completed = 0
+    for session in data.get('sessions', []):
+        if not isinstance(session, dict) or session.get('notes') != DEMO_SESSION_NOTE:
+            continue
+        pair = by_id.get(str(session.get('combination_id') or ''))
+        if pair is None:
+            continue
+        setup, combination = pair
+        changed = False
+        if not session.get('equipment_snapshot'):
+            session['equipment_snapshot'] = equipment_snapshot.build_equipment_snapshot(user.user_id, combination)
+            changed = True
+        if combination['id'] not in filters_by_id:
+            filters_by_id[combination['id']] = _setup_filters(user, setup, combination)
+        filters = filters_by_id[combination['id']]
+        for entry in session.get('entries', []) if filters else []:
+            if not isinstance(entry, dict) or entry.get('filter_breakdown'):
+                continue
+            frames = entry.get('frame_count')
+            sub_exposure = entry.get('sub_exposure_seconds')
+            if not isinstance(frames, int) or frames <= 0 or not isinstance(sub_exposure, (int, float)):
+                continue
+            rows = filter_breakdown(filters, entry.get('type'), str(entry.get('name') or ''), frames, sub_exposure)
+            if rows:
+                entry['filter_breakdown'] = observation_sessions.coerce_filter_breakdown(rows)
+                observation_sessions.apply_filter_breakdown_totals(entry)
+                changed = True
+        completed += int(changed)
+    if completed:
+        observation_sessions.save_user_sessions(user.user_id, data, username=user.username)
+        logger.info(f"Demo mode: completed {completed} nights logged before 1.10 (equipment, filters)")
 
 
 def _seed_names() -> set[str]:

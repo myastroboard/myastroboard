@@ -4031,6 +4031,7 @@
     "entry_completed": "Déjà enregistrée avec {count} poses : complétée",
     "import": "Importer dans le journal",
     "done": "{created} entrées ajoutées, {updated} complétées",
+    "frames_without_exposure": "{count} poses sans temps d'exposition n'ont pas été ajoutées à une répartition par filtre existante.",
     "failed": "L'import a échoué.",
     "mapping_forget": "Oublier",
     "equipment_remembered": "Mémorisé pour cet appareil",

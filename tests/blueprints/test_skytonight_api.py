@@ -3,6 +3,7 @@
 import sys
 import tempfile
 import types
+from datetime import datetime
 
 import pytest
 
@@ -3820,24 +3821,69 @@ def test_moon_suited_needs_a_calculation():
     assert skytonight_api_module._dso_advanced_filters_need_calculation(_filters(moon_suited=True)) is True
 
 
+def _freeze_now(monkeypatch, moment):
+    """Make the blueprint's clock read *moment* (an aware datetime)."""
+    real = skytonight_api_module.datetime
+
+    class FrozenDatetime(real):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz) if tz else moment
+
+    monkeypatch.setattr(skytonight_api_module, 'datetime', FrozenDatetime)
+
+
+_PARIS = skytonight_api_module.ZoneInfo('Europe/Paris')
+
+
 class TestTonightMoonContext:
     """Tonight's figures come from the Moon planner cache, with a fallback on the calculation."""
 
-    def test_reads_tonight_from_the_moon_planner(self, monkeypatch):
-        today = skytonight_api_module.datetime.now(skytonight_api_module.ZoneInfo('Europe/Paris')).date().isoformat()
-        night = {
-            'date': today,
-            'dark_hours': {'strict': 3.5},
-            'moon': {'illumination_percent': 72.0},
-            'astronomical_night_hours': 9.0,
-        }
+    @staticmethod
+    def _planner(monkeypatch, *dates):
+        nights = [
+            {
+                'date': night_date,
+                'dark_hours': {'strict': 3.5 + index},
+                'moon': {'illumination_percent': 72.0 + index},
+                'astronomical_night_hours': 9.0,
+            }
+            for index, night_date in enumerate(dates)
+        ]
         monkeypatch.setattr(
             skytonight_api_module.cache_store,
             'load_location_cache',
-            lambda *_a, **_k: {'data': {'next_7_nights': [night]}},
+            lambda *_a, **_k: {'data': {'next_7_nights': nights}},
         )
+
+    def test_reads_tonight_from_the_moon_planner(self, monkeypatch):
+        """In the evening, tonight is the night dated today."""
+        _freeze_now(monkeypatch, datetime(2026, 12, 17, 21, 0, tzinfo=_PARIS))
+        self._planner(monkeypatch, '2026-12-17', '2026-12-18')
         result = skytonight_api_module._tonight_moon_context({'id': 'loc-1', 'timezone': 'Europe/Paris'})
         assert result == (72.0, 3.5, 9.0)
+
+    def test_after_midnight_tonight_is_still_the_night_in_progress(self, monkeypatch):
+        """At 01:30 the night that began the evening before is described, not the next one."""
+        _freeze_now(monkeypatch, datetime(2026, 12, 18, 1, 30, tzinfo=_PARIS))
+        self._planner(monkeypatch, '2026-12-17', '2026-12-18')
+        result = skytonight_api_module._tonight_moon_context({'id': 'loc-1', 'timezone': 'Europe/Paris'})
+        assert result == (72.0, 3.5, 9.0)
+
+    def test_the_calculation_night_window_dates_tonight(self, monkeypatch):
+        """At 06:30, still inside the calculation's night, tonight is that night's evening."""
+        _freeze_now(monkeypatch, datetime(2026, 12, 18, 6, 30, tzinfo=_PARIS))
+        self._planner(monkeypatch, '2026-12-17', '2026-12-18')
+        metadata = {'night_start': '2026-12-17T17:45:00+01:00', 'night_end': '2026-12-18T07:15:00+01:00'}
+        result = skytonight_api_module._tonight_moon_context({'id': 'loc-1', 'timezone': 'Europe/Paris'}, metadata)
+        assert result == (72.0, 3.5, 9.0)
+
+    def test_in_the_morning_tonight_is_the_coming_night(self, monkeypatch):
+        """After the night, the advice is about the coming evening."""
+        _freeze_now(monkeypatch, datetime(2026, 12, 18, 10, 0, tzinfo=_PARIS))
+        self._planner(monkeypatch, '2026-12-17', '2026-12-18')
+        result = skytonight_api_module._tonight_moon_context({'id': 'loc-1', 'timezone': 'Europe/Paris'})
+        assert result == (73.0, 4.5, 9.0)
 
     def test_falls_back_on_the_calculation_illumination(self, monkeypatch):
         monkeypatch.setattr(skytonight_api_module.cache_store, 'load_location_cache', lambda *_a, **_k: {'data': None})
@@ -3852,7 +3898,8 @@ class TestTonightMoonContext:
 
 
 def test_next_moonless_date_is_the_first_moonless_night(monkeypatch):
-    """The search walks forward from tomorrow and stops at the first moonless sample."""
+    """The search walks forward from the night after tonight and stops at the first moonless sample."""
+    _freeze_now(monkeypatch, datetime(2026, 12, 17, 21, 0, tzinfo=_PARIS))
     calls = []
 
     def fake_phase_at(instant):
@@ -3860,18 +3907,22 @@ def test_next_moonless_date_is_the_first_moonless_night(monkeypatch):
         return {'moonless': len(calls) == 3}
 
     monkeypatch.setattr(skytonight_api_module.moon_calendar, 'phase_at', fake_phase_at)
-    result = skytonight_api_module._next_moonless_date('Europe/Paris')
-    tomorrow = calls[0].date()
-    assert result == (tomorrow + skytonight_api_module.timedelta(days=2)).isoformat()
+    assert skytonight_api_module._next_moonless_date('Europe/Paris') == '2026-12-20'
+    assert calls[0].date().isoformat() == '2026-12-18'
     assert all(instant.hour == 23 for instant in calls)
 
 
-def test_next_moonless_date_with_an_unknown_time_zone_counts_in_utc(monkeypatch):
+def test_next_moonless_date_after_midnight_counts_from_the_night_in_progress(monkeypatch):
+    """At 01:30 the night in progress is tonight, so the very next evening can be the answer."""
+    _freeze_now(monkeypatch, datetime(2026, 12, 18, 1, 30, tzinfo=_PARIS))
     monkeypatch.setattr(skytonight_api_module.moon_calendar, 'phase_at', lambda instant: {'moonless': True})
-    tomorrow = skytonight_api_module.datetime.now(skytonight_api_module.UTC).date() + skytonight_api_module.timedelta(
-        days=1
-    )
-    assert skytonight_api_module._next_moonless_date('Not/AZone') == tomorrow.isoformat()
+    assert skytonight_api_module._next_moonless_date('Europe/Paris') == '2026-12-18'
+
+
+def test_next_moonless_date_with_an_unknown_time_zone_counts_in_utc(monkeypatch):
+    _freeze_now(monkeypatch, datetime(2026, 12, 17, 21, 0, tzinfo=skytonight_api_module.UTC))
+    monkeypatch.setattr(skytonight_api_module.moon_calendar, 'phase_at', lambda instant: {'moonless': True})
+    assert skytonight_api_module._next_moonless_date('Not/AZone') == '2026-12-18'
 
 
 def test_next_moonless_date_gives_up_after_a_lunation(monkeypatch):

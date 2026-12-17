@@ -97,6 +97,9 @@ _MOVED_STARTUP_SUBTABS = {
     ('astrodex', 'plan-my-night'): ('skytonight', 'plan-my-night'),  # v1.10
     ('spaceflight', 'iss'): ('spaceflight', 'orbital-stations'),
 }
+# A stored account may still hold one of these: it must stay valid, or one such account would
+# fail the load of every account. sanitize_user_preferences() maps it to its new place.
+_LEGACY_STARTUP_SUBTABS = {subtab for _main, subtab in _MOVED_STARTUP_SUBTABS}
 ALLOWED_TIME_FORMATS = {'auto', '12h', '24h'}
 ALLOWED_DENSITY_MODES = {'comfortable', 'compact'}
 ALLOWED_THEME_MODES = {'auto', 'light', 'dark', 'red'}
@@ -586,7 +589,11 @@ class UserManager:
             return False, f"Invalid startup_main_tab: {startup_main_tab}"
 
         startup_subtab = preferences.get('startup_subtab')
-        if startup_subtab is not None and startup_subtab not in ALLOWED_STARTUP_SUBTABS:
+        if (
+            startup_subtab is not None
+            and startup_subtab not in ALLOWED_STARTUP_SUBTABS
+            and startup_subtab not in _LEGACY_STARTUP_SUBTABS
+        ):
             return False, f"Invalid startup_subtab: {startup_subtab}"
 
         time_format = preferences.get('time_format')

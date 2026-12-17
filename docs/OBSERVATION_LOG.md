@@ -107,18 +107,25 @@ software or smart telescope wrote: targets, filters, frame counts, sub-exposures
   remote telescope keeps its own nights and hours, without its position being sent. Without
   `DATE-LOC`, the time zone of the chosen location is used, else the browser's. Dark, flat, bias and offset frames are left out.
 - **Filters**: one breakdown row per filter and sub-exposure, so the integration stays exact. A
-  group whose files carry no `FILTER` keeps plain totals.
+  group whose files carry no `FILTER` keeps plain totals, and so does a group with a frame whose
+  sub-exposure is unknown (no frame is lost; the integration is then left unknown). Next to named
+  filters, frames without `FILTER` form a **No filter** row.
 - **Mosaics**: `M31 panel 2`, `M 31 - Panneau 3`, `NGC 7000_P4` count for one entry on the
   target; the entry notes the number of panels.
 - **Stacked files** (Seestar, Dwarf): the unit frames are counted; a stacked file is used only
   when its group has no unit frame, and then the largest stack (they are cumulative), with its
-  `STACKCNT` and `TOTALEXP`.
+  `STACKCNT` (or `NCOMBINE`) and `TOTALEXP`. A file that says it holds one frame (`NCOMBINE = 1`) is
+  a unit frame.
 - **Review before saving**: each group shows the target found in the catalogue (editable), the
   frames per filter, and the combination for its camera. Untick a group to leave it out.
-- **A night already logged** at the same date and place is completed, never duplicated: an entry
+- **A night already logged** at the same date and place (the same location, the same place name
+  typed under **Somewhere else**, or no place for both) is completed, never duplicated: an entry
   on the same target gains the filters it lacked, and per filter the larger frame count wins, so
-  importing the same folder twice changes nothing. Totals typed by hand above what the files
-  hold are left as they are. The other nights go into one new session.
+  importing the same folder twice changes nothing, even when a `FILTER` value was linked to an
+  equipment filter in between. Totals typed by hand above what the files hold are left as they
+  are. Frames of unknown sub-exposure cannot join an existing per-filter breakdown: the import
+  says how many were left out. The other nights go into one new session, each night with the
+  Moon illumination of its own date.
 - **Filters of your equipment**: each `FILTER` value can be linked to one of your equipment
   filters (own or shared). A filter with the same name is proposed, else the only filter of the
   family the value names (`Ha` -> your one H-Alpha filter, by its type or a word of its name such

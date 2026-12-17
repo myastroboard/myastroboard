@@ -52,8 +52,8 @@ MAX_WISHLIST_ITEMS = 500
 MAX_IMAGING_PROJECTS = 100
 
 # Server-side debounce for the SkyTonight live-conditions fetch (use_cache=False
-# Open-Meteo call). Bounds the worst-case per-location call rate — see
-# docs/LOCATIONS.md "Rate-limit analysis".
+# Open-Meteo call). Bounds the worst-case per-location call rate
+# See docs/LOCATIONS.md "Rate-limit analysis".
 SKYTONIGHT_LIVE_CONDITIONS_DEBOUNCE_SECONDS = 300
 
 # Cache configuration

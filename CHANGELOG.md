@@ -40,7 +40,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   log entries, nights left this season, saved framing, and the projects up tonight in Plan My Night ([IMAGING_PROJECTS.md](docs/IMAGING_PROJECTS.md)).
 - Observation Log: import FITS files. Only their headers are read, in the browser; nights, targets, filters
   and frames fill the log after a review ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#import-from-fits-files)).
-- Demo mode: the refractor now has filters, logs its nights per filter and always runs an imaging project
+- Demo mode: the refractor now has filters, logs its nights per filter and always runs an imaging project; the
+  FITS import review and the SkyTonight export work for visitors, and an upgraded demo completes its 1.9 nights
   ([DEMO_MODE.md](docs/DEMO_MODE.md)).
 
 ### Fixes

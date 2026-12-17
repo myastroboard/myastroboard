@@ -6,7 +6,7 @@ All /api/skytonight/* and /api/catalogues routes, plus the payload-builder helpe
 import json
 import os
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -170,7 +170,7 @@ def _preload_all_current_plan_entries(user_id: str, username: str) -> list[Any]:
                     all_entries.append(entry)
                     seen_ids.add(eid)
         except Exception:
-            pass  # malformed plan file for this user/combination — skip it
+            pass  # malformed plan file for this user/combination, skip it
     return all_entries
 
 
@@ -915,22 +915,52 @@ _NEXT_MOONLESS_SEARCH_DAYS = 35
 _MOON_SAMPLE_HOUR = 23
 
 
+# Without the calculation's night window, a local time before this hour still belongs to
+# the night that began the evening before (observers are still out after midnight)
+_NIGHT_ROLLOVER_HOUR = 6
+
+
+def _location_tz(timezone: str | None) -> ZoneInfo:
+    try:
+        return ZoneInfo(str(timezone or 'UTC'))
+    except Exception:
+        return ZoneInfo('UTC')
+
+
+def _observing_night_date(tz: ZoneInfo, night_metadata: dict[str, Any] | None = None) -> date:
+    """The local date of tonight's night, named after its evening.
+
+    While the SkyTonight calculation's night is in progress, its evening's date; otherwise
+    the calendar date, the day before until ``_NIGHT_ROLLOVER_HOUR``.
+    """
+    now = datetime.now(tz)
+    metadata = night_metadata or {}
+    try:
+        start = datetime.fromisoformat(str(metadata['night_start']))
+        end = datetime.fromisoformat(str(metadata['night_end']))
+        if start.tzinfo is not None and end.tzinfo is not None and start <= now <= end:
+            return start.astimezone(tz).date()
+    except KeyError, TypeError, ValueError:
+        pass
+    if now.hour < _NIGHT_ROLLOVER_HOUR:
+        return (now - timedelta(days=1)).date()
+    return now.date()
+
+
 def _tonight_moon_context(
     location: dict[str, Any], night_metadata: dict[str, Any] | None = None
 ) -> tuple[float | None, float | None, float | None]:
     """Tonight's Moon illumination (%), Moon-free astronomical-night hours and astronomical-night hours.
 
-    Read from the location's Moon planner cache (its night dated today). Before that cache
-    exists, only the illumination of the SkyTonight calculation's night is known.
+    Read from the location's Moon planner cache (its night dated after tonight's evening,
+    also after midnight). When that cache lacks it, only the illumination of the SkyTonight
+    calculation's night is known.
     """
     entry = cache_store.load_location_cache('moon_planner', location.get('id'))
     data = entry.get('data') if isinstance(entry, dict) else None
     nights = data.get('next_7_nights') if isinstance(data, dict) else None
-    try:
-        today = datetime.now(ZoneInfo(str(location.get('timezone') or 'UTC'))).date().isoformat()
-    except Exception:
-        today = datetime.now(UTC).date().isoformat()
-    tonight = next((n for n in nights or [] if isinstance(n, dict) and n.get('date') == today), None)
+    tonight_date = _observing_night_date(_location_tz(location.get('timezone')), night_metadata).isoformat()
+    tonight = next((n for n in nights or [] if isinstance(n, dict) and n.get('date') == tonight_date), None)
     if tonight:
         return (
             _to_float((tonight.get('moon') or {}).get('illumination_percent')),
@@ -941,15 +971,12 @@ def _tonight_moon_context(
     return (phase * 100.0 if phase is not None else None), None, None
 
 
-def _next_moonless_date(timezone: str | None) -> str | None:
+def _next_moonless_date(timezone: str | None, night_metadata: dict[str, Any] | None = None) -> str | None:
     """The first night after tonight whose Moon is below the moonless threshold, as a local date."""
-    try:
-        tz = ZoneInfo(str(timezone or 'UTC'))
-    except Exception:
-        tz = ZoneInfo('UTC')
-    today = datetime.now(tz).date()
+    tz = _location_tz(timezone)
+    tonight = _observing_night_date(tz, night_metadata)
     for offset in range(1, _NEXT_MOONLESS_SEARCH_DAYS + 1):
-        day = today + timedelta(days=offset)
+        day = tonight + timedelta(days=offset)
         instant = datetime(day.year, day.month, day.day, _MOON_SAMPLE_HOUR, tzinfo=tz)
         if moon_calendar.phase_at(instant)['moonless']:
             return day.isoformat()
@@ -992,7 +1019,7 @@ def _build_moon_advice(user_id: str, combination_id: str | None = None) -> dict[
     illumination, moonless_hours, night_hours = _tonight_moon_context(location, metadata)
     level = moon_filter_advice.moon_level(illumination, moonless_hours, night_hours)
     next_dark = (
-        _next_moonless_date(location.get('timezone'))
+        _next_moonless_date(location.get('timezone'), metadata)
         if level in (moon_filter_advice.LEVEL_MODERATE, moon_filter_advice.LEVEL_MOONLIT)
         else None
     )

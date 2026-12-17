@@ -154,6 +154,10 @@ def coerce_frame(raw: Any) -> dict[str, Any] | None:
     eqmode = raw.get('eqmode')
     eq_text = _text(eqmode, 8)
     date_obs = _parse_utc(raw.get('date_obs'))
+    stack_count = _number(raw.get('stack_count'), STACK_MAX)
+    if stack_count is not None and stack_count <= 1:
+        # NCOMBINE = 1 / STACKCNT = 1: a single sub, not a stack
+        stack_count = None
     return {
         'object': _text(raw.get('object')),
         'date_obs': date_obs,
@@ -164,7 +168,7 @@ def coerce_frame(raw: Any) -> dict[str, Any] | None:
         'telescop': _text(raw.get('telescop')),
         'instrume': _text(raw.get('instrume')),
         'eqmode': eq_text,
-        'stack_count': _number(raw.get('stack_count'), STACK_MAX),
+        'stack_count': stack_count,
         'total_exposure': _number(raw.get('total_exposure'), EXPOSURE_MAX_SECONDS * 30),
     }
 
@@ -628,11 +632,15 @@ def _hhmm(local: datetime) -> str:
 
 
 def _session_location_matches(session: dict[str, Any], location: dict[str, Any]) -> bool:
+    """Same place as the import: the same preset, else the same typed name, else both
+    without a place (what an import with neither stores), so a re-import finds its night."""
     location_id = location.get('location_id')
     if location_id:
         return session.get('location_id') == location_id
+    if session.get('location_id'):
+        return False
     name = _text(location.get('location_name')).lower()
-    return bool(name) and not session.get('location_id') and _text(session.get('location_name')).lower() == name
+    return _text(session.get('location_name')).lower() == name
 
 
 def find_existing_night(
@@ -669,8 +677,21 @@ def _rounded_sub(row: dict[str, Any]) -> float | None:
     return round(float(sub), 3) if isinstance(sub, (int, float)) else None
 
 
+def _filter_label(value: Any) -> str:
+    """A row's filter name; frames without a FILTER header are stored as "No filter"."""
+    return _text(value, 64) or NO_FILTER_LABEL
+
+
 def _name_key(row: dict[str, Any]) -> tuple[str, float | None]:
-    return _text(row.get('filter'), 64).lower(), _rounded_sub(row)
+    return _filter_label(row.get('filter')).lower(), _rounded_sub(row)
+
+
+def _header_key(row: dict[str, Any]) -> tuple[str, float | None] | None:
+    """The key of the FITS FILTER value a row was read from, when it was renamed after an
+    equipment filter: the name an earlier import of the same files stored."""
+    if 'header_filter' not in row:
+        return None
+    return _filter_label(row.get('header_filter')).lower(), _rounded_sub(row)
 
 
 def _row_key(row: dict[str, Any]) -> tuple[str, float | None]:
@@ -685,7 +706,9 @@ def merge_filter_rows(existing: Sequence[dict[str, Any]], imported: Sequence[dic
     """Existing breakdown completed by an import.
 
     Rows match on filter and sub-exposure; the larger frame count wins, so importing the
-    same files twice changes nothing.
+    same files twice changes nothing. An imported row linked to an equipment filter also
+    completes an unlinked row of the same name, or of its FITS FILTER value
+    (``header_filter``), so linking a filter between two imports does not double it.
     """
     rows: dict[tuple[str, float | None], dict[str, Any]] = {}
     order: list[tuple[str, float | None]] = []
@@ -699,11 +722,15 @@ def merge_filter_rows(existing: Sequence[dict[str, Any]], imported: Sequence[dic
         key = _row_key(row)
         current = rows.get(key)
         if current is None and key[0].startswith('id:'):
-            # A linked row completes the same filter typed by hand without a link
-            current = rows.get(_name_key(row))
+            # A linked row completes the same filter typed by hand, or imported, without a link
+            for other_key in (_name_key(row), _header_key(row)):
+                found = rows.get(other_key) if other_key else None
+                if found is not None and not found.get('filter_id'):
+                    current = found
+                    break
         if current is None:
             rows[key] = {
-                'filter': _text(row.get('filter'), 64),
+                'filter': _filter_label(row.get('filter')),
                 'filter_id': row.get('filter_id') or None,
                 'frame_count': row.get('frame_count'),
                 'sub_exposure_seconds': row.get('sub_exposure_seconds'),
@@ -836,12 +863,70 @@ def _has_named_filter(group: dict[str, Any]) -> bool:
     return any(row.get('filter') for row in group.get('filters', []))
 
 
+def _frame_count(value: Any) -> int | None:
+    number = _number(value, STACK_MAX)
+    return int(number) if number is not None else None
+
+
+def clean_group_numbers(group: dict[str, Any]) -> dict[str, Any]:
+    """A reviewed group's counts and exposures, bounded like a header record's.
+
+    They come back from the browser after review: a value that is not a number in range
+    becomes None. The totals are derived from the rows whenever the rows allow it.
+    """
+    rows = []
+    for row in group.get('filters') or []:
+        if not isinstance(row, dict):
+            continue
+        rows.append(
+            {
+                **row,
+                'frame_count': _frame_count(row.get('frame_count')),
+                'sub_exposure_seconds': _number(row.get('sub_exposure_seconds'), EXPOSURE_MAX_SECONDS) or None,
+            }
+        )
+    frame_count = _frame_count(group.get('frame_count'))
+    integration = _number(group.get('integration_minutes'), STACK_MAX * EXPOSURE_MAX_SECONDS / 60)
+    if rows:
+        frame_count = sum(row['frame_count'] or 0 for row in rows)
+        if all(row['frame_count'] and row['sub_exposure_seconds'] for row in rows):
+            integration = round(sum(row['frame_count'] * row['sub_exposure_seconds'] for row in rows) / 60.0, 2)
+    return {**group, 'filters': rows, 'frame_count': frame_count, 'integration_minutes': integration}
+
+
+def _rows_complete(group: dict[str, Any]) -> bool:
+    """Every row has a sub-exposure: only then can the group be kept as a breakdown, whose
+    rows need one (a row without would be dropped, its frames with it)."""
+    return all(row.get('sub_exposure_seconds') for row in group.get('filters', []))
+
+
+def _common_sub_exposure(group: dict[str, Any]) -> float | None:
+    """The group's sub-exposure when every frame shares it, else None."""
+    subs = {row.get('sub_exposure_seconds') for row in group.get('filters', [])}
+    return subs.pop() if len(subs) == 1 else None
+
+
+def _frames_without_exposure(group: dict[str, Any]) -> int:
+    return sum(row.get('frame_count') or 0 for row in group.get('filters', []) if not row.get('sub_exposure_seconds'))
+
+
+def _complete_rows(group: dict[str, Any]) -> list[dict[str, Any]]:
+    return [row for row in group.get('filters', []) if row.get('sub_exposure_seconds')]
+
+
+def _set_plain_totals(entry: dict[str, Any], group: dict[str, Any]) -> None:
+    entry['frame_count'] = group.get('frame_count')
+    entry['integration_minutes'] = group.get('integration_minutes')
+    entry['sub_exposure_seconds'] = _common_sub_exposure(group)
+
+
 def apply_import(
     user_id: str,
     username: str,
     nights: Sequence[dict[str, Any]],
     session_fields: dict[str, Any],
     link_project: Callable[[dict[str, Any]], str | None] | None = None,
+    moon_for: Callable[[str], float | None] | None = None,
 ) -> dict[str, Any]:
     """Write a reviewed import to the Observation Log.
 
@@ -852,8 +937,12 @@ def apply_import(
     another combination than its session's keeps its own. Nights already logged at this place are
     completed in their session; the other nights go into one new session.
 
-    Returns ``{'session_ids', 'created_entries', 'updated_entries', 'touched'}`` where
-    ``touched`` lists ``(session_id, entry_id)`` for the caller's Astrodex link.
+    *moon_for* gives the Moon illumination of a date, stamped on each night the import adds.
+
+    Returns ``{'session_ids', 'created_entries', 'updated_entries', 'frames_without_exposure',
+    'touched'}`` where ``touched`` lists ``(session_id, entry_id)`` for the caller's Astrodex
+    link and ``frames_without_exposure`` counts the frames an existing per-filter breakdown
+    could not take (their sub-exposure is unknown).
     """
     data = observation_sessions.load_user_sessions(user_id, username)
     sessions = [item for item in data.get('sessions', []) if isinstance(item, dict)]
@@ -861,12 +950,17 @@ def apply_import(
     created = 0
     updated = 0
     touched: list[tuple[str, str]] = []
+    left_out = 0
     new_session: dict[str, Any] | None = None
     session_ids: list[str] = []
 
     for night in nights:
         stored_night: dict[str, Any] | None = None
-        groups = [group for group in night.get('groups', []) if group.get('include', True) and group.get('target')]
+        groups = [
+            clean_group_numbers(group)
+            for group in night.get('groups', [])
+            if group.get('include', True) and group.get('target')
+        ]
         if not groups:
             continue
         date = _text(night.get('date'), 32)
@@ -891,6 +985,8 @@ def apply_import(
                 continue
             stored_night['start_time'] = stored_night.get('start_time') or night.get('start_time')
             stored_night['end_time'] = stored_night.get('end_time') or night.get('end_time')
+            if moon_for is not None and stored_night.get('moon_illumination_percent') is None:
+                stored_night['moon_illumination_percent'] = moon_for(date)
         if session is None or stored_night is None:  # pragma: no cover - set on every branch above
             continue
         if session['id'] not in session_ids:
@@ -901,32 +997,34 @@ def apply_import(
             combination_id = _text(group.get('combination_id'), 80) or None
             existing = find_existing_entry(session, stored_night['id'], target)
             if existing is not None:
-                merged = merge_filter_rows(existing.get('filter_breakdown') or [], group.get('filters', []))
                 typed_by_hand = not existing.get('filter_breakdown') and (existing.get('frame_count') or 0) > (
                     group.get('frame_count') or 0
                 )
                 if typed_by_hand:
                     # Totals typed by hand above what the files hold: left as they are
                     pass
-                elif _has_named_filter(group) or existing.get('filter_breakdown'):
+                elif existing.get('filter_breakdown'):
+                    # A row without sub-exposure cannot join a breakdown: counted, reported
+                    merged = merge_filter_rows(existing['filter_breakdown'], _complete_rows(group))
+                    existing['filter_breakdown'] = observation_sessions.coerce_filter_breakdown(merged)
+                    observation_sessions.apply_filter_breakdown_totals(existing)
+                    left_out += _frames_without_exposure(group)
+                elif _has_named_filter(group) and _rows_complete(group):
+                    merged = merge_filter_rows([], group.get('filters', []))
                     existing['filter_breakdown'] = observation_sessions.coerce_filter_breakdown(merged)
                     observation_sessions.apply_filter_breakdown_totals(existing)
                 elif (group.get('frame_count') or 0) > (existing.get('frame_count') or 0):
-                    existing['frame_count'] = group.get('frame_count')
-                    existing['integration_minutes'] = group.get('integration_minutes')
-                    sub = group['filters'][0].get('sub_exposure_seconds') if group.get('filters') else None
-                    existing['sub_exposure_seconds'] = sub
+                    _set_plain_totals(existing, group)
                 existing['updated_at'] = datetime.now(UTC).isoformat()
                 updated += 1
                 touched.append((session['id'], str(existing.get('id'))))
                 continue
             payload = _entry_payload(group, target, stored_night['id'])
-            if not _has_named_filter(group):
-                # Only an unnamed filter: plain totals, no one-row breakdown
+            if not _has_named_filter(group) or not _rows_complete(group):
+                # Only an unnamed filter (no one-row breakdown), or frames of unknown
+                # sub-exposure (a breakdown would drop them): plain totals
                 payload['filter_breakdown'] = []
-                payload['sub_exposure_seconds'] = (
-                    group['filters'][0].get('sub_exposure_seconds') if group.get('filters') else None
-                )
+                payload['sub_exposure_seconds'] = _common_sub_exposure(group)
             if combination_id and combination_id != session.get('combination_id'):
                 payload['combination_id'] = combination_id
                 payload['combination_name'] = group.get('combination_name')
@@ -942,4 +1040,10 @@ def apply_import(
         raise ImportError_('nothing_to_import')
     if not observation_sessions.save_user_sessions(user_id, data, username=username):
         raise ImportError_('save_failed')
-    return {'session_ids': session_ids, 'created_entries': created, 'updated_entries': updated, 'touched': touched}
+    return {
+        'session_ids': session_ids,
+        'created_entries': created,
+        'updated_entries': updated,
+        'frames_without_exposure': left_out,
+        'touched': touched,
+    }

@@ -145,7 +145,7 @@ class SolarEclipseService:
             partial_end_utc = self._eclipse_end_utc(eclipse)
 
         # Convert eclipse times to local.
-        # Time.Utc() returns a NAIVE datetime — attach UTC tzinfo before converting.
+        # Time.Utc() returns a NAIVE datetime - attach UTC tzinfo before converting.
         peak_utc = eclipse.peak.time.Utc().replace(tzinfo=datetime.UTC)
         peak_local = peak_utc.astimezone(self.timezone)
 

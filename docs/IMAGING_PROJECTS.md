@@ -48,8 +48,11 @@ Progress is never stored: it is computed on every read from the Observation Log 
 to the project, so editing or deleting an entry shows at once.
 
 - **Total**: the integration of every linked entry.
-- **Per filter**: from the entries' [per-filter breakdown](OBSERVATION_LOG.md). A filter you
-  logged without a goal is still listed, with no percentage.
+- **Per filter**: from the entries' [per-filter breakdown](OBSERVATION_LOG.md). A row counts
+  towards the goal on the same equipment filter, else the goal of the same name, else the only
+  goal of the same filter type: a capture linked to your "Baader H-Alpha 7nm" fills the goal typed
+  "Ha" (R, G and B are one type, so they match by name only). A filter you logged without a goal
+  is still listed, with no percentage.
 - **Without a filter breakdown**: integration logged on an entry with no breakdown counts towards
   the total only, and is shown on its own line.
 - **Nights**: the distinct nights with a linked entry, and the last one. **Logged nights** lists

@@ -741,6 +741,8 @@ def _reviewed_filters(
             header_value = str(raw_row.get('filter') or '').strip()[:64]
             row['filter_id'] = equipment_filter['id']
             row['filter'] = equipment_filter.get('name') or header_value
+            # Kept for the merge only: an earlier import of the same files stored this name
+            row['header_filter'] = header_value
             if header_value:
                 fits_import.remember_filter(mappings, telescop, header_value, equipment_filter['id'])
         rows.append(row)
@@ -886,12 +888,15 @@ def apply_fits_import():
         if votes:
             session_fields['combination_id'] = max(votes, key=lambda key: votes[key])
         _apply_resolved_session_fields(session_fields, user)
-        first_date = next((night.get('date') for night in nights if night.get('groups')), None)
-        session_fields['moon_illumination_percent'] = _compute_moon_illumination_for_date(first_date)
 
         try:
             result = fits_import.apply_import(
-                user.user_id, user.username, nights, session_fields, link_project=_project_linker(user)
+                user.user_id,
+                user.username,
+                nights,
+                session_fields,
+                link_project=_project_linker(user),
+                moon_for=_compute_moon_illumination_for_date,
             )
         except fits_import.ImportError_ as error:
             status = 500 if error.code == 'save_failed' else 400

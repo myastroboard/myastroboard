@@ -252,6 +252,13 @@ def block_demo_writes():
     if demo_mode.blocked_demo_write(request.method, request.endpoint):
         logger.debug(f"Demo mode: blocked {request.method} {request.path}")
         return demo_mode.demo_read_only_response()
+    limit = demo_mode.demo_write_body_limit(request.method, request.endpoint)
+    if limit is not None:
+        if (request.content_length or 0) > limit:
+            logger.info(f"Demo mode: refused a {request.content_length}-byte {request.method} {request.path}")
+            return demo_mode.demo_too_large_response()
+        # A body sent without its length: Werkzeug stops reading it at the cap
+        request.max_content_length = limit
     return None
 
 

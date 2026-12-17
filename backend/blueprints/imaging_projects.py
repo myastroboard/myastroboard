@@ -48,9 +48,13 @@ def _logged_by_project(user: User) -> dict[str, list[dict[str, Any]]]:
     return linked
 
 
-def _with_progress(project: dict[str, Any], logged: list[dict[str, Any]]) -> dict[str, Any]:
+def _with_progress(
+    project: dict[str, Any], logged: list[dict[str, Any]], filters: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
     copied = dict(project)
-    copied['progress'] = imaging_projects.compute_progress(project, [(row['date'], row['entry']) for row in logged])
+    copied['progress'] = imaging_projects.compute_progress(
+        project, [(row['date'], row['entry']) for row in logged], filters
+    )
     return copied
 
 
@@ -108,7 +112,8 @@ def list_imaging_projects() -> Response | tuple[Response, int]:
 
         projects = imaging_projects.load_user_projects(user.user_id, user.username)['projects']
         logged = _logged_by_project(user)
-        rows = [_with_progress(project, logged.get(str(project.get('id')), [])) for project in projects]
+        filters = _equipment_filters(user)
+        rows = [_with_progress(project, logged.get(str(project.get('id')), []), filters) for project in projects]
         payload: dict[str, Any] = {'projects': rows, 'max_projects': MAX_IMAGING_PROJECTS}
 
         if str(request.args.get('outlook', '1')).strip().lower() not in ('0', 'false', 'no'):
@@ -149,7 +154,13 @@ def create_imaging_project() -> Response | tuple[Response, int]:
                 lambda entry: not entry.get('project_id') and bool(imaging_projects.entry_keys(entry) & keys),
             )
         logged = _logged_by_project(user).get(project['id'], [])
-        return jsonify({'status': 'success', 'data': _with_progress(project, logged), 'linked_entries': linked}), 201
+        return jsonify(
+            {
+                'status': 'success',
+                'data': _with_progress(project, logged, _equipment_filters(user)),
+                'linked_entries': linked,
+            }
+        ), 201
     except Exception as error:
         logger.error(f'Error creating an imaging project: {error}')
         return jsonify({'error': 'Internal server error'}), 500
@@ -173,9 +184,9 @@ def imaging_projects_tonight() -> Response | tuple[Response, int]:
             if project.get('status') == imaging_projects.STATUS_ACTIVE
         ]
         logged = _logged_by_project(user)
-        rows = [_with_progress(project, logged.get(str(project.get('id')), [])) for project in projects]
-        outlook, night, location = _outlook(rows)
         filters = _equipment_filters(user)
+        rows = [_with_progress(project, logged.get(str(project.get('id')), []), filters) for project in projects]
+        outlook, night, location = _outlook(rows)
 
         tonight = []
         for project, row in zip(rows, outlook, strict=False):
@@ -219,7 +230,7 @@ def get_imaging_project(project_id: str) -> Response | tuple[Response, int]:
         if not project:
             return jsonify({'error': 'Imaging project not found'}), 404
         logged = sorted(_logged_by_project(user).get(project_id, []), key=lambda row: row['date'] or '')
-        result = _with_progress(project, logged)
+        result = _with_progress(project, logged, _equipment_filters(user))
         result['entries'] = [
             {
                 'session_id': row['session_id'],
@@ -262,7 +273,7 @@ def update_imaging_project(project_id: str) -> Response | tuple[Response, int]:
         if not project:
             return jsonify({'error': 'Imaging project not found'}), 404
         logged = _logged_by_project(user).get(project_id, [])
-        return jsonify({'status': 'success', 'data': _with_progress(project, logged)})
+        return jsonify({'status': 'success', 'data': _with_progress(project, logged, _equipment_filters(user))})
     except Exception as error:
         logger.error(f'Error updating imaging project {project_id}: {error}')
         return jsonify({'error': 'Internal server error'}), 500

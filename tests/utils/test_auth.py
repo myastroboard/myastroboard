@@ -2444,7 +2444,24 @@ class TestStartupTabs:
         assert (prefs['startup_main_tab'], prefs['startup_subtab']) == ('skytonight', 'plan-my-night')
         assert manager.validate_user_preferences(prefs) == (True, '')
 
-    def test_removed_subtab_name_is_refused(self):
-        """The old ISS sub-tab name is no longer a valid startup choice."""
-        valid, error = auth.UserManager.validate_user_preferences({'startup_subtab': 'iss'})
+    def test_unknown_subtab_name_is_refused(self):
+        """A sub-tab that never existed is not a valid startup choice."""
+        valid, error = auth.UserManager.validate_user_preferences({'startup_subtab': 'no-such-tab'})
         assert not valid and 'startup_subtab' in error
+
+    def test_stored_name_of_a_moved_subtab_stays_valid(self):
+        """An account saved before a sub-tab moved still passes validation: it is mapped on read."""
+        for _main, subtab in auth._MOVED_STARTUP_SUBTABS:
+            assert auth.UserManager.validate_user_preferences({'startup_subtab': subtab}) == (True, '')
+
+    def test_one_account_on_a_moved_subtab_does_not_drop_every_account(self, isolated_user_manager):
+        """After an upgrade, an account that opened on the old ISS sub-tab loads with the others."""
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'pass', auth.ROLE_USER)
+        manager.create_user('bob', 'pass', auth.ROLE_USER)
+        alice.preferences = {'startup_main_tab': 'spaceflight', 'startup_subtab': 'iss'}
+        manager.save_users()
+        manager.load_users()
+        assert {user.username for user in manager.users.values()} >= {'alice', 'bob'}
+        prefs = manager.get_user_preferences(alice.user_id)
+        assert (prefs['startup_main_tab'], prefs['startup_subtab']) == ('spaceflight', 'orbital-stations')

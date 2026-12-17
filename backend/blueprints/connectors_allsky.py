@@ -56,9 +56,9 @@ def allsky_status_api():
 def allsky_health_api():
     """Run a per-module health check against the AllSky instance.
 
-    POST {"url": "..."} — quick reachability probe against an arbitrary URL
+    POST {"url": "..."} - quick reachability probe against an arbitrary URL
     (used by the test button before saving).
-    GET — full module health check using saved config, with 2-minute cache.
+    GET - full module health check using saved config, with 2-minute cache.
     """
     if request.method == 'POST':
         data = request.get_json(silent=True) or {}
@@ -76,7 +76,7 @@ def allsky_health_api():
             return jsonify({"reachable": False, "error": "url must include a valid host"}), 400
         # Resolve hostname to IP, validate it is not a dangerous range (loopback, link-local
         # which covers cloud metadata endpoints like 169.254.169.254, unspecified, multicast),
-        # then make the request to the resolved IP — not the original URL — to break the
+        # then make the request to the resolved IP, not the original URL, to break the
         # user-controlled data flow and prevent DNS rebinding.
         try:
             port = parsed.port or (443 if parsed.scheme == "https" else 80)
@@ -124,7 +124,7 @@ def allsky_urls_api():
     """Return proxy URLs for all enabled AllSky modules.
 
     Returns /api/connectors/allsky/proxy?module=<slug> paths so the browser
-    never contacts AllSky directly — works behind a reverse proxy / HTTPS.
+    never contacts AllSky directly, works behind a reverse proxy / HTTPS.
     """
     config = load_config()
     allsky_cfg = config.get("connectors", {}).get("allsky", {})
@@ -148,7 +148,7 @@ def allsky_proxy_api():
 
     The browser requests /api/connectors/allsky/proxy?module=<slug>[&date=YYYYMMDD].
     The backend fetches the real AllSky URL and streams it back, so the browser
-    only ever talks to MyAstroBoard — no mixed-content or local-network issues.
+    only ever talks to MyAstroBoard, no mixed-content or local-network issues.
     Range requests (video seeking) are forwarded transparently.
     """
     module = request.args.get("module")
@@ -185,7 +185,7 @@ def allsky_proxy_api():
             netloc = f"{ipv4}:{parsed.port}" if parsed.port else ipv4
             target_url = urlunparse(parsed._replace(netloc=netloc))
     except OSError:
-        pass  # already an IP or DNS unavailable — proceed with original URL
+        pass  # already an IP or DNS unavailable, proceed with original URL
 
     upstream_headers = {}
     range_header = request.headers.get("Range")

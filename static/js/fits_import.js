@@ -366,6 +366,8 @@ function _fiRenderLocationAndPreview(review) {
         toggleOther();
         _fiLoadPreview(body);
     });
+    // The place name decides which logged nights the import completes: read it again
+    other.querySelector('#fits-import-location-name').addEventListener('change', () => _fiLoadPreview(body));
     _fiLoadPreview(body);
 }
 
@@ -574,9 +576,17 @@ async function _fiSubmit(button) {
             body: JSON.stringify({ nights: _fiReviewedNights(), ..._fiLocationChoice() }),
         });
         closeModal('#modal_xl_close');
-        showMessage('success', _fiT('fits_import.done',
+        const done = _fiT('fits_import.done',
             `${result.created_entries} entries added, ${result.updated_entries} completed`,
-            { created: result.created_entries, updated: result.updated_entries }));
+            { created: result.created_entries, updated: result.updated_entries });
+        if (result.frames_without_exposure) {
+            // One message: two would be drawn on top of each other
+            showMessage('warning', `${done}. ${_fiT('fits_import.frames_without_exposure',
+                `${result.frames_without_exposure} frames without an exposure time were not added to an existing per-filter breakdown.`,
+                { count: result.frames_without_exposure })}`);
+        } else {
+            showMessage('success', done);
+        }
         if (typeof loadObservationSessions === 'function') loadObservationSessions();
         // New links show as "FITS n" badges on the equipment cards
         await loadFitsMappings();

@@ -363,6 +363,32 @@ class TestProgress:
         assert progress['done_minutes'] == 0
         assert progress['first_night'] is None and progress['last_night'] is None
 
+    @staticmethod
+    def _filters_by_slot(project, rows, equipment_filters=None):
+        logged = [('2026-12-01', {'filter_breakdown': rows})]
+        progress = imaging_projects.compute_progress(project, logged, equipment_filters)
+        return {row['filter']: row['done_minutes'] for row in progress['filters']}
+
+    def test_a_row_linked_to_the_goal_filter_counts_whatever_its_name(self):
+        """The goal and the capture point to the same equipment filter, renamed since."""
+        project = {'filter_goals': [{'filter': 'Ha', 'filter_id': 'f-ha', 'goal_minutes': 480}]}
+        rows = [{'filter': 'Baader H-alpha 7nm', 'filter_id': 'f-ha', 'frame_count': 12, 'sub_exposure_seconds': 300}]
+        assert self._filters_by_slot(project, rows) == {'Ha': 60.0}
+
+    def test_a_linked_capture_counts_towards_the_goal_typed_by_hand(self):
+        """A FITS import linked 'Ha' to the user's H-alpha filter; the goal says just 'Ha'."""
+        project = {'filter_goals': [{'filter': 'Ha', 'goal_minutes': 480}, {'filter': 'OIII', 'goal_minutes': 480}]}
+        rows = [{'filter': 'Baader H-alpha 7nm', 'filter_id': 'f-ha', 'frame_count': 12, 'sub_exposure_seconds': 300}]
+        equipment = {'f-ha': {'id': 'f-ha', 'name': 'Baader H-alpha 7nm', 'filter_type': 'H-Alpha'}}
+        assert self._filters_by_slot(project, rows, equipment) == {'Ha': 60.0, 'OIII': 0.0}
+
+    def test_a_type_shared_by_several_goals_picks_none_of_them(self):
+        """R, G and B goals are all broadband colour: an 'RGB' capture keeps its own row."""
+        project = {'filter_goals': [{'filter': name, 'goal_minutes': 60} for name in ('R', 'G', 'B')]}
+        rows = [{'filter': 'Colour', 'filter_id': 'f-rgb', 'frame_count': 12, 'sub_exposure_seconds': 300}]
+        equipment = {'f-rgb': {'id': 'f-rgb', 'filter_type': 'RGB'}}
+        assert self._filters_by_slot(project, rows, equipment) == {'R': 0.0, 'G': 0.0, 'B': 0.0, 'Colour': 60.0}
+
 
 # ---------------------------------------------------------------------------
 # Tonight's filter advice

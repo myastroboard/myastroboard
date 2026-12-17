@@ -156,7 +156,7 @@ def _compute_plan_fill_metrics(plan: dict[str, Any]) -> dict[str, Any]:
             planned_minutes += max(0, int(str(planned_raw)))
             continue
         except TypeError, ValueError:
-            pass  # planned_minutes is not a plain integer — fall through to duration string parse
+            pass  # planned_minutes is not a plain integer, fall through to duration string parse
         planned_minutes += _parse_duration_minutes(entry.get('planned_duration'))
 
     night_start = plan_my_night._parse_datetime(plan.get('night_start')) if isinstance(plan, dict) else None

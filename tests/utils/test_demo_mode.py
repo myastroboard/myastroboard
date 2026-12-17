@@ -221,3 +221,19 @@ def test_visitor_preferences_drop_the_account_language_until_the_visitor_picks_o
         demo_mode.store_session_preferences({'language': 'fr', 'theme_mode': 'dark'})
         assert demo_mode.visitor_preferences(account) == {'language': 'fr', 'theme_mode': 'dark'}
     assert account == {'language': 'en', 'theme_mode': 'auto'}
+
+
+def test_the_write_body_cap_admits_the_largest_fits_review():
+    """20,000 header records with every value at the FITS limit (68 characters) fit under the cap,
+    so no real folder is refused on the demo."""
+    import json
+
+    from observation import fits_import
+
+    value = 'x' * 68
+    record = {
+        key: value for key in ('object', 'date_obs', 'date_loc', 'filter', 'imagetyp', 'telescop', 'instrume', 'eqmode')
+    }
+    record.update({'exposure': 86400.123456, 'stack_count': 999999, 'total_exposure': 2592000.123456})
+    body = json.dumps({'frames': [record] * fits_import.MAX_FRAMES, 'location_name': value, 'timezone': value})
+    assert len(body.encode('utf-8')) < demo_mode.DEMO_MAX_WRITE_BODY_BYTES

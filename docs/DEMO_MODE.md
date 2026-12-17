@@ -15,8 +15,12 @@ separate instance with its own data, never your personal one.
   is refused with a `403` and the code `demo_read_only`; the page shows "Read-only demo: changes
   are not saved". The check runs on the server, before any route, so no button can get around it.
 - **Calculations still work.** A few non-`GET` endpoints store nothing and stay open: the FOV
-  calculator, coordinate conversion and the equipment recommendations for a target
-  (`DEMO_ALLOWED_WRITE_ENDPOINTS` in `backend/utils/demo_mode.py`).
+  calculator, coordinate conversion, the equipment recommendations for a target, the SkyTonight
+  export, and the review step of the FITS import (the browser sends header records, never a file;
+  the import itself is refused) (`DEMO_ALLOWED_WRITE_ENDPOINTS` in `backend/utils/demo_mode.py`).
+  Their body is capped at 16 MB (above the largest folder the review accepts) (`413` past it), since every visitor is signed in.
+- **No upload reaches the server.** Pictures, avatars, attachments and backups are `POST`
+  requests: the guard refuses them before the file is read.
 - **Own preferences.** Theme, language, density and other UI preferences are kept in the
   visitor's session cookie, not on the shared account, so one visitor never changes what the
   next one sees. The same goes for the badges a visitor has seen (`POST /api/achievements/seen`,
@@ -46,8 +50,9 @@ moving (`backend/demo/demo_life.py`, a background check every 10 minutes):
   (L-eXtreme) and a broadband one (UV/IR cut); a demo account seeded before 1.10 gets them at the
   next check.
 - **Every night**, for each combination: the previous plan becomes an Observation Log session
-  (frames and integration filled in; for the refractor, split by filter: an emission nebula mostly
-  through the dual-band filter, any other target through the broadband one), its best target
+  (frames and integration filled in, and the equipment as it was that night; for the refractor,
+  split by filter: an emission nebula mostly through the dual-band filter, any other target through
+  the broadband one), its best target
   joins the Astrodex with a picture, and a
   new Plan My Night is built from tonight's SkyTonight results - the best-scoring targets that fit
   the combination's field and are not captured yet - then ordered by the plan optimizer. The
@@ -58,6 +63,10 @@ moving (`backend/demo/demo_life.py`, a background check every 10 minutes):
   counts towards it. The project is marked done once the goal is reached, or paused when its
   target is no longer up, and a new one starts on another target. The Seestar never plans a
   project's target, so its nights stay out of it.
+- **Upgrading from 1.9**: the first check gives the refractor its filters and starts its project
+  at once, on a target of tonight's plan when one fits (tonight's plan was built by 1.9). The
+  nights 1.9 logged gain the equipment snapshot and, for the refractor, the split by filter, with
+  the same frames and integration.
 - **Every check** (every 10 minutes): an Astrodex item still without its picture, because no
   survey server answered when it was added, gets another try (three items per check, stopping at
   the first failure). Constellations stored as IAU abbreviations by older versions are expanded to

@@ -631,3 +631,200 @@ class TestApply:
         with pytest.raises(fits_import.ImportError_) as error:
             fits_import.apply_import(user.user_id, user.username, _reviewed(preview), {})
         assert error.value.code == 'save_failed'
+
+
+class TestSingleFrameStackCount:
+    """NCOMBINE = 1 / STACKCNT = 1 marks a single sub, not a stack."""
+
+    def test_a_stack_count_of_one_is_a_unit_frame(self):
+        assert fits_import.coerce_frame(_frame(stack_count=1))['stack_count'] is None
+        assert fits_import.coerce_frame(_frame(stack_count=0))['stack_count'] is None
+        assert fits_import.coerce_frame(_frame(stack_count=12))['stack_count'] == 12
+
+    def test_a_night_of_subs_each_saying_one_counts_every_sub(self):
+        nights, _skipped = fits_import.group_frames([_frame(stack_count=1) for _ in range(120)], PARIS)
+        group = nights[0]['groups'][0]
+        assert group['frame_count'] == 120 and group['integration_minutes'] == 600.0
+        assert group['stacked'] is False
+
+
+class TestMergeAfterLinking:
+    """A filter linked between two imports of the same files is completed, not doubled."""
+
+    def test_a_linked_row_completes_the_unlinked_row_of_its_header_value(self):
+        existing = [{'id': 'r1', 'filter': 'Ha', 'frame_count': 40, 'sub_exposure_seconds': 300}]
+        imported = [
+            {
+                'filter': 'Baader H-alpha 7nm',
+                'header_filter': 'Ha',
+                'filter_id': 'f-ha',
+                'frame_count': 40,
+                'sub_exposure_seconds': 300,
+            }
+        ]
+        merged = fits_import.merge_filter_rows(existing, imported)
+        assert len(merged) == 1
+        assert merged[0]['id'] == 'r1' and merged[0]['frame_count'] == 40 and merged[0]['filter_id'] == 'f-ha'
+
+    def test_frames_without_filter_match_the_no_filter_row(self):
+        existing = [{'id': 'r1', 'filter': fits_import.NO_FILTER_LABEL, 'frame_count': 30, 'sub_exposure_seconds': 60}]
+        imported = [{'filter': '', 'frame_count': 30, 'sub_exposure_seconds': 60}]
+        merged = fits_import.merge_filter_rows(existing, imported)
+        assert len(merged) == 1 and merged[0]['frame_count'] == 30
+
+    def test_a_new_row_without_filter_is_named_no_filter(self):
+        merged = fits_import.merge_filter_rows([], [{'filter': '', 'frame_count': 30, 'sub_exposure_seconds': 60}])
+        assert merged[0]['filter'] == fits_import.NO_FILTER_LABEL
+
+    def test_reimport_after_linking_a_filter_changes_nothing(self, user):
+        location = {'location_id': 'loc-1'}
+        frames = [_frame() for _ in range(4)]
+        preview = fits_import.build_preview(user.user_id, frames, location, 'Europe/Paris', [])
+        first = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
+        preview = fits_import.build_preview(user.user_id, frames, location, 'Europe/Paris', [])
+        nights = _reviewed(preview)
+        # What the blueprint sends once 'Ha' is linked to an equipment filter
+        nights[0]['groups'][0]['filters'] = [
+            {**row, 'filter': 'Baader H-alpha 7nm', 'header_filter': row['filter'], 'filter_id': 'f-ha'}
+            for row in nights[0]['groups'][0]['filters']
+        ]
+        fits_import.apply_import(user.user_id, user.username, nights, location)
+        entry = observation_sessions.get_session(user.user_id, first['session_ids'][0])['entries'][0]
+        assert entry['frame_count'] == 4 and len(entry['filter_breakdown']) == 1
+        assert entry['filter_breakdown'][0]['filter_id'] == 'f-ha'
+
+    def test_unfiltered_frames_join_an_existing_breakdown(self, user):
+        location = {'location_id': 'loc-1'}
+        session = observation_sessions.create_session(
+            user.user_id, user.username, {'date': '2026-10-04', 'location_id': 'loc-1'}
+        )
+        observation_sessions.add_entry(
+            user.user_id,
+            session['id'],
+            {
+                'name': 'M 31',
+                'catalogue': 'Messier',
+                'filter_breakdown': [{'filter': 'Ha', 'frame_count': 20, 'sub_exposure_seconds': 300}],
+            },
+        )
+        frames = [_frame() for _ in range(2)] + [_frame(filter='', exposure=60) for _ in range(30)]
+        preview = fits_import.build_preview(user.user_id, frames, location, 'Europe/Paris', [])
+        fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
+        entry = observation_sessions.get_session(user.user_id, session['id'])['entries'][0]
+        rows = {row['filter']: row['frame_count'] for row in entry['filter_breakdown']}
+        assert rows == {'Ha': 20, fits_import.NO_FILTER_LABEL: 30}
+        assert entry['frame_count'] == 50
+
+
+class TestUnknownSubExposure:
+    """Frames whose sub-exposure is unknown are never silently dropped."""
+
+    def test_a_new_entry_keeps_every_frame_as_plain_totals(self, user):
+        frames = [_frame() for _ in range(100)] + [_frame(filter='L', exposure=None) for _ in range(50)]
+        preview = fits_import.build_preview(user.user_id, frames, {}, 'UTC', [])
+        result = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), {})
+        entry = observation_sessions.get_session(user.user_id, result['session_ids'][0])['entries'][0]
+        assert entry['frame_count'] == 150
+        assert entry['filter_breakdown'] == []
+        assert entry['integration_minutes'] is None and entry['sub_exposure_seconds'] is None
+        assert result['frames_without_exposure'] == 0
+
+    def test_an_existing_breakdown_reports_the_frames_it_cannot_take(self, user):
+        location = {'location_id': 'loc-1'}
+        session = observation_sessions.create_session(
+            user.user_id, user.username, {'date': '2026-10-04', 'location_id': 'loc-1'}
+        )
+        observation_sessions.add_entry(
+            user.user_id,
+            session['id'],
+            {
+                'name': 'M 31',
+                'catalogue': 'Messier',
+                'filter_breakdown': [{'filter': 'Ha', 'frame_count': 10, 'sub_exposure_seconds': 300}],
+            },
+        )
+        frames = [_frame() for _ in range(12)] + [_frame(filter='L', exposure=None) for _ in range(5)]
+        preview = fits_import.build_preview(user.user_id, frames, location, 'Europe/Paris', [])
+        result = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
+        assert result['frames_without_exposure'] == 5
+        entry = observation_sessions.get_session(user.user_id, session['id'])['entries'][0]
+        assert entry['frame_count'] == 12
+
+
+class TestReviewedNumbers:
+    """The counts sent back after review are checked like a header record's."""
+
+    def test_numbers_that_are_not_numbers_become_unknown(self):
+        group = fits_import.clean_group_numbers(
+            {
+                'frame_count': 'abc',
+                'integration_minutes': {'x': 1},
+                'filters': [{'filter': 'Ha', 'frame_count': 'abc', 'sub_exposure_seconds': 'x'}, 'junk'],
+            }
+        )
+        assert group['frame_count'] == 0 and group['integration_minutes'] is None
+        assert group['filters'] == [{'filter': 'Ha', 'frame_count': None, 'sub_exposure_seconds': None}]
+
+    def test_out_of_range_numbers_become_unknown_and_totals_follow_the_rows(self):
+        group = fits_import.clean_group_numbers(
+            {
+                'frame_count': 1e15,
+                'integration_minutes': 1e15,
+                'filters': [{'filter': 'Ha', 'frame_count': 4, 'sub_exposure_seconds': 300}],
+            }
+        )
+        assert group['frame_count'] == 4 and group['integration_minutes'] == 20.0
+
+    def test_plain_totals_without_rows_are_bounded(self):
+        group = fits_import.clean_group_numbers({'frame_count': 1e15, 'integration_minutes': -3})
+        assert group['frame_count'] is None and group['integration_minutes'] is None
+
+    def test_a_non_numeric_count_completing_an_entry_does_not_fail(self, user):
+        location = {'location_id': 'loc-1'}
+        session = observation_sessions.create_session(
+            user.user_id, user.username, {'date': '2026-10-04', 'location_id': 'loc-1'}
+        )
+        observation_sessions.add_entry(
+            user.user_id, session['id'], {'name': 'M 31', 'catalogue': 'Messier', 'frame_count': 2}
+        )
+        preview = fits_import.build_preview(user.user_id, [_frame(filter='')], location, 'Europe/Paris', [])
+        nights = _reviewed(preview, frame_count='abc', integration_minutes={'x': 1})
+        nights[0]['groups'][0]['filters'] = [{'filter': '', 'frame_count': 'abc', 'sub_exposure_seconds': 300}]
+        result = fits_import.apply_import(user.user_id, user.username, nights, location)
+        assert result['updated_entries'] == 1
+        entry = observation_sessions.get_session(user.user_id, session['id'])['entries'][0]
+        assert entry['frame_count'] == 2
+
+
+class TestNightsWithoutPreset:
+    """A night logged away from every preset, or with no place, is found again on re-import."""
+
+    @pytest.mark.parametrize('location', [{}, {'location_name': 'Remote Chile'}], ids=['no-place', 'typed-place'])
+    def test_reimport_completes_the_same_night(self, user, location):
+        frames = [_frame() for _ in range(3)]
+        preview = fits_import.build_preview(user.user_id, frames, location, 'Europe/Paris', [])
+        first = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
+        preview = fits_import.build_preview(user.user_id, frames, location, 'Europe/Paris', [])
+        assert preview['nights'][0]['existing_session_id'] == first['session_ids'][0]
+        second = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), location)
+        assert second['created_entries'] == 0
+        assert len(observation_sessions.get_user_sessions(user.user_id)) == 1
+
+    def test_a_named_place_and_no_place_are_different_places(self):
+        sessions = [{'id': 's1', 'location_name': 'Remote Chile', 'nights': [{'id': 'n1', 'date': '2026-10-04'}]}]
+        assert fits_import.find_existing_night(sessions, '2026-10-04', {}) is None
+        assert fits_import.find_existing_night(sessions, '2026-10-04', {'location_name': 'remote chile'}) is not None
+
+    def test_a_preset_session_is_not_a_place_without_preset(self):
+        sessions = [{'id': 's1', 'location_id': 'loc-1', 'nights': [{'id': 'n1', 'date': '2026-10-04'}]}]
+        assert fits_import.find_existing_night(sessions, '2026-10-04', {}) is None
+
+
+class TestMoonPerNight:
+    def test_each_added_night_gets_the_moon_of_its_own_date(self, user):
+        frames = [_frame(), _frame(date_obs='2026-10-10T21:00:00'), _frame(date_obs='2026-10-12T21:00:00')]
+        preview = fits_import.build_preview(user.user_id, frames, {}, 'Europe/Paris', [])
+        moons = {'2026-10-04': 85.0, '2026-10-10': 2.0, '2026-10-12': 10.0}
+        result = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), {}, moon_for=moons.get)
+        session = observation_sessions.get_session(user.user_id, result['session_ids'][0])
+        assert {night['date']: night['moon_illumination_percent'] for night in session['nights']} == moons
