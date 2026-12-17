@@ -99,6 +99,7 @@ function _fitsRecord(cards) {
     return {
         object: cards.OBJECT || '',
         date_obs: cards['DATE-OBS'] || cards['DATE-BEG'] || '',
+        date_loc: cards['DATE-LOC'] || '',
         exposure: cards.EXPTIME ?? cards.EXPOSURE ?? null,
         filter: cards.FILTER || '',
         imagetyp: cards.IMAGETYP || cards.FRAME || cards.FRAMETYP || '',

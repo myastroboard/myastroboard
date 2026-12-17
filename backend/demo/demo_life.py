@@ -469,7 +469,8 @@ def refresh_tonight(user: User, combinations: dict[str, dict[str, Any]]) -> None
         logger.info("Demo mode: no SkyTonight results yet, tonight's plans wait for the next check")
         return
     metadata, rows = tonight
-    night_date = str(metadata['night_start'])[:10]
+    # Dated as Plan My Night dates the plan, so a night starting after midnight matches its plan.
+    night_date = plan_my_night.plan_date_for(metadata['night_start'])
     in_astrodex = {
         _normalize(item.get('name'))
         for item in astrodex.load_user_astrodex(user.user_id, user.username).get('items', [])

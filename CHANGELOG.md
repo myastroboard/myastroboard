@@ -55,6 +55,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no YouTube cookie is set before the video is started ([PRIVACY.md](docs/PRIVACY.md#cookies)).
 - 7Timer transparency was read upside down (its 1 is the clearest air, shown as "Very Poor"): it is now flipped
   on reception to the app's 1 = worst, 8 = best scale ([WEATHER.md](docs/WEATHER.md#transparency-scale-7timer)).
+- SkyTonight: the Horsehead, Cave Nebula and Stephan's Quintet were listed twice, and Flame Nebula and Cocoon
+  Galaxy named the wrong objects ([SKYTONIGHT.md](docs/SKYTONIGHT.md)).
 - Documentation checked against the code and corrected across the guides (cache interval, weather alerts,
   SkyTonight rules, API fields, backups, privacy); see [docs/README.md](docs/README.md).
 

@@ -64,6 +64,12 @@ def _to_iso(value: datetime) -> str:
     return value.astimezone().isoformat()
 
 
+def plan_date_for(night_start: Any) -> str:
+    """Return the ``plan_date`` a plan starting at *night_start* gets: its server-local date, or ``''``."""
+    night_start_dt = _parse_datetime(night_start)
+    return night_start_dt.date().isoformat() if night_start_dt else ''
+
+
 def _parse_datetime(value: Any) -> datetime | None:
     if not value:
         return None
@@ -827,7 +833,7 @@ def create_or_add_target(
 
     if not plan:
         plan = {
-            'plan_date': night_start_dt.date().isoformat(),
+            'plan_date': plan_date_for(night_start_dt),
             'night_start': _to_iso(night_start_dt),
             'night_end': _to_iso(night_end_dt),
             'duration_hours': float(duration_hours or 0.0),

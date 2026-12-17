@@ -8,8 +8,12 @@ logged), then applies the reviewed import to the Observation Log.
 What the browser sends per file (everything else in the header stays on the machine,
 the observing site above all):
 
-    object, date_obs (UTC), exposure (s), filter, imagetyp, telescop, instrume,
-    eqmode, stack_count, total_exposure (s)
+    object, date_obs (UTC), date_loc (site local time, when the software writes it),
+    exposure (s), filter, imagetyp, telescop, instrume, eqmode, stack_count,
+    total_exposure (s)
+
+DATE-LOC against DATE-OBS gives the site's UTC offset without its position: nights and
+times are then read at the site, which matters for a remote telescope seen from home.
 
 Rules decided with the maintainer (feature-fits-import.md):
 
@@ -57,6 +61,9 @@ STACK_MAX = 1_000_000
 # A night runs from local noon to the next local noon: a frame taken at 02:00 belongs
 # to the evening before, as an observer reads it.
 NIGHT_PIVOT_HOURS = 12
+# Widest UTC offset in use (Line Islands, UTC+14); the site offset is rounded to it
+MAX_UTC_OFFSET_MINUTES = 14 * 60
+UTC_OFFSET_STEP_MINUTES = 15
 
 # Breakdown label of frames without a FILTER header, next to named filters (a row
 # needs a name; a group with no named filter at all keeps plain totals instead)
@@ -118,6 +125,22 @@ def _parse_utc(value: Any) -> datetime | None:
     return moment.astimezone(UTC)
 
 
+def site_offset(date_loc: Any, date_obs: datetime | None) -> timedelta | None:
+    """The site's UTC offset from DATE-LOC and DATE-OBS, to the quarter hour; None when unknown."""
+    text = _text(date_loc, 40)
+    if not text or date_obs is None:
+        return None
+    try:
+        local = datetime.fromisoformat(text.removesuffix('Z'))
+    except ValueError:
+        return None
+    seconds = (local.replace(tzinfo=None) - date_obs.astimezone(UTC).replace(tzinfo=None)).total_seconds()
+    minutes = round(seconds / 60 / UTC_OFFSET_STEP_MINUTES) * UTC_OFFSET_STEP_MINUTES
+    if abs(minutes) > MAX_UTC_OFFSET_MINUTES:
+        return None
+    return timedelta(minutes=minutes)
+
+
 def is_calibration(imagetyp: Any) -> bool:
     """True for a dark, flat, bias or offset frame (IMAGETYP / FRAME header)."""
     text = _text(imagetyp).lower()
@@ -130,9 +153,11 @@ def coerce_frame(raw: Any) -> dict[str, Any] | None:
         return None
     eqmode = raw.get('eqmode')
     eq_text = _text(eqmode, 8)
+    date_obs = _parse_utc(raw.get('date_obs'))
     return {
         'object': _text(raw.get('object')),
-        'date_obs': _parse_utc(raw.get('date_obs')),
+        'date_obs': date_obs,
+        'utc_offset': site_offset(raw.get('date_loc'), date_obs),
         'exposure': _number(raw.get('exposure'), EXPOSURE_MAX_SECONDS),
         'filter': _text(raw.get('filter'), 64),
         'imagetyp': _text(raw.get('imagetyp'), 40),
@@ -167,10 +192,21 @@ def timezone_for(name: Any) -> ZoneInfo:
         return ZoneInfo('UTC')
 
 
+def night_of(local: datetime) -> str:
+    """The observing night (local noon to noon) a local time belongs to."""
+    return (local - timedelta(hours=NIGHT_PIVOT_HOURS)).date().isoformat()
+
+
 def night_date(moment: datetime, tz: ZoneInfo) -> str:
-    """The observing night (local noon to noon) a UTC moment belongs to."""
-    local = moment.astimezone(tz) - timedelta(hours=NIGHT_PIVOT_HOURS)
-    return local.date().isoformat()
+    """The observing night a UTC moment belongs to, read in *tz*."""
+    return night_of(moment.astimezone(tz).replace(tzinfo=None))
+
+
+def local_moment(frame: dict[str, Any], tz: ZoneInfo) -> datetime:
+    """A frame's time at the site (its own UTC offset when known), else in *tz*."""
+    if frame['utc_offset'] is not None:
+        return (frame['date_obs'] + frame['utc_offset']).replace(tzinfo=None)
+    return frame['date_obs'].astimezone(tz).replace(tzinfo=None)
 
 
 # --- Remembered mappings ----------------------------------------------------------------
@@ -289,13 +325,59 @@ def remember_filter(mappings: dict[str, Any], telescop: str, filter_value: str, 
     row['updated_at'] = now
 
 
+# The filter family a FILTER header value names, and how an equipment filter of that family
+# is recognised: by its type, or by a word of its name ("Baader H-Alpha 7nm") when its type
+# fits the family (an "L-eXtreme" dual-band filter is not a luminance filter).
+_NARROWBAND_TYPES = frozenset({'Narrowband', 'Other', ''})
+_COLOUR_TYPES = frozenset({'LRGB', 'RGB', 'Luminance', 'Other', ''})
+_FILTER_FAMILIES: dict[str, tuple[frozenset[str], frozenset[str], frozenset[str], tuple[str, ...]]] = {
+    # family: (header values, its own types, types a name word may come with, name words)
+    'ha': (
+        frozenset({'ha', 'h', 'halpha', 'hydrogenalpha'}),
+        frozenset({'H-Alpha'}),
+        _NARROWBAND_TYPES,
+        ('halpha', 'ha'),
+    ),
+    'oiii': (frozenset({'oiii', 'o3'}), frozenset({'OIII'}), _NARROWBAND_TYPES, ('oiii', 'o3')),
+    'sii': (frozenset({'sii', 's2'}), frozenset({'SII'}), _NARROWBAND_TYPES, ('sii', 's2')),
+    'l': (frozenset({'l', 'lum', 'luminance'}), frozenset({'Luminance'}), _COLOUR_TYPES, ('luminance', 'lum', 'l')),
+    'r': (frozenset({'r', 'red'}), frozenset(), _COLOUR_TYPES, ('red', 'r')),
+    'g': (frozenset({'g', 'green'}), frozenset(), _COLOUR_TYPES, ('green', 'g')),
+    'b': (frozenset({'b', 'blue'}), frozenset(), _COLOUR_TYPES, ('blue', 'b')),
+}
+
+
+def _name_words(name: str) -> set[str]:
+    """Words of a filter name, plus each pair joined ("H-Alpha" gives "h", "alpha", "halpha")."""
+    words = [word for word in re.split(r'[^a-z0-9]+', name.lower()) if word]
+    return {*words, *(first + second for first, second in zip(words, words[1:], strict=False))}
+
+
+def _family_matches(filter_value: str, usable: dict[str, dict[str, Any]]) -> list[str]:
+    """Ids of the usable filters of the family *filter_value* names (none for an unknown value)."""
+    wanted = normalize_object(filter_value)
+    for values, types, name_types, words in _FILTER_FAMILIES.values():
+        if wanted not in values:
+            continue
+        matches = []
+        for filter_id, item in usable.items():
+            filter_type = _text(item.get('filter_type'), 64)
+            named = filter_type in name_types and _name_words(_text(item.get('name'), 120)) & set(words)
+            if filter_type in types or named:
+                matches.append(filter_id)
+        return matches
+    return []
+
+
 def suggest_filter(
     mappings: dict[str, Any], telescop: str, filter_value: str, equipment_filters: Sequence[dict[str, Any]]
 ) -> tuple[str | None, bool]:
     """(equipment filter id, came from a remembered mapping) for one FILTER value.
 
     A remembered link wins when its filter is still usable; else a filter whose name
-    matches the header value (case, spaces and dashes ignored).
+    matches the header value (case, spaces and dashes ignored); else the only filter of
+    the family the value names ("Ha" -> the one H-Alpha filter). Two candidates of the
+    family suggest nothing: the user picks, and the choice is remembered.
     """
     if not filter_value:
         return None, False
@@ -307,6 +389,9 @@ def suggest_filter(
     for filter_id, item in usable.items():
         if normalize_object(_text(item.get('name'), 120)) == wanted:
             return filter_id, False
+    family = _family_matches(filter_value, usable)
+    if len(family) == 1:
+        return family[0], False
     return None, False
 
 
@@ -481,7 +566,8 @@ def group_frames(raw_frames: Sequence[Any], tz: ZoneInfo) -> tuple[list[dict[str
             skipped['no_date'] += 1
             continue
         base, panel = split_panel(frame['object'])
-        key = (night_date(frame['date_obs'], tz), normalize_object(base), frame['telescop'].lower(), frame['eqmode'])
+        frame['local'] = local_moment(frame, tz)
+        key = (night_of(frame['local']), normalize_object(base), frame['telescop'].lower(), frame['eqmode'])
         bucket = buckets.setdefault(
             key,
             {
@@ -499,8 +585,7 @@ def group_frames(raw_frames: Sequence[Any], tz: ZoneInfo) -> tuple[list[dict[str
 
     nights: dict[str, dict[str, Any]] = {}
     for (date, _object_key, _device, _eqmode), bucket in buckets.items():
-        frames = bucket['frames']
-        moments = [frame['date_obs'] for frame in frames]
+        frames = sorted(bucket['frames'], key=lambda item: item['date_obs'])
         filters = _filters_of(frames)
         group = {
             'key': '|'.join((date, _object_key, _device, _eqmode)),
@@ -514,8 +599,10 @@ def group_frames(raw_frames: Sequence[Any], tz: ZoneInfo) -> tuple[list[dict[str
             'filters': filters,
             'frame_count': sum(row['frame_count'] for row in filters),
             'integration_minutes': _group_integration_minutes(frames),
-            'start': min(moments),
-            'end': max(moments),
+            'start': frames[0]['date_obs'],
+            'end': frames[-1]['date_obs'],
+            'start_local': frames[0]['local'],
+            'end_local': frames[-1]['local'],
         }
         night = nights.setdefault(date, {'date': date, 'groups': []})
         night['groups'].append(group)
@@ -524,14 +611,17 @@ def group_frames(raw_frames: Sequence[Any], tz: ZoneInfo) -> tuple[list[dict[str
     for date in sorted(nights):
         night = nights[date]
         night['groups'].sort(key=lambda item: item['start'])
-        night['start'] = min(group['start'] for group in night['groups'])
-        night['end'] = max(group['end'] for group in night['groups'])
+        first = night['groups'][0]
+        last = max(night['groups'], key=lambda item: item['end'])
+        night.update(
+            start=first['start'], end=last['end'], start_local=first['start_local'], end_local=last['end_local']
+        )
         result.append(night)
     return result, skipped
 
 
-def _local_hhmm(moment: datetime, tz: ZoneInfo) -> str:
-    return moment.astimezone(tz).strftime('%H:%M')
+def _hhmm(local: datetime) -> str:
+    return local.strftime('%H:%M')
 
 
 # --- Preview ----------------------------------------------------------------------------
@@ -687,8 +777,8 @@ def build_preview(
                     ],
                     'frame_count': group['frame_count'],
                     'integration_minutes': group['integration_minutes'],
-                    'start_time': _local_hhmm(group['start'], tz),
-                    'end_time': _local_hhmm(group['end'], tz),
+                    'start_time': _hhmm(group['start_local']),
+                    'end_time': _hhmm(group['end_local']),
                     'target': target,
                     'target_remembered': remembered,
                     'combination_id': suggested,
@@ -699,8 +789,8 @@ def build_preview(
         out_nights.append(
             {
                 'date': night['date'],
-                'start_time': _local_hhmm(night['start'], tz),
-                'end_time': _local_hhmm(night['end'], tz),
+                'start_time': _hhmm(night['start_local']),
+                'end_time': _hhmm(night['end_local']),
                 'existing_session_id': existing[0].get('id') if existing else None,
                 'existing_night_id': existing[1].get('id') if existing else None,
                 'groups': groups,

@@ -5,7 +5,7 @@ import json
 import os
 import sys
 import types
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 
 import pytest
 
@@ -306,7 +306,7 @@ def test_tonight_gets_one_plan_per_setup_from_the_results(demo_env):
     assert all(plan is not None for plan in plans.values())
     all_names = []
     for plan in plans.values():
-        assert plan['plan_date'] == night_start.isoformat()[:10]
+        assert plan['plan_date'] == plan_my_night.plan_date_for(night_start)
         assert 1 <= len(plan['entries']) <= 3
         assert all(entry['name'] != 'Jupiter' for entry in plan['entries'])
         all_names += [entry['name'] for entry in plan['entries']]
@@ -320,6 +320,28 @@ def test_tonight_plans_are_not_rebuilt_on_the_same_night(demo_env):
     first = _plans(_demo_user())
     demo_life.run_once()
     assert _plans(_demo_user()) == first
+
+
+def test_a_night_written_in_another_offset_keeps_its_plans(demo_env):
+    """A night whose written date is not the server's local date is still the night of its plans."""
+    start = datetime.now(UTC) + timedelta(hours=2)
+    server_date = start.astimezone().date()
+    # 26 hours apart, the two offsets never both show the server's date.
+    written = next(
+        start.astimezone(timezone(timedelta(hours=hours)))
+        for hours in (14, -12)
+        if start.astimezone(timezone(timedelta(hours=hours))).date() != server_date
+    )
+    _write_results(demo_env, written, _night_rows())
+    demo_life.run_once()
+    user = _demo_user()
+    first = _plans(user)
+
+    demo_life.run_once()
+
+    assert _plans(user) == first
+    assert observation_sessions.get_user_sessions(user.user_id) == []
+    assert all(plan['plan_date'] == server_date.isoformat() for plan in first.values())
 
 
 def test_next_night_logs_the_previous_plan_and_plans_again(demo_env):
@@ -346,7 +368,7 @@ def test_next_night_logs_the_previous_plan_and_plans_again(demo_env):
     assert len(astrodex_names & planned) == len(demo_life.DEMO_SETUPS)
 
     for plan in _plans(user).values():
-        assert plan['plan_date'] == (first_night + timedelta(days=1)).isoformat()[:10]
+        assert plan['plan_date'] == plan_my_night.plan_date_for(first_night + timedelta(days=1))
         assert not {entry['name'] for entry in plan['entries']} & astrodex_names
 
 

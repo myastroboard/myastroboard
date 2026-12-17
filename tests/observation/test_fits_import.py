@@ -105,6 +105,16 @@ class TestCleaning:
     def test_unknown_time_zone_falls_back_to_utc(self):
         assert fits_import.timezone_for('Not/AZone').key == 'UTC'
 
+    def test_site_offset_comes_from_date_loc(self):
+        """DATE-LOC minus DATE-OBS, to the quarter hour; unreadable or absurd offsets are unknown."""
+        utc = fits_import._parse_utc('2023-12-18T03:28:34.114')
+        assert fits_import.site_offset('2023-12-17T21:28:34.114', utc).total_seconds() == -6 * 3600
+        assert fits_import.site_offset('2023-12-18T09:13:40', utc).total_seconds() == 5.75 * 3600
+        assert fits_import.site_offset('2023-12-19T09:00:00', utc) is None
+        assert fits_import.site_offset('yesterday', utc) is None
+        assert fits_import.site_offset('', utc) is None
+        assert fits_import.site_offset('2023-12-17T21:28:34', None) is None
+
     def test_date_obs_with_an_offset_is_converted_to_utc(self):
         frame = fits_import.coerce_frame(_frame(date_obs='2026-10-04T23:00:00+02:00'))
         assert frame is not None and frame['date_obs'].isoformat() == '2026-10-04T21:00:00+00:00'
@@ -174,6 +184,26 @@ class TestGrouping:
     def test_unknown_exposure_leaves_integration_unknown(self):
         nights, _skipped = fits_import.group_frames([_frame(exposure=None)], PARIS)
         assert nights[0]['groups'][0]['integration_minutes'] is None
+
+    def test_a_remote_site_keeps_its_own_nights_and_hours(self):
+        """N.I.N.A. files from a site at UTC-7, read from Paris: nights and times are the site's.
+
+        05:30 at the site is 13:30 in Paris, past noon: without DATE-LOC that frame would move
+        to the next night.
+        """
+        frames = [
+            _frame(date_obs='2026-10-05T02:00:00', date_loc='2026-10-04T19:00:00'),
+            _frame(date_obs='2026-10-05T12:30:00', date_loc='2026-10-05T05:30:00'),
+        ]
+        nights, _skipped = fits_import.group_frames(frames, PARIS)
+        assert [night['date'] for night in nights] == ['2026-10-04']
+        assert nights[0]['groups'][0]['frame_count'] == 2
+        preview = fits_import.build_preview('nobody', frames, {}, 'Europe/Paris', [])
+        night = preview['nights'][0]
+        assert (night['start_time'], night['end_time']) == ('19:00', '05:30')
+        without_site_time = [{**frame, 'date_loc': ''} for frame in frames]
+        nights, _skipped = fits_import.group_frames(without_site_time, PARIS)
+        assert [night['date'] for night in nights] == ['2026-10-04', '2026-10-05']
 
     def test_a_smaller_stack_saved_later_does_not_replace_the_largest(self):
         frames = [
@@ -316,6 +346,34 @@ class TestFilterLinks:
         assert fits_import.suggest_filter(mappings, 'S50_1', 'lp', self.FILTERS) == ('f-lp', False)
         assert fits_import.suggest_filter(mappings, 'S50_1', 'IRCUT', self.FILTERS) == (None, False)
         assert fits_import.suggest_filter(mappings, 'S50_1', '', self.FILTERS) == (None, False)
+
+    def test_the_only_filter_of_the_named_family_is_suggested(self):
+        """'Ha' finds the one H-Alpha filter, by its type or by a word of its name."""
+        mappings = fits_import._empty_mappings()
+        by_type = [{'id': 'f-ha', 'name': 'Antlia 3nm', 'filter_type': 'H-Alpha'}, *self.FILTERS]
+        by_name = [{'id': 'f-ha', 'name': 'Baader H-Alpha 7nm', 'filter_type': 'Narrowband'}, *self.FILTERS]
+        assert fits_import.suggest_filter(mappings, 'Cam', 'Ha', by_type) == ('f-ha', False)
+        assert fits_import.suggest_filter(mappings, 'Cam', 'H-alpha', by_name) == ('f-ha', False)
+        rgb = [{'id': 'f-r', 'name': 'Red'}, {'id': 'f-g', 'name': 'Baader G'}]
+        assert fits_import.suggest_filter(mappings, 'Cam', 'Green', rgb) == ('f-g', False)
+
+    def test_a_name_word_counts_only_with_a_fitting_type(self):
+        """The 'L' of a dual-band 'L-eXtreme' is not luminance; the Lum filter is the one."""
+        mappings = fits_import._empty_mappings()
+        filters = [
+            {'id': 'f-dual', 'name': 'Optolong L-eXtreme', 'filter_type': 'Dual-band'},
+            {'id': 'f-lum', 'name': 'Astronomik L-2', 'filter_type': 'LRGB'},
+        ]
+        assert fits_import.suggest_filter(mappings, 'Cam', 'L', filters) == ('f-lum', False)
+
+    def test_two_filters_of_the_family_or_an_unknown_value_suggest_nothing(self):
+        mappings = fits_import._empty_mappings()
+        two = [
+            {'id': 'f1', 'name': 'Baader OIII 8.5nm', 'filter_type': 'OIII'},
+            {'id': 'f2', 'name': 'Antlia OIII 3nm', 'filter_type': 'OIII'},
+        ]
+        assert fits_import.suggest_filter(mappings, 'Cam', 'OIII', two) == (None, False)
+        assert fits_import.suggest_filter(mappings, 'Cam', 'Duo', two) == (None, False)
 
     def test_a_remembered_link_wins_per_camera(self):
         """The IRCUT of one Seestar is linked; another camera's IRCUT is not."""

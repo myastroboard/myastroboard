@@ -400,6 +400,18 @@ Multiple Gunicorn workers are protected by a file-level lock so only one worker 
 
 Cross-ref catalogues (Herschel400, Pensack500, LBN, GaryImm, Arp) add a `catalogue_names` entry and a `source_catalogues` tag to existing NGC/IC records; they never add new coordinates or change the preferred display name.  Standalone catalogues (GaryImm, Sharpless, Barnard, vdB, AbellPNe, AbellClusters) create new records for objects with no NGC/IC identifier.  Objects selected by Gary Imm in the Sharpless/Barnard/vdB catalogues receive both the catalogue tag and the GaryImm tag via `extra_catalogues`.
 
+A few OpenNGC addendum objects are the same object as a standalone entry: B 33 and Barnard 33 (Horsehead
+Nebula), C 9 and Sh2-155 (Cave Nebula), HCG 92 and Arp 319 (Stephan's Quintet). The builder folds the
+standalone entry into the OpenNGC record, which keeps its id, position and name and gains the other designation.
+A pair is found by a Barnard, Sharpless or vdB designation both sides carry, however each writes it (`B033` and
+`Barnard 33`, `SH 2-155` and `Sh2-155`); a pair with no designation in common is listed in
+`_SAME_OBJECT_STANDALONES`. A galaxy group stays a separate target from its member galaxies (the Leo Triplet
+and NGC 3623, Arp 269 and NGC 4490), as the framing differs.
+
+PyOngc 1.2.2 carries a few common names that upstream OpenNGC has since moved: the builder puts them on the
+object SIMBAD gives them (`_COMMON_NAME_CORRECTIONS`): Flame Nebula on NGC 2024, not IC 434 (which keeps
+OpenNGC's "Orion B"), and Cocoon Galaxy on NGC 4490, not NGC 4990.
+
 Target names are preferred in this order: **CommonName -> Messier -> OpenNGC -> OpenIC -> Caldwell -> LBN -> Herschel400 -> Pensack500 -> GaryImm -> Arp -> Sharpless -> Barnard -> vdB -> AbellPNe -> AbellClusters**.
 
 ---

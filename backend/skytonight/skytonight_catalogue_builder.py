@@ -7,7 +7,7 @@ import math
 import os
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -764,6 +764,91 @@ _OBJECT_TYPE_OVERRIDES: dict[str, str] = {
 }
 
 
+# Common names PyOngc gets wrong. PyOngc 1.2.2 (the latest release) ships an older
+# copy of the OpenNGC data; upstream OpenNGC has since moved these names to the
+# right object, and SIMBAD agrees: "Flame Nebula" is NGC 2024 (IC 434 is the
+# emission region behind the Horsehead), "Cocoon Galaxy" is NGC 4490 (not NGC 4990).
+# Keyed on the raw PyOngc row name. Drop an entry once PyOngc ships the fix.
+_COMMON_NAME_CORRECTIONS: dict[str, list[str]] = {
+    'IC0434': ['Orion B'],
+    'NGC2024': ['Flame Nebula'],
+    'NGC4490': ['Cocoon Galaxy'],
+    'NGC4990': [],
+}
+
+# Designations a standalone catalogue writes one way and OpenNGC another ("Barnard 33"
+# and "B033", "Sh2-155" and "SH 2-155"), each reduced to one key so the two meet.
+_DESIGNATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ('barnard', re.compile(r'^(?:B|Barnard)\s*0*(\d+)$', re.IGNORECASE)),
+    ('sharpless', re.compile(r'^Sh\s*2\s*-\s*0*(\d+)$', re.IGNORECASE)),
+    ('vdb', re.compile(r'^vdB\s*0*(\d+)$', re.IGNORECASE)),
+)
+
+# OpenNGC rows that are the same object as a standalone entry with no designation in
+# common: raw PyOngc row name -> (standalone catalogue key, standalone name). Checked
+# against SIMBAD: HCG 92 is Stephan's Quintet, plate 319 of Arp's atlas.
+_SAME_OBJECT_STANDALONES: dict[str, tuple[str, str]] = {
+    'HCG092': ('GaryImm', 'Arp 319'),
+}
+
+
+def _designation_key(name: str) -> str:
+    """Return the catalogue-and-number key of a Barnard, Sharpless or vdB designation, or ``''``."""
+    text = str(name or '').strip()
+    for catalogue, pattern in _DESIGNATION_PATTERNS:
+        match = pattern.match(text)
+        if match:
+            return f'{catalogue}:{int(match.group(1))}'
+    return ''
+
+
+def _standalone_keys(target: SkyTonightTarget) -> set[str]:
+    keys = {_designation_key(value) for value in target.catalogue_names.values()}
+    keys.update(f'{catalogue}={name}' for catalogue, name in target.catalogue_names.items())
+    keys.discard('')
+    return keys
+
+
+def _deep_sky_keys(target: SkyTonightTarget) -> list[str]:
+    keys = {_designation_key(alias) for alias in target.aliases}
+    keys.update(
+        '{}={}'.format(*_SAME_OBJECT_STANDALONES[alias])
+        for alias in target.aliases
+        if alias in _SAME_OBJECT_STANDALONES
+    )
+    keys.discard('')
+    return sorted(keys)
+
+
+def _fold_same_objects(
+    deep_sky_targets: list[SkyTonightTarget], standalone_targets: list[SkyTonightTarget]
+) -> tuple[list[SkyTonightTarget], list[SkyTonightTarget]]:
+    """Merge each standalone entry that is an OpenNGC object into that OpenNGC record.
+
+    A pair is found by a shared Barnard, Sharpless or vdB designation, however each
+    side writes it, or by ``_SAME_OBJECT_STANDALONES``. The OpenNGC record keeps its
+    id, name, coordinates and source; it gains the standalone catalogue name and
+    aliases. A standalone entry is folded into one record at most.
+    """
+    standalone_index: dict[str, int] = {}
+    for index, target in enumerate(standalone_targets):
+        for key in _standalone_keys(target):
+            standalone_index.setdefault(key, index)
+
+    folded = list(deep_sky_targets)
+    absorbed: set[int] = set()
+    for deep_position, deep in enumerate(deep_sky_targets):
+        for key in _deep_sky_keys(deep):
+            standalone_position = standalone_index.get(key)
+            if standalone_position is None or standalone_position in absorbed:
+                continue
+            merged = _merge_target(folded[deep_position], standalone_targets[standalone_position])
+            folded[deep_position] = replace(merged, metadata=dict(deep.metadata))
+            absorbed.add(standalone_position)
+    remaining = [target for index, target in enumerate(standalone_targets) if index not in absorbed]
+    return folded, remaining
+
+
 def build_targets_from_rows(
     rows: Iterable[PyOngcRow], caldwell_map: dict[str, str] | None = None
 ) -> list[SkyTonightTarget]:
@@ -866,7 +951,10 @@ def _load_pyongc_rows() -> list[PyOngcRow]:
                     _normalize_identifier(value)
                     for value in _coerce_identifier_list(identifiers[2] if len(identifiers) > 2 else [])
                 ],
-                common_names=_coerce_identifier_list(identifiers[3] if len(identifiers) > 3 else []),
+                common_names=_COMMON_NAME_CORRECTIONS.get(
+                    str(getattr(dso, 'name', '') or '').strip(),
+                    _coerce_identifier_list(identifiers[3] if len(identifiers) > 3 else []),
+                ),
                 other_identifiers=[
                     _normalize_identifier(value)
                     for value in _coerce_identifier_list(identifiers[4] if len(identifiers) > 4 else [])
@@ -1030,6 +1118,7 @@ def build_and_save_default_dataset(
         *standalone_abell_pne,
         *standalone_abell_clusters,
     ]
+    deep_sky_targets, standalone_targets = _fold_same_objects(deep_sky_targets, standalone_targets)
 
     body_targets = build_body_targets()
     comet_targets = build_comet_targets(source_mode=comet_source_mode)

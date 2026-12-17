@@ -97,13 +97,15 @@ software or smart telescope wrote: targets, filters, frame counts, sub-exposures
 
 - **The pictures never leave your machine.** The browser reads only the header of each file (a few
   kilobytes, `static/js/fits_import.js`) and sends the server one short record per file: `OBJECT`,
-  `DATE-OBS`, `EXPTIME`, `FILTER`, `IMAGETYP`, `TELESCOP`, `INSTRUME`, `EQMODE`, `STACKCNT`,
-  `TOTALEXP`. The observing site (`SITELAT` / `SITELONG`, or `OBSGEO-B` / `OBSGEO-L`) is never
+  `DATE-OBS`, `DATE-LOC`, `EXPTIME`, `FILTER`, `IMAGETYP`, `TELESCOP`, `INSTRUME`, `EQMODE`,
+  `STACKCNT`, `TOTALEXP`. The observing site (`SITELAT` / `SITELONG`, or `OBSGEO-B` / `OBSGEO-L`) is never
   sent: the browser compares it with your locations and picks the one within 2 km, else offers
   **Somewhere else** with the position filled in (sent only if you keep that choice and save).
 - **On a computer** you pick a whole folder or drop files; **on a phone** you pick files one by one.
-- **Grouping**: by night (local noon to noon, in the time zone of the chosen location, else the
-  browser's), then by target, then by camera. Dark, flat, bias and offset frames are left out.
+- **Grouping**: by night (local noon to noon), then by target, then by camera. Nights and times are
+  read at the site when the files carry `DATE-LOC` next to `DATE-OBS` (N.I.N.A. writes both): a
+  remote telescope keeps its own nights and hours, without its position being sent. Without
+  `DATE-LOC`, the time zone of the chosen location is used, else the browser's. Dark, flat, bias and offset frames are left out.
 - **Filters**: one breakdown row per filter and sub-exposure, so the integration stays exact. A
   group whose files carry no `FILTER` keeps plain totals.
 - **Mosaics**: `M31 panel 2`, `M 31 - Panneau 3`, `NGC 7000_P4` count for one entry on the
@@ -118,8 +120,10 @@ software or smart telescope wrote: targets, filters, frame counts, sub-exposures
   importing the same folder twice changes nothing. Totals typed by hand above what the files
   hold are left as they are. The other nights go into one new session.
 - **Filters of your equipment**: each `FILTER` value can be linked to one of your equipment
-  filters (own or shared). A filter with the same name is proposed; a linked row takes the
-  equipment filter's name, as a row typed by hand would.
+  filters (own or shared). A filter with the same name is proposed, else the only filter of the
+  family the value names (`Ha` -> your one H-Alpha filter, by its type or a word of its name such
+  as `Baader H-Alpha 7nm`; same for `OIII`, `SII`, `L`, `R`, `G`, `B`); with two candidates, nothing
+  is proposed. A linked row takes the equipment filter's name, as a row typed by hand would.
 - **Remembered choices**: the combination chosen for a camera is remembered per `TELESCOP` and
   `EQMODE` (the same Seestar can sit in an alt-az and an equatorial combination), the equipment
   filter per camera and `FILTER` value (the `LP` of a Seestar is its built-in filter, not the LP of
