@@ -46,6 +46,7 @@ from utils.constants import (
     CACHE_TTL_MOON_PLANNER,
     CACHE_TTL_MOON_REPORT,
     CACHE_TTL_PLANETARY_EVENTS,
+    CACHE_TTL_PLANETS_TONIGHT,
     CACHE_TTL_SEEING_FORECAST,
     CACHE_TTL_SIDEREAL_TIME,
     CACHE_TTL_SOLAR_ECLIPSE,
@@ -108,6 +109,7 @@ LOCATION_SCOPED_CACHE_TTLS = {
     "solar_system_events": CACHE_TTL_SOLAR_SYSTEM_EVENTS,
     "sidereal_time": CACHE_TTL_SIDEREAL_TIME,
     "seeing_forecast": CACHE_TTL_SEEING_FORECAST,
+    "planets_tonight": CACHE_TTL_PLANETS_TONIGHT,
     "weather_forecast": WEATHER_CACHE_TTL,
     "astro_weather": CACHE_TTL_ASTRO_WEATHER,
 }

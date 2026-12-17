@@ -16,6 +16,10 @@ const MY_SCREENS_ROTATION_MIN = 2;
 const MY_SCREENS_ROTATION_MAX = 4;
 const MY_SCREENS_BRIGHTNESS_MIN = 5;
 const MY_SCREENS_ROTATIONS = [0, 90, 180, 270];
+// Automatic page turn: seconds per page (null = off); the server refuses anything outside 10-300
+const MY_SCREENS_CAROUSEL_MIN_S = 10;
+const MY_SCREENS_CAROUSEL_MAX_S = 300;
+const MY_SCREENS_CAROUSEL_DEFAULT_S = 20;
 // The screen polls pair/poll every 5 s: reload the list a little after that, twice.
 const MY_SCREENS_RELOAD_AFTER_CLAIM_MS = [6000, 15000];
 
@@ -271,7 +275,7 @@ function _msBrightness(id, labelKey, value) {
     return { block, input };
 }
 
-/** The display block of a screen card: brightness, and an optional dimmed time window. */
+/** The display block of a screen card: orientation, brightness, an optional dimmed time window and page turning. */
 function _msDisplaySection(uid, display) {
     const current = display || {};
     const dim = current.dim || null;
@@ -340,13 +344,53 @@ function _msDisplaySection(uid, display) {
     dimToggle.addEventListener('change', syncDim);
     syncDim();
 
-    /** The settings to send, or null when the window is empty or brighter than the normal level. */
+    const carousel = current.carousel || null;
+    const carouselWrap = document.createElement('div');
+    carouselWrap.className = 'form-check form-switch mb-2';
+    const carouselToggle = document.createElement('input');
+    carouselToggle.type = 'checkbox';
+    carouselToggle.className = 'form-check-input';
+    carouselToggle.id = `${uid}-carousel`;
+    carouselToggle.checked = Boolean(carousel);
+    const carouselLabel = document.createElement('label');
+    carouselLabel.className = 'form-check-label small';
+    carouselLabel.setAttribute('for', carouselToggle.id);
+    carouselLabel.textContent = i18n.t('myastrodisplay.carousel_label');
+    carouselWrap.append(carouselToggle, carouselLabel);
+    section.appendChild(carouselWrap);
+
+    const carouselBlock = document.createElement('div');
+    const carouselHint = document.createElement('p');
+    carouselHint.className = 'small text-muted mb-2';
+    carouselHint.textContent = i18n.t('myastrodisplay.carousel_hint');
+    const interval = document.createElement('input');
+    interval.type = 'number';
+    interval.id = `${uid}-carousel-interval`;
+    interval.className = 'form-control form-control-sm mb-2';
+    interval.min = String(MY_SCREENS_CAROUSEL_MIN_S);
+    interval.max = String(MY_SCREENS_CAROUSEL_MAX_S);
+    interval.step = '1';
+    interval.value = String(carousel?.interval_s ?? MY_SCREENS_CAROUSEL_DEFAULT_S);
+    carouselBlock.append(carouselHint, _msLabel(interval.id, 'myastrodisplay.carousel_interval_label'), interval);
+    section.appendChild(carouselBlock);
+
+    const syncCarousel = () => { carouselBlock.style.display = carouselToggle.checked ? '' : 'none'; };
+    carouselToggle.addEventListener('change', syncCarousel);
+    syncCarousel();
+
+    /** The settings to send, or null when the dim window or the page interval is invalid. */
     const value = () => {
         const result = {
             brightness_pct: Number(brightness.input.value),
             dim: null,
             rotation: Number(rotationSelect.value),
+            carousel: null,
         };
+        if (carouselToggle.checked) {
+            const seconds = Number(interval.value);
+            if (!Number.isInteger(seconds) || seconds < MY_SCREENS_CAROUSEL_MIN_S || seconds > MY_SCREENS_CAROUSEL_MAX_S) return null;
+            result.carousel = { interval_s: seconds };
+        }
         if (!dimToggle.checked) return result;
         const level = Number(dimBrightness.input.value);
         if (!start.value || !end.value || start.value === end.value || level > result.brightness_pct) return null;

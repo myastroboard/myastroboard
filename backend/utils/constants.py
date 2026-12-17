@@ -78,6 +78,7 @@ CACHE_TTL_SPECIAL_PHENOMENA = 86400  # 24 hours - annual events (equinoxes, etc.
 CACHE_TTL_SOLAR_SYSTEM_EVENTS = 86400  # 24 hours - annual events (meteor showers, etc.)
 CACHE_TTL_SIDEREAL_TIME = 3600  # 1 hour  - hourly precision is sufficient
 CACHE_TTL_SEEING_FORECAST = 21600  # 6 hours - 7Timer API resolution
+CACHE_TTL_PLANETS_TONIGHT = 3600  # 1 hour  - tonight's planets; moves to the next night soon after dawn
 
 # IERS-A Earth-orientation data - covers ~1 year ahead from download date; 21-day TTL is well within that window
 CACHE_TTL_IERS = 1814400  # 21 days

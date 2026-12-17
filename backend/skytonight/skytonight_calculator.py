@@ -935,6 +935,11 @@ def _compute_target_result(
     # Altitude at peak (meridian altitude approximation)
     peak_idx = int(np.argmax(altaz_values))
     meridian_altitude = float(altaz_values[peak_idx])
+    # When it is highest during the night, local HH:MM (as for bodies)
+    if times_local is not None and len(times_local) == len(altaz_values):
+        max_altitude_time = times_local[peak_idx].strftime('%H:%M')
+    else:
+        max_altitude_time = (night_start + timedelta(minutes=peak_idx * _TIME_RESOLUTION_MINUTES)).strftime('%H:%M')
 
     # At the peak time, also record AZ
     peak_az_deg: float | None = None
@@ -1064,6 +1069,7 @@ def _compute_target_result(
         },
         'observation': {
             'max_altitude': round(max_altitude, 1),
+            'max_altitude_time': max_altitude_time,
             'azimuth': peak_az_deg,
             'observable_fraction': round(observable_fraction, 3),
             'observable_hours': round(observable_hours, 2),

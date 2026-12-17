@@ -366,14 +366,15 @@ class TestBrowserSide:
         assert device['effective_location_mode'] == 'fixed'
 
     def test_update_display_settings(self, client, client_user):
-        """The user sets brightness and night dimming; the list shows them back."""
+        """The user sets brightness, night dimming, orientation and page turning; the list shows them back."""
         _pair_through_routes(client, client_user)
         listed = client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]
-        assert listed['display'] == {'brightness_pct': 80, 'dim': None, 'rotation': 0}
+        assert listed['display'] == {'brightness_pct': 80, 'dim': None, 'rotation': 0, 'carousel': None}
         settings = {
             'brightness_pct': 70,
             'dim': {'start': '22:30', 'end': '07:00', 'brightness_pct': 10},
             'rotation': 270,
+            'carousel': {'interval_s': 30},
         }
         resp = client_user.patch(f'/api/myastrodisplay/devices/{listed["id"]}', json={'display': settings})
         assert resp.status_code == 200
@@ -381,7 +382,7 @@ class TestBrowserSide:
         assert client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]['display'] == settings
 
     def test_update_refuses_invalid_display_settings(self, client, client_user):
-        """An empty dim window, or one brighter than the normal level, is 400 and changes nothing."""
+        """An empty or brightening dim window, a bad rotation or a too-fast page turn is 400 and changes nothing."""
         _pair_through_routes(client, client_user)
         device_id = client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]['id']
         for display in (
@@ -389,12 +390,13 @@ class TestBrowserSide:
             {'brightness_pct': 30, 'dim': {'start': '22:00', 'end': '07:00', 'brightness_pct': 40}},
             {'brightness_pct': 0},
             {'brightness_pct': 80, 'dim': None, 'rotation': 45},
+            {'brightness_pct': 80, 'dim': None, 'carousel': {'interval_s': 5}},
         ):
             resp = client_user.patch(f'/api/myastrodisplay/devices/{device_id}', json={'display': display})
             assert resp.status_code == 400
             assert resp.get_json()['error'] == 'invalid_display'
         listed = client_user.get('/api/myastrodisplay/devices').get_json()['devices'][0]
-        assert listed['display'] == {'brightness_pct': 80, 'dim': None, 'rotation': 0}
+        assert listed['display'] == {'brightness_pct': 80, 'dim': None, 'rotation': 0, 'carousel': None}
 
     def test_update_refuses_an_inaccessible_location(self, client, client_user):
         """A plain user cannot point a screen at a location not attributed to them."""

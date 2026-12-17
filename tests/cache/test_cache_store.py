@@ -65,6 +65,7 @@ class TestLocationScopedRegistry:
             'solar_system_events',
             'sidereal_time',
             'seeing_forecast',
+            'planets_tonight',
             'weather_forecast',
             'astro_weather',
         ):

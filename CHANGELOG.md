@@ -43,6 +43,9 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Demo mode: the refractor now has filters, logs its nights per filter and always runs an imaging project; the
   FITS import review and the SkyTonight export work for visitors, and an upgraded demo completes its 1.9 nights
   ([DEMO_MODE.md](docs/DEMO_MODE.md)).
+- MyAstroDisplay (myastrodisplay firmware): the summary adds the next hours' weather, the darkness of the coming
+  nights, tonight's best targets and planets, the Moon's phase direction and next phases, the next notable events,
+  and an automatic page turn set in My screens ([MYASTRODISPLAY_API.md](docs/MYASTRODISPLAY_API.md#the-summary-payload)).
 
 ### Fixes
 
