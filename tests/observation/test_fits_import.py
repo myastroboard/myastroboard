@@ -2,6 +2,7 @@
 targets and filters, the remembered mappings, and applying a reviewed import to the
 Observation Log (merge with a night already logged, idempotent re-import)."""
 
+import time
 import uuid
 from typing import Any
 
@@ -82,6 +83,15 @@ class TestCleaning:
         assert fits_import.split_panel('mosaic_NGC 7000') == ('NGC 7000', None)
         assert fits_import.split_panel('NGC 7000') == ('NGC 7000', None)
         assert fits_import.split_panel('Sh2-155') == ('Sh2-155', None)
+        assert fits_import.split_panel('- panel 2') == ('- panel 2', None)
+        assert fits_import.split_panel('M31\t\tpanel\t2') == ('M31', '2')
+
+    def test_split_panel_is_linear_on_long_separator_runs(self):
+        """A long run of separators cannot make the panel pattern backtrack quadratically."""
+        hostile = 'M31' + '\t' * 50_000 + 'x'
+        started = time.perf_counter()
+        assert fits_import.split_panel(hostile) == (hostile, None)
+        assert time.perf_counter() - started < 1.0
 
     def test_date_obs_is_read_as_utc(self):
         """A DATE-OBS without zone is UTC, and a trailing Z is accepted."""

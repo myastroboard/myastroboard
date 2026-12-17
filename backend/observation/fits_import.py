@@ -34,6 +34,7 @@ FITS badge on their Equipment cards, where they can be forgotten.
 """
 
 import re
+import string
 import uuid
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -73,9 +74,12 @@ _CALIBRATION_WORDS = ('dark', 'flat', 'bias', 'offset', 'calib')
 
 # "M31 panel 2", "M 31 - Panneau 3", "NGC 7000 tile 1", "M31_P2", "M31 Mosaic 2"
 _PANEL_SUFFIX = re.compile(
-    r'[\s_-]*(?:panel|panneau|pannello|tile|pane|mosaic|mosaique|p)[\s_-]*(\d{1,3})\s*$',
+    # Starts at the keyword, not at the separators before it: a leading [\s_-]* makes search()
+    # rescan a long run of separators from every position in it (quadratic, CodeQL py/polynomial-redos)
+    r'(?:panel|panneau|pannello|tile|pane|mosaic|mosaique|p)[\s_-]*(\d{1,3})\s*$',
     re.IGNORECASE,
 )
+_SEPARATORS = string.whitespace + '_-'
 _MOSAIC_PREFIX = re.compile(r'^\s*mosaic[\s_-]+', re.IGNORECASE)
 
 
@@ -177,9 +181,11 @@ def split_panel(object_text: str) -> tuple[str, str | None]:
     """``("M31 panel 2")`` -> ``("M31", "2")``; a name without a panel keeps None."""
     text = _MOSAIC_PREFIX.sub('', object_text).strip()
     match = _PANEL_SUFFIX.search(text)
-    if match and match.start() > 0:
-        # A prefix made only of separators would have been part of the match
-        return text[: match.start()].strip(' _-'), match.group(1)
+    if match:
+        prefix = text[: match.start()].strip(_SEPARATORS)
+        # A prefix made only of separators leaves no object name to keep
+        if prefix:
+            return prefix, match.group(1)
     return text, None
 
 
