@@ -212,7 +212,7 @@ class TestSkytonightReportsByCatalogue:
 
 
 # ---------------------------------------------------------------------------
-# /api/skytonight/data/* — per-section data endpoints
+# /api/skytonight/data/* - per-section data endpoints
 # ---------------------------------------------------------------------------
 
 
@@ -666,7 +666,7 @@ class TestGetCatalogueAliasPayload:
 
 
 # ---------------------------------------------------------------------------
-# Route: /api/skytonight/reports — with real payload builder
+# Route: /api/skytonight/reports - with real payload builder
 # ---------------------------------------------------------------------------
 
 
@@ -1138,7 +1138,7 @@ class TestAlttimeJsonPath:
 
 
 # ---------------------------------------------------------------------------
-# _build_skytonight_reports_payload — calculated path with bodies/comets/dso
+# _build_skytonight_reports_payload - calculated path with bodies/comets/dso
 # ---------------------------------------------------------------------------
 
 
@@ -2040,7 +2040,7 @@ class TestCatalogueLogsAdditionalBranches:
 
 class TestAlttimeEndpointAdditionalBranches:
     def test_alttime_path_traversal_rejected(self, client_admin, monkeypatch, tmp_path):
-        """Path traversal guard — file_path not under OUTPUT_DIR → 400."""
+        """Path traversal guard - file_path not under OUTPUT_DIR → 400."""
         monkeypatch.setattr(_skytonight_api_mod, 'OUTPUT_DIR', str(tmp_path))
         monkeypatch.setattr(_skytonight_api_mod, '_alttime_json_path', lambda _id, *_a, **_k: '/etc/passwd')
         monkeypatch.setattr(_skytonight_api_mod.os.path, 'isfile', lambda p: True)

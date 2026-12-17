@@ -2071,7 +2071,7 @@ def test_observer_visibility_false_when_not_sunlit(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# _get_ephemeris — inner double-checked-lock re-check
+# _get_ephemeris - inner double-checked-lock re-check
 # ---------------------------------------------------------------------------
 
 
@@ -2111,7 +2111,7 @@ def test_get_ephemeris_is_loaded_once_and_reused(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# _sun_altaz_radius_arrays / _sun_altaz_arrays_astropy — Astropy fallback path
+# _sun_altaz_radius_arrays / _sun_altaz_arrays_astropy - Astropy fallback path
 # ---------------------------------------------------------------------------
 
 
@@ -2140,7 +2140,7 @@ def test_sun_altaz_arrays_astropy_direct():
 
 # ---------------------------------------------------------------------------
 # _iss_altaz_arrays / _sun_altaz_radius_arrays (eph branch) /
-# _moon_altaz_radius_illum_arrays — real Skyfield vectorised paths.
+# _moon_altaz_radius_illum_arrays - real Skyfield vectorised paths.
 #
 # Every other test fakes these three out (they are the expensive, network-shaped
 # calls), so the real bodies need one direct exercise against genuine Skyfield

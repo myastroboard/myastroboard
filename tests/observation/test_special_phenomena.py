@@ -119,7 +119,7 @@ class TestGetEclipticAltitude:
 
     def test_non_negative_when_sun_below_horizon(self):
         """Regression: the ecliptic-band altitude is a real altitude in [0, 90],
-        never the Sun's own (negative) altitude — which used to make the zodiacal
+        never the Sun's own (negative) altitude - which used to make the zodiacal
         light gate impossible to satisfy so no window was ever emitted."""
         from astropy.time import Time
 
@@ -212,7 +212,7 @@ class TestGetSpecialPhenomena:
 
 
 class TestFindMilkyWayCoreVisibility:
-    """Tests for _find_milky_way_core_visibility — covers ."""
+    """Tests for _find_milky_way_core_visibility - covers ."""
 
     def test_returns_list(self):
         from astropy.time import Time
@@ -257,7 +257,7 @@ class TestFindMilkyWayCoreVisibility:
 
 
 class TestFindZodiacalLightWindows:
-    """Tests for _find_zodiacal_light_windows — covers ."""
+    """Tests for _find_zodiacal_light_windows - covers ."""
 
     def test_returns_list(self):
         from astropy.time import Time
@@ -300,7 +300,7 @@ class TestSpecialPhenomenaBranchCoverage:
         """When fallback.format(**kwargs) raises, the raw fallback string is returned."""
         result = self.svc._t("missing.key", "{undefined_placeholder}", name="World")
         # Python's .format() with name="World" and template "{undefined_placeholder}"
-        # raises KeyError — the except branch returns the raw fallback
+        # raises KeyError - the except branch returns the raw fallback
         assert result == "{undefined_placeholder}"
 
     # --- _find_seasonal_events exception branch ---

@@ -178,7 +178,7 @@ class NotificationManager {
      * True when this device has an active Web Push subscription.
      *
      * With push active, the server-side scheduler (utils/push_scheduler.py)
-     * delivers every N1–N9 alert on its own. Firing a local Notification from
+     * delivers every N1-N9 alert on its own. Firing a local Notification from
      * the in-app poller as well double-notifies - once here, once from the
      * service-worker `push` handler, each with its own wording. `notify()` and
      * the poller therefore bail out when this is true; the in-app path stays as
@@ -219,7 +219,7 @@ class NotificationManager {
     /**
      * Show a native browser notification for the given trigger.
      *
-     * @param {string} triggerId  - one of NOTIF_TRIGGERS (N1–N9)
+     * @param {string} triggerId  - one of NOTIF_TRIGGERS (N1-N9)
      * @param {string} title
      * @param {string} body
      * @param {object} [options]

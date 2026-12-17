@@ -1005,7 +1005,7 @@ def update_target(
             target_entry['planned_minutes'] = max(0, min(parsed_minutes, 24 * 60))
             target_entry['planned_duration'] = _minutes_to_hhmm(target_entry['planned_minutes'])
         except TypeError, ValueError:
-            pass  # non-integer planned_minutes — leave field unchanged
+            pass  # non-integer planned_minutes - leave field unchanged
 
     target_entry['updated_at'] = _to_iso(_now())
     plan['updated_at'] = _to_iso(_now())

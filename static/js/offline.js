@@ -86,7 +86,7 @@
             navigateToApp();
         } catch (_) {
             // Do NOT fall back to navigator.onLine here. navigator.onLine only
-            // indicates the device has a network interface — it returns true even
+            // indicates the device has a network interface - it returns true even
             // when the server is unreachable (e.g. WiFi connected but server down).
             // Navigating on a failed fetch causes the false-reconnect loop where the
             // app loads from cache, checkAuthStatus fails, and we're back here.

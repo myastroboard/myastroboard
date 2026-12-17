@@ -303,7 +303,7 @@ function _vcHeatmap(data) {
             _vcT('visibility_calendar.tip_moon', 'Moon illumination: {p}%', {
                 p: Math.round(month.moon_illumination_pct ?? 0),
             }),
-        ].join(' — ');
+        ].join(' - ');
         cell.title = tip;
         cell.setAttribute('aria-label', tip);
 

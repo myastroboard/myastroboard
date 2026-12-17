@@ -1,4 +1,4 @@
-"""Tests for weather_openmeteo.py — rate-limit helpers and forecast functions."""
+"""Tests for weather_openmeteo.py - rate-limit helpers and forecast functions."""
 
 import time
 from unittest.mock import MagicMock
@@ -388,7 +388,7 @@ def _make_parse_hourly_response(n_hours: int = 3, humidity: float = 65.0):
 
 
 class TestFetchWeather:
-    """Tests for fetch_weather — covers ."""
+    """Tests for fetch_weather - covers ."""
 
     def test_use_cache_false_calls_fresh_client(self, monkeypatch):
         """Cover create_fresh_weather_client path."""
@@ -686,7 +686,7 @@ class TestParseHourlyLongerArrayTruncated:
 
 
 class TestFetchWeatherJson:
-    """Tests for fetch_weather_json — the plain-HTTP fallback."""
+    """Tests for fetch_weather_json - the plain-HTTP fallback."""
 
     def test_raises_when_hourly_payload_missing(self, monkeypatch):
         class _MockResponse:
@@ -714,7 +714,7 @@ class TestFetchWeatherJson:
 
 
 class TestParseHourlyJson:
-    """Tests for parse_hourly_json — the plain-HTTP fallback parser."""
+    """Tests for parse_hourly_json - the plain-HTTP fallback parser."""
 
     _CORE_VARS = [
         "temperature_2m",

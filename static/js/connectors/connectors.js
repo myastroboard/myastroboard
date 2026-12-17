@@ -1,5 +1,5 @@
 // ======================
-// Connectors Store — Parameters → Connectors sub-tab
+// Connectors Store - Parameters → Connectors sub-tab
 // ======================
 
 async function loadConnectorsStore() {
@@ -447,7 +447,7 @@ const _TARGET_MODULE_I18N_KEYS = {
 
 /**
  * "Appears in: [Observatory]" row for a connector card.
- * An empty/missing target_modules list renders a single "Standalone" badge — that is a
+ * An empty/missing target_modules list renders a single "Standalone" badge - that is a
  * deliberate state (a self-contained connector), not missing data.
  */
 function _targetModulesRow(targetModules) {
@@ -689,7 +689,7 @@ function _connectorConfigForm(c) {
         frag.appendChild(advLink);
     }
 
-    // Modules — omitted entirely by a connector that exposes none.
+    // Modules - omitted entirely by a connector that exposes none.
     const modsDiv = document.createElement('div');
     modsDiv.className = 'mb-3';
     if ((c.modules || []).length) {
@@ -740,7 +740,7 @@ function _connectorConfigForm(c) {
         const healthBadge = document.createElement('span');
         healthBadge.className = 'connector-module-health badge bg-secondary small align-self-center';
         healthBadge.id = `health-${c.name}-${m.slug}`;
-        healthBadge.textContent = '–';
+        healthBadge.textContent = '-';
 
         row.appendChild(switchWrap);
         row.appendChild(info);
@@ -1380,7 +1380,7 @@ async function loadObservatory() {
         return;
     }
 
-    // Multiple connectors — populate sub-tabs nav + render first connector
+    // Multiple connectors - populate sub-tabs nav + render first connector
     const subtabsContainer = document.getElementById('observatory-subtabs-container');
     const subtabsEl        = document.getElementById('observatory-subtabs');
     if (subtabsContainer) subtabsContainer.style.display = '';

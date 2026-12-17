@@ -194,7 +194,7 @@ class TestBestWindowsAllModesBranchCoverage:
         # Window 2: slots 30-34 dark (25 min)
         sun_alts[30:35] = -20.0
         # slots 35-39: not dark
-        # Window 3: slots 40+ dark — stays open until end of scan
+        # Window 3: slots 40+ dark - stays open until end of scan
         sun_alts[40:] = -20.0
 
         def _make_alt_mock(alts_array):

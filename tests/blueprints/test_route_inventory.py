@@ -1,4 +1,4 @@
-"""Route inventory test — v1.0 API stability contract.
+"""Route inventory test - v1.0 API stability contract.
 
 Fails if any route is added, removed, renamed, or changes its HTTP method.
 To update intentionally: modify EXPECTED_ROUTES below and document the

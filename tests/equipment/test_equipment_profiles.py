@@ -2335,7 +2335,7 @@ class TestAnalyzeCombination:
 
     def test_analyze_optimal_sampling_medium_fov(self, temp_data_dir, test_user_id):
         """OPTIMAL classification + medium FOV → no recommendations."""
-        # pixel_scale = 206.265 * 3.0 / 800 = 0.774 arcsec/px → OPTIMAL (0.667–1.0)
+        # pixel_scale = 206.265 * 3.0 / 800 = 0.774 arcsec/px → OPTIMAL (0.667-1.0)
         # FOV diagonal = 57.3 * sqrt(10²+7²) / 800 = 0.874° → between 0.5 and 2.0
         scope = self._make_telescope(test_user_id, focal_length=800)
         cam = self._make_camera(test_user_id, pixel_size_um=3.0, sensor_w=10, sensor_h=7)

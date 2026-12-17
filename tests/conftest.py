@@ -48,7 +48,7 @@ if 'LOG_LEVEL' not in os.environ:
     os.environ['LOG_LEVEL'] = 'ERROR'
 if 'CONSOLE_LOG_LEVEL' not in os.environ:
     os.environ['CONSOLE_LOG_LEVEL'] = 'ERROR'
-# SECRET_KEY is no longer an env var — it's auto-generated in DATA_DIR/secret_key.txt
+# SECRET_KEY is no longer an env var - it's auto-generated in DATA_DIR/secret_key.txt
 
 
 def _clean_stale_test_state():

@@ -530,7 +530,7 @@ function formatTimeThenDate(isoString, locale = navigator.language) {
     return `${timeFormatter.format(date)} (${dateFormatter.format(date)})`;
 }
 
-// Format time, then date with seconds — same timezone handling as formatTimeThenDate.
+// Format time, then date with seconds - same timezone handling as formatTimeThenDate.
 // Example output: "9:30:45 PM (6/30)" in US locale, "21:30:45 (30/06)" in many European locales
 function formatTimeThenDateWithSeconds(isoString, locale = navigator.language) {
     if (!isoString || isoString === 'Not found') return 'N/A';

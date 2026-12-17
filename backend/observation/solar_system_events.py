@@ -681,7 +681,7 @@ class SolarSystemEventsService:
         title = self.i18n.t('events_api.solar_system.comet_title', comet_name=comet_name)
         description = self.i18n.t(
             'events_api.solar_system.comet_description',
-            magnitude=magnitude if magnitude is not None else '—',
+            magnitude=magnitude if magnitude is not None else '-',
             visibility=self._equipment_display_label(equipment),
         )
 

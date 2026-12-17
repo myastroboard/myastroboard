@@ -17,13 +17,13 @@ from __future__ import annotations
 # classification used by lightpollutionmap.info.
 BORTLE_SQM_MIDPOINTS: dict[int, float] = {
     1: 22.00,  # >21.9 - pristine dark sky
-    2: 21.70,  # 21.5–21.9
-    3: 21.40,  # 21.3–21.5
-    4: 21.05,  # 20.8–21.3
-    5: 20.55,  # 20.3–20.8
-    6: 19.90,  # 19.5–20.3
-    7: 19.00,  # 18.5–19.5
-    8: 17.75,  # 17.0–18.5
+    2: 21.70,  # 21.5-21.9
+    3: 21.40,  # 21.3-21.5
+    4: 21.05,  # 20.8-21.3
+    5: 20.55,  # 20.3-20.8
+    6: 19.90,  # 19.5-20.3
+    7: 19.00,  # 18.5-19.5
+    8: 17.75,  # 17.0-18.5
     9: 16.00,  # <17.0 - inner city
 }
 
@@ -63,7 +63,7 @@ _DEFAULT_SENSITIVITY = 0.80  # used for unknown object types
 
 
 def bortle_to_sqm(bortle: int) -> float:
-    """Return the representative SQM midpoint for a given Bortle class (1–9)."""
+    """Return the representative SQM midpoint for a given Bortle class (1-9)."""
     if bortle not in BORTLE_SQM_MIDPOINTS:
         raise ValueError(f"Bortle class must be an integer between 1 and 9, got {bortle!r}")
     return BORTLE_SQM_MIDPOINTS[bortle]

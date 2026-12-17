@@ -186,7 +186,7 @@ class TestAllSkyHealth:
                 resp = client_user.get('/api/connectors/allsky/health')
         assert resp.get_json() == fresh_health
 
-    # POST — quick URL probe (test button, no save required)
+    # POST - quick URL probe (test button, no save required)
 
     def test_post_requires_login(self, client):
         resp = client.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})

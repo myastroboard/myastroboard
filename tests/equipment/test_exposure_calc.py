@@ -103,7 +103,7 @@ class TestComputeExposure:
             bortle=5,
             total_hours=3,
         )
-        assert 0.4 < r["B_sky"] < 2.0, f"Sky background {r['B_sky']:.3f} e/px/s out of expected 0.4–2.0 range"
+        assert 0.4 < r["B_sky"] < 2.0, f"Sky background {r['B_sky']:.3f} e/px/s out of expected 0.4-2.0 range"
 
     def test_darker_sky_lower_background(self):
         """Bortle 1 gives lower sky background than Bortle 9."""

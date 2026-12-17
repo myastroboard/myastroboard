@@ -66,7 +66,7 @@ class MyAstroShineConnector(BaseConnector):
     }
 
     def is_configured(self) -> bool:
-        """A URL alone is not enough — without both credentials no handoff can be signed."""
+        """A URL alone is not enough - without both credentials no handoff can be signed."""
         return bool(self.base_url and self.config.get("token") and self.config.get("signing_secret"))
 
     def health_check(self) -> dict[str, Any]:
@@ -75,7 +75,7 @@ class MyAstroShineConnector(BaseConnector):
         MyAstroShine is LAN-only: "unreachable" is expected and normal when the board runs on
         a different network. Resolves the host and refuses loopback / link-local / unspecified
         / multicast targets, then hits the resolved IP directly rather than the original
-        hostname, to break the user-controlled data flow (SSRF / DNS-rebinding hardening) —
+        hostname, to break the user-controlled data flow (SSRF / DNS-rebinding hardening) -
         same pattern as the AllSky connector.
         """
         if not self.base_url:

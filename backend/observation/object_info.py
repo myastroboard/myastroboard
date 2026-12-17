@@ -129,7 +129,7 @@ DSS2_IMAGE_CREDIT = 'DSS2 Color / CDS HiPS'
 # (connect, read) seconds for one mirror tile.
 _HIPS_TILE_TIMEOUT = (CONNECT_TIMEOUT, 15)
 
-# Local on-disk cache for hips2fits imagery, keyed by (ra, dec) — DSS2 survey
+# Local on-disk cache for hips2fits imagery, keyed by (ra, dec) - DSS2 survey
 # tiles never change, so an image is kept until the cache outgrows its cap; the
 # oldest are then deleted, and fetched again on demand by the image route.
 OBJECT_IMAGE_CACHE_DIR = os.path.join(DATA_DIR_CACHE, 'object_images')
@@ -519,7 +519,7 @@ def resolve_identifier_for_catalogue_lookup(identifier: str) -> dict[str, Any] |
             coord = SkyCoord(ra=float(ra_raw), dec=float(dec_raw), unit='deg')
             constellation = fix_astropy_constellation_name(str(get_constellation(coord))).lower()
         except Exception:
-            pass  # astropy unavailable or coordinates out of range — constellation stays None
+            pass  # astropy unavailable or coordinates out of range - constellation stays None
 
     safe_main = main_id.replace("'", "''")
     alias_query = f"SELECT i.id FROM ident AS i JOIN ident AS ref ON i.oidref = ref.oidref WHERE ref.id = '{safe_main}'"

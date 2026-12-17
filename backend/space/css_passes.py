@@ -5,7 +5,7 @@ Computes upcoming Chinese Space Station (Tiangong/CSS, NORAD 48274) passages for
 configured observer location using current TLE data and returns local-time windows
 with a visibility score and day/night visibility classification.
 
-Architecture mirrors iss_passes.py exactly — all state is separate so both stations
+Architecture mirrors iss_passes.py exactly - all state is separate so both stations
 run as independent parallel cache jobs without any shared mutable data.
 """
 
@@ -602,7 +602,7 @@ class CSSPassService:
             if line1.startswith("1 ") and line2.startswith("2 "):
                 return line1, line2
         except json.JSONDecodeError, AttributeError, TypeError:
-            # Response is not JSON — expected for plain-text TLE sources; fall through to line-based parsing
+            # Response is not JSON - expected for plain-text TLE sources; fall through to line-based parsing
             pass
 
         lines = [line.strip() for line in response_text.splitlines() if line.strip()]

@@ -1,4 +1,4 @@
-"""Tests for spaceflight_tracker.py — pure normaliser functions and helpers."""
+"""Tests for spaceflight_tracker.py - pure normaliser functions and helpers."""
 
 import json
 import os
@@ -710,7 +710,7 @@ class TestGetIssCrew:
                     "id": 70,
                     "name": "Expedition 70",
                     "start": "2023-09-27T00:00:00Z",
-                    "end": "2024-03-04T00:00:00Z",  # ended — should be excluded
+                    "end": "2024-03-04T00:00:00Z",  # ended - should be excluded
                     "spacestation": {"name": "International Space Station"},
                     "crew": [],
                     "mission_patch": None,

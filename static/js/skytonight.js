@@ -126,7 +126,7 @@ async function showPlanCombinationPickerModal(combinationItems, row, activeLocat
                 const ratingEl = document.createElement('span');
                 ratingEl.className = 'ms-auto text-muted text-nowrap';
                 ratingEl.setAttribute('aria-hidden', 'true');
-                ratingEl.textContent = '—';
+                ratingEl.textContent = '-';
                 btn.appendChild(ratingEl);
             }
             if (hasLocationConflict) {
@@ -1539,7 +1539,7 @@ async function loadSkyTonightCalculationLog() {
                 } else if (typeof value === 'boolean') {
                     valEl.appendChild(DOMUtils.createIcon(value ? 'bi bi-check-circle-fill text-success' : 'bi bi-x-circle-fill text-danger'));
                 } else {
-                    valEl.textContent = String(value ?? '\u2014');
+                    valEl.textContent = String(value ?? '-');
                 }
 
                 row.appendChild(keyEl);
@@ -2891,7 +2891,7 @@ function _buildPaginationHtml(catalogue, type, page, totalPages, totalItems) {
 
     const countLabel =
         `<span class="skyt-pagination-count text-muted small">` +
-        `${startItem}\u2013${endItem} <span class="opacity-50">/</span> ${totalItems}</span>`;
+        `${startItem}-${endItem} <span class="opacity-50">/</span> ${totalItems}</span>`;
 
     return (
         `<div class="skyt-pagination-bar d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 pt-2 border-top">` +
@@ -4067,7 +4067,7 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
                 const fotoNum = (row[col.key] !== null && row[col.key] !== undefined)
                     ? parseFloat(row[col.key]) : NaN;
                 const sortVal = isNaN(fotoNum) ? -1 : Math.round(fotoNum * 100);
-                html += `<td style="text-align: ${col.align}" data-sort-value="${sortVal}">${isNaN(fotoNum) ? '\u2014' : _astroScoreBadgeHtml(fotoNum)}</td>`;
+                html += `<td style="text-align: ${col.align}" data-sort-value="${sortVal}">${isNaN(fotoNum) ? '-' : _astroScoreBadgeHtml(fotoNum)}</td>`;
             } else if (col.key === 'difficulty') {
                 const difficultyVal = row[col.key] || '';
                 html += `<td style="text-align: ${col.align}" data-sort-value="${escapeHtml(difficultyVal)}">${_difficultyBadgeHtml(difficultyVal)}</td>`;
@@ -4075,7 +4075,7 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
                 const elongVal = (row[col.key] !== null && row[col.key] !== undefined)
                     ? parseFloat(row[col.key]) : NaN;
                 const elongSort = isNaN(elongVal) ? -1 : Math.round(elongVal * 10);
-                html += `<td style="text-align: ${col.align}" data-sort-value="${elongSort}">${isNaN(elongVal) ? '\u2014' : _elongationBadgeHtml(elongVal)}</td>`;
+                html += `<td style="text-align: ${col.align}" data-sort-value="${elongSort}">${isNaN(elongVal) ? '-' : _elongationBadgeHtml(elongVal)}</td>`;
             } else {
                 let value = row[col.key];
 

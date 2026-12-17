@@ -2169,7 +2169,7 @@ def test_is_celestrak_url():
 
 
 # ---------------------------------------------------------------------------
-# _classify_day_night — cover all return branches
+# _classify_day_night - cover all return branches
 # ---------------------------------------------------------------------------
 
 
@@ -2183,7 +2183,7 @@ def test_classify_day_night_all_branches():
 
 
 # ---------------------------------------------------------------------------
-# _parse_css_tle_from_response — JSON success path
+# _parse_css_tle_from_response - JSON success path
 # ---------------------------------------------------------------------------
 
 
@@ -2200,7 +2200,7 @@ def test_parse_css_tle_from_json_response():
 
 
 # ---------------------------------------------------------------------------
-# _fetch_css_tle — timeout streak reaches block threshold
+# _fetch_css_tle - timeout streak reaches block threshold
 # ---------------------------------------------------------------------------
 
 
@@ -2244,7 +2244,7 @@ def test_fetch_css_tle_marks_celestrak_blocked_after_timeout_threshold(monkeypat
 
 
 # ---------------------------------------------------------------------------
-# _fetch_css_tle — stale cache fallback when all sources fail
+# _fetch_css_tle - stale cache fallback when all sources fail
 # ---------------------------------------------------------------------------
 
 
@@ -2272,7 +2272,7 @@ def test_fetch_css_tle_all_sources_fail_returns_stale_cache(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# get_css_passes_report — top-level wrapper
+# get_css_passes_report - top-level wrapper
 # ---------------------------------------------------------------------------
 
 
@@ -2283,7 +2283,7 @@ def test_get_css_passes_report_handles_exception(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# _sun_altaz_radius_arrays / _sun_altaz_arrays_astropy — Astropy fallback path
+# _sun_altaz_radius_arrays / _sun_altaz_arrays_astropy - Astropy fallback path
 # ---------------------------------------------------------------------------
 
 
@@ -2312,7 +2312,7 @@ def test_sun_altaz_arrays_astropy_direct():
 
 # ---------------------------------------------------------------------------
 # _iss_altaz_arrays / _sun_altaz_radius_arrays (eph branch) /
-# _moon_altaz_radius_illum_arrays — real Skyfield vectorised paths.
+# _moon_altaz_radius_illum_arrays - real Skyfield vectorised paths.
 #
 # Every other test fakes these three out (they are the expensive, network-shaped
 # calls), so the real bodies need one direct exercise against genuine Skyfield
@@ -2392,7 +2392,7 @@ class TestAngularSeparationDegScalar:
 
 
 # ---------------------------------------------------------------------------
-# _get_ephemeris — memoisation short-circuits
+# _get_ephemeris - memoisation short-circuits
 # ---------------------------------------------------------------------------
 
 

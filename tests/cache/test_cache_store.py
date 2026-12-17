@@ -599,7 +599,7 @@ class TestRecordCacheExecution:
 
 
 class TestIsExecutionMetricsValid:
-    """Tests for _is_execution_metrics_valid — allsky validity uses shared execution metrics."""
+    """Tests for _is_execution_metrics_valid - allsky validity uses shared execution metrics."""
 
     def test_returns_false_when_no_metrics_for_job(self, tmp_path, monkeypatch):
         monkeypatch.setattr(cs, '_SHARED_CACHE_FILE', str(tmp_path / "ev1.json"))

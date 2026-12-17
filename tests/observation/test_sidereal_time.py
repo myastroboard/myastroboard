@@ -194,7 +194,7 @@ class TestGetHourlySiderealTimes:
 
 
 class TestGetBestObservationTimes:
-    """Tests for get_best_observation_times — covers ."""
+    """Tests for get_best_observation_times - covers ."""
 
     def test_returns_dict(self):
         svc = SiderealTimeService(45.0, -73.5, timezone="America/Montreal")
@@ -328,7 +328,7 @@ class TestCalculateSiderealInfoNdarrayBranch:
         svc = SiderealTimeService(80.0, 0.0)
         result = svc.get_best_observation_times(12.0, -89.0, date(2026, 6, 15))
         if result:
-            # Object at dec -89 is near south pole — should not be visible from lat 80N
+            # Object at dec -89 is near south pole - should not be visible from lat 80N
             assert result["visible"] is False
 
     def test_equatorial_observer_broad_visibility(self):

@@ -210,7 +210,7 @@ async function restartApp() {
     try {
         await fetch('/api/admin/restart', { method: 'POST' });
     } catch (_) {
-        // expected — server may drop the connection immediately
+        // expected - server may drop the connection immediately
     }
 
     // Poll /health every 2s until the app is back up, then reload
@@ -222,7 +222,7 @@ async function restartApp() {
                 window.location.reload();
             }
         } catch (_) {
-            // still restarting — keep polling
+            // still restarting - keep polling
         }
     }, 2000);
 }

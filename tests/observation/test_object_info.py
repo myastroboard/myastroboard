@@ -548,7 +548,7 @@ def test_get_object_info_no_image_when_coordinates_absent(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# _simbad_query — covers
+# _simbad_query - covers
 # ---------------------------------------------------------------------------
 
 
@@ -577,7 +577,7 @@ class TestSimbadQuery:
 
 
 # ---------------------------------------------------------------------------
-# _resolve_via_simbad — covers
+# _resolve_via_simbad - covers
 # ---------------------------------------------------------------------------
 
 
@@ -660,7 +660,7 @@ class TestResolveViaSimbad:
 
 
 # ---------------------------------------------------------------------------
-# resolve_identifier_for_catalogue_lookup — covers
+# resolve_identifier_for_catalogue_lookup - covers
 # ---------------------------------------------------------------------------
 
 
@@ -732,7 +732,7 @@ class TestResolveIdentifierForCatalogueLookup:
 
 
 # ---------------------------------------------------------------------------
-# _get_wikipedia_summary — covers
+# _get_wikipedia_summary - covers
 # ---------------------------------------------------------------------------
 
 
@@ -824,7 +824,7 @@ class TestGetWikipediaSummary:
 
 
 # ---------------------------------------------------------------------------
-# _wikipedia_with_fallback — covers
+# _wikipedia_with_fallback - covers
 # ---------------------------------------------------------------------------
 
 
@@ -886,7 +886,7 @@ class TestWikipediaWithFallback:
 
 
 # ---------------------------------------------------------------------------
-# _translate_object_type — covers
+# _translate_object_type - covers
 # ---------------------------------------------------------------------------
 
 
@@ -905,7 +905,7 @@ def test_translate_object_type_non_english_returns_string():
 
 
 # ---------------------------------------------------------------------------
-# get_object_info — cover  (_local_entry fallback)
+# get_object_info - cover  (_local_entry fallback)
 # ---------------------------------------------------------------------------
 
 
@@ -979,7 +979,7 @@ class TestWikipediaWithFallbackNonCandidates:
 
 
 # ---------------------------------------------------------------------------
-# Upstream backoff — prevents a burst of N object cards, each hitting a down
+# Upstream backoff - prevents a burst of N object cards, each hitting a down
 # service, from stacking into N x REQUEST_TIMEOUT of stalled requests.
 # ---------------------------------------------------------------------------
 

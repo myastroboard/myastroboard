@@ -919,7 +919,7 @@ function _obsBuildSessionSummaryCard(session) {
     const rows = [
         [i18n.t('observation_log.location'), session.location_name || i18n.t('observation_log.no_location')],
         [i18n.t('observation_log.default_equipment'), _obsCombinationLabel(session) || i18n.t('observation_log.no_equipment')],
-        [i18n.t('observation_log.total_integration'), _obsFormatIntegration(_obsSessionIntegration(session)) || '—'],
+        [i18n.t('observation_log.total_integration'), _obsFormatIntegration(_obsSessionIntegration(session)) || '-'],
         [i18n.t('observation_log.stat_targets'), String((session.entries || []).length)],
     ];
 
@@ -1041,24 +1041,24 @@ function _obsBuildNightCard(session, night) {
     const conditionsGrid = document.createElement('div');
     conditionsGrid.className = 'row row-cols-2 row-cols-md-3 g-1 mt-1';
     const conditionRows = [
-        [i18n.t('observation_log.start_time'), night.start_time ? formatTimeThenDate(night.start_time) : '—'],
-        [i18n.t('observation_log.end_time'), night.end_time ? formatTimeThenDate(night.end_time) : '—'],
-        [i18n.t('observation_log.sqm'), night.sqm != null ? String(night.sqm) : '—'],
+        [i18n.t('observation_log.start_time'), night.start_time ? formatTimeThenDate(night.start_time) : '-'],
+        [i18n.t('observation_log.end_time'), night.end_time ? formatTimeThenDate(night.end_time) : '-'],
+        [i18n.t('observation_log.sqm'), night.sqm != null ? String(night.sqm) : '-'],
         [
             i18n.t('observation_log.seeing'),
-            night.seeing != null ? i18n.t('observation_log.seeing_value', { value: night.seeing }) : '—',
+            night.seeing != null ? i18n.t('observation_log.seeing_value', { value: night.seeing }) : '-',
         ],
         [
             i18n.t('observation_log.transparency'),
             night.transparency != null
                 ? i18n.t('observation_log.transparency_value', { value: night.transparency })
-                : '—',
+                : '-',
         ],
         [
             i18n.t('observation_log.moon_illumination'),
             night.moon_illumination_percent != null
                 ? i18n.t('observation_log.moon_illumination_value', { value: Math.round(night.moon_illumination_percent) })
-                : '—',
+                : '-',
         ],
     ];
     conditionRows.forEach(([label, value]) => {

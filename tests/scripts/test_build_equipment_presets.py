@@ -312,7 +312,7 @@ def _rename_resolution(p: dict[str, dict[str, Any]]) -> None:
         (lambda p: p['scope'].update(bundle=[{'kind': 'camera'}]), 'bundle must be a list of preset ids'),
         (lambda p: p['mount'].update(payload_capacity_kg=3), "mount 'acme_scope_mount' carries 3.00 kg"),
         (lambda p: p['scope']['bundle'].append('acme_tripod'), "mount 'acme_scope_mount' carries 3.60 kg"),
-        (lambda p: p['scope'].update(label='Scope ’ pro'), 'use ASCII text only'),
+        (lambda p: p['scope'].update(label='Scope ' + chr(0x2019) + ' pro'), 'use ASCII text only'),
         (lambda p: p['scope'].update(bundle='acme_scope_camera'), 'bundle must be a list of preset ids'),
         (lambda p: p['tripod'].pop('id'), "missing key 'id'"),
     ],

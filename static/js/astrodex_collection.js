@@ -514,7 +514,7 @@ function renderCollectionPagination(data) {
     const end = Math.min(start + (data.items || []).length - 1, filteredTotal);
     const count = document.createElement('span');
     count.className = 'text-muted small';
-    count.textContent = `${start}–${end} / ${filteredTotal}`;
+    count.textContent = `${start}-${end} / ${filteredTotal}`;
     bar.appendChild(count);
 
     if (totalPages > 1) {

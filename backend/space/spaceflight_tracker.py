@@ -331,7 +331,7 @@ def get_iss_crew() -> dict[str, Any] | None:
     for exp in expeditions:
         if exp.get("end"):
             continue
-        # The list endpoint omits crew — fetch the detail endpoint to get it
+        # The list endpoint omits crew - fetch the detail endpoint to get it
         if not exp.get("crew") and exp.get("id"):
             detail = _get(f"/expedition/{exp['id']}/", params={"format": "json"})
             if detail:
