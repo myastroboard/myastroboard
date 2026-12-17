@@ -273,12 +273,37 @@ class TestDisplay:
     @pytest.mark.parametrize(
         'value, expected',
         [
-            ({'brightness_pct': 80, 'dim': None}, {'brightness_pct': 80, 'dim': None, 'rotation': 0}),
-            ({'brightness_pct': 5}, {'brightness_pct': 5, 'dim': None, 'rotation': 0}),
-            ({'brightness_pct': 100, 'dim': DIM, 'extra': 1}, {'brightness_pct': 100, 'dim': DIM, 'rotation': 0}),
-            ({'brightness_pct': 60, 'dim': {**DIM, 'start': '06:00', 'end': '08:30'}, 'rotation': 90}, 'same'),
-            ({'brightness_pct': 10, 'dim': DIM, 'rotation': 180}, 'same'),
-            ({'brightness_pct': 80, 'dim': None, 'rotation': 270}, 'same'),
+            ({'brightness_pct': 80, 'dim': None}, {'brightness_pct': 80, 'dim': None, 'rotation': 0, 'carousel': None}),
+            ({'brightness_pct': 5}, {'brightness_pct': 5, 'dim': None, 'rotation': 0, 'carousel': None}),
+            (
+                {'brightness_pct': 100, 'dim': DIM, 'extra': 1},
+                {'brightness_pct': 100, 'dim': DIM, 'rotation': 0, 'carousel': None},
+            ),
+            (
+                {
+                    'brightness_pct': 60,
+                    'dim': {**DIM, 'start': '06:00', 'end': '08:30'},
+                    'rotation': 90,
+                    'carousel': None,
+                },
+                'same',
+            ),
+            ({'brightness_pct': 10, 'dim': DIM, 'rotation': 180, 'carousel': {'interval_s': 20}}, 'same'),
+            ({'brightness_pct': 80, 'dim': None, 'rotation': 270, 'carousel': None}, 'same'),
+            ({'brightness_pct': 80, 'dim': None, 'rotation': 0, 'carousel': {'interval_s': 10}}, 'same'),
+            ({'brightness_pct': 80, 'dim': None, 'rotation': 0, 'carousel': {'interval_s': 300}}, 'same'),
+            (
+                {'brightness_pct': 80, 'carousel': {'interval_s': 30, 'extra': 1}},
+                {'brightness_pct': 80, 'dim': None, 'rotation': 0, 'carousel': {'interval_s': 30}},
+            ),
+            ({'brightness_pct': 80, 'carousel': {'interval_s': 9}}, None),
+            ({'brightness_pct': 80, 'carousel': {'interval_s': 301}}, None),
+            ({'brightness_pct': 80, 'carousel': {'interval_s': 20.5}}, None),
+            ({'brightness_pct': 80, 'carousel': {'interval_s': '20'}}, None),
+            ({'brightness_pct': 80, 'carousel': {'interval_s': True}}, None),
+            ({'brightness_pct': 80, 'carousel': {}}, None),
+            ({'brightness_pct': 80, 'carousel': 20}, None),
+            ({'brightness_pct': 80, 'dim': DIM, 'carousel': 'on'}, None),
             ({'brightness_pct': 80, 'rotation': 45}, None),
             ({'brightness_pct': 80, 'rotation': '90'}, None),
             ({'brightness_pct': 80, 'rotation': True}, None),
@@ -300,7 +325,7 @@ class TestDisplay:
     )
     def test_validation(self, value, expected):
         """Brightness 5-100, a non-empty HH:MM window that may cross midnight, dimming never brightens,
-        a quarter-turn rotation (0 when absent)."""
+        a quarter-turn rotation (0 when absent), a carousel off or turning every 10 to 300 seconds (off when absent)."""
         assert devices.validate_display(value) == (value if expected == 'same' else expected)
 
     def test_a_device_never_edited_gets_the_defaults(self):
@@ -311,7 +336,7 @@ class TestDisplay:
     def test_update_stores_the_settings(self, user):
         """Display settings are saved on the device and read back as they were sent."""
         result = _pair(user.user_id)
-        settings = {'brightness_pct': 70, 'dim': self.DIM, 'rotation': 90}
+        settings = {'brightness_pct': 70, 'dim': self.DIM, 'rotation': 90, 'carousel': {'interval_s': 45}}
         updated = devices.update_device(user.user_id, result['device']['id'], display=settings)
         assert devices.display_settings(updated) == settings
         assert devices.display_settings(devices.list_devices(user.user_id)[0]) == settings

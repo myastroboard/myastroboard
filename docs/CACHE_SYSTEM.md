@@ -62,6 +62,7 @@ Each cache job has an individual TTL defined in `backend/utils/constants.py`:
 | `solar_system_events` | 24 hours | Annual events (meteor showers, comets...) |
 | `sidereal_time` | 1 hour | Hourly precision is sufficient |
 | `seeing_forecast` | 6 hours | 7Timer API update frequency |
+| `planets_tonight` | 1 hour | Planets of the night running or ahead (civil dusk to dawn), pure ephemeris; moves to the next night within an hour of dawn. Read by the MyAstroDisplay summary |
 | `weather_forecast` | 1 hour | Suitable for UI display |
 | `astro_weather` | 30 min | Jet-stream-aware astro analysis; source of the app-wide `observation_score` |
 | `spaceflight_launches` | 2 hours | Launch Library API budget and cadence |

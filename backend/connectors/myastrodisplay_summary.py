@@ -17,8 +17,9 @@ leave the server: the screen gets the location's name and timezone only.
 import hashlib
 import json
 import os
+import re
 import zoneinfo
-from datetime import UTC, datetime, timedelta, tzinfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from functools import lru_cache
 from importlib import resources
 from typing import Any
@@ -29,6 +30,8 @@ from connectors.myastrodisplay_devices import display_settings
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+_HHMM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
 
 API_VERSION = 1
 
@@ -41,6 +44,17 @@ HOURLY_START_HOUR = 18
 HOURLY_BARS = 12
 
 MAX_EVENTS = 6
+# The hour-by-hour weather: this many rows from the hour running now (weather_forecast holds 12)
+WEATHER_ROWS = 8
+# The coming nights after tonight, from the Moon planner (7 nights, tonight included)
+MAX_NIGHTS = 7
+MAX_TARGETS = 3
+# Notable events after tonight's: how many, how far ahead, and which importance levels
+MAX_UPCOMING = 3
+UPCOMING_DAYS = 60
+UPCOMING_IMPORTANCE = frozenset({'critical', 'high', 'medium'})
+# Space station passes come almost every night: tonight's are in ``events``, later ones are no countdown
+UPCOMING_EXCLUDED_KINDS = frozenset({'iss_pass', 'css_pass'})
 # A forecast row stands for "now" only this close to it: an older cache gives null, not old values
 CURRENT_ROW_MAX_AGE_S = 90 * 60
 # Minutes before an event the screen plays its reminder animation, per event kind; kinds not
@@ -104,8 +118,53 @@ LABEL_KEYS: dict[str, str] = {
     'sun_moon': 'myastrodisplay.device_sun_moon',
     'rise': 'myastrodisplay.device_rise',
     'set': 'myastrodisplay.device_set',
+    'weather': 'myastrodisplay.device_weather',
+    'temperature': 'myastrodisplay.device_temperature',
+    'dew_point': 'myastrodisplay.device_dew_point',
+    'dew_risk': 'myastrodisplay.device_dew_risk',
+    'precipitation': 'myastrodisplay.device_precipitation',
+    'wind': 'myastrodisplay.device_wind',
+    'nights': 'myastrodisplay.device_nights',
+    'next_dark_night': 'myastrodisplay.device_next_dark_night',
+    'no_dark_night': 'myastrodisplay.device_no_dark_night',
+    'dark_hours': 'myastrodisplay.device_dark_hours',
+    'targets_title': 'myastrodisplay.device_targets_title',
+    'best_at': 'myastrodisplay.device_best_at',
+    'planets': 'myastrodisplay.device_planets',
+    'transit': 'myastrodisplay.device_transit',
+    'new_moon': 'myastrodisplay.device_new_moon',
+    'full_moon': 'myastrodisplay.device_full_moon',
+    'waxing': 'myastrodisplay.device_waxing',
+    'waning': 'myastrodisplay.device_waning',
+    'in_days': 'myastrodisplay.device_in_days',
+    'today': 'myastrodisplay.device_today',
+    'tomorrow': 'myastrodisplay.device_tomorrow',
+    'upcoming': 'myastrodisplay.device_upcoming',
+    'alert_clear': 'myastrodisplay.device_alert_clear',
+    'alert_clouds': 'myastrodisplay.device_alert_clouds',
+    'alert_dark': 'myastrodisplay.device_alert_dark',
     **SETUP_LABEL_KEYS,
 }
+
+# Short weekday names, Monday first (datetime.weekday()), for the ``day`` texts ("Thu 18")
+WEEKDAY_KEYS = tuple(
+    f'myastrodisplay.device_weekday_{day}' for day in ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
+)
+
+# SkyTonight object types -> the picture class the screen draws, first match wins (lowercase
+# substrings of ``object_type``); anything else is ``other``. Documented in docs/MYASTRODISPLAY_API.md.
+TARGET_TYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ('planetary_nebula', ('planetary',)),
+    ('supernova_remnant', ('supernova',)),
+    ('globular_cluster', ('globular',)),
+    ('cluster_nebula', ('cluster + nebul', 'cluster+nebul', 'cl+n', 'n+cl', 'bn+oc')),
+    ('galaxy_group', ('galaxy pair', 'galaxy group', 'galaxy cluster', 'galaxy duo', 'ggroup', 'gtrpl')),
+    ('galaxy', ('galaxy',)),
+    ('dark_nebula', ('dark', 'molecular')),
+    ('nebula', ('nebula', 'hii')),
+    ('open_cluster', ('open cluster', 'star cluster', 'star cloud', 'association')),
+    ('star', ('star',)),
+)
 
 
 class SummaryNotReady(Exception):
@@ -195,6 +254,34 @@ def verdict(score: int | None) -> str:
     if score >= BOF_THRESHOLD:
         return 'bof'
     return 'nogo'
+
+
+def _translator(language: str) -> Any:
+    from utils.i18n_utils import I18nManager
+
+    return I18nManager(language)
+
+
+def _translated(manager: Any, key: str, fallback: str) -> str:
+    """``key`` in the manager's language, ``fallback`` when no language has it."""
+    text = manager.t(key)
+    return fallback if text == key else text
+
+
+def _i18n_key(value: Any) -> str:
+    """A name as the web interface makes it an i18n key (``strToTranslateKey``): ``Ursa Major`` -> ``ursa_major``."""
+    from utils import slugify_location_name
+
+    return slugify_location_name(str(value or ''), fallback='').replace('-', '_')
+
+
+def _day_label(manager: Any, day: date) -> str:
+    """Short translated weekday and day of month (``Thu 18``, ``jeu. 18``): the firmware has no translations."""
+    return f'{manager.t(WEEKDAY_KEYS[day.weekday()])} {day.day}'
+
+
+def _day_block(manager: Any, day: date | None) -> dict[str, str] | None:
+    return {'date': day.isoformat(), 'day': _day_label(manager, day)} if day else None
 
 
 def _cache(name: str, location_id: str) -> dict[str, Any] | None:
@@ -401,17 +488,25 @@ TWILIGHT_FIELDS = {
 }
 
 
-def _night_block(location_id: str, tz: tzinfo) -> dict[str, Any]:
-    """Sun and twilight times (``None`` when the Sun does not reach that altitude) and the Moon."""
+def _night_block(location_id: str, tz: tzinfo, manager: Any) -> dict[str, Any]:
+    """Sun and twilight times (``None`` when the Sun does not reach that altitude) and the Moon.
+
+    The Moon waxes while its next full Moon comes before its next new Moon (``moon_report``).
+    """
     sun = (_cache('sun_report', location_id) or {}).get('sun') or {}
     moon = (_cache('moon_report', location_id) or {}).get('moon') or {}
     illumination = num(moon.get('illumination_percent'), 0)
+    next_full = _local(moon.get('next_full_moon'), tz)
+    next_new = _local(moon.get('next_new_moon'), tz)
     return {
         **{field: _hhmm(sun.get(source), tz) for field, source in TWILIGHT_FIELDS.items()},
         'moon': {
             'phase_pct': int(illumination) if illumination is not None else None,
             'rise': _hhmm(moon.get('next_moonrise'), tz),
             'set': _hhmm(moon.get('next_moonset'), tz),
+            'waxing': next_full < next_new if next_full and next_new else None,
+            'next_new': _day_block(manager, next_new.date() if next_new else None),
+            'next_full': _day_block(manager, next_full.date() if next_full else None),
         },
     }
 
@@ -461,6 +556,185 @@ def _sky_track_block(location_id: str, tz: tzinfo, now: datetime) -> dict[str, A
     }
 
 
+# --- Weather, coming nights, targets, planets ----------------------------------------------------
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _int(value: Any) -> int | None:
+    rounded = num(value, 0)
+    return int(rounded) if rounded is not None else None
+
+
+def _weather_block(location_id: str, tz: tzinfo, now: datetime) -> list[dict[str, Any]]:
+    """Up to WEATHER_ROWS forecast hours from the one running now (``weather_forecast``).
+
+    Empty when the cache has no row for the hour running now (stale or missing), the rule of ``now``.
+    """
+    rows = (_cache('weather_forecast', location_id) or {}).get('hourly') or []
+    current = _current_row(rows, now)
+    first = _row_time(current)
+    if first is None:
+        return []
+    dated = sorted(
+        ((when, row) for row in rows if (when := _row_time(row)) is not None and when >= first),
+        key=lambda pair: pair[0],
+    )
+    start, end = hourly_window(now.astimezone(tz))
+    dusk, dawn = _aligned_night(*_night_bounds(location_id, tz), start, end)
+    result: list[dict[str, Any]] = []
+    for when, row in dated[:WEATHER_ROWS]:
+        local = when.astimezone(tz)
+        middle = local + timedelta(minutes=30)
+        if dusk and dawn:
+            night = dusk <= middle <= dawn
+        else:
+            night = row.get('is_day') is not None and not row.get('is_day')
+        result.append(
+            {
+                't': local.strftime('%H:%M'),
+                'clouds_pct': _int(row.get('cloud_cover')),
+                'temp_c': num(row.get('temperature_2m'), 1),
+                'dew_point_c': num(row.get('dew_point_2m'), 1),
+                'precip_pct': _int(row.get('precipitation_probability')),
+                'wind_kmh': num(row.get('wind_speed_10m'), 1),
+                'night': night,
+            }
+        )
+    return result
+
+
+def _nights_block(location_id: str, tz: tzinfo, now: datetime, manager: Any) -> list[dict[str, Any]]:
+    """The nights after tonight from the Moon planner: how dark each one gets, soonest first.
+
+    Moon and Sun only: no forecast scores a night beyond the 24 h of ``astro_weather``. A night is
+    named by the date of its evening.
+    """
+    tonight = hourly_window(now.astimezone(tz))[0].date()
+    result: list[dict[str, Any]] = []
+    for night in (_cache('moon_planner', location_id) or {}).get('next_7_nights') or []:
+        if not isinstance(night, dict):
+            continue
+        try:
+            day = date.fromisoformat(str(night.get('date')))
+        except ValueError:
+            continue
+        if day <= tonight:
+            continue
+        dark_hours = _dict(night.get('dark_hours'))
+        moon = _dict(night.get('moon'))
+        result.append(
+            {
+                **(_day_block(manager, day) or {}),
+                'dark_score': _int(night.get('astrophoto_score')),
+                'dark_h': num(dark_hours.get('strict'), 1),
+                'moon_pct': _int(moon.get('illumination_percent')),
+            }
+        )
+    result.sort(key=lambda entry: entry['date'])
+    return result[:MAX_NIGHTS]
+
+
+def target_type(object_type: Any) -> str:
+    """The picture class of a SkyTonight object type (TARGET_TYPES), ``other`` when none matches."""
+    text = str(object_type or '').lower()
+    for kind, needles in TARGET_TYPES:
+        if any(needle in text for needle in needles):
+            return kind
+    return 'other'
+
+
+def _hhmm_text(value: Any) -> str | None:
+    """An ``HH:MM`` string as SkyTonight writes it (already local), None for anything else."""
+    return value if isinstance(value, str) and _HHMM.match(value) else None
+
+
+def _night_not_over(metadata: Any, tz: tzinfo, now: datetime) -> bool:
+    """A calculation describes the night running or ahead, not one already over (a server off for days)."""
+    end = _local(metadata.get('night_end'), tz) if isinstance(metadata, dict) else None
+    return end is not None and end > now
+
+
+def _targets_block(location_id: str, tz: tzinfo, now: datetime, manager: Any) -> list[dict[str, Any]]:
+    """SkyTonight's best deep-sky targets tonight, in the order of the web table (AstroScore)."""
+    try:
+        from skytonight.skytonight_storage import get_dso_results_file  # lazy: feature package
+        from utils.constellation_names import full_constellation_name
+        from utils.json_file_cache import load_shared_json
+
+        data = load_shared_json(get_dso_results_file(location_id), default={}) or {}
+    except Exception as exc:
+        logger.debug(f"MyAstroDisplay: SkyTonight results for {location_id} unavailable: {exc}")
+        return []
+    if not isinstance(data, dict) or not _night_not_over(data.get('metadata'), tz, now):
+        return []
+    result: list[dict[str, Any]] = []
+    for row in data.get('deep_sky') or []:
+        if len(result) >= MAX_TARGETS:
+            break
+        if not isinstance(row, dict) or not row.get('preferred_name'):
+            continue
+        observation = _dict(row.get('observation'))
+        object_type = str(row.get('object_type') or '')
+        constellation = full_constellation_name(row.get('constellation'))
+        max_alt = num(observation.get('max_altitude'), 0)
+        result.append(
+            {
+                'name': str(row.get('preferred_name'))[:40],
+                'type': target_type(object_type),
+                'type_label': _translated(manager, f'skytonight.type_{_i18n_key(object_type)}', object_type) or None,
+                'constellation': (
+                    _translated(manager, f'constellations.{_i18n_key(constellation)}', constellation)
+                    if constellation
+                    else None
+                ),
+                'magnitude': num(row.get('magnitude'), 1),
+                'max_alt': int(max_alt) if max_alt is not None else None,
+                'best_time': _hhmm_text(observation.get('max_altitude_time')),
+            }
+        )
+    return result
+
+
+def _planets_block(location_id: str, tz: tzinfo, now: datetime, manager: Any) -> list[dict[str, Any]]:
+    """The planets above 10 deg during tonight's night (``planets_tonight`` cache), ordered by transit.
+
+    That night runs from civil dusk to civil dawn (planets show in twilight). Empty without the
+    cache, or when the cached night is already over.
+    """
+    data = _cache('planets_tonight', location_id) or {}
+    night = data.get('night') if isinstance(data.get('night'), dict) else None
+    end = _local(night.get('end'), tz) if night else None
+    if end is None or end <= now:
+        return []
+    entries: list[tuple[datetime | None, dict[str, Any]]] = []
+    for planet in data.get('planets') or []:
+        if not isinstance(planet, dict) or not planet.get('visible') or not planet.get('id'):
+            continue
+        key = str(planet.get('id'))
+        max_alt = num(planet.get('max_altitude_deg'), 0)
+        transit = _local(planet.get('transit'), tz)
+        entries.append(
+            (
+                transit,
+                {
+                    'name': _translated(manager, f'planets.{key}', key.capitalize()),
+                    'key': key,
+                    'rise': _hhmm(planet.get('rise'), tz),
+                    'transit': transit.strftime('%H:%M') if transit else None,
+                    'set': _hhmm(planet.get('set'), tz),
+                    'best_time': _hhmm(planet.get('best_time'), tz),
+                    'max_alt': int(max_alt) if max_alt is not None else None,
+                    'magnitude': num(planet.get('magnitude'), 1),
+                },
+            )
+        )
+    entries.sort(key=lambda pair: (pair[0] is None, pair[0] or now))
+    return [entry for _transit, entry in entries]
+
+
 def _ready(location_id: str) -> bool:
     return bool(_cache('astro_weather', location_id) or _cache('sun_report', location_id))
 
@@ -486,10 +760,9 @@ def _evening_dusk(location_id: str, tz: tzinfo, start: datetime, end: datetime) 
     return None
 
 
-def _events_block(location: dict[str, Any], language: str, now: datetime) -> list[dict[str, Any]]:
-    """Tonight's events (now -> 06:00), translated, soonest first."""
+def _aggregated_events(location: dict[str, Any], language: str) -> list[Any]:
+    """Every event the aggregator builds from the location's caches, titles in ``language``."""
     location_id = str(location.get('id') or '')
-    tz = _tz(location.get('timezone'))
     names = (
         'solar_eclipse',
         'lunar_eclipse',
@@ -525,43 +798,85 @@ def _events_block(location: dict[str, Any], language: str, now: datetime) -> lis
     except Exception as exc:
         logger.debug(f"MyAstroDisplay: events for {location_id} unavailable: {exc}")
         return []
+    return list(events.get('upcoming_events') or [])
 
+
+def _event_kind(event: dict[str, Any]) -> str:
+    return str(event.get('event_type') or 'custom_event').strip().lower().replace(' ', '_')
+
+
+def _is_tonights(kind: str, when: datetime, window_start: datetime, window_end: datetime) -> bool:
+    """A night-long event belongs to tonight: a shower by its maximum, a comet by its date marker."""
+    if kind == 'meteor_shower':
+        return window_start - timedelta(hours=6) <= when < window_end + timedelta(hours=6)
+    return when.astimezone(UTC).date() == window_start.date()
+
+
+def _event_blocks(
+    location: dict[str, Any], language: str, now: datetime, manager: Any
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``(events, upcoming)``: tonight's events (now -> 06:00) and the notable ones after them, translated,
+    soonest first, from one aggregation.
+
+    ``upcoming`` needs ``manager`` for its ``day`` texts and stays empty without one.
+    """
+    location_id = str(location.get('id') or '')
+    tz = _tz(location.get('timezone'))
     local_now = now.astimezone(tz)
     window_start, window_end = hourly_window(local_now)
-    result: list[tuple[datetime, dict[str, Any]]] = []
-    for event in events.get('upcoming_events') or []:
+    tonight: list[tuple[datetime, dict[str, Any]]] = []
+    later: list[tuple[datetime, dict[str, Any]]] = []
+    for event in _aggregated_events(location, language):
         if not isinstance(event, dict):
             continue
         when = _local(event.get('peak_time') or event.get('start_time'), tz)
-        kind = str(event.get('event_type') or 'custom_event').strip().lower().replace(' ', '_')
-        if when is not None and kind in NIGHT_LONG_KINDS:
-            if kind == 'meteor_shower':
-                tonight = window_start - timedelta(hours=6) <= when < window_end + timedelta(hours=6)
-            else:
-                tonight = when.astimezone(UTC).date() == window_start.date()
-            if not tonight:
-                continue
-            when = _evening_dusk(location_id, tz, window_start, window_end)
-            # It lasts the whole night: listed until 06:00, not only 30 minutes past dusk
-            if when is None or when > window_end:
-                continue
-        elif when is None or when < local_now - timedelta(minutes=30) or when > window_end:
+        if when is None:
             continue
-        result.append(
-            (
-                when,
-                {
-                    't': when.strftime('%H:%M'),
-                    'at': when.isoformat(timespec='seconds'),
-                    'kind': kind,
-                    'title': str(event.get('title') or '')[:80],
-                    'importance': event.get('importance'),
-                    'alert_min': ALERT_MINUTES.get(kind),
-                },
+        kind = _event_kind(event)
+        title = str(event.get('title') or '')[:80]
+        if kind in NIGHT_LONG_KINDS and _is_tonights(kind, when, window_start, window_end):
+            dusk = _evening_dusk(location_id, tz, window_start, window_end)
+            # It lasts the whole night: listed until 06:00, not only 30 minutes past dusk
+            if dusk is not None and dusk <= window_end:
+                tonight.append((dusk, _event_item(dusk, kind, title, event)))
+            continue
+        if kind not in NIGHT_LONG_KINDS and local_now - timedelta(minutes=30) <= when <= window_end:
+            tonight.append((when, _event_item(when, kind, title, event)))
+            continue
+        if (
+            manager is not None
+            and window_end < when <= local_now + timedelta(days=UPCOMING_DAYS)
+            and event.get('importance') in UPCOMING_IMPORTANCE
+            and kind not in UPCOMING_EXCLUDED_KINDS
+        ):
+            # A comet's time is only a date marker (noon UTC of its perihelion day): no time of day
+            dated = when.astimezone(UTC).date() if kind == 'comet_appearance' else when.date()
+            later.append(
+                (
+                    when,
+                    {
+                        **(_day_block(manager, dated) or {}),
+                        't': None if kind == 'comet_appearance' else when.strftime('%H:%M'),
+                        'kind': kind,
+                        'title': title,
+                        'importance': event.get('importance'),
+                    },
+                )
             )
-        )
-    result.sort(key=lambda pair: pair[0])
-    return [item for _when, item in result[:MAX_EVENTS]]
+    tonight.sort(key=lambda pair: pair[0])
+    later.sort(key=lambda pair: pair[0])
+    return [item for _when, item in tonight[:MAX_EVENTS]], [item for _when, item in later[:MAX_UPCOMING]]
+
+
+def _event_item(when: datetime, kind: str, title: str, event: dict[str, Any]) -> dict[str, Any]:
+    return {
+        't': when.strftime('%H:%M'),
+        'at': when.isoformat(timespec='seconds'),
+        'kind': kind,
+        'title': title,
+        'importance': event.get('importance'),
+        'alert_min': ALERT_MINUTES.get(kind),
+    }
 
 
 # --- Plan ---------------------------------------------------------------------------------------
@@ -665,9 +980,7 @@ def _time_format(user: Any) -> str:
 
 def labels(language: str, keys: dict[str, str] | None = None) -> dict[str, str]:
     """The screen's texts in ``language`` (English for a missing translation); every label by default."""
-    from utils.i18n_utils import I18nManager
-
-    manager = I18nManager(language)
+    manager = _translator(language)
     return {label: manager.t(key) for label, key in (keys or LABEL_KEYS).items()}
 
 
@@ -684,7 +997,9 @@ def build_summary(
 
     tz = _tz(main.get('timezone'))
     language = _language(user)
+    manager = _translator(language)
     hourly = _hourly_block(main_id, tz, now)
+    events, upcoming = _event_blocks(main, language, now, manager)
     summary: dict[str, Any] = {
         'api': API_VERSION,
         'generated_at': now.astimezone(tz).isoformat(timespec='seconds'),
@@ -695,11 +1010,16 @@ def build_summary(
         'location': _location_block(main),
         'now': _now_block(main_id, now),
         'tonight': _tonight_block(main_id, tz, hourly),
-        'night': _night_block(main_id, tz),
+        'night': _night_block(main_id, tz, manager),
         'sky_track': _sky_track_block(main_id, tz, now),
         'hourly': hourly,
+        'weather': _weather_block(main_id, tz, now),
+        'nights': _nights_block(main_id, tz, now, manager),
+        'targets': _targets_block(main_id, tz, now, manager),
+        'planets': _planets_block(main_id, tz, now, manager),
         'rotation': [],
-        'events': _events_block(main, language, now),
+        'events': events,
+        'upcoming': upcoming,
         'plan': _plan_block(str(user.user_id), str(user.username), config),
         'labels': labels(language),
         'display': display_settings(device),
@@ -713,7 +1033,7 @@ def build_summary(
                     'location': _location_block(location),
                     'now': _now_block(location_id, now),
                     'tonight': _tonight_block(location_id, location_tz, _hourly_block(location_id, location_tz, now)),
-                    'night': _night_block(location_id, location_tz),
+                    'night': _night_block(location_id, location_tz, manager),
                 }
             )
     return summary

@@ -100,7 +100,7 @@ def _caches(location_id='home'):
 def caches(monkeypatch):
     data = {'home': _caches(), 'dark': _caches()}
     monkeypatch.setattr(summary, '_cache', lambda name, lid: (data.get(lid) or {}).get(name))
-    monkeypatch.setattr(summary, '_events_block', lambda location, language, now: [])
+    monkeypatch.setattr(summary, '_event_blocks', lambda location, language, now, manager: ([], []))
     monkeypatch.setattr(summary, '_plan_block', lambda user_id, username, config: None)
     return data
 
@@ -335,7 +335,14 @@ class TestBuildSummary:
         assert result['now'] == {'score': 78, 'verdict': 'go', 'clouds_pct': 12, 'seeing': 6.0, 'transparency': 72.0}
         assert result['night']['astro_dusk'] == '18:41'
         assert result['night']['astro_dawn'] == '06:52'
-        assert result['night']['moon'] == {'phase_pct': 61, 'rise': '12:10', 'set': '23:58'}
+        assert result['night']['moon'] == {
+            'phase_pct': 61,
+            'rise': '12:10',
+            'set': '23:58',
+            'waxing': None,
+            'next_new': None,
+            'next_full': None,
+        }
         assert result['tonight']['best_start'] == '22:00'
         assert result['tonight']['best_end'] == '03:30'
         assert result['language'] == 'fr'
@@ -371,11 +378,13 @@ class TestBuildSummary:
             'brightness_pct': 80,
             'dim': None,
             'rotation': 0,
+            'carousel': None,
         }
         dimmed = {
             'brightness_pct': 60,
             'dim': {'start': '23:00', 'end': '06:30', 'brightness_pct': 15},
             'rotation': 180,
+            'carousel': {'interval_s': 60},
         }
         device = {**_device(), 'display': dimmed}
         result = summary.build_summary(CONFIG, _user(), device, 300, now=NOW)
@@ -663,7 +672,7 @@ class TestEvents:
 
         monkeypatch.setattr('utils.events_aggregator.EventsAggregator', FakeAggregator)
         monkeypatch.setattr(summary, '_cache', lambda name, lid: None)
-        events = summary._events_block(HOME, 'fr', NOW)
+        events = summary._event_blocks(HOME, 'fr', NOW, None)[0]
         assert [e['kind'] for e in events] == ['iss_pass', 'aurora']
         assert events[0]['t'] == '22:42'
         assert events[0]['alert_min'] == 10
@@ -678,7 +687,7 @@ class TestEvents:
 
         monkeypatch.setattr('utils.events_aggregator.EventsAggregator', BrokenAggregator)
         monkeypatch.setattr(summary, '_cache', lambda name, lid: None)
-        assert summary._events_block(HOME, 'fr', NOW) == []
+        assert summary._event_blocks(HOME, 'fr', NOW, None)[0] == []
 
     def test_entries_that_are_not_objects_are_skipped(self, monkeypatch):
         """An upcoming entry that is not an object is ignored."""
@@ -697,7 +706,7 @@ class TestEvents:
 
         monkeypatch.setattr('utils.events_aggregator.EventsAggregator', FakeAggregator)
         monkeypatch.setattr(summary, '_cache', lambda name, lid: None)
-        assert [e['kind'] for e in summary._events_block(HOME, 'fr', NOW)] == ['iss_pass']
+        assert [e['kind'] for e in summary._event_blocks(HOME, 'fr', NOW, None)[0]] == ['iss_pass']
 
     @staticmethod
     def _day_level_events(monkeypatch, sun, now=datetime(2026, 12, 9, 12, 0, tzinfo=UTC), upcoming=None):
@@ -720,7 +729,7 @@ class TestEvents:
 
         monkeypatch.setattr('utils.events_aggregator.EventsAggregator', FakeAggregator)
         monkeypatch.setattr(summary, '_cache', lambda name, lid: {'sun': sun} if name == 'sun_report' else None)
-        return summary._events_block(HOME, 'fr', now)
+        return summary._event_blocks(HOME, 'fr', now, None)[0]
 
     @pytest.mark.parametrize(
         'peak, listed',
@@ -764,3 +773,493 @@ class TestEvents:
         """With no dusk at all (no sun report, or a Sun that never sets) a day-level event is not sent."""
         sun = {'astronomical_dusk': None, 'nautical_dusk': None, 'sunset': None}
         assert self._day_level_events(monkeypatch, sun) == []
+
+
+def _forecast_rows(first_local, hours):
+    """``weather_forecast`` hourly rows, one per hour from ``first_local`` (Paris)."""
+    rows = []
+    for hour in range(hours):
+        when = first_local + timedelta(hours=hour)
+        rows.append(
+            {
+                'date': when.strftime('%Y-%m-%dT%H:%M:%S%z'),
+                'cloud_cover': 10.4 + hour,
+                'temperature_2m': 4.46 - hour,
+                'dew_point_2m': 2.14,
+                'precipitation_probability': 9.6,
+                'wind_speed_10m': 8.04,
+                'is_day': 0.0,
+            }
+        )
+    return rows
+
+
+class TestWeather:
+    def test_rows_start_with_the_hour_running_now(self, caches):
+        """Eight rows from the hour running now (21:00 at 21:30), the earlier hours left out."""
+        caches['home']['weather_forecast'] = {'hourly': _forecast_rows(datetime(2026, 12, 9, 19, 0, tzinfo=PARIS), 12)}
+        rows = summary._weather_block('home', PARIS, NOW)
+        assert [row['t'] for row in rows] == ['21:00', '22:00', '23:00', '00:00', '01:00', '02:00', '03:00', '04:00']
+        assert rows[0] == {
+            'clouds_pct': 12,
+            'temp_c': 2.5,
+            'dew_point_c': 2.1,
+            'precip_pct': 10,
+            'wind_kmh': 8.0,
+            'night': True,
+            't': '21:00',
+        }
+
+    def test_night_is_between_astronomical_dusk_and_dawn(self, caches):
+        """In the afternoon the rows before the 18:41 dusk are day, the later ones night."""
+        caches['home']['weather_forecast'] = {'hourly': _forecast_rows(datetime(2026, 12, 9, 16, 0, tzinfo=PARIS), 12)}
+        rows = summary._weather_block('home', PARIS, datetime(2026, 12, 9, 16, 10, tzinfo=UTC))
+        assert [(row['t'], row['night']) for row in rows[:4]] == [
+            ('17:00', False),
+            ('18:00', False),
+            ('19:00', True),
+            ('20:00', True),
+        ]
+
+    def test_without_a_sun_report_the_forecast_day_flag_decides(self, caches):
+        """No twilight times: a row is night when the forecast says it is not day."""
+        rows = _forecast_rows(datetime(2026, 12, 9, 21, 0, tzinfo=PARIS), 3)
+        rows[1]['is_day'] = 1.0
+        rows[2]['is_day'] = None
+        caches['home']['weather_forecast'] = {'hourly': rows}
+        caches['home']['sun_report'] = {}
+        assert [row['night'] for row in summary._weather_block('home', PARIS, NOW)] == [True, False, False]
+
+    def test_a_stale_or_missing_forecast_gives_no_rows(self, caches):
+        """No row for the hour running now (a days-old cache), or no cache at all: an empty list."""
+        caches['home']['weather_forecast'] = {'hourly': _forecast_rows(datetime(2026, 12, 9, 19, 0, tzinfo=PARIS), 12)}
+        assert summary._weather_block('home', PARIS, NOW + timedelta(days=2)) == []
+        caches['home']['weather_forecast'] = None
+        assert summary._weather_block('home', PARIS, NOW) == []
+
+    def test_missing_values_are_null(self, caches):
+        """A variable the forecast lacks is null, never 0."""
+        caches['home']['weather_forecast'] = {'hourly': [{'date': '2026-12-09T21:00:00+0100'}]}
+        row = summary._weather_block('home', PARIS, NOW)[0]
+        assert {
+            key: row[key] for key in ('clouds_pct', 'temp_c', 'dew_point_c', 'precip_pct', 'wind_kmh')
+        } == dict.fromkeys(('clouds_pct', 'temp_c', 'dew_point_c', 'precip_pct', 'wind_kmh'))
+
+
+def _planner_nights(first_day, count=7):
+    return [
+        {
+            'date': (first_day + timedelta(days=i)).isoformat(),
+            'dark_hours': {'strict': 4.83 - i, 'practical': 5.0, 'illumination': 0.0},
+            'moon': {'max_altitude': 40.0, 'illumination_percent': 57.1 + i},
+            'astrophoto_score': 80,
+            'astronomical_night_hours': 11.5,
+        }
+        for i in range(count)
+    ]
+
+
+class TestNights:
+    def test_the_nights_after_tonight(self, caches):
+        """Tonight (the 9th) is left out; each later night carries its darkness and a translated day."""
+        caches['home']['moon_planner'] = {'next_7_nights': _planner_nights(datetime(2026, 12, 9).date())}
+        nights = summary._nights_block('home', PARIS, NOW, summary._translator('fr'))
+        assert [night['date'] for night in nights] == [f'2026-12-{day}' for day in range(10, 16)]
+        assert nights[0] == {'date': '2026-12-10', 'day': 'jeu. 10', 'dark_score': 80, 'dark_h': 3.8, 'moon_pct': 58}
+        assert summary._nights_block('home', PARIS, NOW, summary._translator('en'))[0]['day'] == 'Thu 10'
+
+    def test_after_midnight_tonight_is_still_the_night_running(self, caches):
+        """At 01:00 on the 10th the night running is the 9th's: the list starts with the 10th."""
+        caches['home']['moon_planner'] = {'next_7_nights': _planner_nights(datetime(2026, 12, 9).date())}
+        nights = summary._nights_block(
+            'home', PARIS, datetime(2026, 12, 10, 0, 0, tzinfo=UTC), summary._translator('en')
+        )
+        assert nights[0]['date'] == '2026-12-10'
+
+    def test_bad_entries_and_a_missing_planner(self, caches):
+        """Entries without a valid date are skipped; no planner cache gives an empty list."""
+        caches['home']['moon_planner'] = {'next_7_nights': ['x', {'date': 'soon'}, {'date': '2026-12-11'}]}
+        nights = summary._nights_block('home', PARIS, NOW, summary._translator('en'))
+        assert nights == [{'date': '2026-12-11', 'day': 'Fri 11', 'dark_score': None, 'dark_h': None, 'moon_pct': None}]
+        caches['home']['moon_planner'] = None
+        assert summary._nights_block('home', PARIS, NOW, summary._translator('en')) == []
+
+
+def _dso(name, object_type, constellation='UMa', magnitude=9.94, max_alt=79.8, best='23:40'):
+    return {
+        'preferred_name': name,
+        'object_type': object_type,
+        'constellation': constellation,
+        'magnitude': magnitude,
+        'astro_score': 0.9,
+        'observation': {'max_altitude': max_alt, 'max_altitude_time': best},
+    }
+
+
+class TestTargets:
+    @pytest.fixture
+    def results(self, monkeypatch):
+        data = {
+            'metadata': {'night_start': '2026-12-09T18:03:00+01:00', 'night_end': '2026-12-10T06:53:00+01:00'},
+            'deep_sky': [
+                _dso('NGC 3587', 'Planetary Nebula'),
+                'garbage',
+                _dso('M 42', 'HII Ionized region', constellation='Ori', magnitude=None, best=None),
+                _dso('Sh2-1', 'Mystery blob', constellation='', max_alt=None),
+                _dso('NGC 1', 'Galaxy'),
+            ],
+        }
+        monkeypatch.setattr('skytonight.skytonight_storage.get_dso_results_file', lambda location_id: 'dso.json')
+        monkeypatch.setattr('utils.json_file_cache.load_shared_json', lambda path, default=None: data)
+        return data
+
+    def test_the_best_three_in_the_web_order(self, results):
+        """The first three valid rows of the AstroScore-sorted results, translated."""
+        targets = summary._targets_block('home', PARIS, NOW, summary._translator('fr'))
+        assert [target['name'] for target in targets] == ['NGC 3587', 'M 42', 'Sh2-1']
+        assert targets[0] == {
+            'name': 'NGC 3587',
+            'type': 'planetary_nebula',
+            'type_label': 'Nébuleuse planétaire',
+            'constellation': 'Grande Ourse',
+            'magnitude': 9.9,
+            'max_alt': 80,
+            'best_time': '23:40',
+        }
+        assert targets[1]['type'] == 'nebula'
+        assert targets[1]['constellation'] == 'Orion'
+        assert targets[1]['magnitude'] is None and targets[1]['best_time'] is None
+
+    def test_an_unknown_type_keeps_its_name(self, results):
+        """A type with no picture class is ``other``, its label the catalogue's own text."""
+        target = summary._targets_block('home', PARIS, NOW, summary._translator('fr'))[2]
+        assert (target['type'], target['type_label'], target['constellation'], target['max_alt']) == (
+            'other',
+            'Mystery blob',
+            None,
+            None,
+        )
+
+    def test_results_of_a_night_already_over_are_not_sent(self, results):
+        """A calculation of an earlier night (a server off for days) gives no targets."""
+        assert summary._targets_block('home', PARIS, NOW + timedelta(days=1), summary._translator('en')) == []
+
+    def test_no_results(self, monkeypatch):
+        """No SkyTonight run yet, or results that cannot be read: an empty list."""
+        monkeypatch.setattr('skytonight.skytonight_storage.get_dso_results_file', lambda location_id: 'dso.json')
+        monkeypatch.setattr('utils.json_file_cache.load_shared_json', lambda path, default=None: default)
+        assert summary._targets_block('home', PARIS, NOW, summary._translator('en')) == []
+
+        def broken(path, default=None):
+            raise OSError('disk')
+
+        monkeypatch.setattr('utils.json_file_cache.load_shared_json', broken)
+        assert summary._targets_block('home', PARIS, NOW, summary._translator('en')) == []
+
+    @pytest.mark.parametrize(
+        'object_type, kind',
+        [
+            ('Galaxy', 'galaxy'),
+            ('Spiral Galaxy', 'galaxy'),
+            ('Galaxy Pair', 'galaxy_group'),
+            ('Galaxy Cluster', 'galaxy_group'),
+            ('Planetary Nebula', 'planetary_nebula'),
+            ('Preplanetary Nebula', 'planetary_nebula'),
+            ('Emission Nebula', 'nebula'),
+            ('Reflection Nebula', 'nebula'),
+            ('HII Ionized region', 'nebula'),
+            ('Wolf-Rayet Nebula', 'nebula'),
+            ('Dark Nebula', 'dark_nebula'),
+            ('Molecular Cloud', 'dark_nebula'),
+            ('Supernova remnant', 'supernova_remnant'),
+            ('Open Cluster', 'open_cluster'),
+            ('Association of stars', 'open_cluster'),
+            ('Star Cloud', 'open_cluster'),
+            ('Globular Cluster', 'globular_cluster'),
+            ('Star cluster + Nebula', 'cluster_nebula'),
+            ('Cluster+Nebulosity', 'cluster_nebula'),
+            ('Double star', 'star'),
+            ('Variable Star', 'star'),
+            ('Object of other/unknown type', 'other'),
+            (None, 'other'),
+        ],
+    )
+    def test_picture_classes(self, object_type, kind):
+        """Each SkyTonight object type maps to one documented picture class."""
+        assert summary.target_type(object_type) == kind
+
+
+def _planet(key, transit, visible=True):
+    return {
+        'id': key,
+        'magnitude': -2.31,
+        'rise': '2026-12-09T15:00:00Z',
+        'transit': transit,
+        'set': '2026-12-10T05:00:00Z',
+        'best_time': transit,
+        'max_altitude_deg': 58.66,
+        'visible': visible,
+    }
+
+
+class TestPlanets:
+    def test_visible_planets_by_transit(self, caches):
+        """Planets above 10 deg in the night, ordered by transit across midnight, names translated."""
+        caches['home']['planets_tonight'] = {
+            'night': {'start': '2026-12-09T16:26:00Z', 'end': '2026-12-10T06:30:00Z'},
+            'planets': [
+                _planet('jupiter', '2026-12-10T03:43:00Z'),
+                _planet('mercury', '2026-12-09T11:00:00Z', visible=False),
+                _planet('saturn', '2026-12-09T18:20:00Z'),
+                'garbage',
+                _planet('neptune', None),
+            ],
+        }
+        planets = summary._planets_block('home', PARIS, NOW, summary._translator('fr'))
+        assert [planet['key'] for planet in planets] == ['saturn', 'jupiter', 'neptune']
+        assert planets[0]['name'] == 'Saturne'
+        assert planets[1] == {
+            'name': 'Jupiter',
+            'key': 'jupiter',
+            'rise': '16:00',
+            'transit': '04:43',
+            'set': '06:00',
+            'best_time': '04:43',
+            'max_alt': 59,
+            'magnitude': -2.3,
+        }
+        assert planets[2]['transit'] is None
+
+    def test_a_night_over_or_no_cache_gives_no_planets(self, caches):
+        """The cached night already ended (before the hourly refresh), or no cache: an empty list."""
+        caches['home']['planets_tonight'] = {
+            'night': {'start': '2026-12-08T16:26:00Z', 'end': '2026-12-09T06:30:00Z'},
+            'planets': [_planet('jupiter', '2026-12-09T03:43:00Z')],
+        }
+        assert summary._planets_block('home', PARIS, NOW, summary._translator('en')) == []
+        caches['home']['planets_tonight'] = {'night': None, 'planets': []}
+        assert summary._planets_block('home', PARIS, NOW, summary._translator('en')) == []
+        caches['home']['planets_tonight'] = None
+        assert summary._planets_block('home', PARIS, NOW, summary._translator('en')) == []
+
+
+class TestMoonPhases:
+    def test_waxing_and_next_phases(self, caches):
+        """Before full Moon it waxes; the next new and full Moons come as local dates with a translated day."""
+        caches['home']['moon_report']['moon'].update(
+            {'next_full_moon': '2026-12-24T02:28+01:00', 'next_new_moon': '2027-01-07T21:25+01:00'}
+        )
+        moon = summary._night_block('home', PARIS, summary._translator('fr'))['moon']
+        assert moon['waxing'] is True
+        assert moon['next_full'] == {'date': '2026-12-24', 'day': 'jeu. 24'}
+        assert moon['next_new'] == {'date': '2027-01-07', 'day': 'jeu. 7'}
+
+    def test_waning_after_full_moon(self, caches):
+        """Once full, the next new Moon comes first: the Moon wanes."""
+        caches['home']['moon_report']['moon'].update(
+            {'next_full_moon': '2027-01-22T10:00+01:00', 'next_new_moon': '2027-01-07T21:25+01:00'}
+        )
+        assert summary._night_block('home', PARIS, summary._translator('en'))['moon']['waxing'] is False
+
+    def test_unknown_phases_are_null(self, caches):
+        """Without the phase dates the direction and the dates are null."""
+        moon = summary._night_block('home', PARIS, summary._translator('en'))['moon']
+        assert (moon['waxing'], moon['next_new'], moon['next_full']) == (None, None, None)
+
+
+class TestUpcoming:
+    @staticmethod
+    def _run(monkeypatch, upcoming, manager=None):
+        class FakeAggregator:
+            def __init__(self, lat, lon, tz, language):
+                pass
+
+            def aggregate_all_events(self, **_caches):
+                return {'upcoming_events': upcoming}
+
+        monkeypatch.setattr('utils.events_aggregator.EventsAggregator', FakeAggregator)
+        sun = _caches()['sun_report']
+        monkeypatch.setattr(summary, '_cache', lambda name, lid: sun if name == 'sun_report' else None)
+        return summary._event_blocks(HOME, 'fr', NOW, manager or summary._translator('fr'))
+
+    def test_notable_events_after_tonight(self, monkeypatch):
+        """Medium and above, after 06:00, within 60 days, soonest first, at most three, translated day."""
+        events, upcoming = self._run(
+            monkeypatch,
+            [
+                {
+                    'event_type': 'ISS Pass',
+                    'title': 'ISS',
+                    'peak_time': '2026-12-09T22:42:00+01:00',
+                    'importance': 'high',
+                },
+                {
+                    'event_type': 'Solstice',
+                    'title': "Solstice d'hiver",
+                    'peak_time': '2026-12-21T21:50:00+01:00',
+                    'importance': 'high',
+                },
+                {
+                    'event_type': 'Moon Phase',
+                    'title': 'Pleine Lune',
+                    'peak_time': '2026-12-24T02:28:00+01:00',
+                    'importance': 'medium',
+                },
+                {
+                    'event_type': 'Planetary Conjunction',
+                    'title': 'Faible',
+                    'peak_time': '2026-12-12T20:00:00+01:00',
+                    'importance': 'low',
+                },
+                {
+                    'event_type': 'Lunar Eclipse',
+                    'title': 'Eclipse',
+                    'peak_time': '2027-03-03T12:00:00+01:00',
+                    'importance': 'critical',
+                },
+                {
+                    'event_type': 'Moon Conjunction',
+                    'title': 'Lune-Jupiter',
+                    'peak_time': '2026-12-27T17:01:00+01:00',
+                    'importance': 'medium',
+                },
+                {
+                    'event_type': 'Aurora',
+                    'title': 'Aurore',
+                    'peak_time': '2026-12-30T22:00:00+01:00',
+                    'importance': 'high',
+                },
+            ],
+        )
+        assert [event['kind'] for event in events] == ['iss_pass']
+        assert upcoming == [
+            {
+                'date': '2026-12-21',
+                'day': 'lun. 21',
+                't': '21:50',
+                'kind': 'solstice',
+                'title': "Solstice d'hiver",
+                'importance': 'high',
+            },
+            {
+                'date': '2026-12-24',
+                'day': 'jeu. 24',
+                't': '02:28',
+                'kind': 'moon_phase',
+                'title': 'Pleine Lune',
+                'importance': 'medium',
+            },
+            {
+                'date': '2026-12-27',
+                'day': 'dim. 27',
+                't': '17:01',
+                'kind': 'moon_conjunction',
+                'title': 'Lune-Jupiter',
+                'importance': 'medium',
+            },
+        ]
+
+    def test_station_passes_are_no_countdown_but_transits_are(self, monkeypatch):
+        """Later ISS/CSS passes are left out (one almost every night); a transit of the Sun is kept."""
+        _events, upcoming = self._run(
+            monkeypatch,
+            [
+                {
+                    'event_type': 'CSS Pass',
+                    'title': 'CSS',
+                    'peak_time': '2026-12-11T18:24:00+01:00',
+                    'importance': 'medium',
+                },
+                {
+                    'event_type': 'ISS Solar Transit',
+                    'title': 'Transit',
+                    'peak_time': '2026-12-12T13:00:00+01:00',
+                    'importance': 'critical',
+                },
+            ],
+        )
+        assert [event['kind'] for event in upcoming] == ['iss_solar_transit']
+
+    def test_night_long_events(self, monkeypatch):
+        """Tonight's shower stays in ``events`` only; a later comet comes as a date with no time of day."""
+        events, upcoming = self._run(
+            monkeypatch,
+            [
+                {
+                    'event_type': 'Meteor Shower',
+                    'title': 'Geminides',
+                    'peak_time': '2026-12-10T08:00:00+01:00',
+                    'importance': 'high',
+                },
+                {
+                    'event_type': 'Comet Appearance',
+                    'title': 'Comete',
+                    'peak_time': '2026-12-20T13:00:00+01:00',
+                    'importance': 'medium',
+                },
+                {
+                    'event_type': 'Meteor Shower',
+                    'title': 'Ursides',
+                    'peak_time': '2026-12-22T15:00:00+01:00',
+                    'importance': 'medium',
+                },
+            ],
+        )
+        assert [event['title'] for event in events] == ['Geminides']
+        assert [(event['title'], event['date'], event['t']) for event in upcoming] == [
+            ('Comete', '2026-12-20', None),
+            ('Ursides', '2026-12-22', '15:00'),
+        ]
+
+    def test_events_without_a_time_are_skipped(self, monkeypatch):
+        """An event with neither peak nor start time is in no list."""
+        assert self._run(monkeypatch, [{'event_type': 'Solstice', 'title': 'x', 'importance': 'high'}]) == ([], [])
+
+    def test_without_a_translator_upcoming_stays_empty(self, monkeypatch):
+        """The ``day`` texts need translations: without them no upcoming entry is built."""
+
+        class FakeAggregator:
+            def __init__(self, lat, lon, tz, language):
+                pass
+
+            def aggregate_all_events(self, **_caches):
+                return {
+                    'upcoming_events': [
+                        {
+                            'event_type': 'Solstice',
+                            'title': 's',
+                            'peak_time': '2026-12-21T21:50:00+01:00',
+                            'importance': 'high',
+                        }
+                    ]
+                }
+
+        monkeypatch.setattr('utils.events_aggregator.EventsAggregator', FakeAggregator)
+        monkeypatch.setattr(summary, '_cache', lambda name, lid: None)
+        assert summary._event_blocks(HOME, 'fr', NOW, None) == ([], [])
+
+
+class TestNewBlocksInTheSummary:
+    def test_every_new_block_is_sent(self, caches):
+        """The summary carries weather, nights, targets, planets and upcoming, empty when their caches are."""
+        result = summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)
+        for key in ('weather', 'nights', 'targets', 'planets', 'upcoming'):
+            assert isinstance(result[key], list)
+        assert result['weather'][0]['t'] == '21:00'
+        assert result['display']['carousel'] is None
+
+    def test_carousel_moves_the_etag(self, caches):
+        """Turning the page carousel on changes the summary's ETag."""
+        off = summary.build_summary(CONFIG, _user(), _device(), 300, now=NOW)
+        device = {**_device(), 'display': {'brightness_pct': 80, 'carousel': {'interval_s': 20}}}
+        on = summary.build_summary(CONFIG, _user(), device, 300, now=NOW)
+        assert on['display']['carousel'] == {'interval_s': 20}
+        assert summary.etag(on) != summary.etag(off)
+
+    @pytest.mark.parametrize('language', ['en', 'fr', 'es', 'de', 'it', 'pt'])
+    def test_weekday_names_exist_in_every_language(self, language):
+        """The seven short weekday names are translated in every supported language."""
+        manager = summary._translator(language)
+        names = [manager.t(key) for key in summary.WEEKDAY_KEYS]
+        assert all(name and not name.startswith('myastrodisplay.') for name in names)
+        assert len(set(names)) == 7

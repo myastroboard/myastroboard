@@ -1325,6 +1325,7 @@ The background cache is **selective-refresh**: the scheduler polls every 5 min b
 | `solar_system_events` | `CACHE_TTL_SOLAR_SYSTEM_EVENTS` | 24 hours |
 | `sidereal_time`       | `CACHE_TTL_SIDEREAL_TIME`       | 1 hour   |
 | `seeing_forecast`     | `CACHE_TTL_SEEING_FORECAST`     | 6 hours  |
+| `planets_tonight`     | `CACHE_TTL_PLANETS_TONIGHT`     | 1 hour   |
 | `weather_forecast`    | `WEATHER_CACHE_TTL`             | 1 hour   |
 | `astro_weather`       | `CACHE_TTL_ASTRO_WEATHER`       | 30 min   |
 

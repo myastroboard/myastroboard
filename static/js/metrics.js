@@ -203,6 +203,7 @@ const CACHE_JOB_LABELS = {
     solar_system_events:  'Solar System Events',
     sidereal_time:        'Sidereal Time',
     seeing_forecast:      'Seeing Forecast',
+    planets_tonight:      'Planets Tonight',
     weather_forecast:     'Weather Forecast',
     astro_weather:        'Astro Weather Analysis',
     allsky_health:        'AllSky Health Check',

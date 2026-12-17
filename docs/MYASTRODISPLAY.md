@@ -141,6 +141,8 @@ screen was last seen, and lets you:
   round; touch follows the picture, the buttons keep their action);
 - set its **brightness** (5 to 100 %) and an optional **night dimming** window: between two times, in
   the time zone of the location it shows, the screen drops to a lower brightness;
+- turn on **automatic page turning** (off by default): when nobody touches the screen, it moves to its
+  next page every 10 to 300 seconds (20 by default);
 - **revoke** it: it stops working at once and goes back to its pairing code.
 
 ---
@@ -162,18 +164,38 @@ The plan on the screen is always your own running plan, whatever location the sc
 
 ## What the screen shows
 
-| Now | Hour by hour |
-|---|---|
-| ![Now: score 86, GO, full night, clouds 4 %, Moon 22 %](img/myastrodisplay_now.png) | ![Hour by hour: twelve bars from 18:00](img/myastrodisplay_hourly.png) |
-| **Tonight** | **Plan** |
-| ![Tonight: the night's events by time](img/myastrodisplay_tonight.png) | ![Plan: current target, progress and next target](img/myastrodisplay_plan.png) |
+| Now | Next hours | Hour by hour |
+|---|---|---|
+| ![Now: score 86, GO, full night, clouds 4 %, Moon 22 %](img/myastrodisplay_now.png) | ![Next hours: clouds, temperature, rain and wind hour by hour, dew risk in amber](img/myastrodisplay_weather.png) | ![Hour by hour: twelve bars from 18:00](img/myastrodisplay_hourly.png) |
+| **Next nights** | **Moon** | **Targets** |
+| ![Next nights: the next dark night and six bars of darkness](img/myastrodisplay_nights.png) | ![Moon: a waxing crescent, rise and set, next full and new Moon](img/myastrodisplay_moon.png) | ![Tonight's targets: M 42, M 45, M 31 with their best time](img/myastrodisplay_targets.png) |
+| **Planets** | **Coming up** | **Tonight** |
+| ![Planets: Saturn, Jupiter, Mars with transit and rise-set](img/myastrodisplay_planets.png) | ![Coming up: solstice, Full Moon, Quadrantids with their countdown](img/myastrodisplay_upcoming.png) | ![Tonight: the night's events by time](img/myastrodisplay_tonight.png) |
+| **Plan** | **Sky alert** | |
+| ![Plan: current target, progress and next target](img/myastrodisplay_plan.png) | ![Sky alert: the sky clearing, GO 86](img/myastrodisplay_alert_clearing.png) | |
+
+The screens come in this order; PLUS and a swipe go through them.
 
 | Screen | Content | When |
 |---|---|---|
 | Now | The verdict (GO, MAYBE or NO-GO) as the background colour, the score in a ring, clouds, the Moon, and where the Sun is (day, civil / nautical / astronomical twilight, full night). In rotation, each location in turn. | Always, the default screen |
+| Next hours | The next 6 hours of the forecast: clouds, temperature, chance of rain, wind (metric units). A temperature within 2 deg C of the dew point shows in amber: dew risk. | When the forecast is fresh |
 | Hour by hour | 12 bars from 18:00 to 06:00, coloured by verdict, night hours marked; tonight's score and best observing window. | Always |
+| Next nights | The next dark night (the first with at least 2 hours of astronomical night with the Moon down) and a bar per coming night, its height the darkness, with a dot as bright as the Moon. Darkness only: the weather of the coming nights is not forecast. | When the Moon planner has run |
+| Sun and Moon | The altitude of the Sun and the Moon over 24 hours from noon. | When computed |
+| Moon | The Moon's phase, drawn lit on the right while waxing (as seen from the northern hemisphere), its illumination, rise and set, and the next full and new Moon with a countdown. | When the next phases are known |
+| Targets | SkyTonight's best three targets tonight: type, constellation, magnitude, highest altitude and when. | After a SkyTonight run for the location |
+| Planets | The planets above 10 deg tonight, by transit: altitude, transit, rise and set. | When at least one is up |
+| Coming up | The next three notable events (eclipses, showers, solstices, full Moons...) within 60 days, with a countdown. | When there is one |
 | Tonight | Tonight's events by time, with a countdown before the important ones. | When there is at least one event |
 | Plan | The current target, progress, the next target and the end; or the start time of an upcoming plan. | While a plan is upcoming or running (the default screen while it runs) |
+
+**Sky alerts**: with the Sun below -6 deg, the screen shows a short message (45 s, at most one an
+hour) when the verdict turns GO (the sky clearing), when it drops from GO to NO-GO (clouds coming),
+and when astronomical night starts on a GO night.
+
+**Automatic page turning** (set in *My screens*): the screen moves to its next page every so many
+seconds; a touch pauses it for a minute.
 
 The figures are the ones of the web interface: the **score** is the observation score on 0 to 100
 (GO from 60, MAYBE from 40), **seeing** runs from 1 (worst) to 10 (best), **transparency** from 0

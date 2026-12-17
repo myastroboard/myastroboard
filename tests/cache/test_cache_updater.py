@@ -2542,3 +2542,53 @@ def test_finished_eclipse_refreshes_before_its_ttl_expires(monkeypatch):
 def test_running_eclipse_is_not_recomputed(monkeypatch):
     """Still in progress (or upcoming): the TTL keeps deciding, no extra work."""
     assert _run_eclipse_job_cycle(monkeypatch, end_offset_hours=1) == []
+
+
+class TestUpdatePlanetsTonightCache:
+    """Tests for update_planets_tonight_cache."""
+
+    @patch("cache.cache_updater.build_planets_tonight")
+    @patch("cache.cache_updater.cache_store")
+    @patch("cache.cache_updater.load_config")
+    def test_stores_the_ephemeris_of_the_location(self, mock_load_config, mock_cache_store, mock_build, mock_config):
+        """The planets of the night are computed for the preset's coordinates and stored under its id."""
+        from cache.cache_updater import update_planets_tonight_cache
+
+        mock_load_config.return_value = mock_config
+        payload = {"night": {"start": "2026-12-17T16:26:33Z", "end": "2026-12-18T06:30:58Z"}, "planets": []}
+        mock_build.return_value = payload
+
+        update_planets_tonight_cache()
+
+        location = mock_config["locations"][0]
+        mock_build.assert_called_once_with(
+            float(location["latitude"]), float(location["longitude"]), float(location.get("elevation") or 0.0)
+        )
+        assert mock_cache_store.update_location_cache.call_args.args[1] == location["id"]
+        assert _loc_payload(mock_cache_store, "planets_tonight") == payload
+
+    @patch("cache.cache_updater.build_planets_tonight", side_effect=RuntimeError("ephemeris"))
+    @patch("cache.cache_updater.cache_store")
+    @patch("cache.cache_updater.load_config")
+    def test_a_failed_computation_keeps_the_previous_cache(
+        self, mock_load_config, mock_cache_store, _mock_build, mock_config
+    ):
+        """An ephemeris error is logged and nothing is written."""
+        from cache.cache_updater import update_planets_tonight_cache
+
+        mock_load_config.return_value = mock_config
+        update_planets_tonight_cache()
+        mock_cache_store.update_location_cache.assert_not_called()
+
+    def test_registered_as_a_day_sensitive_location_job(self):
+        """The job runs per location, with its own TTL, and again on a new day."""
+        from cache.cache_updater import _LOCATION_JOBS
+        from utils.constants import CACHE_TTL_PLANETS_TONIGHT
+
+        assert (
+            "planets_tonight",
+            "planets_tonight",
+            "update_planets_tonight_cache",
+            CACHE_TTL_PLANETS_TONIGHT,
+            True,
+        ) in (_LOCATION_JOBS)

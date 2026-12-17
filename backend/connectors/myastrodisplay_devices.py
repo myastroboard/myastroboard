@@ -48,7 +48,9 @@ ROTATION_MIN, ROTATION_MAX = 2, 4
 BRIGHTNESS_MIN, BRIGHTNESS_MAX = 5, 100
 # Clockwise rotation of the picture (and of the touch coordinates) on the screen, in degrees
 ROTATIONS = (0, 90, 180, 270)
-DEFAULT_DISPLAY: dict[str, Any] = {'brightness_pct': 80, 'dim': None, 'rotation': 0}
+# Automatic page turn when nobody touches the screen: seconds per page; null (off) by default
+CAROUSEL_MIN_S, CAROUSEL_MAX_S = 10, 300
+DEFAULT_DISPLAY: dict[str, Any] = {'brightness_pct': 80, 'dim': None, 'rotation': 0, 'carousel': None}
 _HHMM = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
 
 # A screen's last_seen_at is rewritten at most this often (each write bumps the store revision)
@@ -282,12 +284,25 @@ def _brightness(value: Any) -> int | None:
     return value if BRIGHTNESS_MIN <= value <= BRIGHTNESS_MAX else None
 
 
+def _carousel(value: Any) -> tuple[bool, dict[str, int] | None]:
+    """``(valid, normalized)`` for a carousel setting: ``None`` (off) or ``{"interval_s": 10-300}``."""
+    if value is None:
+        return True, None
+    if not isinstance(value, dict):
+        return False, None
+    interval = value.get('interval_s')
+    if isinstance(interval, bool) or not isinstance(interval, int) or not CAROUSEL_MIN_S <= interval <= CAROUSEL_MAX_S:
+        return False, None
+    return True, {'interval_s': interval}
+
+
 def validate_display(value: Any) -> dict[str, Any] | None:
     """The display settings a user sent, normalized, or None when invalid.
 
     ``{"brightness_pct": 5-100, "dim": null | {"start": "HH:MM", "end": "HH:MM", "brightness_pct": 5-100},
-    "rotation": 0 | 90 | 180 | 270}``; the dim window may cross midnight but not be empty, and dims,
-    never brightens. A missing rotation is 0 (records saved before it existed).
+    "rotation": 0 | 90 | 180 | 270, "carousel": null | {"interval_s": 10-300}}``; the dim window may cross
+    midnight but not be empty, and dims, never brightens. A missing rotation is 0 and a missing carousel
+    is off (records saved before they existed).
     """
     if not isinstance(value, dict):
         return None
@@ -295,9 +310,12 @@ def validate_display(value: Any) -> dict[str, Any] | None:
     rotation = value.get('rotation', 0)
     if brightness is None or isinstance(rotation, bool) or rotation not in ROTATIONS:
         return None
+    carousel_ok, carousel = _carousel(value.get('carousel'))
+    if not carousel_ok:
+        return None
     dim = value.get('dim')
     if dim is None:
-        return {'brightness_pct': brightness, 'dim': None, 'rotation': rotation}
+        return {'brightness_pct': brightness, 'dim': None, 'rotation': rotation, 'carousel': carousel}
     if not isinstance(dim, dict):
         return None
     start, end = dim.get('start'), dim.get('end')
@@ -310,6 +328,7 @@ def validate_display(value: Any) -> dict[str, Any] | None:
         'brightness_pct': brightness,
         'dim': {'start': start, 'end': end, 'brightness_pct': dim_brightness},
         'rotation': rotation,
+        'carousel': carousel,
     }
 
 

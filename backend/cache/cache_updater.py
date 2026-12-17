@@ -23,6 +23,7 @@ from astroweather.moon_astrotonight import AstroTonightService
 from astroweather.moon_eclipse import LunarEclipseService
 from astroweather.moon_phases import MoonService
 from astroweather.moon_planner import MoonPlanner
+from astroweather.planets_tonight import build_planets_tonight
 from astroweather.sun_eclipse import SolarEclipseService
 from astroweather.sun_phases import SunService
 from cache import cache_store
@@ -45,6 +46,7 @@ from utils.constants import (
     CACHE_TTL_MOON_PLANNER,
     CACHE_TTL_MOON_REPORT,
     CACHE_TTL_PLANETARY_EVENTS,
+    CACHE_TTL_PLANETS_TONIGHT,
     CACHE_TTL_SEEING_FORECAST,
     CACHE_TTL_SIDEREAL_TIME,
     CACHE_TTL_SOLAR_ECLIPSE,
@@ -852,6 +854,32 @@ def update_sidereal_time_cache(config: dict[str, Any] | None = None, location: d
         logger.error(f"Failed to update Sidereal time cache: {e}", exc_info=True)
 
 
+def update_planets_tonight_cache(config: dict[str, Any] | None = None, location: dict[str, Any] | None = None):
+    """Updates the planets tonight cache of one location: when each planet is up during the night
+    running or ahead (civil dusk to civil dawn), how high it gets, and its magnitude.
+
+    Pure ephemeris (Astronomy Engine), a fraction of a second; read by the MyAstroDisplay summary,
+    whose polls never compute.
+    """
+    try:
+        logger.debug("Updating Planets tonight cache...")
+        if config is None:
+            config = load_config()
+        location = _resolve_job_location(config, location)
+
+        logger.debug(_masked_location_log(location))
+
+        payload = build_planets_tonight(
+            float(location["latitude"]), float(location["longitude"]), float(location.get("elevation") or 0.0)
+        )
+        cache_store.update_location_cache("planets_tonight", location["id"], payload)
+
+        logger.info(f"Planets tonight cache updated at {datetime.now().isoformat()}")
+
+    except Exception as e:
+        logger.error(f"Failed to update Planets tonight cache: {e}")
+
+
 def update_seeing_forecast_cache(config: dict[str, Any] | None = None, location: dict[str, Any] | None = None):
     """
     Updates the Seeing Forecast cache
@@ -1185,6 +1213,7 @@ _LOCATION_JOBS = (
     ),
     ("sidereal_time", "sidereal_time", "update_sidereal_time_cache", CACHE_TTL_SIDEREAL_TIME, True),
     ("seeing_forecast", "seeing_forecast", "update_seeing_forecast_cache", CACHE_TTL_SEEING_FORECAST, False),
+    ("planets_tonight", "planets_tonight", "update_planets_tonight_cache", CACHE_TTL_PLANETS_TONIGHT, True),
     ("best_window", "best_window_strict", "update_best_window_cache", CACHE_TTL_BEST_WINDOW, True),
     ("weather_forecast", "weather_forecast", "update_weather_cache", WEATHER_CACHE_TTL, False),
     ("astro_weather", "astro_weather", "update_astro_weather_cache", CACHE_TTL_ASTRO_WEATHER, False),

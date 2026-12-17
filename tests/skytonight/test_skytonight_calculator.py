@@ -1992,6 +1992,52 @@ class TestComputeTargetResultEdgeCases:
         assert obs['rise_time'] is not None
         assert obs['set_time'] is not None
 
+    def test_max_altitude_time_is_the_local_time_of_the_highest_sample(self):
+        """A deep-sky result records when the target is highest during the night, from the local grid."""
+        from types import SimpleNamespace
+
+        moon = SimpleNamespace(phase=0.1, ra_deg=None, dec_deg=None)
+        result = _compute_target_result(
+            target=self._base_target(),
+            times=None,
+            altaz_values=np.array([35.0, 45.0, 50.0, 40.0]),
+            location=object(),
+            moon=moon,
+            constraints=self._base_constraints(),
+            night_start=datetime(2026, 4, 17, 21, 0),
+            night_end=datetime(2026, 4, 18, 5, 0),
+            lat=45.0,
+            lon=-75.0,
+            az_values=np.array([90.0, 120.0, 150.0, 180.0]),
+            lst_hours=np.array([10.0, 11.0, 12.0, 13.0]),
+            times_local=[datetime(2026, 4, 17, 21, 0) + timedelta(minutes=17 * i) for i in range(4)],
+        )
+        assert result is not None
+        assert result['observation']['max_altitude_time'] == '21:34'
+
+    def test_max_altitude_time_without_a_local_grid(self):
+        """Without local grid times the peak time is counted in fixed steps from the night start."""
+        from types import SimpleNamespace
+
+        moon = SimpleNamespace(phase=0.1, ra_deg=None, dec_deg=None)
+        result = _compute_target_result(
+            target=self._base_target(),
+            times=None,
+            altaz_values=np.array([35.0, 45.0, 50.0, 40.0]),
+            location=object(),
+            moon=moon,
+            constraints=self._base_constraints(),
+            night_start=datetime(2026, 4, 17, 21, 0, tzinfo=UTC),
+            night_end=datetime(2026, 4, 18, 5, 0, tzinfo=UTC),
+            lat=45.0,
+            lon=-75.0,
+            az_values=np.array([90.0, 120.0, 150.0, 180.0]),
+            lst_hours=None,
+            times_local=None,
+        )
+        assert result is not None
+        assert result['observation']['max_altitude_time'] == '21:30'
+
     def test_sqm_applies_light_pollution_factor(self):
         """Covers the sqm branch in compute_astro_score via _compute_target_result."""
         from types import SimpleNamespace
