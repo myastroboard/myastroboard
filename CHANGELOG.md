@@ -8,6 +8,20 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Features
 
+- None.
+
+### Fixes
+
+- None.
+
+### Breaking changes
+
+- None.
+
+## 1.10.0 (2026-12-17)
+
+### Features
+
 - SkyTonight: the altitude-vs-time chart also draws the Moon, the astronomical dusk and dawn, a "Now" line, and
   an hourly strip of forecast clouds and seeing ([SKYTONIGHT.md](docs/SKYTONIGHT.md#altitude-vs-time-chart)).
 - SkyTonight and Wishlist: a 52-week visibility heatmap of many targets at once, with Full Moon weeks
