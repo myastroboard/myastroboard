@@ -24,10 +24,10 @@ Example output (Europe/Paris, September 2026):
 {
   "days": [
     {"date": "2026-09-01", "day": 1, "illumination_percent": 72.3,
-     "waxing": false, "moonless": false, "phase_event": null},
+     "waxing": false, "moonless": false, "narrowband_night": true, "phase_event": null},
     ...
     {"date": "2026-09-11", "day": 11, "illumination_percent": 0.3,
-     "waxing": true, "moonless": true,
+     "waxing": true, "moonless": true, "narrowband_night": false,
      "phase_event": {"type": "new", "time": "2026-09-11T05:27+02:00"}}
   ],
   "principal_phases": [
@@ -47,13 +47,15 @@ from zoneinfo import ZoneInfo
 from astronomy import MoonPhase, NextMoonQuarter, SearchMoonQuarter, Time
 
 from astroweather.full_moons import describe_full_moon
+from utils.moon_filter_advice import MOONLESS_ILLUMINATION_PERCENT, MOONLIT_ILLUMINATION_PERCENT
 
 # Astronomy Engine MoonQuarter.quarter -> phase name used by this module and i18n.
 _QUARTER_TYPES = {0: "new", 1: "first_quarter", 2: "full", 3: "last_quarter"}
 
 # Moon illumination below this percentage is treated as a "dark sky" night, matching
-# the 'illumination' dark-window mode used elsewhere in the app (moon_planner).
-MOONLESS_ILLUMINATION_THRESHOLD = 15.0
+# the 'illumination' dark-window mode used elsewhere in the app (moon_planner). Shared
+# with the Moon-aware filter advice, whose "galaxy nights" are these moonless nights.
+MOONLESS_ILLUMINATION_THRESHOLD = MOONLESS_ILLUMINATION_PERCENT
 
 # Local hour each day is sampled at: solidly night-time, matching how this
 # calendar is used (planning an observing session), and the same for every cell.
@@ -90,7 +92,8 @@ def phase_at(instant: datetime.datetime) -> dict[str, Any]:
         instant: A timezone-aware datetime.
 
     Returns:
-        ``{"illumination_percent": <float, 1 dp>, "waxing": <bool>, "moonless": <bool>}``.
+        ``{"illumination_percent": <float, 1 dp>, "waxing": <bool>, "moonless": <bool>,
+        "narrowband_night": <bool>}``.
     """
     utc = instant.astimezone(datetime.UTC)
     angle = float(MoonPhase(_astro_time(utc)))
@@ -99,6 +102,8 @@ def phase_at(instant: datetime.datetime) -> dict[str, Any]:
         "illumination_percent": illumination,
         "waxing": angle < 180,
         "moonless": illumination < MOONLESS_ILLUMINATION_THRESHOLD,
+        # A "narrowband night" of the Moon-aware filter advice (utils/moon_filter_advice.py)
+        "narrowband_night": illumination >= MOONLIT_ILLUMINATION_PERCENT,
     }
 
 
@@ -132,7 +137,7 @@ def build_phase_calendar(year: int, month: int, timezone: str) -> dict[str, Any]
 
     Returns:
         A dict ``{"days": [...], "principal_phases": [...]}``. Each day is
-        ``{date, day, illumination_percent, waxing, moonless, phase_event}`` where
+        ``{date, day, illumination_percent, waxing, moonless, narrowband_night, phase_event}`` where
         ``phase_event`` is ``None`` or ``{"type": <phase name>, "time": <local ISO>}``.
     """
     tz = ZoneInfo(timezone)

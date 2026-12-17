@@ -41,7 +41,13 @@ let observationLogOpenSessionId = null;
 let observationLogLocations = [];
 let observationLogActiveLocationId = null;
 let observationLogCombinations = [];
+// The user's own and shared equipment filters, to link a breakdown row to one of them
+let observationLogEquipmentFilters = [];
 let observationLogPlans = [];
+// The user's imaging projects (id, name, status), to link an entry to one of them (v1.10)
+let observationLogProjects = [];
+// Entry form value meaning "let the server pick the project in progress on this target"
+const OBS_PROJECT_AUTO = '__auto__';
 
 let _observationLocationMap = null;
 let _observationCoordinatesDebounce = null;
@@ -313,7 +319,9 @@ async function loadObservationSessions() {
             fetchJSON(OBSERVATION_LOG_API),
             _obsLoadLocations(),
             _obsLoadCombinations(),
+            _obsLoadFilters(),
             _obsLoadPlans(),
+            _obsLoadProjects(),
         ]);
         observationLogData.sessions = payload.sessions || [];
         observationLogData.stats = payload.stats || {};
@@ -355,6 +363,50 @@ async function _obsLoadCombinations() {
         console.warn('Observation Log: equipment combinations unavailable', error);
         observationLogCombinations = [];
     }
+}
+
+async function _obsLoadFilters() {
+    try {
+        const response = await fetchJSON('/api/equipment/filters');
+        observationLogEquipmentFilters = [...(response.data || []), ...(response.shared_from_others || [])];
+    } catch (error) {
+        console.warn('Observation Log: equipment filters unavailable', error);
+        observationLogEquipmentFilters = [];
+    }
+}
+
+async function _obsLoadProjects() {
+    try {
+        const response = await fetchJSON('/api/imaging-projects?outlook=0');
+        observationLogProjects = response.projects || [];
+    } catch (error) {
+        console.warn('Observation Log: imaging projects unavailable', error);
+        observationLogProjects = [];
+    }
+}
+
+/** The project an entry counts towards, or null. */
+function _obsEntryProject(entry) {
+    if (!entry?.project_id) return null;
+    return observationLogProjects.find(project => project.id === entry.project_id) || null;
+}
+
+/**
+ * The entry form's project select. A new entry defaults to "automatic" (the server picks
+ * the newest project in progress on the same target); done and abandoned projects are
+ * only offered when the entry is already linked to them.
+ */
+function _obsBuildProjectSelect(entry) {
+    const options = [];
+    if (!entry) {
+        options.push({ value: OBS_PROJECT_AUTO, label: i18n.t('imaging_projects.entry_project_auto') });
+    }
+    options.push({ value: '', label: i18n.t('imaging_projects.entry_project_none') });
+    observationLogProjects
+        .filter(project => !['done', 'abandoned'].includes(project.status) || project.id === entry?.project_id)
+        .forEach(project => options.push({ value: project.id, label: project.name || '' }));
+    const selected = entry ? (entry.project_id || '') : OBS_PROJECT_AUTO;
+    return _obsSelect('observation-entry-project', options, selected);
 }
 
 /** Plans available to import from. Both 'current' and 'previous' count: a plan flips to
@@ -567,6 +619,20 @@ function _obsBuildListToolbar() {
         );
         importButton.addEventListener('click', () => showObservationImportFromPlanModal());
         toolbar.appendChild(importButton);
+    }
+
+    if (typeof showFitsImportModal === 'function') {
+        const fitsButton = document.createElement('button');
+        fitsButton.type = 'button';
+        fitsButton.id = 'observation-log-import-fits';
+        fitsButton.className = 'btn btn-outline-info btn-sm';
+        DOMUtils.append(
+            fitsButton,
+            DOMUtils.createIcon('bi bi-file-earmark-arrow-up icon-inline'),
+            i18n.t('fits_import.button')
+        );
+        fitsButton.addEventListener('click', () => showFitsImportModal());
+        toolbar.appendChild(fitsButton);
     }
 
     return toolbar;
@@ -853,7 +919,7 @@ function _obsBuildSessionSummaryCard(session) {
     const rows = [
         [i18n.t('observation_log.location'), session.location_name || i18n.t('observation_log.no_location')],
         [i18n.t('observation_log.default_equipment'), _obsCombinationLabel(session) || i18n.t('observation_log.no_equipment')],
-        [i18n.t('observation_log.total_integration'), _obsFormatIntegration(_obsSessionIntegration(session)) || '—'],
+        [i18n.t('observation_log.total_integration'), _obsFormatIntegration(_obsSessionIntegration(session)) || '-'],
         [i18n.t('observation_log.stat_targets'), String((session.entries || []).length)],
     ];
 
@@ -975,24 +1041,24 @@ function _obsBuildNightCard(session, night) {
     const conditionsGrid = document.createElement('div');
     conditionsGrid.className = 'row row-cols-2 row-cols-md-3 g-1 mt-1';
     const conditionRows = [
-        [i18n.t('observation_log.start_time'), night.start_time ? formatTimeThenDate(night.start_time) : '—'],
-        [i18n.t('observation_log.end_time'), night.end_time ? formatTimeThenDate(night.end_time) : '—'],
-        [i18n.t('observation_log.sqm'), night.sqm != null ? String(night.sqm) : '—'],
+        [i18n.t('observation_log.start_time'), night.start_time ? formatTimeThenDate(night.start_time) : '-'],
+        [i18n.t('observation_log.end_time'), night.end_time ? formatTimeThenDate(night.end_time) : '-'],
+        [i18n.t('observation_log.sqm'), night.sqm != null ? String(night.sqm) : '-'],
         [
             i18n.t('observation_log.seeing'),
-            night.seeing != null ? i18n.t('observation_log.seeing_value', { value: night.seeing }) : '—',
+            night.seeing != null ? i18n.t('observation_log.seeing_value', { value: night.seeing }) : '-',
         ],
         [
             i18n.t('observation_log.transparency'),
             night.transparency != null
                 ? i18n.t('observation_log.transparency_value', { value: night.transparency })
-                : '—',
+                : '-',
         ],
         [
             i18n.t('observation_log.moon_illumination'),
             night.moon_illumination_percent != null
                 ? i18n.t('observation_log.moon_illumination_value', { value: Math.round(night.moon_illumination_percent) })
-                : '—',
+                : '-',
         ],
     ];
     conditionRows.forEach(([label, value]) => {
@@ -1179,10 +1245,26 @@ function _obsBuildEntryRow(session, entry) {
         badge.textContent = i18n.t('observation_log.planned_badge', { value: planned });
         numbers.appendChild(badge);
     }
+    const project = _obsEntryProject(entry);
+    if (project) {
+        const badge = document.createElement('span');
+        badge.className = 'badge bg-success';
+        badge.title = i18n.t('imaging_projects.entry_project');
+        DOMUtils.append(badge, DOMUtils.createIcon('bi bi-flag-fill icon-inline'), project.name || '');
+        numbers.appendChild(badge);
+    }
     if (entry.rating != null) numbers.appendChild(_obsBuildStarRatingDisplay(entry.rating));
     header.appendChild(numbers);
 
     row.appendChild(header);
+
+    const breakdownText = _obsFilterBreakdownText(entry.filter_breakdown);
+    if (breakdownText) {
+        const breakdown = document.createElement('div');
+        breakdown.className = 'observation-log-meta mt-1';
+        DOMUtils.append(breakdown, DOMUtils.createIcon('bi bi-funnel icon-inline'), breakdownText);
+        row.appendChild(breakdown);
+    }
 
     if (entry.notes) {
         const notes = document.createElement('div');
@@ -1242,6 +1324,15 @@ function _obsBuildEntryActions(session, entry) {
             showAlttimePopup(title, entry.alttime_file, session.location_id);
         });
         actions.appendChild(chartButton);
+    }
+
+    // What was captured on this target, as an AstroBin acquisition CSV or a caption to paste.
+    if (typeof buildExportMenu === 'function' && (entry.frame_count || 0) > 0) {
+        actions.appendChild(buildExportMenu('acquisition', (format) => openAcquisitionExport(
+            `${OBSERVATION_LOG_API}/${encodeURIComponent(session.id)}/entries/${encodeURIComponent(entry.id)}/export/${format.key}`,
+            format,
+            entry.name || ''
+        )));
     }
 
     if (!observationLogData.canEdit) return actions;
@@ -1917,6 +2008,11 @@ async function showObservationEntryForm(sessionId, entry) {
     if (entry) constellationSelect.disabled = true;
     form.appendChild(_obsField('col-md-6', i18n.t('observation_log.constellation'), constellationSelect, constellationSelect.id));
 
+    if (observationLogProjects.length || entry?.project_id) {
+        const projectSelect = _obsBuildProjectSelect(entry);
+        form.appendChild(_obsField('col-md-6', i18n.t('imaging_projects.entry_project'), projectSelect, projectSelect.id));
+    }
+
     form.appendChild(_obsSectionHeader(i18n.t('observation_log.section_equipment')));
     // Pre-select the *effective* combination - this entry's own override if it has one,
     // else the session's own default - as a real, concrete choice rather than a
@@ -1968,6 +2064,8 @@ async function showObservationEntryForm(sessionId, entry) {
     captureHint.textContent = i18n.t('observation_log.capture_hint');
     form.appendChild(captureHint);
 
+    form.appendChild(_obsBuildFilterBreakdownSection(entry));
+
     const ratingCol = document.createElement('div');
     ratingCol.className = 'col-12';
     const ratingLabel = document.createElement('label');
@@ -2001,6 +2099,8 @@ async function showObservationEntryForm(sessionId, entry) {
     openModal('#modal_lg_close', { backdrop: 'static' });
 
     _obsWireEntryEquipmentSection(entry);
+    _obsRefreshFilterNameSuggestions();
+    _obsSyncFilterBreakdownTotals();
 
     if (!entry) {
         const searchBtn = document.getElementById('observation-entry-search-btn');
@@ -2045,12 +2145,196 @@ function _obsWireEntryEquipmentSection(entry) {
         }
     };
 
-    select.addEventListener('change', () => applySelection(null));
+    select.addEventListener('change', () => { applySelection(null); _obsRefreshFilterNameSuggestions(); });
     applySelection(select.value === (entry?.combination_id || '') ? entry?.combination_used_components : null);
 }
 
-/** Convenience only: frames x sub-exposure -> integration minutes. The server never
- * recomputes this, so an explicitly typed integration value is left alone. */
+/** Filter names suggested in every breakdown row, after the selected combination's own
+ * filters. Plain suggestions: any other name can be typed. */
+const _OBS_COMMON_FILTER_NAMES = ['L', 'R', 'G', 'B', 'Ha', 'OIII', 'SII'];
+
+/** One line per filter row, e.g. "Ha 20x300s · OIII 15x300s"; '' without a breakdown. */
+function _obsFilterBreakdownText(breakdown) {
+    if (!Array.isArray(breakdown) || !breakdown.length) return '';
+    return breakdown
+        .map(row => `${row.filter} ${row.frame_count}x${Number(row.sub_exposure_seconds)}s`)
+        .join(' · ');
+}
+
+/** The optional per-filter breakdown of the entry form. While it holds at least one
+ * complete row, the aggregate frames / sub-exposure / integration fields above show its
+ * totals read-only - the server derives them the same way (docs/OBSERVATION_LOG.md). */
+function _obsBuildFilterBreakdownSection(entry) {
+    const wrap = document.createElement('div');
+    wrap.className = 'col-12';
+
+    const label = document.createElement('label');
+    label.className = 'form-label d-block mb-1';
+    label.textContent = i18n.t('observation_log.filter_breakdown');
+    wrap.appendChild(label);
+
+    const hint = document.createElement('div');
+    hint.className = 'form-text mt-0 mb-2';
+    hint.textContent = i18n.t('observation_log.filter_breakdown_hint');
+    wrap.appendChild(hint);
+
+    const datalist = document.createElement('datalist');
+    datalist.id = 'observation-entry-filter-names';
+    wrap.appendChild(datalist);
+
+    const rows = document.createElement('div');
+    rows.id = 'observation-entry-filter-rows';
+    rows.className = 'd-flex flex-column gap-2 mb-2';
+    (entry?.filter_breakdown || []).forEach(row => rows.appendChild(_obsBuildFilterBreakdownRow(row)));
+    wrap.appendChild(rows);
+
+    const addButton = document.createElement('button');
+    addButton.type = 'button';
+    addButton.className = 'btn btn-sm btn-outline-primary';
+    DOMUtils.append(addButton, DOMUtils.createIcon('bi bi-plus-lg icon-inline'), i18n.t('observation_log.filter_breakdown_add'));
+    addButton.addEventListener('click', () => {
+        const row = _obsBuildFilterBreakdownRow(null);
+        rows.appendChild(row);
+        row.querySelector('.obs-filter-name')?.focus();
+    });
+    wrap.appendChild(addButton);
+    return wrap;
+}
+
+function _obsBuildFilterBreakdownRow(row) {
+    const line = document.createElement('div');
+    line.className = 'row g-2 align-items-center obs-filter-row';
+    // Kept across edits: the row's own id, and its saved equipment link while the name is unchanged
+    if (row?.id) line.dataset.rowId = row.id;
+    if (row?.filter_id) {
+        line.dataset.filterId = row.filter_id;
+        line.dataset.filterName = row.filter;
+    }
+
+    const makeCell = (columnClass, control) => {
+        const cell = document.createElement('div');
+        cell.className = columnClass;
+        cell.appendChild(control);
+        return cell;
+    };
+    const makeInput = (className, type, value, ariaKey, extra = {}) => {
+        const input = document.createElement('input');
+        input.type = type;
+        input.className = `form-control form-control-sm ${className}`;
+        input.value = value ?? '';
+        input.placeholder = i18n.t(ariaKey);
+        input.setAttribute('aria-label', i18n.t(ariaKey));
+        Object.entries(extra).forEach(([key, attrValue]) => input.setAttribute(key, attrValue));
+        input.addEventListener('input', _obsSyncFilterBreakdownTotals);
+        return input;
+    };
+
+    const nameInput = makeInput('obs-filter-name', 'text', row?.filter, 'observation_log.filter_name', {
+        list: 'observation-entry-filter-names', maxlength: '64',
+    });
+    const framesInput = makeInput('obs-filter-frames', 'number', row?.frame_count, 'observation_log.frame_count', {
+        min: '1', step: '1',
+    });
+    const subInput = makeInput('obs-filter-sub', 'number', row?.sub_exposure_seconds, 'observation_log.sub_exposure', {
+        min: '0', step: 'any',
+    });
+
+    const removeButton = document.createElement('button');
+    removeButton.type = 'button';
+    removeButton.className = 'btn btn-sm btn-outline-danger';
+    removeButton.title = i18n.t('observation_log.filter_breakdown_remove');
+    removeButton.setAttribute('aria-label', i18n.t('observation_log.filter_breakdown_remove'));
+    removeButton.appendChild(DOMUtils.createIcon('bi bi-x-lg'));
+    removeButton.addEventListener('click', () => { line.remove(); _obsSyncFilterBreakdownTotals(); });
+
+    line.appendChild(makeCell('col-12 col-sm-5', nameInput));
+    line.appendChild(makeCell('col-5 col-sm-3', framesInput));
+    line.appendChild(makeCell('col-5 col-sm-3', subInput));
+    line.appendChild(makeCell('col-2 col-sm-1 text-end', removeButton));
+    return line;
+}
+
+/** Read every breakdown row of the form. `rows` are the complete ones (what is sent);
+ * `incomplete` counts rows that were started but miss a name, a frame count or a
+ * sub-exposure - the form refuses to save those rather than dropping them silently. */
+function _obsReadFilterBreakdown() {
+    const rows = [];
+    let incomplete = 0;
+    document.querySelectorAll('#observation-entry-filter-rows .obs-filter-row').forEach((line) => {
+        const name = (line.querySelector('.obs-filter-name')?.value || '').trim();
+        const framesRaw = line.querySelector('.obs-filter-frames')?.value || '';
+        const subRaw = line.querySelector('.obs-filter-sub')?.value || '';
+        if (!name && !framesRaw && !subRaw) return;
+        const frames = Number(framesRaw);
+        const sub = Number(subRaw);
+        if (!name || !Number.isInteger(frames) || frames < 1 || !Number.isFinite(sub) || sub <= 0) {
+            incomplete += 1;
+            return;
+        }
+        const savedFilterId = line.dataset.filterId && line.dataset.filterName === name ? line.dataset.filterId : null;
+        rows.push({
+            id: line.dataset.rowId || null,
+            filter: name,
+            filter_id: _obsFilterIdsByName.get(name) || savedFilterId,
+            frame_count: frames,
+            sub_exposure_seconds: sub,
+        });
+    });
+    return { rows, incomplete };
+}
+
+/** Mirror the server's derivation in the aggregate fields while a breakdown is filled. */
+function _obsSyncFilterBreakdownTotals() {
+    const framesInput = document.getElementById('observation-entry-frames');
+    const subInput = document.getElementById('observation-entry-sub-exposure');
+    const integrationInput = document.getElementById('observation-entry-integration');
+    if (!framesInput || !subInput || !integrationInput) return;
+
+    const { rows } = _obsReadFilterBreakdown();
+    const derived = rows.length > 0;
+    [framesInput, subInput, integrationInput].forEach((input) => {
+        input.readOnly = derived;
+        input.classList.toggle('bg-body-secondary', derived);
+    });
+    if (!derived) return;
+
+    const subs = new Set(rows.map(row => row.sub_exposure_seconds));
+    const totalSeconds = rows.reduce((sum, row) => sum + row.frame_count * row.sub_exposure_seconds, 0);
+    framesInput.value = String(rows.reduce((sum, row) => sum + row.frame_count, 0));
+    subInput.value = subs.size === 1 ? String([...subs][0]) : '';
+    integrationInput.value = String(Math.round((totalSeconds / 60) * 100) / 100);
+}
+
+/** Equipment filter id by name, for the names currently suggested (see below). */
+let _obsFilterIdsByName = new Map();
+
+/** Suggest the selected combination's own filters first, then the user's other equipment
+ * filters, then the common names. Picking an equipment filter's name links the row to it. */
+function _obsRefreshFilterNameSuggestions() {
+    const datalist = document.getElementById('observation-entry-filter-names');
+    if (!datalist) return;
+    const select = document.getElementById('observation-entry-combination');
+    const combo = observationLogCombinations.find(candidate => candidate.id === select?.value);
+    const comboFilterIds = new Set(combo?.filter_ids || []);
+    const equipmentFilters = [
+        ...observationLogEquipmentFilters.filter(item => comboFilterIds.has(item.id)),
+        ...observationLogEquipmentFilters.filter(item => !comboFilterIds.has(item.id) && !item.is_disabled),
+    ].filter(item => item.name);
+    _obsFilterIdsByName = new Map();
+    equipmentFilters.forEach((item) => {
+        if (!_obsFilterIdsByName.has(item.name)) _obsFilterIdsByName.set(item.name, item.id);
+    });
+    DOMUtils.clear(datalist);
+    [...new Set([...equipmentFilters.map(item => item.name), ..._OBS_COMMON_FILTER_NAMES])].forEach((name) => {
+        const option = document.createElement('option');
+        option.value = name;
+        datalist.appendChild(option);
+    });
+}
+
+/** Convenience only: frames x sub-exposure -> integration minutes. Without a per-filter
+ * breakdown the server never recomputes this, so an explicitly typed integration value is
+ * left alone. */
 /** Works either direction: some people count frames and want the total integration,
  * others know the total integration time (e.g. off a capture app's summary) and want
  * the frame count. Whichever of the two hasn't been typed by hand gets derived from
@@ -2143,7 +2427,13 @@ async function _obsTriggerEntryCatalogueSearch() {
 
 async function saveObservationEntry(sessionId, entryId, submitButton) {
     const comboChecklistWrap = document.getElementById('observation-entry-combo-checklist-wrap');
+    const breakdown = _obsReadFilterBreakdown();
+    if (breakdown.incomplete) {
+        showMessage('error', i18n.t('observation_log.filter_breakdown_incomplete'));
+        return;
+    }
     const payload = {
+        filter_breakdown: breakdown.rows,
         frame_count: _obsNumberOrNull('observation-entry-frames'),
         sub_exposure_seconds: _obsNumberOrNull('observation-entry-sub-exposure'),
         integration_minutes: _obsNumberOrNull('observation-entry-integration'),
@@ -2160,6 +2450,11 @@ async function saveObservationEntry(sessionId, entryId, submitButton) {
     // defaults night_id to the session's only night on its own.
     const nightSelect = document.getElementById('observation-entry-night');
     if (nightSelect) payload.night_id = nightSelect.value;
+
+    // Automatic: send nothing, the server links the entry to the project in progress on
+    // this target. Any other choice (none included) is sent as is.
+    const projectSelect = document.getElementById('observation-entry-project');
+    if (projectSelect && projectSelect.value !== OBS_PROJECT_AUTO) payload.project_id = projectSelect.value || null;
 
     if (!entryId) {
         payload.name = document.getElementById('observation-entry-name')?.value.trim() || '';

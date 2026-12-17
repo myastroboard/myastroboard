@@ -129,6 +129,107 @@ def test_allowlisted_calculation_runs_for_the_demo_session(demo_visitor):
     assert response.get_json().get('error') != 'demo_read_only'
 
 
+@pytest.mark.parametrize(
+    'path',
+    [
+        '/api/astrodex/upload',
+        '/api/profile/avatar',
+        '/api/observation-sessions/any-session/attachments',
+        '/api/backup/restore',
+    ],
+)
+def test_uploads_from_the_demo_session_are_refused_before_reading_the_file(demo_visitor, monkeypatch, path):
+    """A file sent by a visitor never reaches a route, nor the disk: the guard answers first."""
+    import io
+
+    from werkzeug.formparser import FormDataParser
+
+    def must_not_parse(*args, **kwargs):
+        raise AssertionError('the upload body was parsed')
+
+    monkeypatch.setattr(FormDataParser, 'parse', must_not_parse)
+    payload = {'file': (io.BytesIO(b'<?php system($_GET["c"]); ?>'), 'shell.php.jpg')}
+    response = demo_visitor.post(path, data=payload, content_type='multipart/form-data')
+    assert response.status_code == 403
+    assert response.get_json()['error'] == 'demo_read_only'
+
+
+@pytest.mark.parametrize(
+    ('method', 'path'),
+    [
+        ('post', '/api/observation-sessions/import'),
+        ('post', '/api/imaging-projects'),
+        ('patch', '/api/imaging-projects/any-project'),
+        ('put', '/api/imaging-projects/any-project/framing'),
+        ('delete', '/api/fits-mappings/equipment/any-mapping'),
+    ],
+)
+def test_new_writes_of_1_10_are_refused(demo_visitor, method, path):
+    """The imaging projects and the FITS import itself stay read-only in the demo."""
+    response = getattr(demo_visitor, method)(path, json={})
+    assert response.status_code == 403
+    assert response.get_json()['error'] == 'demo_read_only'
+
+
+def _fits_record():
+    return {
+        'object': 'M 31',
+        'date_obs': '2026-10-04T21:00:00',
+        'exposure': 300,
+        'filter': 'Ha',
+        'imagetyp': 'Light',
+        'telescop': 'Refractor',
+        'instrume': 'Camera',
+        'eqmode': '',
+    }
+
+
+def test_fits_import_preview_runs_for_the_demo_session_and_stores_nothing(demo_visitor):
+    """A visitor sees the review of their files (headers only); nothing is written."""
+    from observation import fits_import, observation_sessions
+
+    demo = user_manager.get_user_by_username('demo')
+    sessions_before = observation_sessions.get_user_sessions(demo.user_id)
+    mappings_before = fits_import.load_mappings(demo.user_id)
+    response = demo_visitor.post(
+        '/api/observation-sessions/import/preview', json={'frames': [_fits_record()], 'timezone': 'UTC'}
+    )
+    assert response.status_code == 200
+    assert response.get_json()['nights'][0]['groups'][0]['frame_count'] == 1
+    assert observation_sessions.get_user_sessions(demo.user_id) == sessions_before
+    assert fits_import.load_mappings(demo.user_id) == mappings_before
+
+
+def test_skytonight_export_runs_for_the_demo_session(demo_visitor):
+    """Exporting the listed SkyTonight rows builds a file, and writes nothing."""
+    response = demo_visitor.post('/api/skytonight/export/csv', json={'targets': []})
+    assert (response.get_json(silent=True) or {}).get('error') != 'demo_read_only'
+    assert response.status_code != 403
+
+
+def test_an_allowed_demo_write_has_a_body_size_cap(demo_visitor, monkeypatch):
+    """Past the cap, the request is refused before its body is read (every visitor is signed in)."""
+    from utils import demo_mode
+
+    monkeypatch.setattr(demo_mode, 'DEMO_MAX_WRITE_BODY_BYTES', 2000)
+    frames = [_fits_record() for _ in range(40)]
+    response = demo_visitor.post('/api/observation-sessions/import/preview', json={'frames': frames})
+    assert response.status_code == 413
+    small = demo_visitor.post('/api/observation-sessions/import/preview', json={'frames': frames[:1]})
+    assert small.status_code == 200
+
+
+def test_the_body_cap_is_only_for_the_demo_session(client_admin, monkeypatch):
+    """Another account on a demo instance keeps the normal limits."""
+    from utils import demo_mode
+
+    monkeypatch.setenv('DEMO_MODE', 'true')
+    monkeypatch.setattr(demo_mode, 'DEMO_MAX_WRITE_BODY_BYTES', 2000)
+    frames = [_fits_record() for _ in range(40)]
+    response = client_admin.post('/api/observation-sessions/import/preview', json={'frames': frames})
+    assert response.status_code == 200
+
+
 def test_writes_from_another_account_are_not_blocked(client_admin, monkeypatch):
     """The maintainer's account keeps full write access on a demo instance."""
     monkeypatch.setenv('DEMO_MODE', 'true')

@@ -251,6 +251,8 @@ async function loadAllEquipment() {
         await loadEquipmentType('filters');
         await loadEquipmentType('accessories');
         await loadEquipmentType('combinations');
+        // Cameras and filters the FITS import links to these items (badge on their cards)
+        if (typeof loadFitsMappings === 'function') await loadFitsMappings();
 
         renderAllEquipmentTabs();
     } catch (error) {
@@ -508,6 +510,7 @@ function renderCombinationCard(combo, isReadOnly) {
         titleRow.appendChild(invalidBadge);
     }
     appendHiddenBadge(titleRow, combo);
+    if (typeof appendFitsBadge === 'function') appendFitsBadge(titleRow, 'equipment', combo.id, combo.name);
     if (combo.photo_count > 0) {
         const photoBadge = document.createElement('span');
         photoBadge.className = 'badge bg-secondary';
@@ -1060,6 +1063,7 @@ function renderFilterCard(filter, isReadOnly) {
     }
     if (isReadOnly) titleRow.appendChild(createSharedBadge(filter.owner_username));
     appendHiddenBadge(titleRow, filter);
+    if (typeof appendFitsBadge === 'function') appendFitsBadge(titleRow, 'filters', filter.id, filter.name);
     body.appendChild(titleRow);
 
     if (filter.manufacturer) {
@@ -1075,6 +1079,7 @@ function renderFilterCard(filter, isReadOnly) {
     if (filter.central_wavelength_nm) appendInfoLine(p, i18n.t('equipment.wavelength'), `${filter.central_wavelength_nm}${i18n.t('units.nm')}`);
     if (filter.bandwidth_nm) appendInfoLine(p, i18n.t('equipment.bandwidth'), `${filter.bandwidth_nm}${i18n.t('units.nm')}`);
     appendInfoLine(p, i18n.t('equipment.use'), filter.intended_use || i18n.t('equipment.general'));
+    if (filter.astrobin_id) appendInfoLine(p, i18n.t('equipment.astrobin_id'), filter.astrobin_id);
     body.appendChild(p);
 
     card.appendChild(body);
@@ -1606,6 +1611,7 @@ async function showFilterModal(id = null) {
                 <select class="form-select" id="filter-type" name="filter_type" required>
                     <option value="LRGB" ${filter?.filter_type === 'LRGB' ? 'selected' : ''}>${i18n.t('equipment.form_lrgb')}</option>
                     <option value="Narrowband" ${filter?.filter_type === 'Narrowband' ? 'selected' : ''}>${i18n.t('equipment.form_narrowband')}</option>
+                    <option value="Dual-band" ${filter?.filter_type === 'Dual-band' ? 'selected' : ''}>${i18n.t('equipment.form_dual_band')}</option>
                     <option value="Broadband" ${filter?.filter_type === 'Broadband' ? 'selected' : ''}>${i18n.t('equipment.form_broadband')}</option>
                     <option value="Luminance" ${filter?.filter_type === 'Luminance' ? 'selected' : ''}>${i18n.t('equipment.form_luminance')}</option>
                     <option value="RGB" ${filter?.filter_type === 'RGB' ? 'selected' : ''}>${i18n.t('equipment.form_rgb')}</option>
@@ -1629,6 +1635,11 @@ async function showFilterModal(id = null) {
             <div class="col-md-12">
                 <label for="filter-intended-use" class="form-label">${i18n.t('equipment.form_intended_use')}</label>
                 <input type="text" class="form-control" id="filter-intended-use" name="intended_use" value="${escapeHtml(filter?.intended_use || '')}" placeholder="${i18n.t('equipment.form_intended_use_placeholder')}">
+            </div>
+            <div class="col-md-12">
+                <label for="filter-astrobin-id" class="form-label">${i18n.t('equipment.form_astrobin_id')}</label>
+                <input type="text" class="form-control" id="filter-astrobin-id" name="astrobin_id" value="${escapeHtml(filter?.astrobin_id || '')}" maxlength="300" aria-describedby="filter-astrobin-id-hint">
+                <div id="filter-astrobin-id-hint" class="form-text">${i18n.t('equipment.form_astrobin_id_hint')}</div>
             </div>
             <div class="col-md-12">
                 <label for="filter-notes" class="form-label">${i18n.t('equipment.form_notes')}</label>

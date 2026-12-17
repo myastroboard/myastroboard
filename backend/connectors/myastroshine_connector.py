@@ -1,5 +1,5 @@
 """
-MyAstroShine connector — send an Astrodex photo out for re-processing and bring
+MyAstroShine connector - send an Astrodex photo out for re-processing and bring
 the enhanced result back as a new picture on the same object.
 
 A connector like any other: it talks to an optional external service over HTTP,
@@ -8,7 +8,7 @@ tab its data lands in. What sets it apart from AllSky is only *what* it carries:
 the exchange is bidirectional (the browser hands a photo to MyAstroShine, the
 MyAstroShine container posts the enhanced result back), so it authenticates with
 a token and an HMAC signing secret, and it has no browser-fetched resources or
-live sensor readings — hence no modules, and the two BaseConnector hooks for
+live sensor readings - hence no modules, and the two BaseConnector hooks for
 those keep their empty defaults.
 
 Its routes live in ``blueprints/connectors_myastroshine.py``, the same way
@@ -66,7 +66,7 @@ class MyAstroShineConnector(BaseConnector):
     }
 
     def is_configured(self) -> bool:
-        """A URL alone is not enough — without both credentials no handoff can be signed."""
+        """A URL alone is not enough - without both credentials no handoff can be signed."""
         return bool(self.base_url and self.config.get("token") and self.config.get("signing_secret"))
 
     def health_check(self) -> dict[str, Any]:
@@ -75,7 +75,7 @@ class MyAstroShineConnector(BaseConnector):
         MyAstroShine is LAN-only: "unreachable" is expected and normal when the board runs on
         a different network. Resolves the host and refuses loopback / link-local / unspecified
         / multicast targets, then hits the resolved IP directly rather than the original
-        hostname, to break the user-controlled data flow (SSRF / DNS-rebinding hardening) —
+        hostname, to break the user-controlled data flow (SSRF / DNS-rebinding hardening) -
         same pattern as the AllSky connector.
         """
         if not self.base_url:

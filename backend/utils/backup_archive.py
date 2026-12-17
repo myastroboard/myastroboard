@@ -8,6 +8,8 @@ The archive keeps the pre-1.7 layout (see ``db/json_layout.py``), so a backup ta
     equipments/<user_id>_<type>.json
     observation_sessions/<user_id>_sessions.json  observation_sessions/attachments/...
     wishlist/<user_id>_wishlist.json
+    imaging_projects/<user_id>_projects.json
+    fits_import/<user_id>_mappings.json
 
 Deliberately absent, as before: plans (ephemeral), the security settings, the connector
 secrets, the secret key and the VAPID keys (host-specific or secret).
@@ -42,6 +44,8 @@ _DOCUMENT_FOLDER_KINDS = {
     'observation_sessions': ('observation_sessions',),
     'wishlist': ('wishlist',),
     'myastrodisplay': ('myastrodisplay',),
+    'imaging_projects': ('imaging_projects',),
+    'fits_import': ('fits_mappings',),
 }
 
 

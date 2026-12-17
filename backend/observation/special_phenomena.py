@@ -303,7 +303,7 @@ class SpecialPhenomenaService:
             selected = times[index]
             return selected if selected is not None else fallback
         except Exception:
-            return fallback  # astropy ephemeris error — keep the approximate time
+            return fallback  # astropy ephemeris error - keep the approximate time
 
     def _refine_to_solar_longitude(self, approx_time: Time, target_longitude: float) -> Time:
         """Locate the target instant to 1-minute precision around ``approx_time``.

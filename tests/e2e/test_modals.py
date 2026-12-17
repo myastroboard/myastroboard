@@ -114,6 +114,34 @@ def test_opening_a_second_modal_closes_the_first_no_stacked_backdrops(logged_in_
     assert not residue["bodyLocked"] and residue["bodyOverflow"] == ""
 
 
+def test_closing_a_static_modal_during_its_bounce_raises_no_error(logged_in_page):
+    """A click outside a `backdrop: 'static'` modal bounces it; closing it during the
+    bounce used to throw from Bootstrap's queued callbacks (the instance was already
+    disposed) and leave `modal-static` stuck on the shared shell."""
+    page = logged_in_page
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    _goto_astrodex(page)
+
+    bounce = page.evaluate("""async () => {
+            const el = document.getElementById('modal_lg_close');
+            openModal(el, { backdrop: 'static' });
+            await new Promise(resolve => el.addEventListener('shown.bs.modal', resolve, { once: true }));
+            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            const bounced = el.classList.contains('modal-static');
+            const stayedOpen = el.classList.contains('show');
+            closeModal(el);
+            return { bounced, stayedOpen };
+        }""")
+    page.wait_for_selector('#modal_lg_close.show', state="detached")
+    page.wait_for_timeout(900)
+
+    assert bounce == {"bounced": True, "stayedOpen": True}
+    assert errors == []
+    assert page.evaluate("document.getElementById('modal_lg_close').classList.contains('modal-static')") is False
+
+
 def test_switching_tab_with_a_modal_open_closes_it_cleanly(logged_in_page):
     """A modal left open across a tab change would float over the wrong tab or
     strand its backdrop - switchMainTab() now closes it first."""

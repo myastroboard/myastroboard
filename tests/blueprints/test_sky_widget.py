@@ -238,7 +238,7 @@ class TestDetermineSkySeriod:
     # ── secs returns 0 when target is in the past ────────────────────────
 
     def test_secs_clamps_to_zero_when_past(self):
-        """secs() uses max(0, ...) — test with a dawn that just passed."""
+        """secs() uses max(0, ...) - test with a dawn that just passed."""
         now = datetime.now(UTC)
         # astro night ended 5 minutes ago (astro_dawn in past), nautical_dawn future
         sd = _make_sun_data(

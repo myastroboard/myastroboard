@@ -121,17 +121,15 @@ def moon_positions(t: Time) -> list[dict[str, Any]]:
     pole = pole_vector(PLANETS['jupiter'], emitted)
     along = _dot(pole, sight)
     north = _unit_vector((pole[0] - along * sight[0], pole[1] - along * sight[1], pole[2] - along * sight[2]))
+    # north x sight points to celestial east (increasing right ascension): Jupiter's pole
+    # (declination about +64 deg) always projects on the northern side of the disc.
     equator = _unit_vector(
         (
-            sight[1] * north[2] - sight[2] * north[1],
-            sight[2] * north[0] - sight[0] * north[2],
-            sight[0] * north[1] - sight[1] * north[0],
+            north[1] * sight[2] - north[2] * sight[1],
+            north[2] * sight[0] - north[0] * sight[2],
+            north[0] * sight[1] - north[1] * sight[0],
         )
     )
-    # Orient the equator axis towards celestial east (increasing right ascension).
-    ra = math.atan2(sight[1], sight[0])
-    if _dot(equator, (-math.sin(ra), math.cos(ra), 0.0)) < 0.0:
-        equator = (-equator[0], -equator[1], -equator[2])
     positions = []
     for name, _radius in MOONS:
         moon = moons[name]
@@ -185,10 +183,10 @@ def find_phenomena(start: Time, end: Time) -> list[dict[str, Any]]:
                 if now:
                     open_events[(name, phenomenon)] = {'moon': name, 'type': phenomenon, 'start': instant, 'end': None}
                 else:
-                    event = open_events.pop((name, phenomenon), None)
-                    if event is not None:
-                        event['end'] = instant
-                        events.append(event)
+                    # Opened at the start of the search or when it began: always there
+                    event = open_events.pop((name, phenomenon))
+                    event['end'] = instant
+                    events.append(event)
         previous, previous_time = current, current_time
     events.extend(open_events.values())
     events.sort(key=lambda event: event['start'].ut if event['start'] is not None else start.ut)

@@ -20,6 +20,7 @@ Example output for a night (on API call):
     "illumination_percent": 6.2 # Maximum illumination percentage of the Moon during the night (%)
   },
   "astrophoto_score": 100,
+  "astronomical_night_hours": 8.2, # Sun below -18 deg, whatever the Moon does
   "units": {
     "dark_hours": "hours",
     "altitude": "degrees",
@@ -154,6 +155,7 @@ class MoonPlanner:
                         "illumination_percent": round(night["illumination"], 1),
                     },
                     "astrophoto_score": self._score(night["hours_strict"]),
+                    "astronomical_night_hours": round(night["hours_astronomical"], 2),
                 }
             )
 
@@ -184,11 +186,13 @@ class MoonPlanner:
         moon_max_alt = float(np.max(moon_alts))
 
         astro_night = sun_alts < -18
+        hours_astronomical = float(np.sum(astro_night) * step_minutes / 60)
         hours_strict = float(np.sum(astro_night & (moon_alts < 0)) * step_minutes / 60)
         hours_practical = float(np.sum(astro_night & (moon_alts < 5)) * step_minutes / 60)
-        hours_illumination = float(np.sum(astro_night) * step_minutes / 60) if illum_percent < 15 else 0.0
+        hours_illumination = hours_astronomical if illum_percent < 15 else 0.0
 
         return {
+            "hours_astronomical": hours_astronomical,
             "hours_strict": hours_strict,
             "hours_practical": hours_practical,
             "hours_illumination": hours_illumination,

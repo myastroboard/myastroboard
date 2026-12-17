@@ -1114,7 +1114,7 @@ def is_item_in_astrodex(user_id: str, item_name: str, catalogue: str = '') -> bo
 
 
 def find_item_in_astrodex(user_id: str, item_name: str, catalogue: str = '') -> dict[str, Any] | None:
-    """Return the matching astrodex item (or None) — same matching rules as is_item_in_astrodex."""
+    """Return the matching astrodex item (or None) - same matching rules as is_item_in_astrodex."""
     astrodex = load_user_astrodex(user_id)
     return _find_matching_astrodex_item(astrodex['items'], item_name, catalogue)
 

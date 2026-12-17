@@ -513,13 +513,15 @@ def get_planetary_imaging_api():
         if user is None:  # pragma: no cover - login_required guarantees a user
             return jsonify({"error": "User not authenticated"}), 401
         telescopes_by_id, cameras_by_id = equipment_profiles.index_telescopes_and_cameras(user.user_id)
-        usable: list[tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]] = []
+        # A combination is usable when its optics resolve; the Barlow only scales the focal length
+        usable: list[tuple[dict[str, Any], dict[str, Any]]] = []
         for combination in equipment_profiles.active_combinations_for_user(user.user_id):
             telescope = telescopes_by_id.get(combination.get("telescope_id") or "")
             camera = cameras_by_id.get(combination.get("camera_id") or "")
-            if planetary_imaging.resolve_optics(combination, telescope, camera, 1.0) is not None:
-                usable.append((combination, telescope, camera))
-        choices = [{"id": str(c.get("id") or ""), "name": str(c.get("name") or "")} for c, _t, _c in usable]
+            optics = planetary_imaging.resolve_optics(combination, telescope, camera, barlow)
+            if optics is not None:
+                usable.append((combination, optics))
+        choices = [{"id": str(c.get("id") or ""), "name": str(c.get("name") or "")} for c, _optics in usable]
         selected = next((entry for entry in usable if str(entry[0].get("id")) == requested_id), None)
         if requested_id and selected is None:
             return jsonify({"error": "Unknown combination"}), 404
@@ -527,12 +529,10 @@ def get_planetary_imaging_api():
             selected = usable[0]
         plan = None
         if selected is not None:
-            optics = planetary_imaging.resolve_optics(selected[0], selected[1], selected[2], barlow)
-            if optics is not None:
-                payload = _planets_tonight_payload(_resolve_active_location())
-                plan = planetary_imaging.build_imaging_plan(
-                    optics, payload.get("planets", []), payload.get("moon_diameter_arcsec")
-                )
+            payload = _planets_tonight_payload(_resolve_active_location())
+            plan = planetary_imaging.build_imaging_plan(
+                selected[1], payload.get("planets", []), payload.get("moon_diameter_arcsec")
+            )
         return jsonify(
             {
                 "combinations": choices,

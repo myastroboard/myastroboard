@@ -876,7 +876,7 @@ class TestCacheEndpoints:
 
 class TestCachedReportEndpoints:
     def test_moon_report_returns_202_when_no_cache(self, client_admin):
-        # Cache is empty in test environment — should return 202 pending
+        # Cache is empty in test environment - should return 202 pending
         resp = client_admin.get('/api/moon/report')
         assert resp.status_code in (200, 202)
 
@@ -1595,7 +1595,7 @@ class TestReportEndpointsWithCache:
 
 
 # ---------------------------------------------------------------------------
-# Routes with populated cache — hit the "cache valid" code paths
+# Routes with populated cache - hit the "cache valid" code paths
 # ---------------------------------------------------------------------------
 
 
@@ -1605,7 +1605,7 @@ class TestRoutesWithPopulatedCache:
         monkeypatch.setitem(_LEGACY['moon_report'], 'data', {'moon': 'data'})
         monkeypatch.setitem(_LEGACY['dark_window'], 'data', {'window': 'data'})
         monkeypatch.setitem(_LEGACY['aurora'], 'data', {'aurora': 'data'})
-        # ISS passes checks window_days equality — include it in the data
+        # ISS passes checks window_days equality - include it in the data
         monkeypatch.setitem(_LEGACY['iss_passes'], 'data', {'passes': [], 'window_days': 20})
         for route in ['/api/moon/report', '/api/moon/dark-window', '/api/aurora/predictions', '/api/iss/passes']:
             resp = client_admin.get(route)
@@ -1994,7 +1994,7 @@ class TestTonightPlan:
 
 
 # ---------------------------------------------------------------------------
-# Equipment Profiles — Telescopes CRUD
+# Equipment Profiles - Telescopes CRUD
 # ---------------------------------------------------------------------------
 
 
@@ -2043,7 +2043,7 @@ class TestEquipmentTelescopes:
 
 
 # ---------------------------------------------------------------------------
-# Equipment Profiles — Cameras CRUD
+# Equipment Profiles - Cameras CRUD
 # ---------------------------------------------------------------------------
 
 
@@ -2087,7 +2087,7 @@ class TestEquipmentCameras:
 
 
 # ---------------------------------------------------------------------------
-# Equipment Profiles — Numeric Validation (PR #121)
+# Equipment Profiles - Numeric Validation (PR #121)
 # ---------------------------------------------------------------------------
 
 
@@ -2270,7 +2270,7 @@ class TestEquipmentNumericValidation:
 
 
 # ---------------------------------------------------------------------------
-# Equipment Profiles — Mounts CRUD
+# Equipment Profiles - Mounts CRUD
 # ---------------------------------------------------------------------------
 
 
@@ -2314,7 +2314,7 @@ class TestEquipmentMounts:
 
 
 # ---------------------------------------------------------------------------
-# Equipment Profiles — Filters CRUD
+# Equipment Profiles - Filters CRUD
 # ---------------------------------------------------------------------------
 
 
@@ -2358,7 +2358,7 @@ class TestEquipmentFilters:
 
 
 # ---------------------------------------------------------------------------
-# Equipment Profiles — Accessories CRUD
+# Equipment Profiles - Accessories CRUD
 # ---------------------------------------------------------------------------
 
 
@@ -2402,7 +2402,7 @@ class TestEquipmentAccessories:
 
 
 # ---------------------------------------------------------------------------
-# Equipment Profiles — Combinations CRUD
+# Equipment Profiles - Combinations CRUD
 # ---------------------------------------------------------------------------
 
 
@@ -2512,7 +2512,7 @@ class TestDifficultyLookupCache:
 
 
 # ---------------------------------------------------------------------------
-# Astrodex — full CRUD + pictures + image upload
+# Astrodex - full CRUD + pictures + image upload
 # ---------------------------------------------------------------------------
 
 
@@ -2826,7 +2826,7 @@ class TestBestWindowAllMode:
 
 
 # ---------------------------------------------------------------------------
-# Plan My Night — detailed target operations
+# Plan My Night - detailed target operations
 # ---------------------------------------------------------------------------
 
 
@@ -3150,7 +3150,7 @@ class TestSkyQualityVariants:
 
 
 # ---------------------------------------------------------------------------
-# Admin app settings — full coverage
+# Admin app settings - full coverage
 # ---------------------------------------------------------------------------
 
 
@@ -3183,7 +3183,7 @@ class TestPushTestTrigger:
 
 
 # ---------------------------------------------------------------------------
-# Logs endpoints — deeper coverage
+# Logs endpoints - deeper coverage
 # ---------------------------------------------------------------------------
 
 
@@ -3200,7 +3200,7 @@ class TestLogsDeepCoverage:
 
 
 # ---------------------------------------------------------------------------
-# Config post — clear horizon profile flag
+# Config post - clear horizon profile flag
 # ---------------------------------------------------------------------------
 
 
@@ -3383,7 +3383,7 @@ class TestISSPassesWindowDays:
     def test_iss_passes_cached_different_window_returns_202(self, client_admin, monkeypatch):
         monkeypatch.setattr(_cache_store, 'is_cache_valid', lambda c, t: True)
         monkeypatch.setitem(_LEGACY['iss_passes'], 'data', {'passes': [], 'window_days': 5})
-        # With window_days=20 (default) vs cached 5 — should trigger refresh
+        # With window_days=20 (default) vs cached 5 - should trigger refresh
         resp = client_admin.get('/api/iss/passes')
         assert resp.status_code in (200, 202)
 
@@ -3395,7 +3395,7 @@ class TestISSPassesWindowDays:
 
 
 # ---------------------------------------------------------------------------
-# Version check-updates — error path
+# Version check-updates - error path
 # ---------------------------------------------------------------------------
 
 
@@ -3619,7 +3619,7 @@ class TestSpaceflightLaunchVidurls:
 
 
 # ---------------------------------------------------------------------------
-# Equipment CRUD — full create/get/update/delete lifecycle
+# Equipment CRUD - full create/get/update/delete lifecycle
 # ---------------------------------------------------------------------------
 
 
@@ -3731,7 +3731,7 @@ class TestEquipmentLifecycle:
 
 
 # ---------------------------------------------------------------------------
-# Astrodex image upload — file validation paths
+# Astrodex image upload - file validation paths
 # ---------------------------------------------------------------------------
 
 
@@ -3825,7 +3825,7 @@ class TestAstrodexUploadValidation:
 
 
 # ---------------------------------------------------------------------------
-# Special phenomena events — translation branch coverage
+# Special phenomena events - translation branch coverage
 # ---------------------------------------------------------------------------
 
 
@@ -3957,7 +3957,7 @@ class TestSpecialPhenomenaTranslationBranches:
 
 
 # ---------------------------------------------------------------------------
-# Solar system events — comet/asteroid translation
+# Solar system events - comet/asteroid translation
 # ---------------------------------------------------------------------------
 
 
@@ -4018,7 +4018,7 @@ class TestSolarSystemEventTranslationBranches:
 
 
 # ---------------------------------------------------------------------------
-# Admin logs — set log level endpoint
+# Admin logs - set log level endpoint
 # ---------------------------------------------------------------------------
 
 
@@ -4660,7 +4660,7 @@ class TestISSLocation:
 
 class TestSpaceflightImage:
     def test_spaceflight_img_valid_hex_filename(self, client_admin):
-        # Valid hex filename pattern but missing — should be 404
+        # Valid hex filename pattern but missing - should be 404
         resp = client_admin.get('/api/spaceflight/img/abc123def456abc123def456abc123de.jpg')
         assert resp.status_code in (200, 404, 400)
 
@@ -4686,7 +4686,7 @@ class TestSpaceflightImage:
 
 
 # ---------------------------------------------------------------------------
-# Object info endpoint — deeper coverage
+# Object info endpoint - deeper coverage
 # ---------------------------------------------------------------------------
 
 
@@ -4784,7 +4784,7 @@ class TestSiderealTimeWithLocation:
 
 
 # ---------------------------------------------------------------------------
-# Upcoming events with all caches populated — full aggregation path
+# Upcoming events with all caches populated - full aggregation path
 # ---------------------------------------------------------------------------
 
 
@@ -4989,7 +4989,7 @@ class TestPushSubscribeAndList:
 
     def test_duplicate_subscribe_is_idempotent(self, client_with_subscription):
         client, _ = client_with_subscription
-        # Subscribe again with same endpoint — should still return 'subscribed'
+        # Subscribe again with same endpoint - should still return 'subscribed'
         resp = client.post(
             '/api/push/subscribe',
             json={
@@ -5933,7 +5933,7 @@ class TestEnrichPlanEntriesWithAstrodexStatus:
 
 
 # ---------------------------------------------------------------------------
-# Sky quality — invalid (non-numeric) values hit ValueError except handlers
+# Sky quality - invalid (non-numeric) values hit ValueError except handlers
 # ---------------------------------------------------------------------------
 
 
@@ -6172,7 +6172,7 @@ class TestCacheRouteExceptionHandlers:
 
 
 # ---------------------------------------------------------------------------
-# Object info — invalid identifier and success path
+# Object info - invalid identifier and success path
 # ---------------------------------------------------------------------------
 
 
@@ -6193,7 +6193,7 @@ class TestObjectInfoEdgeCases:
 
 
 # ---------------------------------------------------------------------------
-# Object image proxy/cache — /api/object-image
+# Object image proxy/cache - /api/object-image
 # ---------------------------------------------------------------------------
 
 
@@ -6280,7 +6280,7 @@ class TestLogsApiEdgeCases:
 
 
 # ---------------------------------------------------------------------------
-# Export config — file not found and exception paths
+# Export config - file not found and exception paths
 # ---------------------------------------------------------------------------
 
 
@@ -6304,7 +6304,7 @@ class TestExportConfigEdgeCases:
 
 
 # ---------------------------------------------------------------------------
-# Preferences — ValueError and exception paths
+# Preferences - ValueError and exception paths
 # ---------------------------------------------------------------------------
 
 
@@ -6455,7 +6455,7 @@ class TestOnDemandTranslateException:
 
 
 # ---------------------------------------------------------------------------
-# Translation helper functions — branch coverage
+# Translation helper functions - branch coverage
 # ---------------------------------------------------------------------------
 
 
@@ -6500,7 +6500,7 @@ class TestTranslateSolarSystemEvents:
         try:
             self._fn(data, 'de')
         except RuntimeError:
-            pass  # test verifies the exception is raised or swallowed — either is acceptable
+            pass  # test verifies the exception is raised or swallowed - either is acceptable
 
     def test_unknown_event_type_passes_through(self):
         """event_type not in known list → appended unchanged."""
@@ -6589,7 +6589,7 @@ class TestTranslateSpecialPhenomenaEvents:
         try:
             self._fn(data, 'de')
         except RuntimeError:
-            pass  # test verifies the exception is raised or swallowed — either is acceptable
+            pass  # test verifies the exception is raised or swallowed - either is acceptable
 
 
 # ---------------------------------------------------------------------------

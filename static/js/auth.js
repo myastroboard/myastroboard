@@ -33,16 +33,30 @@ const DEFAULT_USER_PREFERENCES = {
     notifications: null,
 };
 
+// The sub-tabs a user can open the app on, in their on-screen order. Keep in step with
+// ALLOWED_STARTUP_SUBTABS in backend/utils/auth.py (tests/utils/test_auth.py checks both).
 const startupSubtabsByMain = {
     'forecast-astro': ['astro-weather', 'window', 'moon', 'planets', 'sun', 'aurora', 'calendar'],
     'forecast-weather': ['weather', 'seeing', 'trend'],
-    'skytonight': [],
-    'spaceflight': ['launches', 'astronauts', 'space-events', 'iss'],
-    'astrodex': ['astrodex', 'plan-my-night'],
-    'equipment': ['combinations', 'fov', 'telescopes', 'cameras', 'mounts', 'filters', 'accessories'],
-    'my-settings': ['customize', 'notifications', 'security'],
-    'parameters': ['configuration', 'logs', 'users', 'metrics']
+    'skytonight': ['skytonight-plot', 'skytonight-report', 'skytonight-beginner', 'skytonight-bodies', 'skytonight-comets', 'plan-my-night'],
+    'spaceflight': ['launches', 'astronauts', 'space-events', 'orbital-stations'],
+    'astrodex': ['astrodex', 'observation-log', 'projects', 'analytics', 'progress', 'wishlist', 'photo-map', 'catalogue-collection'],
+    'community': ['community-activity', 'community-members'],
+    // Its sub-tabs depend on the connectors turned on: the first one opens
+    'observatory': [],
+    'equipment': ['combinations', 'fov', 'exposure-calc', 'telescopes', 'cameras', 'mounts', 'filters', 'accessories'],
+    'my-settings': ['customize', 'profile', 'location', 'notifications', 'security'],
+    'parameters': ['locations', 'configuration', 'connectors', 'logs', 'users', 'metrics', 'backup-restore']
 };
+
+// Sub-tabs the user can turn off: not offered while they are off
+function _startupSubtabHidden(subtabName) {
+    const prefs = currentUserPreferences || {};
+    if (subtabName === 'skytonight-beginner') return prefs.beginner_catalog_enabled === false;
+    if (subtabName === 'progress') return prefs.achievements_enabled === false;
+    if (subtabName === 'notifications') return !document.querySelector('.sub-tab-btn[data-subtab="notifications"]');
+    return false;
+}
 
 function getAuthStatusRetryOptions() {
     // Keep auth probing fast to avoid long hangs before offline fallback.
@@ -294,24 +308,45 @@ function getSubtabLabelKey(subtabName) {
         'sun': 'navbar.sun',
         'aurora': 'navbar.aurora',
         'seeing': 'navbar.seeing',
-        'iss': 'navbar.iss',
+        'orbital-stations': 'navbar.orbital_stations',
         'launches': 'spaceflight.subtab_launches',
         'astronauts': 'spaceflight.subtab_astronauts',
         'space-events': 'spaceflight.subtab_events',
         'calendar': 'navbar.calendar',
         'weather': 'navbar.weather',
         'trend': 'weather.observation_conditions',
-        'astrodex': 'navbar.astrodex',
+        'skytonight-plot': 'skytonight.plot',
+        'skytonight-report': 'skytonight.deep_sky_objects',
+        'skytonight-beginner': 'skytonight.beginner_catalog_tab_label',
+        'skytonight-bodies': 'skytonight.bodies',
+        'skytonight-comets': 'skytonight.comets',
         'plan-my-night': 'navbar.plan_my_night',
+        'astrodex': 'navbar.astrodex',
+        'observation-log': 'navbar.observation_log',
+        'projects': 'navbar.imaging_projects',
+        'analytics': 'navbar.session_analytics',
+        'progress': 'navbar.progress',
+        'wishlist': 'navbar.wishlist',
+        'photo-map': 'astrodex.photo_map_tab',
+        'catalogue-collection': 'astrodex.collection_tab',
+        'community-activity': 'community.activity_tab',
+        'community-members': 'community.members_tab',
         'combinations': 'equipment.combinations',
         'fov': 'equipment.fov_calculator',
+        'exposure-calc': 'equipment.exposure_calc',
         'telescopes': 'equipment.telescopes',
         'cameras': 'equipment.cameras',
         'mounts': 'equipment.mounts',
         'filters': 'equipment.filters',
         'accessories': 'equipment.accessories',
         'customize': 'settings.customize',
+        'profile': 'profile.tab',
+        'location': 'settings.my_location',
+        'notifications': 'settings.notifications',
         'security': 'settings.security',
+        'locations': 'settings.locations',
+        'connectors': 'settings.connectors',
+        'backup-restore': 'settings.backup_restore',
         'configuration': 'settings.configuration',
         'logs': 'settings.logs',
         'users': 'settings.users',
@@ -326,7 +361,7 @@ function updateCustomizeSubtabOptions() {
     if (!mainSelect || !subSelect) return;
 
     const selectedMain = mainSelect.value;
-    const subtabs = startupSubtabsByMain[selectedMain] || [];
+    const subtabs = (startupSubtabsByMain[selectedMain] || []).filter((name) => !_startupSubtabHidden(name));
 
     DOMUtils.clear(subSelect);
     if (subtabs.length === 0) {

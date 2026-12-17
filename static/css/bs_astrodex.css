@@ -6,7 +6,7 @@
 }
 
 #astrodex-tab .card:hover {
-    box-shadow: 0 22px 52px color-mix(in srgb, var(--domain-astrodex) 20%, rgba(15, 23, 42, 0.26));
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--domain-astrodex) 12%, rgba(15, 23, 42, 0.16));
 }
 
 .astrodex-card-image,

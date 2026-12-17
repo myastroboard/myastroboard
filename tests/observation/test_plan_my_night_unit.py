@@ -380,7 +380,7 @@ class TestSaveAndLoadUserPlan:
         user_id = "11111111-1111-4111-8111-222222222222"
         payload = {
             "user_id": user_id,
-            "plan": "not-a-dict",  # must be null or an object — validation rejects a string
+            "plan": "not-a-dict",  # must be null or an object - validation rejects a string
         }
         result = save_user_plan(user_id, payload, username="user")
         assert result is False
@@ -1747,7 +1747,7 @@ class TestGeneratePlanPdfBranchCoverage:
 
 
 # ---------------------------------------------------------------------------
-# Additional plan_my_night coverage — non-PDF functions
+# Additional plan_my_night coverage - non-PDF functions
 # ---------------------------------------------------------------------------
 
 

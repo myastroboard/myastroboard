@@ -115,7 +115,7 @@ def _make_all_modules(enabled=True):
 
 
 # ---------------------------------------------------------------------------
-# BaseConnector — __init__, is_enabled, is_module_enabled
+# BaseConnector - __init__, is_enabled, is_module_enabled
 # ---------------------------------------------------------------------------
 
 
@@ -296,7 +296,7 @@ class TestHealthCheck:
         with patch("requests.head", side_effect=_head_side):
             result = _make().health_check()
 
-        assert result["modules"]["live_image"]["detail"].startswith("404 —")
+        assert result["modules"]["live_image"]["detail"].startswith("404 -")
         assert "current/tmp/" in result["modules"]["live_image"]["detail"]
 
     def test_404_generic_for_unknown_module(self, monkeypatch):
@@ -306,7 +306,7 @@ class TestHealthCheck:
         with patch("requests.head", return_value=MagicMock(status_code=404)):
             result = _make().health_check()
 
-        assert result["modules"]["keogram"]["detail"] == "404 — File not found on AllSky server"
+        assert result["modules"]["keogram"]["detail"] == "404 - File not found on AllSky server"
 
     def test_connection_refused_detail(self):
         with patch("requests.head", side_effect=_requests.exceptions.ConnectionError):

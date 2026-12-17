@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import uuid
 from unittest.mock import patch
 
@@ -609,8 +610,8 @@ class TestUserManagerDeleteUser:
     def test_delete_user_removes_every_per_user_file(
         self, isolated_user_manager, monkeypatch, tmp_path, enforce_foreign_keys
     ):
-        """Right to erasure: every record (astrodex, equipment, sessions, plans, wishlist)
-        and every file (pictures, attachments) of the deleted user goes, while another
+        """Right to erasure: every record (astrodex, equipment, sessions, plans, wishlist,
+        imaging projects) and every file (pictures, attachments) of the deleted user goes, while another
         user's data stays untouched."""
         from db import collections
 
@@ -638,12 +639,24 @@ class TestUserManagerDeleteUser:
                     {
                         'id': 's',
                         'nights': [{'id': 'n', 'date': 'd'}],
-                        'entries': [{'id': 'e', 'night_id': 'n'}],
+                        'entries': [
+                            {
+                                'id': 'e',
+                                'night_id': 'n',
+                                'filter_breakdown': [
+                                    {'id': 'f', 'filter': 'Ha', 'frame_count': 1, 'sub_exposure_seconds': 60}
+                                ],
+                            }
+                        ],
                         'attachments': [{'id': 'a', 'filename': 'f.txt'}],
                     }
                 ]
             },
             'wishlist': {'items': [{'id': 'w', 'name': 'M 42'}]},
+            'imaging_projects': {
+                'projects': [{'id': 'p', 'name': 'M 42', 'filter_goals': [{'filter': 'Ha', 'goal_minutes': 60}]}]
+            },
+            'fits_mappings': {'equipment': [{'id': 'm', 'telescop': 'S50_1', 'combination_id': 'c'}], 'objects': []},
         }
         for user in (alice, bob):
             for kind, value in records.items():
@@ -2360,3 +2373,95 @@ class TestUsernamesIgnoreCase:
 
     def test_non_text_names_never_match(self):
         assert auth._same_username(None, 'emeric') is False
+
+
+class TestStartupTabs:
+    """The startup tab choice in My settings: one list in the browser and the server, every
+    entry a real sub-tab, and the saved choices of moved sub-tabs carried over."""
+
+    ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+    def _read(self, *parts):
+        with open(os.path.join(self.ROOT, *parts), encoding='utf-8') as handle:
+            return handle.read()
+
+    def _browser_lists(self):
+        source = self._read('static', 'js', 'auth.js')
+        block = re.search(r'const startupSubtabsByMain = \{(.*?)\n\};', source, re.S).group(1)
+        return {
+            main: tuple(re.findall(r"'([a-z-]+)'", subtabs))
+            for main, subtabs in re.findall(r"'([a-z-]+)': \[([^\]]*)\]", block)
+        }
+
+    def test_browser_and_server_lists_match(self):
+        """static/js/auth.js offers exactly the startup choices the server accepts, in the same order."""
+        assert self._browser_lists() == auth.STARTUP_SUBTABS_BY_MAIN
+
+    def test_every_main_tab_is_offered_in_the_settings_form(self):
+        """The startup main tab select lists every main tab the server accepts."""
+        form = re.search(
+            r'<select id="pref-startup-main-tab"[^>]*>(.*?)</select>', self._read('templates', 'index.html'), re.S
+        )
+        assert set(re.findall(r'<option value="([a-z-]+)"', form.group(1))) == auth.ALLOWED_STARTUP_MAIN_TABS
+
+    def test_every_startup_subtab_exists(self):
+        """Each offered sub-tab is a button of its main tab: in the template, or one of the
+        SkyTonight sections skytonight.js builds (Plan My Night keeps its own name)."""
+        template = self._read('templates', 'index.html')
+        sections = re.search(r'const sections = \[(.*?)\]\.filter', self._read('static', 'js', 'skytonight.js'), re.S)
+        built = {
+            'plan-my-night' if key == 'plan' else f'skytonight-{key}'
+            for key in re.findall(r"key: '([a-z]+)'", sections.group(1))
+        }
+        for main, subtabs in auth.STARTUP_SUBTABS_BY_MAIN.items():
+            start = template.index(f'<div id="{main}-tab"')
+            following = re.search(r'<div id="[a-z-]+-tab" class="main-tab-content', template[start + 1 :])
+            end = start + 1 + following.start() if following else len(template)
+            in_template = set(re.findall(r'data-subtab="([a-z-]+)"', template[start:end]))
+            available = in_template | built if main == 'skytonight' else in_template
+            assert set(subtabs) <= available, main
+
+    @pytest.mark.parametrize(
+        'saved, expected',
+        [
+            (('astrodex', 'plan-my-night'), ('skytonight', 'plan-my-night')),
+            (('spaceflight', 'iss'), ('spaceflight', 'orbital-stations')),
+            (('astrodex', 'wishlist'), ('astrodex', 'wishlist')),
+        ],
+        ids=['plan-moved-to-skytonight', 'iss-renamed', 'unchanged'],
+    )
+    def test_saved_choice_of_a_moved_subtab_is_carried_over(self, saved, expected):
+        """A user who opened the app on a sub-tab that moved still lands on it."""
+        prefs = auth.UserManager.sanitize_user_preferences({'startup_main_tab': saved[0], 'startup_subtab': saved[1]})
+        assert (prefs['startup_main_tab'], prefs['startup_subtab']) == expected
+
+    def test_moved_choice_is_saved_back_and_valid(self, isolated_user_manager):
+        """Reading the preferences stores the carried-over choice, which then passes validation."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'pass', auth.ROLE_USER)
+        user.preferences = {'startup_main_tab': 'astrodex', 'startup_subtab': 'plan-my-night'}
+        prefs = manager.get_user_preferences(user.user_id)
+        assert (prefs['startup_main_tab'], prefs['startup_subtab']) == ('skytonight', 'plan-my-night')
+        assert manager.validate_user_preferences(prefs) == (True, '')
+
+    def test_unknown_subtab_name_is_refused(self):
+        """A sub-tab that never existed is not a valid startup choice."""
+        valid, error = auth.UserManager.validate_user_preferences({'startup_subtab': 'no-such-tab'})
+        assert not valid and 'startup_subtab' in error
+
+    def test_stored_name_of_a_moved_subtab_stays_valid(self):
+        """An account saved before a sub-tab moved still passes validation: it is mapped on read."""
+        for _main, subtab in auth._MOVED_STARTUP_SUBTABS:
+            assert auth.UserManager.validate_user_preferences({'startup_subtab': subtab}) == (True, '')
+
+    def test_one_account_on_a_moved_subtab_does_not_drop_every_account(self, isolated_user_manager):
+        """After an upgrade, an account that opened on the old ISS sub-tab loads with the others."""
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'pass', auth.ROLE_USER)
+        manager.create_user('bob', 'pass', auth.ROLE_USER)
+        alice.preferences = {'startup_main_tab': 'spaceflight', 'startup_subtab': 'iss'}
+        manager.save_users()
+        manager.load_users()
+        assert {user.username for user in manager.users.values()} >= {'alice', 'bob'}
+        prefs = manager.get_user_preferences(alice.user_id)
+        assert (prefs['startup_main_tab'], prefs['startup_subtab']) == ('spaceflight', 'orbital-stations')

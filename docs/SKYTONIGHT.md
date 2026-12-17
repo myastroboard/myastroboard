@@ -14,6 +14,7 @@ The SkyTonight tab shows the results of the last calculation, in sub-tabs:
 | **Deep Sky Objects** | The ranked table: sort by AstroScore, filter by type, constellation, size, magnitude or equipment fit ([Advanced DSO filters](#advanced-dso-filters)); "Tonight for you" picks a few targets for your level ([BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | **Beginner** | The curated starter list (can be hidden in My settings) |
 | **Solar System Bodies**, **Comets** | The Moon, planets and comets observable tonight |
+| **Plan My Night** | Your timeline for tonight, built from the tables above ([PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md)) |
 | **DSO not found?** | Search any object to see whether it passes tonight's constraints, and which one filters it out |
 
 From a row you can open the target's altitude chart, add it to the Astrodex or to Plan My Night,
@@ -67,6 +68,71 @@ value the current results no longer offer, such as a constellation not visible t
 to "all".
 
 ---
+
+## Moon-aware filter advice
+
+*v1.10.* A one-line banner above the Deep Sky Objects table and in Plan My Night says what tonight's
+Moon allows, for example "Moon at 85 % and up most of the night: favour emission nebulae with a
+narrowband or dual-band filter, and keep galaxies for 28 Dec." A **Suits tonight's Moon** button in
+the banner filters the table. It is **advice only**: the AstroScore is not changed.
+
+**Shooting mode of a target** (`shooting_mode` on every DSO row, `backend/utils/moon_filter_advice.py`):
+
+| Mode | Object types |
+|---|---|
+| `narrowband` | Emission nebula, HII region, planetary nebula, supernova remnant, Wolf-Rayet nebula |
+| `broadband` | Galaxies and galaxy groups or clusters, open and globular clusters, reflection and dark nebulae, molecular clouds, stars, comets |
+| `null` (undetermined) | Anything else ("Nebula", "Star cluster + Nebula", unknown type) |
+
+When the type alone does not decide, the source catalogue does: Sharpless (HII regions) and Abell
+planetary nebulae count as `narrowband`, Barnard (dark nebulae) and vdB (reflection nebulae) as
+`broadband`. Otherwise the target stays undetermined: it is never guessed.
+
+**Tonight's Moon** comes from the Moon planner of the active location (the same 23:00 illumination
+as the phase calendar, and the hours of astronomical night with the Moon below the horizon):
+
+| Level | Rule |
+|---|---|
+| `dark` | Illumination under 15 %, or the Moon below the horizon for the whole astronomical night |
+| `partial` | At least 2 hours of astronomical night without the Moon |
+| `moderate` | The Moon up most of the night, under 50 % |
+| `moonlit` | The Moon up most of the night, 50 % or more |
+
+Before the Moon planner has run for a location, only the illumination of the SkyTonight calculation
+is known and the level comes from it alone.
+
+"Tonight" is the night in progress until it ends, named after its evening: after midnight the advice
+still describes that night, not the next evening. The end is the SkyTonight calculation's night;
+without it, a local time before 06:00 still belongs to the night before.
+
+**Suits tonight's Moon**: every target on a `dark` or `partial` night (broadband targets in the
+Moon-free hours); under a `moderate` Moon, `narrowband` targets and `broadband` targets at least 90
+degrees from the Moon; under a `moonlit` sky, `narrowband` targets only. Like the other advanced
+filters it runs server-side (`moon_suited=true`) before the result-set cut, and needs a SkyTonight
+calculation.
+
+**Your equipment** (when a combination is chosen in the advanced filters, or the plan's own
+combination in Plan My Night), on a `moderate` or `moonlit` night only:
+
+- a mono camera with a narrowband filter: H-alpha copes best with moonlight and OIII worst
+  (moonlight is scattered sunlight, strongest in the blue), so the H-alpha filter is named;
+- a colour camera with a narrowband or dual-band filter (the `Dual-band` filter type, or
+  `Narrowband`): that filter is named;
+- no such filter: the banner says a narrowband or dual-band filter would help.
+
+The **next moonless night** (illumination under 15 % at 23:00) is searched up to 35 days ahead.
+
+**Origin of the thresholds.** They are rules of usage, not laws of physics, and are shown as
+advice. 15 % is the app's existing "moonless" threshold (phase calendar, Moon planner). 50 %, about
+a quarter Moon, is the usual point where imagers switch from broadband to narrowband while the Moon
+is up. 2 hours is a short session's worth of subs. 90 degrees is where the scattered moonlight
+gradient is weakest, as far as possible from the Moon. Narrowband imaging under a full Moon stays
+worse than without a Moon: the banner never promises a result.
+
+The Moon phase calendar marks the same nights: the moonless days are the **galaxy nights**, and the
+days at 50 % or more the **narrowband nights** (`narrowband_night` on each day).
+
+API: `GET /api/skytonight/moon-advice` ([API_ENDPOINTS.md](API_ENDPOINTS.md)).
 
 ## Altitude-vs-time chart
 
@@ -337,6 +403,18 @@ Multiple Gunicorn workers are protected by a file-level lock so only one worker 
 | Planets / Moon / Sun | Skyfield `de421.bsp` | already computed elsewhere |
 
 Cross-ref catalogues (Herschel400, Pensack500, LBN, GaryImm, Arp) add a `catalogue_names` entry and a `source_catalogues` tag to existing NGC/IC records; they never add new coordinates or change the preferred display name.  Standalone catalogues (GaryImm, Sharpless, Barnard, vdB, AbellPNe, AbellClusters) create new records for objects with no NGC/IC identifier.  Objects selected by Gary Imm in the Sharpless/Barnard/vdB catalogues receive both the catalogue tag and the GaryImm tag via `extra_catalogues`.
+
+A few OpenNGC addendum objects are the same object as a standalone entry: B 33 and Barnard 33 (Horsehead
+Nebula), C 9 and Sh2-155 (Cave Nebula), HCG 92 and Arp 319 (Stephan's Quintet). The builder folds the
+standalone entry into the OpenNGC record, which keeps its id, position and name and gains the other designation.
+A pair is found by a Barnard, Sharpless or vdB designation both sides carry, however each writes it (`B033` and
+`Barnard 33`, `SH 2-155` and `Sh2-155`); a pair with no designation in common is listed in
+`_SAME_OBJECT_STANDALONES`. A galaxy group stays a separate target from its member galaxies (the Leo Triplet
+and NGC 3623, Arp 269 and NGC 4490), as the framing differs.
+
+PyOngc 1.2.2 carries a few common names that upstream OpenNGC has since moved: the builder puts them on the
+object SIMBAD gives them (`_COMMON_NAME_CORRECTIONS`): Flame Nebula on NGC 2024, not IC 434 (which keeps
+OpenNGC's "Orion B"), and Cocoon Galaxy on NGC 4490, not NGC 4990.
 
 Target names are preferred in this order: **CommonName -> Messier -> OpenNGC -> OpenIC -> Caldwell -> LBN -> Herschel400 -> Pensack500 -> GaryImm -> Arp -> Sharpless -> Barnard -> vdB -> AbellPNe -> AbellClusters**.
 

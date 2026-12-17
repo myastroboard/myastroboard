@@ -1,5 +1,5 @@
 // ======================
-// AllSky Connector — Observatory tab
+// AllSky Connector - Observatory tab
 // ======================
 
 let _allskySensorInterval = null;

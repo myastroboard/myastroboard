@@ -3,6 +3,7 @@ Equipment Profiles Module - Astrophotography Equipment Management
 Manages user equipment profiles: telescopes, cameras, mounts, filters, and combinations
 """
 
+import re
 import uuid
 from dataclasses import asdict, dataclass, fields
 from datetime import UTC, datetime
@@ -218,6 +219,8 @@ class Filter:
     transmission_curve: str | None = None  # JSON/CSV transmission data
     intended_use: str = ""  # e.g., "emission nebulae", "broadband imaging"
     notes: str = ""
+    # The filter's id in AstroBin's equipment database, for the AstroBin acquisition export.
+    astrobin_id: str = ""
     created_at: str = ""
     updated_at: str = ""
     is_shared: bool = False
@@ -1017,6 +1020,21 @@ def delete_mount(user_id: str, mount_id: str) -> tuple[bool, list[str] | None]:
 # ============================================================
 
 
+# An AstroBin filter id is the number in its equipment page URL
+# (".../equipment/explorer/filter/1234/..."); the whole URL may be pasted.
+_ASTROBIN_FILTER_URL = re.compile(r'/filter/(\d{1,12})(?:/|$|\?)')
+_ASTROBIN_ID = re.compile(r'\d{1,12}')
+
+
+def clean_astrobin_id(value: Any) -> str:
+    """An AstroBin filter id from a bare number or a pasted equipment URL; '' when neither."""
+    text = str(value or '').strip()
+    if _ASTROBIN_ID.fullmatch(text):
+        return text
+    match = _ASTROBIN_FILTER_URL.search(text)
+    return match.group(1) if match else ''
+
+
 def load_user_filters(user_id: str) -> dict[str, Any]:
     """Load user's filter profiles"""
     data = _load_equipment_document(user_id, 'filters')
@@ -1046,6 +1064,7 @@ def create_filter(user_id: str, filter_data: dict[str, Any]) -> dict[str, Any] |
             transmission_curve=filter_data.get('transmission_curve'),
             intended_use=filter_data.get('intended_use', ''),
             notes=filter_data.get('notes', ''),
+            astrobin_id=clean_astrobin_id(filter_data.get('astrobin_id')),
             created_at=datetime.now(UTC).isoformat(),
             updated_at=datetime.now(UTC).isoformat(),
             is_shared=bool(filter_data.get('is_shared', False)),
@@ -1094,6 +1113,7 @@ def update_filter(user_id: str, filter_id: str, filter_data: dict[str, Any]) -> 
                     transmission_curve=filter_data.get('transmission_curve'),
                     intended_use=filter_data.get('intended_use', ''),
                     notes=filter_data.get('notes', ''),
+                    astrobin_id=clean_astrobin_id(filter_data.get('astrobin_id')),
                     created_at=item.get('created_at', datetime.now(UTC).isoformat()),
                     updated_at=datetime.now(UTC).isoformat(),
                     is_shared=bool(filter_data.get('is_shared', item.get('is_shared', False))),

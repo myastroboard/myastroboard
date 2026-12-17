@@ -362,7 +362,7 @@ class TestFetchCurrentKpIndexEdgeCases:
     def test_raw_none_when_latest_neither_dict_nor_list(self, mock_get):
         """latest element is neither dict nor list → raw = None → return None."""
         mock_resp = MagicMock()
-        # List with a scalar element — not dict, not list
+        # List with a scalar element - not dict, not list
         mock_resp.json.return_value = ["invalid_scalar"]
         mock_resp.raise_for_status.return_value = None
         mock_get.return_value = mock_resp

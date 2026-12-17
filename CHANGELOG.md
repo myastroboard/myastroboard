@@ -27,14 +27,37 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Lunar X` for MQTT (lovelace-myastroboard-card) and MyAstroDisplay ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#special-phenomena)).
 - SkyTonight: the calculation log leaves the SkyTonight sub-tab bar for *App settings -> Logs*, next to the system
   logs ([CONFIGURATION.md](docs/CONFIGURATION.md)).
+- Observation Log: an optional per-filter breakdown on each target (filter, frames, sub-exposure), whose totals fill
+  the target's frames and integration ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#entry-object-one-per-target)).
+- SkyTonight and Plan My Night: tonight's Moon advice (galaxy night or narrowband night, with your filters), a
+  "Suits tonight's Moon" filter, and galaxy / narrowband nights in the lunar calendar
+  ([SKYTONIGHT.md](docs/SKYTONIGHT.md#moon-aware-filter-advice)).
+- Exports to other tools: Plan My Night, the Wishlist and SkyTonight to N.I.N.A., Stellarium or CSV; a log target or an
+  Astrodex object as an AstroBin acquisition CSV or a caption ([EXPORTS.md](docs/EXPORTS.md)).
+- Plan My Night moves to the SkyTonight tab, after Comets, next to the tables that fill it; old links, startup
+  preferences and notifications open it there ([PLAN_MY_NIGHT.md](docs/PLAN_MY_NIGHT.md)).
+- Astrodex: a new Projects sub-tab for multi-night imaging projects: hours goal per filter, progress from the linked
+  log entries, nights left this season, saved framing, and the projects up tonight in Plan My Night ([IMAGING_PROJECTS.md](docs/IMAGING_PROJECTS.md)).
+- Observation Log: import FITS files. Only their headers are read, in the browser; nights, targets, filters
+  and frames fill the log after a review ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#import-from-fits-files)).
+- Demo mode: the refractor now has filters, logs its nights per filter and always runs an imaging project; the
+  FITS import review and the SkyTonight export work for visitors, and an upgraded demo completes its 1.9 nights
+  ([DEMO_MODE.md](docs/DEMO_MODE.md)).
 
 ### Fixes
 
+- Cards no longer cast a heavy coloured shadow when hovered, nor do the cards in windows and the main tab buttons.
+- My settings: the startup tab list offers every tab and sub-tab again (SkyTonight, Community, Observatory, the
+  newer Astrodex, Equipment and settings sub-tabs), hides the ones you turned off, and moves an old choice along.
+- A window that refuses to close (click outside it, in the Observation Log for example) no longer throws a
+  console error when it is closed during its bounce, and the bounce is visible again.
 - SkyTonight: the altitude-vs-time chart keeps a usable height on a phone (it shrank to about 140 px).
 - Spaceflight: the live launch webcast now plays in YouTube's privacy-enhanced mode (`youtube-nocookie.com`), so
   no YouTube cookie is set before the video is started ([PRIVACY.md](docs/PRIVACY.md#cookies)).
 - 7Timer transparency was read upside down (its 1 is the clearest air, shown as "Very Poor"): it is now flipped
   on reception to the app's 1 = worst, 8 = best scale ([WEATHER.md](docs/WEATHER.md#transparency-scale-7timer)).
+- SkyTonight: the Horsehead, Cave Nebula and Stephan's Quintet were listed twice, and Flame Nebula and Cocoon
+  Galaxy named the wrong objects ([SKYTONIGHT.md](docs/SKYTONIGHT.md)).
 - Documentation checked against the code and corrected across the guides (cache interval, weather alerts,
   SkyTonight rules, API fields, backups, privacy); see [docs/README.md](docs/README.md).
 

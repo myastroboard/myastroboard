@@ -191,7 +191,7 @@ def restart_app_api():
     import signal as _signal
     import threading
 
-    # Capture session data before leaving the request context — threads have no context.
+    # Capture session data before leaving the request context - threads have no context.
     username = session.get('username', '?')
 
     def _deferred_restart():  # pragma: no cover - kills the process (PID 1 or this worker)

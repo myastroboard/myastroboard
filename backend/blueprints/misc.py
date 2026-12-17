@@ -69,21 +69,21 @@ def get_sky_quality_api():
             bortle = int(raw_bortle)
             sqm_source = "user_measured"
         except TypeError, ValueError:
-            pass  # malformed config value — leave sqm/bortle as None, endpoint returns 404
+            pass  # malformed config value, leave sqm/bortle as None, endpoint returns 404
     elif raw_sqm is not None:
         try:
             sqm = float(raw_sqm)
             bortle = sqm_to_bortle(sqm)
             sqm_source = "user_measured"
         except TypeError, ValueError:
-            pass  # malformed config value — leave sqm/bortle as None
+            pass  # malformed config value, leave sqm/bortle as None
     elif raw_bortle is not None:
         try:
             bortle = int(raw_bortle)
             sqm = bortle_to_sqm(bortle)
             sqm_source = "bortle_midpoint"
         except TypeError, ValueError:
-            pass  # malformed config value — leave sqm/bortle as None
+            pass  # malformed config value, leave sqm/bortle as None
 
     if sqm is not None and bortle is not None:
         return jsonify(

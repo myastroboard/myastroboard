@@ -140,6 +140,47 @@ class TestExport:
         assert exported == {'devices': [{'id': 'd1', 'name': 'Desk', 'firmware': '0.1.0'}]}
         assert 'myastrodisplay/' in readme
 
+    def test_imaging_projects_are_exported(self, data_dirs, monkeypatch):
+        """Imaging projects (goals, saved framing) are personal data and go in the export."""
+        monkeypatch.setattr('utils.repo_config.get_locations_for_user', lambda config, user: [])
+        alice = _user()
+        uid = alice.user_id
+        projects = {'projects': [{'id': 'p1', 'name': 'M 42', 'status': 'active', 'goal_minutes': 600}]}
+        documents.put_document(uid, 'imaging_projects', projects)
+
+        archive_file, _name = user_data.build_user_export(alice)
+        try:
+            with zipfile.ZipFile(archive_file) as archive:
+                exported = json.loads(archive.read(f'imaging_projects/{uid}_projects.json'))
+                readme = archive.read('README.txt').decode('utf-8')
+        finally:
+            archive_file.close()
+
+        assert exported == projects
+        assert 'imaging_projects/' in readme
+
+    def test_fits_mappings_are_exported(self, data_dirs, monkeypatch):
+        """The cameras and names remembered by the FITS import go in the export."""
+        monkeypatch.setattr('utils.repo_config.get_locations_for_user', lambda config, user: [])
+        alice = _user()
+        uid = alice.user_id
+        mappings = {
+            'equipment': [{'id': 'm1', 'telescop': 'S50_1', 'eqmode': '0', 'combination_id': 'c1'}],
+            'objects': [],
+        }
+        documents.put_document(uid, 'fits_mappings', mappings)
+
+        archive_file, _name = user_data.build_user_export(alice)
+        try:
+            with zipfile.ZipFile(archive_file) as archive:
+                exported = json.loads(archive.read(f'fits_import/{uid}_mappings.json'))
+                readme = archive.read('README.txt').decode('utf-8')
+        finally:
+            archive_file.close()
+
+        assert exported == mappings
+        assert 'fits_import/' in readme
+
     def test_rejects_malformed_user_id(self, data_dirs):
         with pytest.raises(ValueError):
             user_data.build_user_export(_user(user_id='../etc'))

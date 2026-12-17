@@ -179,7 +179,7 @@ class MoonService:
         if astro_time_obj is None:
             return "Not found"
 
-        # Time.Utc() returns a NAIVE datetime — attach UTC tzinfo before converting,
+        # Time.Utc() returns a NAIVE datetime - attach UTC tzinfo before converting,
         # otherwise Python interprets it as the system timezone on .astimezone().
         dt_utc = astro_time_obj.Utc().replace(tzinfo=datetime.UTC)
         dt_local = dt_utc.astimezone(self.timezone)

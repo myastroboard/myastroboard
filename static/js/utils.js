@@ -530,7 +530,7 @@ function formatTimeThenDate(isoString, locale = navigator.language) {
     return `${timeFormatter.format(date)} (${dateFormatter.format(date)})`;
 }
 
-// Format time, then date with seconds — same timezone handling as formatTimeThenDate.
+// Format time, then date with seconds - same timezone handling as formatTimeThenDate.
 // Example output: "9:30:45 PM (6/30)" in US locale, "21:30:45 (30/06)" in many European locales
 function formatTimeThenDateWithSeconds(isoString, locale = navigator.language) {
     if (!isoString || isoString === 'Not found') return 'N/A';
@@ -839,6 +839,34 @@ function _hideModalInstance(el) {
     }
 }
 
+// Length of the "static backdrop" bounce: Bootstrap's .modal-dialog transition.
+const _STATIC_BOUNCE_MS = 300;
+const _staticBounceBound = new WeakSet();
+
+/**
+ * Play the bounce of a modal that refuses to close (click outside a `backdrop: 'static'`
+ * modal, Escape with `keyboard: false`) ourselves. Bootstrap's own version queues two
+ * callbacks that read `this._element` up to ~600 ms later; when the modal closes in
+ * that window, the dispose on hide has nulled it and they throw. Our timer only holds
+ * the element. Bound once per element, since the shared shells are opened many times.
+ * @param {HTMLElement} el
+ */
+function _bindStaticBounce(el) {
+    if (_staticBounceBound.has(el)) return;
+    _staticBounceBound.add(el);
+    el.addEventListener('hidePrevented.bs.modal', (event) => {
+        event.preventDefault();
+        if (el.classList.contains('modal-static')) return;
+        // Same as Bootstrap: no scrollbar flash while the dialog scales up
+        if (el.scrollHeight <= document.documentElement.clientHeight) {
+            el.classList.add('modal-static-noscroll');
+        }
+        el.classList.add('modal-static');
+        setTimeout(() => el.classList.remove('modal-static', 'modal-static-noscroll'), _STATIC_BOUNCE_MS);
+        el.focus();
+    });
+}
+
 /**
  * Hide a modal and resolve once it has fully finished its close transition.
  * Resolves immediately when the modal is not currently shown.
@@ -938,6 +966,8 @@ async function openModal(elementOrId, options = {}) {
     }
 
     bootstrap.Modal.getInstance(el)?.dispose();
+    el.classList.remove('modal-static', 'modal-static-noscroll');
+    _bindStaticBounce(el);
     const instance = new bootstrap.Modal(el, { backdrop, keyboard, focus });
 
     // `mabSettled` tracks whether the show transition has finished - a hide fired

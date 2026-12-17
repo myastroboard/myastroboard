@@ -1177,7 +1177,7 @@ class TestWeatherAstroBranches:
         cls.weather_astro = weather_astro
 
     def test_parse_extended_data_timezone_already_string(self):
-        """Timezone() returns str, not bytes — no decode needed."""
+        """Timezone() returns str, not bytes - no decode needed."""
         analyzer = MagicMock()
         analyzer.location = {"name": "Paris", "latitude": 48.0, "longitude": 2.0}
 

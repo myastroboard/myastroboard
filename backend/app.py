@@ -179,6 +179,8 @@ from blueprints.connectors_mqtt import connectors_mqtt_bp
 from blueprints.connectors_myastrodisplay import connectors_myastrodisplay_bp
 from blueprints.connectors_myastroshine import connectors_myastroshine_bp
 from blueprints.equipment import equipment_bp
+from blueprints.exports import exports_bp
+from blueprints.imaging_projects import imaging_projects_bp
 from blueprints.locations import locations_bp
 from blueprints.misc import misc_bp
 from blueprints.mqtt_connections import mqtt_connections_bp
@@ -215,8 +217,10 @@ app.register_blueprint(astrodex_bp)
 app.register_blueprint(equipment_bp)
 app.register_blueprint(observation_sessions_bp)
 app.register_blueprint(session_analytics_bp)
+app.register_blueprint(imaging_projects_bp)
 app.register_blueprint(progress_bp)
 app.register_blueprint(community_bp)
+app.register_blueprint(exports_bp)
 
 
 # ============================================================
@@ -248,6 +252,13 @@ def block_demo_writes():
     if demo_mode.blocked_demo_write(request.method, request.endpoint):
         logger.debug(f"Demo mode: blocked {request.method} {request.path}")
         return demo_mode.demo_read_only_response()
+    limit = demo_mode.demo_write_body_limit(request.method, request.endpoint)
+    if limit is not None:
+        if (request.content_length or 0) > limit:
+            logger.info(f"Demo mode: refused a {request.content_length}-byte {request.method} {request.path}")
+            return demo_mode.demo_too_large_response()
+        # A body sent without its length: Werkzeug stops reading it at the cap
+        request.max_content_length = limit
     return None
 
 

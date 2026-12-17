@@ -4,9 +4,9 @@ The Observation Log (v1.3) is the **Log** step of the `Plan -> Observe -> Log ->
 private, chronological record of what actually happened on a given night, and what was actually
 captured.
 
-It lives as the 3rd sub-tab of the **Astrodex** main tab, after Astrodex and Plan My Night and before
-Your Sky, Progress, Wishlist, Photo Map and Catalogue Collection - so the whole loop stays under one
-navigational roof.
+It lives as the 2nd sub-tab of the **Astrodex** main tab, after Astrodex and before Your Sky,
+Progress, Wishlist, Photo Map and Catalogue Collection. The **Plan** step itself sits in the
+**SkyTonight** tab, after Comets, next to the tables you build a plan from (since v1.10).
 
 ---
 
@@ -14,16 +14,17 @@ navigational roof.
 
 1. [Concept](#concept)
 2. [Import from Plan](#import-from-plan)
-3. [Multi-night sessions](#multi-night-sessions)
-4. [Attachments](#attachments)
-5. [PDF export](#pdf-export)
-6. [The one-directional Astrodex relationship](#the-one-directional-astrodex-relationship)
-7. [Deletion and reference counting](#deletion-and-reference-counting)
-8. [Data model](#data-model)
-9. [Storage and write safety](#storage-and-write-safety)
-10. [API endpoints](#api-endpoints)
-11. [Out of scope for v1.3](#out-of-scope-for-v13)
-12. [Related documentation](#related-documentation)
+3. [Import from FITS files](#import-from-fits-files)
+4. [Multi-night sessions](#multi-night-sessions)
+5. [Attachments](#attachments)
+6. [PDF export](#pdf-export)
+7. [The one-directional Astrodex relationship](#the-one-directional-astrodex-relationship)
+8. [Deletion and reference counting](#deletion-and-reference-counting)
+9. [Data model](#data-model)
+10. [Storage and write safety](#storage-and-write-safety)
+11. [API endpoints](#api-endpoints)
+12. [Out of scope for v1.3](#out-of-scope-for-v13)
+13. [Related documentation](#related-documentation)
 
 ---
 
@@ -88,6 +89,60 @@ came from the same plan, the user is offered a merge into it instead of a second
 same night.
 
 ---
+
+## Import from FITS files
+
+New in v1.10. **Import FITS files** in the Log toolbar fills the log from the files your capture
+software or smart telescope wrote: targets, filters, frame counts, sub-exposures and times.
+
+- **The pictures never leave your machine.** The browser reads only the header of each file (a few
+  kilobytes, `static/js/fits_import.js`) and sends the server one short record per file: `OBJECT`,
+  `DATE-OBS`, `DATE-LOC`, `EXPTIME`, `FILTER`, `IMAGETYP`, `TELESCOP`, `INSTRUME`, `EQMODE`,
+  `STACKCNT`, `TOTALEXP`. The observing site (`SITELAT` / `SITELONG`, or `OBSGEO-B` / `OBSGEO-L`) is never
+  sent: the browser compares it with your locations and picks the one within 2 km, else offers
+  **Somewhere else** with the position filled in (sent only if you keep that choice and save).
+- **On a computer** you pick a whole folder or drop files; **on a phone** you pick files one by one.
+- **Grouping**: by night (local noon to noon), then by target, then by camera. Nights and times are
+  read at the site when the files carry `DATE-LOC` next to `DATE-OBS` (N.I.N.A. writes both): a
+  remote telescope keeps its own nights and hours, without its position being sent. Without
+  `DATE-LOC`, the time zone of the chosen location is used, else the browser's. Dark, flat, bias and offset frames are left out.
+- **Filters**: one breakdown row per filter and sub-exposure, so the integration stays exact. A
+  group whose files carry no `FILTER` keeps plain totals, and so does a group with a frame whose
+  sub-exposure is unknown (no frame is lost; the integration is then left unknown). Next to named
+  filters, frames without `FILTER` form a **No filter** row.
+- **Mosaics**: `M31 panel 2`, `M 31 - Panneau 3`, `NGC 7000_P4` count for one entry on the
+  target; the entry notes the number of panels.
+- **Stacked files** (Seestar, Dwarf): the unit frames are counted; a stacked file is used only
+  when its group has no unit frame, and then the largest stack (they are cumulative), with its
+  `STACKCNT` (or `NCOMBINE`) and `TOTALEXP`. A file that says it holds one frame (`NCOMBINE = 1`) is
+  a unit frame.
+- **Review before saving**: each group shows the target found in the catalogue (editable), the
+  frames per filter, and the combination for its camera. Untick a group to leave it out.
+- **A night already logged** at the same date and place (the same location, the same place name
+  typed under **Somewhere else**, or no place for both) is completed, never duplicated: an entry
+  on the same target gains the filters it lacked, and per filter the larger frame count wins, so
+  importing the same folder twice changes nothing, even when a `FILTER` value was linked to an
+  equipment filter in between. Totals typed by hand above what the files hold are left as they
+  are. Frames of unknown sub-exposure cannot join an existing per-filter breakdown: the import
+  says how many were left out. The other nights go into one new session, each night with the
+  Moon illumination of its own date.
+- **Filters of your equipment**: each `FILTER` value can be linked to one of your equipment
+  filters (own or shared). A filter with the same name is proposed, else the only filter of the
+  family the value names (`Ha` -> your one H-Alpha filter, by its type or a word of its name such
+  as `Baader H-Alpha 7nm`; same for `OIII`, `SII`, `L`, `R`, `G`, `B`); with two candidates, nothing
+  is proposed. A linked row takes the equipment filter's name, as a row typed by hand would.
+- **Remembered choices**: the combination chosen for a camera is remembered per `TELESCOP` and
+  `EQMODE` (the same Seestar can sit in an alt-az and an equatorial combination), the equipment
+  filter per camera and `FILTER` value (the `LP` of a Seestar is its built-in filter, not the LP of
+  another setup), and the target typed for an `OBJECT` the catalogue does not know. The review
+  shows what came from memory. The combination and filter links appear as a **FITS n** badge on
+  the equipment card, where they can be forgotten (see [EQUIPMENT.md](EQUIPMENT.md#fits-badge));
+  a remembered target is replaced by typing another one at the next import.
+- Imported entries are linked to their [imaging project](IMAGING_PROJECTS.md) and registered in
+  the Astrodex exactly like entries added by hand.
+
+Code: `backend/observation/fits_import.py` (grouping, merge, mappings) and the two import routes
+of `backend/blueprints/observation_sessions.py`.
 
 ## Multi-night sessions
 
@@ -397,21 +452,23 @@ the earliest night's date (`session_date_range(session)[0]`) for a single value,
 | `source_plan_entry_id` | str \| null | Set only on Import from Plan; makes re-import idempotent |
 | `planned_minutes` | float \| null | Frozen snapshot of the plan target's scheduled duration, carried straight from Plan My Night's own `planned_minutes` on import; `null` for a manually-added entry with no plan origin. Shown next to `integration_minutes` so what was scheduled can be compared against what was actually captured - never recomputed or reconciled server-side |
 | `frame_count` | int \| null | |
-| `sub_exposure_seconds` | float \| null | Optional; when present alongside `frame_count`, the frontend auto-computes `integration_minutes` as a convenience. Never recomputed server-side |
+| `sub_exposure_seconds` | float \| null | Optional; when present alongside `frame_count`, the frontend auto-computes `integration_minutes` as a convenience. Never recomputed server-side, except from a `filter_breakdown` |
 | `integration_minutes` | float \| null | The one guaranteed-summable value for future aggregation, regardless of whether sub-exposure length was tracked |
+| `filter_breakdown` | list | Optional per-filter detail (v1.10), one row per filter, stored in the `observation_entry_filters` table: `{id, filter, filter_id, frame_count, sub_exposure_seconds}`. `filter` is the name shown everywhere, frozen when the row is saved (at most 64 characters, e.g. `Ha`); `filter_id` optionally links the row to one of the user's equipment filters, own or shared (checked server-side like the entry's combination: an unknown id is dropped, and a known one sent without a name takes the filter's name). Deleting or renaming that filter later never changes the row. `frame_count` is an integer of at least 1, `sub_exposure_seconds` a positive number; at most 20 rows, an incomplete row is dropped, and a row keeps the `id` it is sent back with. Empty (`[]`, or absent on an entry logged before v1.10) means no breakdown. When it holds rows, the server derives `frame_count` (sum), `integration_minutes` (sum of frames x sub-exposure, 2 decimals) and `sub_exposure_seconds` (the common value, `null` when the rows differ) from it, overriding the values sent |
 | `rating` | float \| null | 0-5 in 0.5 steps - the same widget and validation contract as Astrodex picture ratings (a deliberate correction of the roadmap's "1-5", so the app has exactly one rating convention) |
 | `notes` | str | Per-target notes |
 | `combination_id` | str \| null | The equipment actually used for this one target (e.g. switched telescopes mid-session). Resolved/access-checked server-side exactly like the session's own field. The Observation Log UI pre-selects and freezes the session's own combination as this value at add time - never a live reference - so editing the session's default equipment afterwards never silently reshapes an already-logged target's equipment history; `null` is only the fallback for entries added directly through the API without one, or logged before this field existed, and is displayed as "whatever the session's own equipment currently is" |
 | `combination_name` | str \| null | Frozen snapshot of `combination_id`'s name at the time it was set |
 | `equipment_snapshot` | dict \| null | Same as the session's, for this entry's own `combination_id` |
 | `combination_used_components` | dict \| null | Optional checklist of which parts of the *effective* combination were used (the entry's own override if it has one, else the session's) - e.g. a filter swapped mid-session. Same shape as Astrodex's picture field; `null` means "everything in the effective combination" |
+| `project_id` | str \| null | The [imaging project](IMAGING_PROJECTS.md) the entry counts towards (v1.10). Without one in the add request, the server links the entry to the newest project in progress on the same target (a project in preparation when none is in progress); `null` sent explicitly means none. An id must be one of the user's own projects. Deleting the project sets it back to `null` |
 | `astrodex_item_id` | str \| null | **Auto-populated** on first capture evidence; never auto-cleared (see above) |
 | `astrodex_picture_id` | str \| null | Set only by the manual attach-picture action; `null` is the normal state for an entry with no keeper image yet |
 | `created_at` / `updated_at` | iso8601 str | |
 
 Only the "what actually happened" fields (`night_id`, `frame_count`, `sub_exposure_seconds`,
-`integration_minutes`, `rating`, `notes`, `combination_id`, `combination_name`,
-`combination_used_components`) are writable through the update route - `night_id` is reassignable both
+`integration_minutes`, `filter_breakdown`, `rating`, `notes`, `combination_id`, `combination_name`,
+`combination_used_components`, `project_id`) are writable through the update route - `night_id` is reassignable both
 when adding an entry and afterwards (unlike the frozen identity fields), so a target logged under the
 wrong night can be moved. The target identity snapshot is frozen, and the two `astrodex_*` pointers are
 set through `link_entry_to_astrodex()` rather than by a client payload.
@@ -436,8 +493,8 @@ belongs to the whole night's session, not one specific target. See [Attachments]
 
 Mechanically identical to `backend/observation/astrodex.py`:
 
-- Database tables `observation_sessions`, `observation_nights`, `observation_entries` and
-  `observation_attachments`, one row per object (`observation_sessions/<user_id>_sessions.json`
+- Database tables `observation_sessions`, `observation_nights`, `observation_entries`,
+  `observation_entry_filters` (an entry's per-filter rows) and `observation_attachments`, one row per object (`observation_sessions/<user_id>_sessions.json`
   inside a backup ZIP).
 - Attachment files: `data/observation_sessions/attachments/` (flat, mirroring `data/astrodex/images/`)
   - see [Attachments](#attachments).
@@ -470,6 +527,10 @@ on failure.
 | `PUT` | `/api/observation-sessions/<session_id>` | user | Update trip-level fields only (location, equipment, notes) - a night's own fields go through the routes below |
 | `DELETE` | `/api/observation-sessions/<session_id>` | user | Delete session + all nights/entries (Astrodex untouched) |
 | `POST` | `/api/observation-sessions/from-plan` | user | Seed/merge a session from a Plan My Night plan; reuses an existing night of the same date or appends a new one |
+| `POST` | `/api/observation-sessions/import/preview` | user | Group FITS header records (`frames`, at most 20,000) into a reviewable import: nights, targets, filters, suggested combination, nights and entries an import would complete; `location_id` / `location_name` and the browser `timezone` |
+| `POST` | `/api/observation-sessions/import` | user | Apply a reviewed import (201): `nights` with each group's `target_name`, `combination_id`, `include`, plus the session location fields. Returns `session_ids`, `created_entries`, `updated_entries` |
+| `GET` | `/api/fits-mappings` | login | Cameras, filters and names remembered by the FITS import |
+| `DELETE` | `/api/fits-mappings/<kind>/<mapping_id>` | user | Forget one (`kind` = `equipment`, `filters` or `objects`) |
 | `POST` | `/api/observation-sessions/<session_id>/nights` | user | Add another night (201). `date` required; `moon_illumination_percent` always server-computed |
 | `PUT` | `/api/observation-sessions/<session_id>/nights/<night_id>` | user | Update one night's conditions/notes |
 | `DELETE` | `/api/observation-sessions/<session_id>/nights/<night_id>` | user | Refused (400) while it's the session's last remaining night, or while any entry still points at it |
@@ -493,8 +554,8 @@ this feature's.
 
 ## Out of scope for v1.3
 
-- **Per-filter sub-exposure breakdown** (Ha 20×300s + OIII 15×300s within one entry). v1 keeps one
-  aggregate `frame_count` / `integration_minutes` per entry.
+- ~~**Per-filter sub-exposure breakdown**~~ - shipped in v1.10 as the entry's optional
+  `filter_breakdown` (see [Entry object](#entry-object-one-per-target)).
 - **Session sharing / multi-user visibility.** Sessions are always private; there is no
   `private_mode` toggle and no merged view.
 - **Full analytics** (integration hours over time, equipment usage breakdowns, sky-coverage maps) -

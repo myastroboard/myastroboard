@@ -122,6 +122,27 @@ function _frOffsetToSky(raDeg, decDeg, xi, eta) {
 }
 
 /**
+ * Gnomonic projection: sky coordinates to the tangent-plane offset from the target
+ * (the inverse of _frOffsetToSky).
+ * @param {number} raDeg - target right ascension
+ * @param {number} decDeg - target declination
+ * @param {number} pointRaDeg
+ * @param {number} pointDecDeg
+ * @returns {{xi: number, eta: number}} tangent units, east and north
+ */
+function _frSkyToOffset(raDeg, decDeg, pointRaDeg, pointDecDeg) {
+    const dec0 = _frRad(decDeg);
+    const dec = _frRad(pointDecDeg);
+    const dRa = _frRad(pointRaDeg - raDeg);
+    const cosC = Math.sin(dec0) * Math.sin(dec) + Math.cos(dec0) * Math.cos(dec) * Math.cos(dRa);
+    if (cosC <= 0) return { xi: 0, eta: 0 }; // the other side of the sky: not a framing
+    return {
+        xi: (Math.cos(dec) * Math.sin(dRa)) / cosC,
+        eta: (Math.cos(dec0) * Math.sin(dec) - Math.sin(dec0) * Math.cos(dec) * Math.cos(dRa)) / cosC,
+    };
+}
+
+/**
  * Pick the background field of view: the smallest allowed step that leaves room around
  * the widest selected frame (or around the target when no frame is selected).
  * @param {number[]} ladder - allowed fields of view, ascending, degrees
@@ -235,6 +256,9 @@ function _frVerdictText(frame) {
  * @param {HTMLElement} containerEl
  * @param {Object} [options]
  * @param {string} [options.combinationId] - combination to select on opening, when it can be framed
+ * @param {Object} [options.project] - imaging project: the simulator opens on its saved framing
+ *   and offers to save the current one into it (v1.10)
+ * @param {Function} [options.onFramingSaved] - called with the project once its framing is saved
  * @returns {Promise<Function>} a teardown function releasing the simulator's listeners
  */
 async function renderFramingInto(identifier, containerEl, options = {}) {
@@ -266,7 +290,9 @@ async function renderFramingInto(identifier, containerEl, options = {}) {
         containerEl.appendChild(_frAlert('info', _frT(key, fallback)));
         return () => {};
     }
-    return _frBuildSimulator(data, containerEl, options.combinationId || null);
+    const project = options.project || null;
+    const preferredId = project?.framing?.combination_id || project?.combination_id || options.combinationId || null;
+    return _frBuildSimulator(data, containerEl, preferredId, project, options.onFramingSaved || null);
 }
 
 /**
@@ -274,6 +300,8 @@ async function renderFramingInto(identifier, containerEl, options = {}) {
  * @param {string} identifier - catalogue id or name
  * @param {Object} [options]
  * @param {string} [options.combinationId] - combination to select on opening, when it can be framed
+ * @param {Object} [options.project] - imaging project whose framing to start from and save into
+ * @param {Function} [options.onFramingSaved] - called with the project once its framing is saved
  */
 async function openFraming(identifier, options = {}) {
     const id = (identifier || '').trim();
@@ -376,7 +404,7 @@ function _frAlert(level, text) {
  * @param {string|null} preferredId - combination to select on opening, when it can be framed
  * @returns {Function} teardown
  */
-function _frBuildSimulator(data, containerEl, preferredId) {
+function _frBuildSimulator(data, containerEl, preferredId, project = null, onFramingSaved = null) {
     const size = data.image.size_px;
     const frames = data.frames || [];
     const state = {
@@ -393,6 +421,14 @@ function _frBuildSimulator(data, containerEl, preferredId) {
     };
     const defaultFrame = _frDefaultFrame(data, preferredId);
     if (defaultFrame) state.selectedIds.push(defaultFrame.combination_id);
+    // A project's saved framing: the same centre and rotation as last time
+    const saved = project?.framing;
+    if (saved && Number.isFinite(saved.ra_deg) && Number.isFinite(saved.dec_deg)) {
+        const offset = _frSkyToOffset(data.target.ra_deg, data.target.dec_deg, saved.ra_deg, saved.dec_deg);
+        state.offsetXi = offset.xi;
+        state.offsetEta = offset.eta;
+        state.rotationDeg = Math.round(Number(saved.rotation_deg) || 0);
+    }
 
     const selectedFrames = () => frames.filter((frame) => state.selectedIds.includes(frame.combination_id));
     const colorOf = (frame) => state.colors[state.selectedIds.indexOf(frame.combination_id) % state.colors.length];
@@ -557,7 +593,7 @@ function _frBuildSimulator(data, containerEl, preferredId) {
     rotationInput.min = '0';
     rotationInput.max = '179';
     rotationInput.step = '1';
-    rotationInput.value = '0';
+    rotationInput.value = String(state.rotationDeg);
     rotationInput.id = `framing-rotation-${Math.random().toString(36).slice(2, 8)}`;
     rotationLabel.htmlFor = rotationInput.id;
     DOMUtils.append(rotationGroup, rotationLabel, rotationInput);
@@ -590,6 +626,18 @@ function _frBuildSimulator(data, containerEl, preferredId) {
         ` ${_frT('framing.download', 'Download image')}`
     );
     DOMUtils.append(buttons, recentreBtn, downloadBtn);
+    let saveFramingBtn = null;
+    if (project?.id) {
+        saveFramingBtn = document.createElement('button');
+        saveFramingBtn.type = 'button';
+        saveFramingBtn.className = 'btn btn-sm btn-success';
+        DOMUtils.append(
+            saveFramingBtn,
+            DOMUtils.createIcon('bi bi-pin-angle icon-inline'),
+            ` ${_frT('imaging_projects.save_framing', 'Save framing to the project')}`
+        );
+        buttons.appendChild(saveFramingBtn);
+    }
     sideCol.appendChild(buttons);
 
     const verdicts = document.createElement('div');
@@ -711,6 +759,7 @@ function _frBuildSimulator(data, containerEl, preferredId) {
 
         const selected = selectedFrames();
         rotationInput.disabled = !selected.length;
+        if (saveFramingBtn) saveFramingBtn.disabled = !selected.length;
         rotationLabel.textContent = _frT('framing.rotation_label', 'Sensor rotation: {deg}°', {
             deg: state.rotationDeg,
         });
@@ -857,6 +906,33 @@ function _frBuildSimulator(data, containerEl, preferredId) {
     downloadBtn.addEventListener('click', () => {
         _frDownload(canvas, data, selectedFrames(), colorOf);
     });
+
+    if (saveFramingBtn) {
+        saveFramingBtn.addEventListener('click', async () => {
+            const centre = _frOffsetToSky(data.target.ra_deg, data.target.dec_deg, state.offsetXi, state.offsetEta);
+            saveFramingBtn.disabled = true;
+            try {
+                const response = await fetchJSON(`${API_BASE}/api/imaging-projects/${encodeURIComponent(project.id)}/framing`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        ra_deg: centre.ra,
+                        dec_deg: centre.dec,
+                        rotation_deg: state.rotationDeg,
+                        combination_id: state.selectedIds[0] || null,
+                    }),
+                });
+                project.framing = response?.data?.framing || project.framing;
+                showMessage('success', _frT('imaging_projects.framing_saved', 'Framing saved to the project.'));
+                if (typeof onFramingSaved === 'function') onFramingSaved(project);
+            } catch (error) {
+                console.error('Failed to save the project framing:', error);
+                showMessage('error', _frT('imaging_projects.framing_save_error', 'Could not save the framing.'));
+            } finally {
+                saveFramingBtn.disabled = !selectedFrames().length;
+            }
+        });
+    }
 
     refresh();
 

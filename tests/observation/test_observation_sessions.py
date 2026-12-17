@@ -475,6 +475,197 @@ class TestFrozenEquipment:
         assert changed['equipment_snapshot'] == {'x': 1}
 
 
+class TestFilterBreakdown:
+    """The optional per-filter breakdown of an entry, and the totals derived from it."""
+
+    _ROWS = [
+        {'filter': 'Ha', 'frame_count': 20, 'sub_exposure_seconds': 300},
+        {'filter': 'OIII', 'frame_count': 15, 'sub_exposure_seconds': 300},
+    ]
+
+    def test_entry_without_breakdown_keeps_its_own_totals(self, temp_data_dir, user_id):
+        """No breakdown: the aggregate fields stay exactly as entered, and the breakdown is empty."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id, session['id'], {'name': 'M42', 'frame_count': 7, 'integration_minutes': 99}
+        )
+        assert entry['filter_breakdown'] == []
+        assert entry['frame_count'] == 7
+        assert entry['integration_minutes'] == 99
+
+    def test_breakdown_derives_the_entry_totals(self, temp_data_dir, user_id):
+        """Frames and integration are the sums of the rows, overriding the values sent."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {'name': 'NGC 7000', 'filter_breakdown': self._ROWS, 'frame_count': 1, 'integration_minutes': 1},
+        )
+        assert [row['filter'] for row in entry['filter_breakdown']] == ['Ha', 'OIII']
+        assert entry['frame_count'] == 35
+        assert entry['sub_exposure_seconds'] == 300
+        assert entry['integration_minutes'] == 175
+
+    def test_mixed_sub_exposures_leave_no_single_sub_exposure(self, temp_data_dir, user_id):
+        """Rows with different sub-exposures have no common value: it is stored as None."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {
+                'name': 'M31',
+                'sub_exposure_seconds': 60,
+                'filter_breakdown': [
+                    {'filter': 'L', 'frame_count': 100, 'sub_exposure_seconds': 60},
+                    {'filter': 'R', 'frame_count': 13, 'sub_exposure_seconds': 30},
+                ],
+            },
+        )
+        assert entry['sub_exposure_seconds'] is None
+        assert entry['frame_count'] == 113
+        assert entry['integration_minutes'] == 106.5
+
+    def test_incomplete_and_invalid_rows_are_dropped(self, temp_data_dir, user_id):
+        """A row without a name, with no frames or a non-positive sub-exposure is not kept."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {
+                'name': 'M42',
+                'filter_breakdown': [
+                    {'filter': '', 'frame_count': 5, 'sub_exposure_seconds': 60},
+                    {'filter': 'Ha', 'frame_count': 0, 'sub_exposure_seconds': 60},
+                    {'filter': 'Ha', 'frame_count': 5, 'sub_exposure_seconds': 0},
+                    {'filter': 'Ha', 'frame_count': 'x', 'sub_exposure_seconds': 60},
+                    'not a row',
+                    {'filter': '  SII  ', 'frame_count': '4', 'sub_exposure_seconds': '120.5'},
+                ],
+            },
+        )
+        [row] = entry['filter_breakdown']
+        assert {key: row[key] for key in ('filter', 'filter_id', 'frame_count', 'sub_exposure_seconds')} == {
+            'filter': 'SII',
+            'filter_id': None,
+            'frame_count': 4,
+            'sub_exposure_seconds': 120.5,
+        }
+        assert row['id']
+
+    def test_breakdown_is_bounded(self, temp_data_dir, user_id):
+        """Row count, filter name length and the numeric ranges are capped."""
+        session = _create_session(user_id)
+        too_many = [{'filter': f'F{i}', 'frame_count': 1, 'sub_exposure_seconds': 1} for i in range(50)]
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'filter_breakdown': too_many})
+        assert len(entry['filter_breakdown']) == observation_sessions.FILTER_BREAKDOWN_MAX_ROWS
+
+        rows = observation_sessions._coerce_filter_breakdown(
+            [
+                {'filter': 'x' * 200, 'frame_count': 1, 'sub_exposure_seconds': 1},
+                {'filter': 'Ha', 'frame_count': 10**9, 'sub_exposure_seconds': 1},
+                {'filter': 'Ha', 'frame_count': 1, 'sub_exposure_seconds': 10**9},
+            ]
+        )
+        assert [(row['filter'], row['frame_count'], row['sub_exposure_seconds']) for row in rows] == [
+            ('x' * observation_sessions.FILTER_NAME_MAX_LENGTH, 1, 1.0)
+        ]
+
+    def test_breakdown_that_is_not_a_list_is_empty(self):
+        """Anything but a list normalizes to an empty breakdown."""
+        assert observation_sessions._coerce_filter_breakdown({'filter': 'Ha'}) == []
+        assert observation_sessions._coerce_filter_breakdown(None) == []
+
+    def test_update_sets_and_keeps_the_totals_in_step(self, temp_data_dir, user_id):
+        """Setting a breakdown on update derives the totals, and a later update of the
+        aggregate fields alone cannot make them disagree with the breakdown."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'frame_count': 3})
+        updated = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'filter_breakdown': self._ROWS}
+        )
+        assert updated['frame_count'] == 35
+        again = observation_sessions.update_entry(user_id, session['id'], entry['id'], {'frame_count': 2, 'rating': 4})
+        assert again['frame_count'] == 35
+        assert again['integration_minutes'] == 175
+        assert again['rating'] == 4
+
+    def test_clearing_the_breakdown_frees_the_totals(self, temp_data_dir, user_id):
+        """An empty breakdown hands the aggregate fields back to manual entry."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'filter_breakdown': self._ROWS})
+        cleared = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'filter_breakdown': [], 'frame_count': 9, 'integration_minutes': 30}
+        )
+        assert cleared['filter_breakdown'] == []
+        assert cleared['frame_count'] == 9
+        assert cleared['integration_minutes'] == 30
+
+    def test_breakdown_round_trips_through_storage(self, temp_data_dir, user_id):
+        """The breakdown is read back from the database exactly as saved."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'filter_breakdown': self._ROWS})
+        stored = observation_sessions.get_session(user_id, session['id'])
+        stored_entry = next(item for item in stored['entries'] if item['id'] == entry['id'])
+        assert stored_entry['filter_breakdown'] == entry['filter_breakdown']
+
+    def test_breakdown_rows_are_stored_in_their_own_table(self, temp_data_dir, user_id):
+        """Each row is one row of observation_entry_filters, with its query columns filled."""
+        from sqlalchemy import select
+
+        from db import schema
+        from db.engine import read
+
+        session = _create_session(user_id)
+        rows = [{**self._ROWS[0], 'filter_id': 'flt-1'}, self._ROWS[1]]
+        observation_sessions.add_entry(user_id, session['id'], {'name': 'M42', 'filter_breakdown': rows})
+        table = schema.observation_entry_filters
+        with read() as conn:
+            stored = conn.execute(
+                select(table.c.filter, table.c.filter_id, table.c.frame_count, table.c.sub_exposure_seconds)
+                .where(table.c.user_id == user_id)
+                .order_by(table.c.position)
+            ).all()
+        assert [tuple(row) for row in stored] == [('Ha', 'flt-1', 20, 300.0), ('OIII', None, 15, 300.0)]
+
+    def test_row_id_and_filter_link_survive_an_update(self, temp_data_dir, user_id):
+        """A row sent back with its id keeps it, and its equipment link is stored as given."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id, session['id'], {'name': 'M42', 'filter_breakdown': [{**self._ROWS[0], 'filter_id': 'flt-1'}]}
+        )
+        [row] = entry['filter_breakdown']
+        updated = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'filter_breakdown': [{**row, 'frame_count': 30}]}
+        )
+        [updated_row] = updated['filter_breakdown']
+        assert updated_row['id'] == row['id']
+        assert updated_row['filter_id'] == 'flt-1'
+        assert updated['frame_count'] == 30
+
+    def test_pdf_lists_the_breakdown(self, monkeypatch):
+        """The session PDF writes one "filter frames x sub-exposure" item per row."""
+        import matplotlib
+
+        matplotlib.use('Agg', force=True)
+        written: list[str] = []
+        original = observation_sessions._pdf_text
+
+        def recording(target, *args, **kwargs):
+            if len(args) >= 3 and isinstance(args[2], str):
+                written.append(args[2])
+            return original(target, *args, **kwargs)
+
+        monkeypatch.setattr(observation_sessions, '_pdf_text', recording)
+        session = {
+            'id': 's1',
+            'nights': [{'id': 'n1', 'date': '2026-07-14'}],
+            'entries': [{'id': 'e1', 'name': 'NGC 7000', 'night_id': 'n1', 'filter_breakdown': self._ROWS}],
+        }
+        result = observation_sessions.generate_session_pdf(session, {}, I18nManager('en'))
+        assert result.getvalue().startswith(b'%PDF')
+        assert any('Ha 20x300s, OIII 15x300s' in text for text in written)
+
+
 class TestAttachments:
     """add/delete of session-level file attachments (v1.3.1)."""
 
@@ -1113,6 +1304,70 @@ class TestCreateSessionFromPlan:
         assert observation_sessions.create_session_from_plan(user_id, 'tester', self._plan()) is None
 
 
+class TestProjectLink:
+    """The imaging project an entry counts towards (v1.10): stored, updatable, set in bulk."""
+
+    def _session(self, user_id):
+        return observation_sessions.create_session(user_id, 'tester', {'date': '2026-12-10'})
+
+    def test_entry_keeps_the_project_it_was_added_with_and_can_change_it(self, temp_data_dir, user_id):
+        session = self._session(user_id)
+        entry = observation_sessions.add_entry(user_id, session['id'], {'name': 'M 42', 'project_id': 'p1'})
+        assert entry['project_id'] == 'p1'
+        updated = observation_sessions.update_entry(user_id, session['id'], entry['id'], {'project_id': ''})
+        assert updated['project_id'] is None
+        plain = observation_sessions.add_entry(user_id, session['id'], {'name': 'M 31'})
+        assert plain['project_id'] is None
+
+    def test_set_entries_project_links_and_unlinks_the_selected_entries(self, temp_data_dir, user_id):
+        session = self._session(user_id)
+        for name in ('M 42', 'M 42', 'M 31'):
+            observation_sessions.add_entry(user_id, session['id'], {'name': name})
+
+        linked = observation_sessions.set_entries_project(user_id, 'p1', lambda entry: entry['name'] == 'M 42')
+        assert linked == 2
+        # Entries already on that project are not counted again
+        assert observation_sessions.set_entries_project(user_id, 'p1', lambda entry: entry['name'] == 'M 42') == 0
+        names = [
+            (entry['name'], entry['project_id'])
+            for entry in observation_sessions.get_session(user_id, session['id'])['entries']
+        ]
+        assert names == [('M 42', 'p1'), ('M 42', 'p1'), ('M 31', None)]
+
+        assert (
+            observation_sessions.set_entries_project(user_id, None, lambda entry: entry.get('project_id') == 'p1') == 2
+        )
+
+    def test_set_entries_project_skips_malformed_sessions(self, user_id, monkeypatch):
+        data = {'sessions': ['junk', {'id': 's1', 'entries': [{'id': 'e1', 'name': 'M 42'}]}]}
+        monkeypatch.setattr(observation_sessions, 'load_user_sessions', lambda *args, **kwargs: data)
+        monkeypatch.setattr(observation_sessions, 'save_user_sessions', lambda *args, **kwargs: True)
+        assert observation_sessions.set_entries_project(user_id, 'p1', lambda entry: True) == 1
+        assert data['sessions'][1]['entries'][0]['project_id'] == 'p1'
+
+    def test_set_entries_project_reports_nothing_when_the_save_fails(self, temp_data_dir, user_id, monkeypatch):
+        session = self._session(user_id)
+        observation_sessions.add_entry(user_id, session['id'], {'name': 'M 42'})
+        monkeypatch.setattr(observation_sessions, 'save_user_sessions', lambda *args, **kwargs: False)
+        assert observation_sessions.set_entries_project(user_id, 'p1', lambda entry: True) == 0
+
+    def test_plan_import_links_each_new_entry_through_the_callback(self, temp_data_dir, user_id):
+        """Imported entries, new session or merge, are linked like entries added by hand."""
+        plan = TestCreateSessionFromPlan._plan()
+
+        def link(entry):
+            return 'p42' if entry['name'] == 'M42' else None
+
+        session = observation_sessions.create_session_from_plan(user_id, 'tester', plan, link_project=link)
+        assert [(entry['name'], entry['project_id']) for entry in session['entries']] == [('M31', None), ('M42', 'p42')]
+
+        plan['entries'].append({'id': 'plan-entry-3', 'name': 'M42', 'catalogue': 'Messier'})
+        merged = observation_sessions.create_session_from_plan(
+            user_id, 'tester', plan, session['id'], link_project=link
+        )
+        assert merged['entries'][-1]['project_id'] == 'p42'
+
+
 class TestStats:
     """get_session_stats aggregation."""
 
@@ -1247,6 +1502,12 @@ class TestPdfHelpers:
         snapshot = {'telescope': None, 'lens': {'focal_length_mm': 135.0, 'focal_ratio': 2.0}, 'camera': None}
         assert observation_sessions._pdf_equipment_summary(snapshot, t) == '135 mm f/2.0'
         assert observation_sessions._pdf_equipment_summary(None, t) == ''
+
+    def test_equipment_summary_needs_both_focal_length_and_ratio(self):
+        """A focal length without its ratio is left out rather than half-written."""
+        t = I18nManager('en').t
+        snapshot = {'telescope': {'effective_focal_length_mm': 500.0}, 'camera': {'pixel_size_um': 3.76}}
+        assert observation_sessions._pdf_equipment_summary(snapshot, t) == '3.76 µm pixels'
 
     def test_fmt_hm_utc_invalid_timestamp_returns_placeholder(self):
         assert observation_sessions._pdf_fmt_hm_utc('not-a-timestamp') == '--:--'

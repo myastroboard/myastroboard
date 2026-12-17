@@ -281,7 +281,7 @@ self.addEventListener('fetch', (event) => {
             (async () => {
                 // Cache-first: serve the cached response immediately if available, then
                 // refresh in the background. This avoids a 4-second network timeout stall
-                // when the device is offline — critical for the offline page itself, whose
+                // when the device is offline - critical for the offline page itself, whose
                 // i18n JSON files (pre-cached in APP_SHELL_URLS) would otherwise show blank
                 // text until the timeout elapsed.
                 // Safety: version query strings (?v=x.y.z) mean a changed file gets a new
@@ -299,7 +299,7 @@ self.addEventListener('fetch', (event) => {
                     return cachedResponse;
                 }
 
-                // Not in cache — fetch from network, then cache for next time.
+                // Not in cache - fetch from network, then cache for next time.
                 try {
                     const networkResponse = await fetchWithTimeout(request, 4000);
                     if (networkResponse && networkResponse.status === 200) {

@@ -133,7 +133,7 @@
     --shadow-glass: 0 14px 36px rgba(8, 47, 73, 0.2);
     --shadow-premium: 0 18px 42px rgba(8, 47, 73, 0.22);
     --shadow-card-unified: 0 6px 18px rgba(15, 23, 42, 0.12);
-    --shadow-card-unified-hover: 0 20px 48px color-mix(in srgb, var(--accent-glow-strong) 40%, rgba(0, 0, 0, 0.2));
+    --shadow-card-unified-hover: 0 8px 20px color-mix(in srgb, var(--accent-glow-strong) 14%, rgba(15, 23, 42, 0.14));
     --shadow-badge-unified: 0 4px 10px rgba(15, 23, 42, 0.12);
     --shadow-login-panel: 0 20px 60px rgba(0, 0, 0, 0.3);
     --shadow-login-title: 2px 2px 4px rgba(0, 0, 0, 0.1);
@@ -310,7 +310,7 @@ html[data-theme="dark"] {
     --accent-gradient: linear-gradient(135deg, #38bdf8 0%, #0ea5e9 54%, #22d3ee 100%);
     --accent-gradient-soft: linear-gradient(135deg, rgba(56, 189, 248, 0.18) 0%, rgba(34, 211, 238, 0.12) 100%);
     --shadow-card-unified: 0 8px 20px rgba(2, 8, 23, 0.46);
-    --shadow-card-unified-hover: 0 22px 52px color-mix(in srgb, var(--accent-glow-strong) 34%, rgba(2, 8, 23, 0.65));
+    --shadow-card-unified-hover: 0 10px 24px color-mix(in srgb, var(--accent-glow-strong) 14%, rgba(2, 8, 23, 0.55));
     --shadow-badge-unified: 0 5px 12px rgba(2, 8, 23, 0.36);
 
     --input-bg: #0b1220;
@@ -497,7 +497,7 @@ html[data-theme="red"] {
     --accent-gradient: linear-gradient(135deg, #ff6b6b 0%, #ff4d4d 52%, #f97316 100%);
     --accent-gradient-soft: linear-gradient(135deg, rgba(255, 107, 107, 0.18) 0%, rgba(249, 115, 22, 0.12) 100%);
     --shadow-card-unified: 0 8px 20px rgba(20, 0, 0, 0.48);
-    --shadow-card-unified-hover: 0 22px 52px color-mix(in srgb, var(--accent-glow-strong) 34%, rgba(20, 0, 0, 0.68));
+    --shadow-card-unified-hover: 0 10px 24px color-mix(in srgb, var(--accent-glow-strong) 14%, rgba(20, 0, 0, 0.58));
     --shadow-badge-unified: 0 5px 12px rgba(20, 0, 0, 0.38);
 
     --input-bg: #120000;

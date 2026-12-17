@@ -660,7 +660,19 @@
                 <ul class="nav nav-pills sub-tabs" id="skytonight-subtabs">
                 </ul>
             </div>
-            <!-- sub-tab-content divs are injected by skytonight.js -->
+            <!-- the section sub-tab-content divs are injected by skytonight.js -->
+            <!-- Plan My Night Sub-tab (its nav button is built by skytonight.js, after Comets) -->
+            <div id="plan-my-night-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container equipment-subtab">
+                    <h2>
+                        <i class="bi bi-moon-stars-fill text-info icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.plan_my_night">Plan My Night</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="plan_my_night.section_intro">Build a private timeline for tonight directly from SkyTonight targets.</p>
+                    <div id="plan-moon-advice"></div>
+                    <div id="plan-imaging-projects"></div>
+                    <div id="plan-my-night-display"></div>
+                </div>
+            </div>
         </div>
 
         <!-- Spaceflight Section -->
@@ -762,13 +774,13 @@
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link sub-tab-btn" aria-current="page" href="#" data-subtab="plan-my-night">
-                            <i class="bi bi-moon-stars-fill text-info icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.plan_my_night">Plan My Night</span>
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="observation-log">
+                            <i class="bi bi-journal-text text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.observation_log">Observation Log</span>
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link sub-tab-btn" href="#" data-subtab="observation-log">
-                            <i class="bi bi-journal-text text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.observation_log">Observation Log</span>
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="projects">
+                            <i class="bi bi-flag-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.imaging_projects">Projects</span>
                         </a>
                     </li>
                     <li class="nav-item">
@@ -889,17 +901,6 @@
                 </div>
             </div>
 
-            <!-- Plan My Night Sub-tab -->
-            <div id="plan-my-night-subtab" class="sub-tab-content">
-                <div class="shadow p-2 mb-3 rounded bg-sub-container equipment-subtab">
-                    <h2>
-                        <i class="bi bi-moon-stars-fill text-info icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.plan_my_night">Plan My Night</span>
-                    </h2>
-                    <p class="text-muted small mb-2" data-i18n="plan_my_night.section_intro">Build a private timeline for tonight directly from SkyTonight targets.</p>
-                    <div id="plan-my-night-display"></div>
-                </div>
-            </div>
-
             <!-- Observation Log Sub-tab (v1.3) -->
             <div id="observation-log-subtab" class="sub-tab-content">
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
@@ -949,6 +950,17 @@
 
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <div id="observation-log-display"></div>
+                </div>
+            </div>
+
+            <!-- Imaging Projects Sub-tab (v1.10) -->
+            <div id="projects-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-flag-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="imaging_projects.title">Imaging projects</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="imaging_projects.intro">An integration goal on one target, followed night after night: your log entries on that target count towards it, filter by filter.</p>
+                    <div id="imaging-projects-display"></div>
                 </div>
             </div>
 
@@ -1501,8 +1513,11 @@
                                         <option value="skytonight" data-i18n="navbar.skytonight">SkyTonight</option>
                                         <option value="spaceflight" data-i18n="navbar.spaceflight">Spaceflight</option>
                                         <option value="astrodex" data-i18n="navbar.astrodex">Astrodex</option>
+                                        <option value="community" data-i18n="navbar.community">Community</option>
+                                        <option value="observatory" data-i18n="navbar.observatory">Observatory</option>
                                         <option value="equipment" data-i18n="navbar.equipment">Equipment</option>
                                         <option value="my-settings" data-i18n="navbar.my_settings">My settings</option>
+                                        <option value="parameters" data-i18n="navbar.app_settings">App settings</option>
                                     </select>
                                 </div>
 
@@ -3310,6 +3325,8 @@
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>equipments/</code></li>
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>observation_sessions/</code></li>
                         <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>wishlist/</code></li>
+                        <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>imaging_projects/</code></li>
+                        <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>fits_import/</code></li>
                     </ul>
 
                     <div class="d-flex gap-2 flex-wrap">
@@ -4074,6 +4091,8 @@
     <script src="{{ base }}/static/js/notifications.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/skytonight_scheduler.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/moon.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/moon_advice.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/exports.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/planets.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/sun.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/solar_eclipse.js?v={{ version }}"></script>
@@ -4096,8 +4115,10 @@
     <script src="{{ base }}/static/js/equipment_bundles.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/equipment.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/observation_sessions.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/fits_import.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/session_analytics.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/wishlist.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/imaging_projects.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/progress.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/year_review.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/profile.js?v={{ version }}"></script>

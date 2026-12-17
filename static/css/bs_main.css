@@ -831,6 +831,15 @@ html[data-theme="red"] .whats-new-group-title.is-feature {
     transform: translateY(0) scale(1);
 }
 
+/* Bounce of a modal that refuses to close (openModal plays it, see _bindStaticBounce) */
+.modal.show.modal-static .modal-dialog {
+    transform: scale(1.02);
+}
+
+.modal.modal-static-noscroll {
+    overflow-y: hidden;
+}
+
 .modal-title {
     color: var(--text-color);
     font-weight: var(--font-bold);
@@ -863,17 +872,17 @@ html[data-theme="red"] .modal-header .btn-close {
 }
 
 .modal-body > .bg-sub-container {
-    box-shadow: 0 16px 34px color-mix(in srgb, var(--accent-glow) 16%, rgba(15, 23, 42, 0.2));
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--accent-glow) 10%, rgba(15, 23, 42, 0.14));
 }
 
 .modal-body .card {
     border-color: color-mix(in srgb, var(--surface-border-strong) 85%, transparent) !important;
-    box-shadow: 0 14px 34px color-mix(in srgb, var(--accent-glow) 18%, rgba(15, 23, 42, 0.16));
+    box-shadow: 0 4px 12px color-mix(in srgb, var(--accent-glow) 10%, rgba(15, 23, 42, 0.12));
 }
 
 .modal-body .card:hover {
     transform: translateY(-1px);
-    box-shadow: 0 20px 44px color-mix(in srgb, var(--accent-glow-strong) 30%, rgba(15, 23, 42, 0.22));
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--accent-glow-strong) 14%, rgba(15, 23, 42, 0.16));
 }
 
 .modal-body .card .card-header {
@@ -932,7 +941,7 @@ body.density-compact .alert {
 }
 
 .card:hover {
-    transform: translateY(-3px);
+    transform: translateY(-2px);
     box-shadow: var(--shadow-card-unified-hover);
     border-color: var(--accent-glow-strong) !important;
 }
@@ -1636,7 +1645,7 @@ textarea.form-control:focus {
 .main-tab-btn:hover:not(.active), .main-tab-dropdown:hover:not(.active) {
     background-color: var(--surface-3) !important;
     border-color: var(--surface-border-strong);
-    box-shadow: 0 10px 28px color-mix(in srgb, var(--accent-glow) 22%, rgba(15, 23, 42, 0.24));
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--accent-glow) 14%, rgba(15, 23, 42, 0.16));
     transform: var(--hover-lift-sm);
 }
 
@@ -2260,4 +2269,119 @@ html[data-theme="red"] .text-bg-primary {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Moon-aware filter advice banner (v1.10, static/js/moon_advice.js) - SkyTonight and Plan My Night */
+.moon-advice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.5rem 0.75rem;
+    padding: 0.6rem 0.8rem;
+    margin-bottom: 0.75rem;
+    border: 1px solid var(--surface-border-strong);
+    border-left-width: 4px;
+    border-radius: var(--border-radius);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+}
+
+.moon-advice-icon {
+    font-size: 1.25rem;
+    line-height: 1.2;
+}
+
+.moon-advice-body {
+    flex: 1 1 16rem;
+    min-width: 0;
+}
+
+.moon-advice-text {
+    font-weight: var(--font-medium);
+}
+
+.moon-advice-equipment {
+    margin-top: 0.15rem;
+}
+
+.moon-advice-hint {
+    margin-top: 0.15rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+/* "Suits tonight's Moon" is on: the banner says so, next to the table it filters. */
+.moon-advice--filtering {
+    background: var(--accent-soft);
+    border-color: var(--accent-1);
+}
+
+.moon-advice-status {
+    margin-top: 0.35rem;
+    font-weight: var(--font-medium);
+    color: var(--accent-1);
+}
+
+.moon-advice-toggle {
+    align-self: center;
+    white-space: nowrap;
+}
+
+.moon-advice--dark {
+    border-left-color: var(--quality-excellent-text);
+}
+
+.moon-advice--dark .moon-advice-icon {
+    color: var(--quality-excellent-text);
+}
+
+.moon-advice--partial {
+    border-left-color: var(--quality-good-text);
+}
+
+.moon-advice--partial .moon-advice-icon {
+    color: var(--quality-good-text);
+}
+
+.moon-advice--moderate {
+    border-left-color: var(--quality-fair-text);
+}
+
+.moon-advice--moderate .moon-advice-icon {
+    color: var(--quality-fair-text);
+}
+
+.moon-advice--moonlit {
+    border-left-color: var(--quality-poor-text);
+}
+
+.moon-advice--moonlit .moon-advice-icon {
+    color: var(--quality-poor-text);
+}
+
+/* -- Export menu (static/js/exports.js) -- */
+.export-menu-list {
+    min-width: min(17rem, 85vw);
+    max-width: min(24rem, 90vw);
+}
+
+.export-menu-item {
+    display: flex;
+    flex-direction: column;
+    white-space: normal;
+}
+
+.export-menu-hint {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+/* The block holding an open Export menu, above its siblings (.bg-sub-container > * are z-index 1). */
+.bg-sub-container > .export-menu-raised {
+    z-index: 2;
+}
+
+.export-paste-text {
+    font-family: var(--bs-font-monospace);
+    font-size: 0.85rem;
 }

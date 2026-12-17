@@ -1,4 +1,4 @@
-"""Route inventory test — v1.0 API stability contract.
+"""Route inventory test - v1.0 API stability contract.
 
 Fails if any route is added, removed, renamed, or changes its HTTP method.
 To update intentionally: modify EXPECTED_ROUTES below and document the
@@ -244,6 +244,19 @@ EXPECTED_ROUTES = {
     ('/api/wishlist/<item_id>', ('DELETE',)),
     ('/api/wishlist/<item_id>', ('PATCH',)),
     ('/api/wishlist/archive-captured', ('POST',)),
+    # --- imaging projects (v1.10) ---
+    ('/api/observation-sessions/import/preview', ('POST',)),
+    ('/api/observation-sessions/import', ('POST',)),
+    ('/api/fits-mappings', ('GET',)),
+    ('/api/fits-mappings/<kind>/<mapping_id>', ('DELETE',)),
+    ('/api/imaging-projects', ('GET',)),
+    ('/api/imaging-projects', ('POST',)),
+    ('/api/imaging-projects/tonight', ('GET',)),
+    ('/api/imaging-projects/<project_id>', ('GET',)),
+    ('/api/imaging-projects/<project_id>', ('PATCH',)),
+    ('/api/imaging-projects/<project_id>', ('DELETE',)),
+    ('/api/imaging-projects/<project_id>/framing', ('PUT',)),
+    ('/api/imaging-projects/<project_id>/framing', ('DELETE',)),
     # --- equipment ---
     ('/api/equipment/accessories', ('GET',)),
     ('/api/equipment/accessories', ('POST',)),
@@ -304,6 +317,13 @@ EXPECTED_ROUTES = {
     ('/api/skytonight/data/bodies', ('GET',)),
     ('/api/skytonight/data/comets', ('GET',)),
     ('/api/skytonight/data/dso', ('GET',)),
+    ('/api/skytonight/moon-advice', ('GET',)),
+    ('/api/exports/formats', ('GET',)),
+    ('/api/plan-my-night/export/<format_key>', ('GET',)),
+    ('/api/wishlist/export/<format_key>', ('GET',)),
+    ('/api/skytonight/export/<format_key>', ('POST',)),
+    ('/api/observation-sessions/<session_id>/entries/<entry_id>/export/<format_key>', ('GET',)),
+    ('/api/astrodex/items/<item_id>/export/<format_key>', ('GET',)),
     ('/api/skytonight/dataset/rebuild', ('POST',)),
     ('/api/skytonight/dataset/status', ('GET',)),
     ('/api/skytonight/log', ('GET',)),

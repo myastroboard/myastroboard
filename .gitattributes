@@ -1,0 +1,2 @@
+# Export reference files are compared byte for byte (CSV lines end in CRLF by RFC 4180).
+tests/exports/reference/** -text

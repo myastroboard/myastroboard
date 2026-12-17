@@ -741,7 +741,7 @@ def test_build_standalone_targets_skips_entries_missing_ra_dec(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# _collect_catalogue_names — OpenNGC already set when IC row processed
+# _collect_catalogue_names - OpenNGC already set when IC row processed
 # ---------------------------------------------------------------------------
 
 
@@ -754,7 +754,7 @@ def test_collect_catalogue_names_ic_row_with_ngc_names_skips_openngc_fallback():
 
 
 # ---------------------------------------------------------------------------
-# _build_cross_ref_map — if key: False branches
+# _build_cross_ref_map - if key: False branches
 # ---------------------------------------------------------------------------
 
 
@@ -1194,7 +1194,7 @@ def test_build_and_save_default_dataset_raises_on_save_failure(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# _build_cross_ref_map — skip guards
+# _build_cross_ref_map - skip guards
 # ---------------------------------------------------------------------------
 
 
@@ -1229,7 +1229,7 @@ def test_build_cross_ref_map_arp_skips_empty_key_or_value(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# build_targets_from_rows — empty canonical_name skip
+# build_targets_from_rows - empty canonical_name skip
 # ---------------------------------------------------------------------------
 
 
@@ -1245,7 +1245,7 @@ def test_build_targets_from_rows_skips_row_with_empty_canonical_name(monkeypatch
 
 
 # ---------------------------------------------------------------------------
-# _build_standalone_targets_from_json — non-normalizable name
+# _build_standalone_targets_from_json - non-normalizable name
 # ---------------------------------------------------------------------------
 
 
@@ -1320,3 +1320,246 @@ def test_merge_target_keeps_the_outline_of_the_kept_size():
 
     merged = _merge_target(sized_no_outline, with_outline)
     assert (merged.size_arcmin, merged.size_minor_arcmin, merged.position_angle_deg) == (12.0, None, None)
+
+
+# ---------------------------------------------------------------------------
+# Common-name corrections and same-object folding
+# ---------------------------------------------------------------------------
+
+
+def _fake_pyongc(monkeypatch, *dsos):
+    import sys
+    import types
+
+    fake_ongc = MagicMock()
+    fake_ongc.listObjects.return_value = list(dsos)
+    fake_pyongc = types.ModuleType('pyongc')
+    fake_pyongc.ongc = fake_ongc
+    monkeypatch.setitem(sys.modules, 'pyongc', fake_pyongc)
+    monkeypatch.setitem(sys.modules, 'pyongc.ongc', fake_ongc)
+
+
+def _fake_dso(name, common_names):
+    import types
+
+    return types.SimpleNamespace(
+        coords=((5, 41, 0), (-2, 27, 13)),
+        name=name,
+        type='HII Ionized region',
+        constellation='Ori',
+        dimensions=(60.0, None, None),
+        magnitudes=(None, None),
+        identifiers=(None, None, None, common_names, []),
+    )
+
+
+def test_load_pyongc_rows_moves_misplaced_common_names(monkeypatch):
+    """The Flame Nebula name moves from IC 434 to NGC 2024, as in OpenNGC and SIMBAD."""
+    _fake_pyongc(
+        monkeypatch,
+        _fake_dso('IC0434', ['Flame Nebula', 'Orion B']),
+        _fake_dso('NGC2024', None),
+        _fake_dso('NGC4990', ['Cocoon Galaxy']),
+        _fake_dso('NGC4490', None),
+        _fake_dso('NGC0001', ['Untouched']),
+    )
+    from skytonight.skytonight_catalogue_builder import _load_pyongc_rows
+
+    names = {row.name: row.common_names for row in _load_pyongc_rows()}
+
+    assert names == {
+        'IC0434': ['Orion B'],
+        'NGC2024': ['Flame Nebula'],
+        'NGC4990': [],
+        'NGC4490': ['Cocoon Galaxy'],
+        'NGC0001': ['Untouched'],
+    }
+
+
+def test_real_pyongc_names_land_on_the_right_objects():
+    """With the installed PyOngc data, each corrected name resolves to the object SIMBAD gives it."""
+    from skytonight.skytonight_catalogue_builder import _load_pyongc_rows
+
+    targets = build_targets_from_rows(_load_pyongc_rows())
+    holders = {
+        name: sorted(target.catalogue_names.get('OpenNGC', '') for target in targets if name in target.aliases)
+        for name in ('Flame Nebula', 'Cocoon Galaxy')
+    }
+
+    assert holders == {'Flame Nebula': ['NGC 2024'], 'Cocoon Galaxy': ['NGC 4490']}
+
+
+def _standalone(catalogue_key, name, target_id):
+    return SkyTonightTarget(
+        target_id=target_id,
+        category='deep_sky',
+        object_type='Dark Nebula',
+        preferred_name=name,
+        catalogue_names={catalogue_key: name},
+        aliases=[name],
+        constellation='Ori',
+        magnitude=None,
+        size_arcmin=4.0,
+        coordinates=SkyTonightCoordinates(ra_hours=5.681, dec_degrees=-2.466),
+        source_catalogues=[catalogue_key],
+        translation_key='skytonight.type_dark_nebula',
+        metadata={'source': catalogue_key},
+    )
+
+
+def test_fold_same_objects_merges_the_standalone_into_the_openngc_record():
+    """Barnard 33 joins the OpenNGC Horsehead record, which keeps its id, name, position and source."""
+    from skytonight.skytonight_catalogue_builder import _fold_same_objects
+
+    horsehead = _make_target(
+        target_id='dso-alias-b033',
+        preferred_name='Horsehead Nebula',
+        catalogue_names={'CommonName': 'Horsehead Nebula'},
+        aliases=['B033', 'Horsehead Nebula'],
+        coordinates=SkyTonightCoordinates(ra_hours=5.683, dec_degrees=-2.458),
+        source_catalogues=['Alias', 'CommonName'],
+    )
+    barnard33 = _standalone('Barnard', 'Barnard 33', 'dso-barnard-barnard33')
+    barnard34 = _standalone('Barnard', 'Barnard 34', 'dso-barnard-barnard34')
+
+    deep, standalone = _fold_same_objects([horsehead], [barnard33, barnard34])
+
+    assert standalone == [barnard34]
+    merged = deep[0]
+    assert merged.target_id == 'dso-alias-b033'
+    assert merged.preferred_name == 'Horsehead Nebula'
+    assert merged.coordinates == horsehead.coordinates
+    assert merged.metadata == {'source': 'pyongc'}
+    assert merged.catalogue_names == {'CommonName': 'Horsehead Nebula', 'Barnard': 'Barnard 33'}
+    assert 'Barnard 33' in merged.aliases
+    assert 'Barnard' in merged.source_catalogues
+
+
+def test_fold_same_objects_keeps_a_pair_apart_when_one_side_is_missing():
+    """Without the OpenNGC row, or without the standalone entry, nothing is merged or dropped."""
+    from skytonight.skytonight_catalogue_builder import _fold_same_objects
+
+    cave = _make_target(target_id='dso-alias-c009', aliases=['C009', 'Cave Nebula'])
+    barnard33 = _standalone('Barnard', 'Barnard 33', 'dso-barnard-barnard33')
+
+    deep, standalone = _fold_same_objects([cave], [barnard33])
+
+    assert deep == [cave]
+    assert standalone == [barnard33]
+
+
+def test_build_and_save_default_dataset_lists_the_horsehead_once(monkeypatch):
+    """The built dataset holds one Horsehead record carrying both B033 and Barnard 33."""
+    horsehead_row = PyOngcRow(
+        name='B033',
+        object_type='Dark Nebula',
+        constellation='Ori',
+        ra_hours=5.683,
+        dec_degrees=-2.458,
+        magnitude=None,
+        size_arcmin=6.0,
+        messier=None,
+        ngc_names=[],
+        ic_names=[],
+        common_names=['Horsehead Nebula'],
+        other_identifiers=[],
+    )
+    saved = {}
+
+    def _save(targets, metadata=None):
+        saved['targets'] = targets
+        return True
+
+    monkeypatch.setattr(
+        'skytonight.skytonight_catalogue_builder._load_deep_sky_rows', lambda: ([horsehead_row], 'PyOngc')
+    )
+    monkeypatch.setattr(
+        'skytonight.skytonight_catalogue_builder._build_standalone_targets_from_json',
+        lambda filename, catalogue_key: (
+            [_standalone('Barnard', 'Barnard 33', 'dso-barnard-barnard33')] if catalogue_key == 'Barnard' else []
+        ),
+    )
+    monkeypatch.setattr('skytonight.skytonight_catalogue_builder.build_body_targets', lambda: [])
+    monkeypatch.setattr('skytonight.skytonight_catalogue_builder.build_comet_targets', lambda source_mode='mpc+jpl': [])
+    monkeypatch.setattr('skytonight.skytonight_catalogue_builder.save_targets_dataset', _save)
+
+    from skytonight.skytonight_catalogue_builder import build_and_save_default_dataset
+
+    result = build_and_save_default_dataset()
+
+    assert result['metadata']['counts']['deep_sky'] == 1
+    assert [target.target_id for target in saved['targets']] == ['dso-alias-b033']
+    assert saved['targets'][0].catalogue_names['Barnard'] == 'Barnard 33'
+    assert 'Barnard' in result['metadata']['sources']
+
+
+@pytest.mark.parametrize(
+    ('name', 'key'),
+    [
+        ('B033', 'barnard:33'),
+        ('Barnard 33', 'barnard:33'),
+        ('b 33', 'barnard:33'),
+        ('SH 2-155', 'sharpless:155'),
+        ('Sh2-155', 'sharpless:155'),
+        ('vdB 14', 'vdb:14'),
+        ('VdB014', 'vdb:14'),
+        ("Barnard's Galaxy", ''),
+        ('Horsehead Nebula', ''),
+        ('', ''),
+    ],
+)
+def test_designation_key_reads_each_way_of_writing_a_designation(name, key):
+    """Barnard, Sharpless and vdB designations reduce to one key however they are written; names do not."""
+    from skytonight.skytonight_catalogue_builder import _designation_key
+
+    assert _designation_key(name) == key
+
+
+def test_fold_same_objects_matches_a_sharpless_designation_written_differently():
+    """C 9, carrying the alias SH 2-155, takes in the Sharpless entry Sh2-155."""
+    from skytonight.skytonight_catalogue_builder import _fold_same_objects
+
+    cave = _make_target(
+        target_id='dso-alias-c009',
+        catalogue_names={'CommonName': 'Cave Nebula'},
+        aliases=['C009', 'Cave Nebula', 'SH 2-155'],
+    )
+    sh2_155 = _standalone('Sharpless', 'Sh2-155', 'dso-sharpless-sh2155')
+
+    deep, standalone = _fold_same_objects([cave], [sh2_155])
+
+    assert standalone == []
+    assert deep[0].catalogue_names['Sharpless'] == 'Sh2-155'
+
+
+def test_fold_same_objects_uses_the_listed_pair_when_no_designation_is_shared():
+    """HCG 92 and Arp 319 share no designation, so the listed pair brings them together."""
+    from skytonight.skytonight_catalogue_builder import _fold_same_objects
+
+    quintet = _make_target(
+        target_id='dso-alias-hcg092',
+        catalogue_names={'CommonName': "Stephan's Quintet"},
+        aliases=['HCG092', "Stephan's Quintet"],
+    )
+    arp319 = _standalone('GaryImm', 'Arp 319', 'dso-garyimm-arp319')
+
+    deep, standalone = _fold_same_objects([quintet], [arp319])
+
+    assert standalone == []
+    assert deep[0].catalogue_names['GaryImm'] == 'Arp 319'
+    assert deep[0].preferred_name == quintet.preferred_name
+
+
+def test_fold_same_objects_folds_a_standalone_entry_into_one_record_only():
+    """Two OpenNGC records naming the same Barnard object: the first takes it, the second stays as it was."""
+    from skytonight.skytonight_catalogue_builder import _fold_same_objects
+
+    first = _make_target(target_id='dso-alias-b033', aliases=['B033'])
+    second = _make_target(target_id='dso-openngc-other', aliases=['B 33'])
+    barnard33 = _standalone('Barnard', 'Barnard 33', 'dso-barnard-barnard33')
+
+    deep, standalone = _fold_same_objects([first, second], [barnard33])
+
+    assert standalone == []
+    assert 'Barnard' in deep[0].catalogue_names
+    assert deep[1] == second

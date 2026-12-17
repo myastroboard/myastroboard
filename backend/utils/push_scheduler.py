@@ -257,7 +257,7 @@ def _check_n1_plan_start(user: Any, plan_payload: dict[str, Any] | None, multi_l
                     plan.get('location_name'),
                     bool(multi_location),
                 ),
-                '/#astrodex/plan-my-night',
+                '/#skytonight/plan-my-night',
                 ttl=int(ms_until),
             )
     except Exception as e:
@@ -299,7 +299,7 @@ def _check_n2_next_target(user: Any, plan_payload: dict[str, Any] | None, multi_
                 continue
             if ms_until > lead_s:
                 logger.debug(f"N2 skip {user.username}: next undone target in {ms_until:.0f}s, outside lead={lead_s}s")
-                notified = True  # treated as handled — suppress the fallthrough log
+                notified = True  # treated as handled - suppress the fallthrough log
                 break  # entries are chronological
 
             entry_id = entry.get('id') or entry.get('target_name') or entry.get('name', '?')
@@ -320,7 +320,7 @@ def _check_n2_next_target(user: Any, plan_payload: dict[str, Any] | None, multi_
                     (plan_payload.get('plan') or {}).get('location_name'),
                     bool(multi_location),
                 ),
-                '/#astrodex/plan-my-night',
+                '/#skytonight/plan-my-night',
                 ttl=int(ms_until),
             )
             notified = True
@@ -786,7 +786,7 @@ def _poll() -> None:
                             if 0 < secs_until < 30 * 60:
                                 any_active = True
                         except Exception:
-                            pass  # malformed night_start timestamp — skip this entry
+                            pass  # malformed night_start timestamp - skip this entry
 
             _check_n1_plan_start(user, plan_payload, multi_location)
             _check_n2_next_target(user, plan_payload, multi_location)
@@ -885,7 +885,7 @@ def start() -> None:
     if _scheduler_thread and _scheduler_thread.is_alive():
         return
     if not _acquire_lock():
-        logger.debug("Push scheduler already running in another worker — skipping")
+        logger.debug("Push scheduler already running in another worker - skipping")
         return
     _stop_event.clear()
     _scheduler_thread = threading.Thread(target=_run, name='push-scheduler', daemon=True)

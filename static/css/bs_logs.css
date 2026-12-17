@@ -13,7 +13,7 @@
     border: 1px solid var(--log-border);
 }
 
-/* Structured log row — 5 fixed-width columns */
+/* Structured log row - 5 fixed-width columns */
 .log-entry {
     display: grid;
     grid-template-columns: 9ch 10ch 22ch 26ch 1fr;
@@ -24,7 +24,7 @@
     min-width: 0;
 }
 
-/* Unmatched lines (tracebacks, continuations) — indent under message column */
+/* Unmatched lines (tracebacks, continuations) - indent under message column */
 .log-entry.log-continuation {
     display: block;
     padding-left: calc(var(--space-3) + 9ch + 10ch + 22ch + 26ch + 2rem);
@@ -113,7 +113,7 @@
     padding: var(--space-5);
 }
 
-/* sm screens (576–767px): hide location column */
+/* sm screens (576-767px): hide location column */
 @media (min-width: 576px) and (max-width: 767.98px) {
     .log-entry {
         grid-template-columns: 9ch 10ch 22ch 1fr;

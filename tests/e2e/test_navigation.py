@@ -64,6 +64,9 @@ def test_reloading_the_page_keeps_the_active_tab(logged_in_page):
 
     page.reload()
     page.wait_for_selector('.main-tab-btn[data-tab="astrodex"].active', state="visible")
+    # The startup preferences activate a default sub-tab first; the hash restore follows
+    # a moment later, so wait for it to settle before reading the state.
+    page.wait_for_selector('#astrodex-tab .sub-tab-btn[data-subtab="photo-map"].active', timeout=5000)
 
     active_tab = page.locator(".main-tab-btn.active").get_attribute("data-tab")
     active_subtab = page.locator("#astrodex-tab .sub-tab-btn.active").get_attribute("data-subtab")
@@ -81,13 +84,32 @@ def test_hash_deep_link_opens_directly_on_the_target_tab(open_authenticated_page
     assert active_tab == "astrodex"
 
 
-def test_friendly_hash_alias_resolves_to_correct_tab_and_subtab(open_authenticated_page):
-    """The `#plan-my-night` shortcut alias must resolve to astrodex/plan-my-night,
-    same as the generic `#astrodex/plan-my-night` form (see handleHashNavigation())."""
-    deep_link_page = open_authenticated_page("plan-my-night")
-    deep_link_page.wait_for_selector('#astrodex-tab .sub-tab-btn[data-subtab="plan-my-night"].active', state="visible")
+@pytest.mark.parametrize("hash_fragment", ["plan-my-night", "planmynight", "astrodex/plan-my-night"])
+def test_plan_my_night_links_open_it_under_skytonight(open_authenticated_page, hash_fragment):
+    """The `#plan-my-night` / `#planmynight` shortcuts and the pre-v1.10 `#astrodex/plan-my-night`
+    link (bookmarks, notifications already sent) open Plan My Night, now a SkyTonight sub-tab."""
+    deep_link_page = open_authenticated_page(hash_fragment)
+    deep_link_page.wait_for_selector(
+        '#skytonight-tab .sub-tab-btn[data-subtab="plan-my-night"].active', state="visible"
+    )
+    deep_link_page.wait_for_selector("#plan-my-night-subtab.active", state="visible")
 
     active_tab = deep_link_page.locator(".main-tab-btn.active").get_attribute("data-tab")
-    active_subtab = deep_link_page.locator("#astrodex-tab .sub-tab-btn.active").get_attribute("data-subtab")
-    assert active_tab == "astrodex"
+    assert active_tab == "skytonight"
+    assert deep_link_page.locator('#astrodex-tab .sub-tab-btn[data-subtab="plan-my-night"]').count() == 0
+
+
+def test_plan_my_night_stays_open_after_leaving_and_coming_back(logged_in_page):
+    """Re-entering SkyTonight rebuilds its section buttons: Plan My Night must stay the open one."""
+    page = logged_in_page
+    page.evaluate("switchMainTab('skytonight')")
+    page.wait_for_selector('#skytonight-tab .sub-tab-btn[data-subtab="plan-my-night"]', state="visible")
+    page.click('#skytonight-tab .sub-tab-btn[data-subtab="plan-my-night"]')
+    page.wait_for_url(re.compile(r"#skytonight/plan-my-night"))
+
+    page.evaluate("switchMainTab('astrodex')")
+    page.evaluate("switchMainTab('skytonight')")
+
+    page.wait_for_selector("#plan-my-night-subtab.active", state="visible")
+    active_subtab = page.locator("#skytonight-tab .sub-tab-btn.active").get_attribute("data-subtab")
     assert active_subtab == "plan-my-night"

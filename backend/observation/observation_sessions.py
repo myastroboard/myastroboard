@@ -99,7 +99,22 @@ ENTRY_UPDATABLE_FIELDS = (
     'combination_name',
     'combination_used_components',
     'equipment_snapshot',
+    'filter_breakdown',
+    'project_id',
 )
+
+# project_id: the imaging project the entry counts towards (observation/imaging_projects.py).
+# This module never resolves it: the blueprint picks the project on add (newest active
+# project on the same target) and checks a client-chosen id belongs to the user.
+
+# Optional per-filter breakdown of an entry ("Ha 20 x 300 s + OIII 15 x 300 s"). A row is
+# identified by the filter's name, the value a FITS FILTER header, an AstroBin acquisition
+# and an imaging-project goal all carry; when the breakdown is filled, the entry's
+# frame_count / sub_exposure_seconds / integration_minutes are derived from it.
+FILTER_BREAKDOWN_MAX_ROWS = 20
+FILTER_NAME_MAX_LENGTH = 64
+FILTER_FRAME_COUNT_MAX = 100_000
+FILTER_SUB_EXPOSURE_MAX_SECONDS = 86_400
 
 # Equipment fields frozen with the combination they describe: the name and the snapshot of its
 # components (equipment/equipment_snapshot.py) are taken when a combination is chosen and kept
@@ -150,6 +165,56 @@ def _coerce_optional_int(value: Any, minimum: int | None = None, maximum: int | 
     if maximum is not None and parsed > maximum:
         return None
     return parsed
+
+
+def _coerce_filter_breakdown(value: Any) -> list[dict[str, Any]]:
+    """Normalize a client-supplied per-filter breakdown into a list of valid rows.
+
+    Each row needs a filter name, a frame count of at least 1 and a positive
+    sub-exposure; an incomplete or out-of-range row is dropped rather than rejecting the
+    whole entry, the same trust level as the entry's other numeric fields. ``filter`` is
+    the frozen name shown everywhere; ``filter_id`` optionally links the row to one of the
+    user's equipment filters (checked by the blueprint, which knows the user's equipment).
+    A row keeps the ``id`` it was sent with, so editing an entry never renumbers its rows.
+    """
+    if not isinstance(value, list):
+        return []
+    rows: list[dict[str, Any]] = []
+    for item in value[:FILTER_BREAKDOWN_MAX_ROWS]:
+        if not isinstance(item, dict):
+            continue
+        name = _clean_text(item.get('filter'), FILTER_NAME_MAX_LENGTH)
+        frame_count = _coerce_optional_int(item.get('frame_count'), 1, FILTER_FRAME_COUNT_MAX)
+        sub_exposure = _coerce_optional_float(item.get('sub_exposure_seconds'), 0, FILTER_SUB_EXPOSURE_MAX_SECONDS)
+        if not name or frame_count is None or not sub_exposure:
+            continue
+        rows.append(
+            {
+                'id': _optional_text(item.get('id'), 64) or str(uuid.uuid4()),
+                'filter': name,
+                'filter_id': _optional_text(item.get('filter_id'), 64),
+                'frame_count': frame_count,
+                'sub_exposure_seconds': sub_exposure,
+            }
+        )
+    return rows
+
+
+def _apply_filter_breakdown_totals(entry: dict[str, Any]) -> None:
+    """Derive the entry's aggregate capture fields from its per-filter breakdown.
+
+    Without a breakdown the aggregate fields stay as entered. With one, they always match
+    it: the frame count and integration are its sums, and the sub-exposure is kept only
+    when every row shares the same value (a single number would otherwise be wrong).
+    """
+    rows = entry.get('filter_breakdown') or []
+    if not rows:
+        return
+    entry['frame_count'] = sum(row['frame_count'] for row in rows)
+    sub_exposures = {row['sub_exposure_seconds'] for row in rows}
+    entry['sub_exposure_seconds'] = sub_exposures.pop() if len(sub_exposures) == 1 else None
+    total_seconds = sum(row['frame_count'] * row['sub_exposure_seconds'] for row in rows)
+    entry['integration_minutes'] = round(total_seconds / 60.0, 2)
 
 
 def _coerce_sky_scale(value: Any):
@@ -510,6 +575,12 @@ def _primary_night(session: dict[str, Any]) -> dict[str, Any]:
     return nights[0] if nights else {}
 
 
+def primary_night_id(session: dict[str, Any]) -> str | None:
+    """Id of the session's earliest night, the one an entry without ``night_id`` belongs to."""
+    night_id = _primary_night(session).get('id')
+    return str(night_id) if night_id else None
+
+
 def session_date_range(session: dict[str, Any]) -> tuple[str, str]:
     """(earliest, latest) night date, for display - identical values for a single-night
     session, which is still the overwhelmingly common case."""
@@ -529,11 +600,23 @@ def create_session(user_id: str, username: str, session_data: dict[str, Any]) ->
     (location/equipment/notes, all session/"trip" level) is optional and may be filled
     in later through update_session(); additional nights are added through add_night().
     """
-    data = load_user_sessions(user_id, username)
+    session = new_session_record(session_data)
+    if session is None:
+        logger.error('Session date is required')
+        return None
 
+    data = load_user_sessions(user_id, username)
+    data.setdefault('sessions', []).append(session)
+
+    if save_user_sessions(user_id, data, username=username):
+        return session
+    return None
+
+
+def new_session_record(session_data: dict[str, Any]) -> dict[str, Any] | None:
+    """A new session dict seeded with its first night, not stored; None without a date."""
     session_date = _clean_text(session_data.get('date'), 32)
     if not session_date:
-        logger.error('Session date is required')
         return None
 
     now = _now_iso()
@@ -567,12 +650,7 @@ def create_session(user_id: str, username: str, session_data: dict[str, Any]) ->
         'updated_at': now,
     }
     _apply_session_fields(session, session_data)
-
-    data.setdefault('sessions', []).append(session)
-
-    if save_user_sessions(user_id, data, username=username):
-        return session
-    return None
+    return session
 
 
 def update_session(user_id: str, session_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
@@ -826,7 +904,7 @@ def _build_entry_payload(entry_data: dict[str, Any]) -> dict[str, Any]:
     catalogue_aliases = entry_data.get('catalogue_aliases')
     used_components = entry_data.get('combination_used_components')
 
-    return {
+    entry = {
         'id': str(uuid.uuid4()),
         'night_id': _optional_text(entry_data.get('night_id'), 80),
         'name': _clean_text(entry_data.get('name'), 200),
@@ -851,11 +929,15 @@ def _build_entry_payload(entry_data: dict[str, Any]) -> dict[str, Any]:
         'combination_name': _optional_text(entry_data.get('combination_name')),
         'combination_used_components': used_components if isinstance(used_components, dict) else None,
         'equipment_snapshot': _coerce_snapshot(entry_data.get('equipment_snapshot')),
+        'filter_breakdown': _coerce_filter_breakdown(entry_data.get('filter_breakdown')),
+        'project_id': _optional_text(entry_data.get('project_id'), 64),
         'astrodex_item_id': None,
         'astrodex_picture_id': None,
         'created_at': now,
         'updated_at': now,
     }
+    _apply_filter_breakdown_totals(entry)
+    return entry
 
 
 def add_entry(user_id: str, session_id: str, entry_data: dict[str, Any]) -> dict[str, Any] | None:
@@ -919,13 +1001,18 @@ def update_entry(user_id: str, session_id: str, entry_id: str, updates: dict[str
                     entry[field] = value if isinstance(value, dict) else None
                 elif field == 'equipment_snapshot':
                     entry[field] = _coerce_snapshot(value)
+                elif field == 'filter_breakdown':
+                    entry[field] = _coerce_filter_breakdown(value)
                 elif field in ('combination_id', 'combination_name'):
                     entry[field] = _optional_text(value)
                 elif field == 'night_id':
                     entry[field] = _optional_text(value, 80)
+                elif field == 'project_id':
+                    entry[field] = _optional_text(value, 64)
                 else:
                     entry[field] = _clean_text(value)
 
+            _apply_filter_breakdown_totals(entry)
             entry['updated_at'] = _now_iso()
             session['updated_at'] = entry['updated_at']
 
@@ -981,6 +1068,44 @@ def _entry_from_plan_entry(plan_entry: dict[str, Any], night_id: str) -> dict[st
     return entry
 
 
+def set_entries_project(
+    user_id: str,
+    project_id: str | None,
+    select: Callable[[dict[str, Any]], bool],
+) -> int:
+    """Set ``project_id`` on every entry ``select`` picks; return how many changed.
+
+    Used by the imaging projects blueprint: link the earlier entries on a new project's
+    target, or unlink the entries of a deleted project (``project_id`` None).
+    """
+    data = load_user_sessions(user_id)
+    now = _now_iso()
+    changed = 0
+    for session in data.get('sessions', []):
+        if not isinstance(session, dict):
+            continue
+        session_changed = False
+        for entry in session.get('entries', []):
+            if not isinstance(entry, dict) or entry.get('project_id') == project_id or not select(entry):
+                continue
+            entry['project_id'] = project_id
+            entry['updated_at'] = now
+            session_changed = True
+            changed += 1
+        if session_changed:
+            session['updated_at'] = now
+    if changed and not save_user_sessions(user_id, data):
+        return 0
+    return changed
+
+
+def _linked(entry: dict[str, Any], link_project: Callable[[dict[str, Any]], str | None] | None) -> dict[str, Any]:
+    """``entry`` with its imaging project set by ``link_project``, when one is given."""
+    if link_project is not None:
+        entry['project_id'] = link_project(entry)
+    return entry
+
+
 def _find_or_create_night_for_date(
     session: dict[str, Any], date: str, start_time: str | None, end_time: str | None
 ) -> dict[str, Any]:
@@ -1004,13 +1129,29 @@ def _find_or_create_night_for_date(
     return night
 
 
+def find_or_create_night(session: dict[str, Any], date: str) -> dict[str, Any]:
+    """The session's night at *date*, appended when it has none (file import)."""
+    return _find_or_create_night_for_date(session, date, None, None)
+
+
+# Public names for the FITS import (observation/fits_import.py), which builds entries
+# and completes breakdowns with the same rules as a manual entry
+build_entry = _build_entry_payload
+coerce_filter_breakdown = _coerce_filter_breakdown
+apply_filter_breakdown_totals = _apply_filter_breakdown_totals
+
+
 def create_session_from_plan(
     user_id: str,
     username: str,
     plan_payload: dict[str, Any],
     existing_session_id: str | None = None,
+    link_project: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> dict[str, Any] | None:
     """Seed a new session from a Plan My Night plan, or merge into an existing one.
+
+    ``link_project`` (from the blueprint) returns the imaging project a new entry counts
+    towards, so imported entries are linked like entries added by hand.
 
     ``plan_payload`` is the ``plan`` dict from ``plan_my_night.get_plan_with_timeline()``
     - the caller (blueprint) is responsible for loading it. This module never imports
@@ -1053,7 +1194,7 @@ def create_session_from_plan(
         for plan_entry in plan_entries:
             if str(plan_entry.get('id')) in already_imported:
                 continue
-            entries.append(_entry_from_plan_entry(plan_entry, night['id']))
+            entries.append(_linked(_entry_from_plan_entry(plan_entry, night['id']), link_project))
 
         session['updated_at'] = _now_iso()
         if save_user_sessions(user_id, data, username=username):
@@ -1089,7 +1230,9 @@ def create_session_from_plan(
         return None
 
     first_night_id = stored['nights'][0]['id']
-    stored['entries'] = [_entry_from_plan_entry(plan_entry, first_night_id) for plan_entry in plan_entries]
+    stored['entries'] = [
+        _linked(_entry_from_plan_entry(plan_entry, first_night_id), link_project) for plan_entry in plan_entries
+    ]
     stored['updated_at'] = _now_iso()
 
     if save_user_sessions(user_id, data, username=username):
@@ -1480,6 +1623,12 @@ def _pdf_render_entry_row(
         stats.append(
             f"{t('observation_log.planned_minutes') or 'Planned'}: {_pdf_fmt_integration(entry['planned_minutes'])}"
         )
+    breakdown = entry.get('filter_breakdown') or []
+    if breakdown:
+        rows_text = ', '.join(
+            f"{row['filter']} {row['frame_count']}x{row['sub_exposure_seconds']:g}s" for row in breakdown
+        )
+        stats.append(f"{t('observation_log.filter_breakdown') or 'Filters'}: {rows_text}")
     if entry.get('rating') is not None:
         stats.append(f"{t('observation_log.rating') or 'Rating'}: {entry['rating']:.1f}/5")
 

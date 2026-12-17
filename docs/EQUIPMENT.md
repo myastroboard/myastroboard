@@ -64,6 +64,15 @@ pictures, plans or sessions (see [OBSERVATION_LOG.md](OBSERVATION_LOG.md#deletio
 
 ---
 
+### FITS badge
+
+A combination or a filter that the [FITS import](OBSERVATION_LOG.md#import-from-fits-files) links
+files to carries a **FITS n** badge on its card: on a combination, n is the number of cameras
+whose files go to it (per `TELESCOP` and mount mode, so one Seestar can map to an alt-az and an
+equatorial combination); on a filter, the number of `FILTER` values linked to it (per camera). Click
+the badge to see them, and **Forget** one so the next import asks again. These links are private,
+exported with your data and deleted with your account.
+
 ## Field of View calculator
 
 **Sub-tab**: Equipment -> FOV
@@ -391,10 +400,11 @@ not rewritten.
 
 | Field | Description |
 |-------|-------------|
-| `filter_type` | `LRGB`, `Narrowband`, `Broadband`, `Luminance`, `RGB`, `H-Alpha`, `OIII`, `SII`, `UHC`, `Light Pollution Reduction`, `Solar`, `Other` |
+| `filter_type` | `LRGB`, `Narrowband`, `Dual-band` (v1.10: an H-alpha + OIII filter for colour cameras), `Broadband`, `Luminance`, `RGB`, `H-Alpha`, `OIII`, `SII`, `UHC`, `Light Pollution Reduction`, `Solar`, `Other` |
 | `central_wavelength_nm` | Centre of the passband in nm |
 | `bandwidth_nm` | Full-width at half-maximum in nm |
 | `intended_use` | e.g. "emission nebulae", "broadband imaging" |
+| `astrobin_id` | Optional (v1.10): the filter's number in AstroBin's equipment database, which fills the filter column of the [AstroBin acquisition export](EXPORTS.md#astrobin-acquisition-csv). The form takes the number or the whole address of the filter's AstroBin page, and keeps only the number. |
 
 ---
 

@@ -505,6 +505,103 @@ class TestEntryRoutes:
         assert entry['name'] == 'M31'
         assert entry['type'] == 'Galaxy'
 
+    def test_add_entry_with_filter_breakdown_counts_as_capture(self, client):
+        """A breakdown alone gives the entry its frame total, so the target is registered in
+        Astrodex like any captured entry."""
+        session = _create_session(client)
+        response = _add_entry(
+            client,
+            session['id'],
+            filter_breakdown=[
+                {'filter': 'Ha', 'frame_count': 10, 'sub_exposure_seconds': 300},
+                {'filter': 'OIII', 'frame_count': 8, 'sub_exposure_seconds': 300},
+            ],
+        )
+        assert response.status_code == 201
+        entry = response.get_json()['data']
+        assert entry['frame_count'] == 18
+        assert entry['integration_minutes'] == 90
+        assert entry['astrodex_item_id']
+
+    def test_breakdown_keeps_a_link_to_an_own_filter(self, client, admin_user_id):
+        """A row naming one of the user's filters keeps its filter_id; without a name it
+        takes the filter's name."""
+        own = equipment_profiles.create_filter(admin_user_id, {'name': 'Antlia Ha 3nm', 'filter_type': 'Narrowband'})
+        session = _create_session(client)
+        entry = _add_entry(
+            client,
+            session['id'],
+            filter_breakdown=[{'filter': '', 'filter_id': own['id'], 'frame_count': 4, 'sub_exposure_seconds': 600}],
+        ).get_json()['data']
+        [row] = entry['filter_breakdown']
+        assert row['filter_id'] == own['id']
+        assert row['filter'] == 'Antlia Ha 3nm'
+
+    def test_breakdown_accepts_a_shared_filter(self, client):
+        """A filter shared by another user can be linked, like a shared combination."""
+        owner_id = f'shared-owner-{uuid.uuid4().hex[:8]}'
+        shared = equipment_profiles.create_filter(
+            owner_id, {'name': 'Club OIII', 'filter_type': 'Narrowband', 'is_shared': True}
+        )
+        session = _create_session(client)
+        entry = _add_entry(
+            client,
+            session['id'],
+            filter_breakdown=[
+                {'filter': 'OIII', 'filter_id': shared['id'], 'frame_count': 4, 'sub_exposure_seconds': 600}
+            ],
+        ).get_json()['data']
+        assert entry['filter_breakdown'][0]['filter_id'] == shared['id']
+
+    def test_breakdown_rows_without_link_are_kept_next_to_a_linked_one(self, client, admin_user_id):
+        own = equipment_profiles.create_filter(admin_user_id, {'name': 'Ha 7nm', 'filter_type': 'Narrowband'})
+        session = _create_session(client)
+        entry = _add_entry(
+            client,
+            session['id'],
+            filter_breakdown=[
+                {'filter': 'L', 'frame_count': 2, 'sub_exposure_seconds': 60},
+                {'filter': 'Ha', 'filter_id': own['id'], 'frame_count': 4, 'sub_exposure_seconds': 600},
+            ],
+        ).get_json()['data']
+        assert [(row['filter'], row['filter_id']) for row in entry['filter_breakdown']] == [
+            ('L', None),
+            ('Ha', own['id']),
+        ]
+
+    def test_new_entry_with_an_unknown_project_is_refused(self, client):
+        session = _create_session(client)
+        response = _add_entry(client, session['id'], project_id='not-a-project')
+        assert response.status_code == 400
+        assert response.get_json()['error'] == 'Unknown imaging project'
+
+    def test_breakdown_drops_an_unknown_filter_id(self, client):
+        """An id that is not a filter the user can use is dropped; the row keeps its name."""
+        session = _create_session(client)
+        entry = _add_entry(
+            client,
+            session['id'],
+            filter_breakdown=[
+                {'filter': 'Ha', 'filter_id': 'someone-elses', 'frame_count': 4, 'sub_exposure_seconds': 600}
+            ],
+        ).get_json()['data']
+        [row] = entry['filter_breakdown']
+        assert row['filter_id'] is None
+        assert row['filter'] == 'Ha'
+
+    def test_update_entry_resolves_breakdown_filters(self, client):
+        """The update route applies the same filter check as the add route."""
+        session = _create_session(client)
+        entry = _add_entry(client, session['id']).get_json()['data']
+        response = client.put(
+            f"/api/observation-sessions/{session['id']}/entries/{entry['id']}",
+            json={
+                'filter_breakdown': [{'filter': 'L', 'filter_id': 'nope', 'frame_count': 2, 'sub_exposure_seconds': 60}]
+            },
+        )
+        assert response.status_code == 200
+        assert response.get_json()['data']['filter_breakdown'][0]['filter_id'] is None
+
     def test_add_entry_requires_name(self, client):
         """An entry without a target name is a 400."""
         session = _create_session(client)

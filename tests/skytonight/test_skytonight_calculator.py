@@ -1104,7 +1104,7 @@ def _debug_dataset(target):
 
 
 class TestComputeTargetDebug:
-    """Tests for compute_target_debug \u2014 verifies constraint checks, body/Moon exemptions,
+    """Tests for compute_target_debug - verifies constraint checks, body/Moon exemptions,
     and horizon_active flag without performing real astronomical computations."""
 
     ALT_HIGH = np.array([35.0, 45.0, 60.0, 55.0, 40.0], dtype=float)  # all \u2265 alt_min
@@ -1273,7 +1273,7 @@ class TestComputeTargetDebug:
         assert 'moon_separation' not in check_names
 
     def test_body_observable_fraction_uses_low_threshold(self):
-        # 1 out of 5 steps above alt_min = 20 % \u2014 fails DSO threshold (50 %) but
+        # 1 out of 5 steps above alt_min = 20 % - fails DSO threshold (50 %) but
         # passes body threshold (5 %).
         alt = np.array([5.0, 5.0, 35.0, 5.0, 5.0], dtype=float)
         target = _debug_body('Jupiter', 'Planet')
@@ -2862,7 +2862,7 @@ class TestComputeTargetDebugExtraBranches:
     def test_lookup_entry_target_id_not_in_all_targets_returns_not_found(self):
         """entry points to a target_id that doesn't match any target in all_targets."""
         dataset = {
-            'targets': [],  # empty — no target with target_id 'missing-target'
+            'targets': [],  # empty - no target with target_id 'missing-target'
             'lookup': {'preferred::ngc224': {'target_id': 'missing-target'}},
         }
         with (

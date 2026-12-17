@@ -543,7 +543,7 @@ def is_cache_valid_for_today(cache_entry: dict[str, Any], ttl_seconds: int, tz_n
 
             tz = ZoneInfo(tz_name)
         except Exception:
-            tz = None  # unknown timezone — fall back to server-local day boundary
+            tz = None  # unknown timezone, fall back to server-local day boundary
     cache_date = datetime.fromtimestamp(cache_entry["timestamp"], tz).date()
     return cache_date == datetime.now(tz).date()
 

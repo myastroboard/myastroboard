@@ -81,6 +81,8 @@ LUNAR_X_DURATION_HOURS = 3.0
 # The effect is worth going out for with the Moon this high, the Sun this low (civil dusk).
 _EFFECT_MIN_MOON_ALT_DEG = 10.0
 _EFFECT_MAX_SUN_ALT_DEG = -6.0
+# Secant steps refining a sunrise crossing: two to four reach a second, from any sampling step
+_SECANT_STEPS = 4
 
 # ── Terminator features ───────────────────────────────────────────────────────
 # Relief stands out while the local Sun is low: listed when it is between these altitudes.
@@ -237,7 +239,7 @@ def sunrise_crossings(
     for index in np.flatnonzero((values[:-1] < 0) & (values[1:] >= 0)):
         t0, t1 = float(offsets[index]), float(offsets[index + 1])
         v0, v1 = float(values[index]), float(values[index + 1])
-        for _ in range(4):
+        for _ in range(_SECANT_STEPS):
             guess = t1 - v1 * (t1 - t0) / (v1 - v0)
             t0, v0 = t1, v1
             t1, v1 = guess, float(height(guess)[0])
@@ -279,12 +281,11 @@ def lunar_x_events(start: Time, days: float, location: EarthLocation) -> list[di
     """Next Lunar X and V appearances, with the best moment to see each from ``location``."""
     events: list[dict[str, Any]] = []
     duration = LUNAR_X_DURATION_HOURS * u.hour
+    # Searched from one duration back: every appearance found is still on, or ahead
     for begin in sunrise_crossings(
         start - duration, start + days * u.day, LUNAR_X_LAT, LUNAR_X_LON, LUNAR_X_SUN_ALTITUDE
     ):
         finish = begin + duration
-        if finish < start:
-            continue
         best, moon_alt = _best_visible_time(begin, finish, location)
         events.append(
             {

@@ -36,7 +36,9 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 ### Planning and logging
 
 - [Plan My Night](PLAN_MY_NIGHT.md) - the night's timeline, optimizer, exports
+- [Exports](EXPORTS.md) - target lists for N.I.N.A. and Stellarium, acquisitions for AstroBin, captions
 - [Observation Log](OBSERVATION_LOG.md) - one record per night, what you shot and in which conditions
+- [Imaging projects](IMAGING_PROJECTS.md) - multi-night goals per target and filter, season left, saved framing
 - [Astrodex](ASTRODEX.md) - your collection of imaged objects, pictures, Photo Map, Catalogue Collection
 - [Your Sky and Wishlist](SESSION_ANALYTICS.md) - progress, sky coverage, best months, what to image next
 - [Share Cards](SHARE_CARDS.md) - ready-to-post images of a picture, a session, tonight's sky or an event
@@ -93,8 +95,9 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 | SkyTonight | Plot, Deep Sky Objects, Solar System Bodies, Comets, Logs, DSO not found? | [SKYTONIGHT.md](SKYTONIGHT.md) |
 | SkyTonight | Beginner | [BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md) |
 | Astrodex | Astrodex, Photo Map, Catalogue Collection | [ASTRODEX.md](ASTRODEX.md) |
-| Astrodex | Plan my night | [PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md) |
+| SkyTonight | Plan my night | [PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md) |
 | Astrodex | Observation Log | [OBSERVATION_LOG.md](OBSERVATION_LOG.md) |
+| Astrodex | Projects | [IMAGING_PROJECTS.md](IMAGING_PROJECTS.md) |
 | Astrodex | Your Sky, Wishlist | [SESSION_ANALYTICS.md](SESSION_ANALYTICS.md) |
 | Astrodex | Progress, My astro year | [MY_PROGRESS.md](MY_PROGRESS.md) |
 | Community | Activity, Members | [COMMUNITY.md](COMMUNITY.md) |

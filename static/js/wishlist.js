@@ -222,6 +222,10 @@ function _wlRenderHeader(container) {
         header.appendChild(heatmapBtn);
     }
 
+    if (typeof buildExportMenu === 'function') {
+        header.appendChild(buildExportMenu('targets', (format) => downloadTargetExport(appUrl(`/api/wishlist/export/${format.key}`))));
+    }
+
     if (wishlistData.progress.captured > 0) {
         const archiveBtn = document.createElement('button');
         archiveBtn.type = 'button';
@@ -383,6 +387,25 @@ function _wlBuildRow(item) {
         framingBtn.appendChild(framingIcon);
         framingBtn.addEventListener('click', () => openFraming(item.name));
         top.appendChild(framingBtn);
+    }
+
+    if (typeof openImagingProjectForm === 'function' && !item.captured) {
+        const projectBtn = document.createElement('button');
+        projectBtn.type = 'button';
+        projectBtn.className = 'btn btn-sm btn-outline-success';
+        projectBtn.title = _wlT('imaging_projects.from_wishlist', 'Make it a project');
+        projectBtn.setAttribute('aria-label', projectBtn.title);
+        projectBtn.appendChild(DOMUtils.createIcon('bi bi-flag'));
+        projectBtn.addEventListener('click', () => openImagingProjectForm({
+            name: item.name,
+            catalogue: item.catalogue,
+            type: item.type,
+            constellation: item.constellation,
+            catalogue_group_id: item.catalogue_group_id,
+            catalogue_aliases: item.catalogue_aliases,
+            wishlist_item_id: item.id,
+        }));
+        top.appendChild(projectBtn);
     }
 
     const removeBtn = document.createElement('button');

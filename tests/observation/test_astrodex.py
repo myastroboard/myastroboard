@@ -1379,7 +1379,7 @@ class TestAstrodexMissingBranches:
     def test_add_picture_save_failure_returns_none(self, temp_data_dir, monkeypatch):
         """add_picture_to_item returns None when save fails."""
         item = astrodex.create_astrodex_item('testuser', {'name': 'M42'})
-        # Patch save to always fail — add_picture calls it exactly once
+        # Patch save to always fail - add_picture calls it exactly once
         monkeypatch.setattr(astrodex, 'save_user_astrodex', lambda *a, **kw: False)
         result = astrodex.add_picture_to_item('testuser', item['id'], {'filename': 'test.jpg'})
         assert result is None
@@ -1389,7 +1389,7 @@ class TestAstrodexMissingBranches:
         item = astrodex.create_astrodex_item('testuser', {'name': 'M42'})
         pic = astrodex.add_picture_to_item('testuser', item['id'], {'filename': 'test.jpg'})
         assert pic is not None
-        # Patch save to always fail — update_picture calls it exactly once
+        # Patch save to always fail - update_picture calls it exactly once
         monkeypatch.setattr(astrodex, 'save_user_astrodex', lambda *a, **kw: False)
         result = astrodex.update_picture('testuser', item['id'], pic['id'], {'notes': 'x'})
         assert result is None

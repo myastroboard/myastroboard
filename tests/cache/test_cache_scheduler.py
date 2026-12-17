@@ -219,7 +219,7 @@ def test_release_lock_when_no_lock_file(monkeypatch):
 
 
 def test_release_lock_when_lock_file_not_on_disk(fake_msvcrt, monkeypatch, tmp_path):
-    """Lock file already gone from disk — os.path.exists returns False, no unlink."""
+    """Lock file already gone from disk - os.path.exists returns False, no unlink."""
     scheduler = module.CacheScheduler(interval_seconds=1)
     scheduler._lock_file = DummyFile()
     scheduler._has_lock = True

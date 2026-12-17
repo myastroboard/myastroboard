@@ -111,3 +111,15 @@ def test_snapshot_leaves_out_unreachable_or_incomplete_parts(equipment, monkeypa
     assert snapshot['camera']['name'] is None
     assert snapshot['camera']['pixel_size_um'] is None
     assert snapshot['image_scale_arcsec_per_px'] is None
+
+
+def test_malformed_equipment_items_are_ignored(equipment, monkeypatch):
+    """An item that is not an object, or has no id, cannot be picked by a combination."""
+    monkeypatch.setattr(
+        equipment_profiles,
+        'load_user_mounts',
+        lambda user_id: {'items': ['junk', {'name': 'No id'}, {'id': 'm', 'name': 'EQ6'}]},
+    )
+    snapshot = equipment_snapshot.build_equipment_snapshot('u1', {'name': 'Rig', 'mount_id': 'm'})
+
+    assert snapshot['mount']['name'] == 'EQ6'

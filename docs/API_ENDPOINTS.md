@@ -76,7 +76,7 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 
 ## Backup & Restore
 
-- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/), built from the database
+- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/, fits_import/), built from the database
 - `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`)
 - `POST /api/admin/database/integrity-check` (admin) - Run SQLite's integrity and foreign key checks (`{ok, problems}`)
 - `GET /api/admin/migration-backups` (admin) - What the 1.7 upgrade left in `data/backups/` (archive, reports, files set aside, size)
@@ -129,7 +129,8 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 - `GET /api/skytonight/framing` - Framing simulator data for a fixed deep-sky object: resolved target (coordinates, apparent size), allowed background fields of view, and one frame (field of view, image scale, fit verdict, mosaic estimate) per enabled and valid equipment combination that has a camera sensor and a focal length, plus `unframeable` (the other combinations, each with a `reason` - `no_camera`, `camera_incomplete`, `no_focal_length` - and `is_own`). Param: `target` (catalogue id or name, required). Returns `supported: false` for solar-system bodies and comets. See [SKYTONIGHT.md](SKYTONIGHT.md#framing-simulator).
 - `GET /api/skytonight/framing/image/<filename>` - DSS2 colour background image of the framing simulator, `<ra>_<dec>_<fov>.jpg` in degrees (`fov` must be one of the allowed fields of view). Fetched once from CDS hips2fits by the server, then served from the on-disk cache; `502` when CDS is unavailable.
 - `GET /api/skytonight/skymap`
-- `GET /api/skytonight/data/dso` - Optional `catalogue` filter, plus the v1.4 advanced filters applied server-side before the result-set truncation: `size_min`, `size_max`, `sb_max`, `alt_window_min_deg`, `alt_window_start`, `alt_window_end`, `combination_id`, `fov_fit`, `max_integration_h`. Malformed values are ignored rather than rejected. See [SKYTONIGHT.md](SKYTONIGHT.md#advanced-dso-filters).
+- `GET /api/skytonight/data/dso` - Optional `catalogue` filter, plus the v1.4 advanced filters applied server-side before the result-set truncation: `size_min`, `size_max`, `sb_max`, `alt_window_min_deg`, `alt_window_start`, `alt_window_end`, `combination_id`, `fov_fit`, `max_integration_h`, and (v1.10) `moon_suited=true` for the targets that suit tonight's Moon. Malformed values are ignored rather than rejected. Each row carries `shooting_mode` (`narrowband`, `broadband` or `null`). See [SKYTONIGHT.md](SKYTONIGHT.md#advanced-dso-filters).
+- `GET /api/skytonight/moon-advice` - Tonight's Moon-aware filter advice for the active location (v1.10): `level` (`dark`, `partial`, `moderate`, `moonlit`), `illumination_percent`, `moonless_hours`, `astro_night_hours`, `next_dark_date`, and with an optional `combination_id` an `equipment` part (`kind`: `mono_line`, `line`, `no_line`; `filter_name`). See [SKYTONIGHT.md](SKYTONIGHT.md#moon-aware-filter-advice).
 - `GET /api/skytonight/data/bodies`
 - `GET /api/skytonight/data/comets`
 - `GET /api/skytonight/logs/<catalogue>`
@@ -289,6 +290,10 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `GET /api/observation-sessions/<session_id>`
 - `PUT /api/observation-sessions/<session_id>`
 - `DELETE /api/observation-sessions/<session_id>` - Deletes the session and its entries; linked Astrodex items/pictures are never touched
+- `POST /api/observation-sessions/import/preview` (user) - Group FITS header records read by the browser into a reviewable import (see docs/OBSERVATION_LOG.md#import-from-fits-files)
+- `POST /api/observation-sessions/import` (user) - Apply a reviewed FITS import: completes the nights already logged at this place, the others go into one new session
+- `GET /api/fits-mappings` - Cameras, filters and names remembered by the FITS import
+- `DELETE /api/fits-mappings/<kind>/<mapping_id>` (user) - Forget one remembered camera (`equipment`), filter (`filters`) or name (`objects`)
 - `POST /api/observation-sessions/from-plan` - Seed/merge a session from a Plan My Night plan (works on `current` **and** `previous` plans); reuses an existing night of the same date, or appends a new one
 - `POST /api/observation-sessions/<session_id>/nights` - Add another night to a multi-night session (v1.3.1)
 - `PUT /api/observation-sessions/<session_id>/nights/<night_id>` - Update one night's conditions/notes (v1.3.1)
@@ -304,6 +309,17 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `GET /api/observation-sessions/<session_id>/export.pdf` - One session as a PDF (common info + every logged target, with its attached photo when there is one)
 - `GET /api/observation-sessions/export.pdf` - Every own session as one PDF (cover + summary + per-session pages); optional `from_date`/`to_date`/`order` (`asc`/`desc`, default `asc`)
 
+## Exports to other tools (see docs/EXPORTS.md)
+
+- `GET /api/exports/formats` - The registered export formats per kind (`targets`, `acquisition`), for the Export menus (v1.10)
+- `GET /api/plan-my-night/export/<format_key>` - The current plan (optional `combination_id`) as a target list: `nina` or `stellarium` (also `csv`)
+- `GET /api/wishlist/export/<format_key>` - The wishlist as a target list: `csv`, `nina`, `stellarium`
+- `POST /api/skytonight/export/<format_key>` - The SkyTonight rows posted as `{"targets": [{name, catalogue, ra, dec, type, constellation}]}` (at most 1000) as a target list
+- `GET /api/observation-sessions/<session_id>/entries/<entry_id>/export/<format_key>` - What was captured on one log target as text to paste: `astrobin` or `caption`; returns `{format, content, filename}`
+- `GET /api/astrodex/items/<item_id>/export/<format_key>` - Every log entry linked to one Astrodex object, nights together, as `astrobin` or `caption` text
+
+All accept `lang`. Unknown format: 400. Nothing to export (no target with a fixed position, no frames logged): 404 with `reason: "empty"`.
+
 ## Session Analytics and Wishlist (see docs/SESSION_ANALYTICS.md)
 
 All self-scoped: a user only ever sees aggregates of their own Observation Log and Astrodex.
@@ -317,6 +333,19 @@ All self-scoped: a user only ever sees aggregates of their own Observation Log a
 - `PATCH /api/wishlist/<item_id>` (user) - Update `priority` or `notes`
 - `DELETE /api/wishlist/<item_id>` (user) - Remove one item
 - `POST /api/wishlist/archive-captured` (user) - Remove every item currently derived as captured
+
+## Imaging projects (see docs/IMAGING_PROJECTS.md)
+
+Self-scoped; progress is computed on read from the user's own Observation Log entries linked to each project.
+
+- `GET /api/imaging-projects` - Projects with their progress (total, per filter, nights); with the season outlook (tonight, next window, end of season) and tonight's Moon level at the active location unless `outlook=0`
+- `POST /api/imaging-projects` (user) - Create a project (target, `combination_id`, `goal_minutes`, `filter_goals`, `notes`, `wishlist_item_id`); `link_existing: true` links the earlier unlinked log entries on its target
+- `GET /api/imaging-projects/tonight` - Projects in progress up tonight, most urgent first, with the filter advised for tonight's Moon
+- `GET /api/imaging-projects/<project_id>` - One project with its progress and the log entries that count towards it
+- `PATCH /api/imaging-projects/<project_id>` (user) - Update `status`, `combination_id`, `goal_minutes`, `filter_goals` or `notes`
+- `DELETE /api/imaging-projects/<project_id>` (user) - Delete a project; its log entries are kept, unlinked
+- `PUT /api/imaging-projects/<project_id>/framing` (user) - Save the framing from the simulator (`ra_deg`, `dec_deg`, `rotation_deg`, `combination_id`)
+- `DELETE /api/imaging-projects/<project_id>/framing` (user) - Forget the saved framing
 
 ## My Progress (see docs/MY_PROGRESS.md)
 

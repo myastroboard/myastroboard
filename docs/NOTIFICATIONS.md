@@ -197,7 +197,7 @@ self.addEventListener('notificationclick', event => { ... });
   "icon": "/static/ico/android/launchericon-192x192.png",
   "badge": "/static/ico/android/launchericon-72x72.png",
   "tag": "N1-20260529",
-  "data": { "url": "/#astrodex/plan-my-night" }
+  "data": { "url": "/#skytonight/plan-my-night" }
 }
 ```
 

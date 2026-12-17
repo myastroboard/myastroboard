@@ -147,7 +147,7 @@ class LunarEclipseService:
                 return None
 
         # Convert peak time to local.
-        # Time.Utc() returns a NAIVE datetime — attach UTC tzinfo before converting.
+        # Time.Utc() returns a NAIVE datetime - attach UTC tzinfo before converting.
         peak_utc = eclipse.peak.Utc().replace(tzinfo=datetime.UTC)
         peak_local = peak_utc.astimezone(self.timezone)
 

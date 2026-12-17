@@ -274,7 +274,7 @@ def test_generate_keys_returns_base64_key_pair(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# load_or_generate_vapid_keys — additional branches
+# load_or_generate_vapid_keys - additional branches
 # ---------------------------------------------------------------------------
 
 
@@ -389,7 +389,7 @@ def test_vapid_contact_email_configured_skips_warning(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# get_vapid_claims_email — branch where email already starts with mailto:/https://
+# get_vapid_claims_email - branch where email already starts with mailto:/https://
 # ---------------------------------------------------------------------------
 
 

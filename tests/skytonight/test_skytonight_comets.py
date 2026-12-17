@@ -267,7 +267,7 @@ def test_parse_comets_txt_line_accepts_all_valid_orbit_types():
 
 
 def test_parse_comets_txt_line_falls_back_to_designation_when_name_empty():
-    line = _make_mpc_line(name='  ')  # empty name area â†’ use designation
+    line = _make_mpc_line(name='  ')  # empty name area -> use designation
     result = _parse_comets_txt_line(line)
     assert result is not None
     assert result['name'] == result['designation']
@@ -475,7 +475,7 @@ def test_response_preview_long_text_truncated():
 
 
 def test_response_preview_none_input():
-    # None should not crash; str(None or '') â†’ ''
+    # None should not crash; str(None or '') -> ''
     # the test passes a deliberately invalid value
     result = _response_preview(None)  # pyright: ignore[reportArgumentType]
     assert result == ''
@@ -586,8 +586,8 @@ def test_comet_ra_dec_negative_r_returns_none():
     """Hyperbolic with a configuration producing r <= 0 must return None tuple."""
     # Use e very close to 1.0 from above (just over parabolic threshold)
     # with dt forcing a degenerate case; we can also pass an extreme e
-    # that causes _solve_kepler_hyperbolic to yield a small F giving r â‰¤ 0.
-    # Safest: mock _solve_kepler_hyperbolic to return 0 â†’ r = a*(e*cosh(0)-1) = a*(e-1) = 0 for e=1
+    # that causes _solve_kepler_hyperbolic to yield a small F giving r <= 0.
+    # Safest: mock _solve_kepler_hyperbolic to return 0 -> r = a*(e*cosh(0)-1) = a*(e-1) = 0 for e=1
     # We'll patch the module-level function.
     from unittest.mock import patch
 
@@ -596,7 +596,7 @@ def test_comet_ra_dec_negative_r_returns_none():
         # Use e just above 1 so a = q/(e-1) is large; r = a*(e - 1) = q > 0
         # That won't produce None. Use the g_dist < 1e-12 path instead:
         with patch.object(_mod, '_get_earth_heliocentric', return_value=(0.0, 0.0, 0.0)):
-            # Earth at origin â†’ geocentric distance can be very small for near-origin comets
+            # Earth at origin -> geocentric distance can be very small for near-origin comets
             ra, dec, r, g = _comet_ra_dec(
                 q=1e-20,
                 e=0.5,
@@ -636,7 +636,7 @@ def test_comet_ra_dec_returns_none_on_exception():
 
 def test_comet_ra_dec_negative_ra_rad_wrapped():
     """RA values from atan2 that are negative should be wrapped to [0, 2Ï€)."""
-    # Position comet so atan2(gy, gx) comes out negative â†’ ra_rad += 2*pi
+    # Position comet so atan2(gy, gx) comes out negative -> ra_rad += 2*pi
     # We achieve this by placing comet in the third quadrant (gy < 0, gx < 0)
     # with earth at origin so geocentric = heliocentric
     ra, dec, r, g = _comet_ra_dec(
@@ -821,7 +821,7 @@ def test_build_comet_targets_row_source_mpc_only(monkeypatch):
 def test_build_comet_targets_skips_none_targets(monkeypatch):
     """Rows with no name or designation result in None from _to_comet_target and must be skipped."""
     fake_rows = [
-        {'name': '', 'designation': ''},  # â†’ _to_comet_target returns None
+        {'name': '', 'designation': ''},  # -> _to_comet_target returns None
         {'name': '1P/Halley', 'absolute_magnitude': 5.0, 'orbit_class': 'HTC'},
     ]
     monkeypatch.setattr('skytonight.skytonight_comets.fetch_mpc_comets', lambda **kw: fake_rows)
@@ -844,7 +844,7 @@ def test_parse_comets_txt_line_returns_none_on_value_error():
         'P'  # [4]
         '0013P  '  # [5:12]
         '  '  # [12:14]
-        'BAAD'  # [14:18] - not a valid year integer â†’ ValueError
+        'BAAD'  # [14:18] - not a valid year integer -> ValueError
         ' '
         '10'
         ' '
@@ -877,7 +877,7 @@ def test_parse_comets_txt_line_returns_none_on_value_error():
 
 def test_solve_kepler_hyperbolic_denom_near_zero():
     """Near-zero denominator (|e*cosh(F) - 1| < 1e-15) should break early."""
-    # e = 1.0 â†’ denom = 1.0*cosh(0) - 1.0 = 0 at F=0, which triggers the break.
+    # e = 1.0 -> denom = 1.0*cosh(0) - 1.0 = 0 at F=0, which triggers the break.
     # We use N=0 so F starts at 0 and the very first iteration hits denom < 1e-15.
     F = _solve_kepler_hyperbolic(0.0, 1.0)
     assert isinstance(F, float)
@@ -892,12 +892,12 @@ def test_comet_ra_dec_hyperbolic_r_nonpositive_returns_none(monkeypatch):
     """When r = a*(e*cosh(F) - 1) <= 0, must return (None, None, None, None).
 
     The r <= 0 guard is only reachable when e*cosh(F) <= 1 which
-    cannot happen for real (e > 1, cosh(F) >= 1 â†’ e*cosh(F) >= e > 1).
+    cannot happen for real (e > 1, cosh(F) >= 1 -> e*cosh(F) >= e > 1).
     We trigger the OverflowError path (caught by except clause) instead,
     which also returns the None tuple and covers nearby lines.
     """
     # Patching _solve_kepler_hyperbolic to raise OverflowError forces the
-    # except (ValueError, ZeroDivisionError, OverflowError) handler â†’ None tuple.
+    # except (ValueError, ZeroDivisionError, OverflowError) handler -> None tuple.
     with patch.object(_mod, '_solve_kepler_hyperbolic', side_effect=OverflowError('test')):
         ra, dec, r, g = _comet_ra_dec(
             q=1.0,
@@ -934,7 +934,7 @@ def test_get_earth_heliocentric_with_mocked_astropy(monkeypatch):
     fake_earth_bary = MagicMock()
     fake_sun_bary = MagicMock()
     fake_delta = MagicMock()
-    # (e_bary - s_bary).get_xyz().to_value(u.AU) â†’ [x, y, z]
+    # (e_bary - s_bary).get_xyz().to_value(u.AU) -> [x, y, z]
     fake_delta.get_xyz.return_value.to_value.return_value = [0.9, 0.1, 0.02]
     fake_earth_bary.__sub__ = MagicMock(return_value=fake_delta)
 
@@ -970,7 +970,7 @@ def test_get_earth_heliocentric_with_mocked_astropy(monkeypatch):
     # which we set to [0.9, 0.1, 0.02].
     # However because MagicMock subtraction returns a MagicMock (not our fake_delta),
     # we need to ensure __sub__ is properly wired.
-    # If astropy path raises, fallback is used â€” we just ensure no crash.
+    # If astropy path raises, fallback is used - we just ensure no crash.
     try:
         x, y, z = _get_earth_heliocentric(obs)
         assert isinstance(x, float)

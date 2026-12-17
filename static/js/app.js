@@ -107,9 +107,11 @@ function applyUserStartupPreferences(force = false) {
     // navigation has occurred, so they keep syncing history normally.
     switchMainTab(effectiveMainTab, { syncHistory: force });
 
-    const requestedSubtabExists = !!document.querySelector(
+    // A sub-tab the user turned off (Progress, Beginner) or a connector hides is skipped
+    const requestedSubtabButton = document.querySelector(
         `#${effectiveMainTab}-tab .sub-tab-btn[data-subtab="${startupSubtab}"]`
     );
+    const requestedSubtabExists = !!requestedSubtabButton && !requestedSubtabButton.closest('.d-none');
     const fallbackSubtab = getFallbackSubtabForMainTab(effectiveMainTab);
     const effectiveSubtab = requestedSubtabExists ? startupSubtab : fallbackSubtab;
 
@@ -151,10 +153,12 @@ window.initializeAuthenticatedApp = initializeAuthenticatedApp;
 // Whole hashes whose sub-tab moved to another main tab (an old bookmark still lands right).
 const _HASH_ALIASES = {
     'skytonight/skytonight-log': 'parameters/logs', // the calculation log now sits in App settings -> Logs
+    'astrodex/plan-my-night': 'skytonight/plan-my-night', // v1.10: Plan My Night moved next to the targets it plans
+    'spaceflight/iss': 'spaceflight/orbital-stations', // the ISS page became Orbital Stations (ISS + CSS)
 };
 
 function handleHashNavigation() {
-    // Example hashes: #weather, #astrodex, #planmynight, #astrodex/plan-my-night
+    // Example hashes: #weather, #astrodex, #planmynight, #skytonight/plan-my-night
     const rawHash = window.location.hash.replace(/^#/, '').toLowerCase();
     if (!rawHash) return;
     const hash = _HASH_ALIASES[rawHash] || rawHash;
@@ -170,7 +174,7 @@ function handleHashNavigation() {
     } else if (hash === 'astrodex') {
         mainTab = 'astrodex';
     } else if (hash === 'planmynight' || hash === 'plan-my-night') {
-        mainTab = 'astrodex';
+        mainTab = 'skytonight';
         subTab = 'plan-my-night';
     } else if (hash.startsWith('astrodex/')) {
         mainTab = 'astrodex';
@@ -457,6 +461,7 @@ function setupNavbarAutoCollapse() {
 // startup preference still lands on the right place.
 const _SUBTAB_ALIASES = {
     'log-export': 'logs', // Parameters -> Log export now sits under Logs
+    'iss': 'orbital-stations', // Spaceflight -> ISS became Orbital Stations (ISS + CSS)
 };
 
 function resolveSubtabAlias(subtabName) {
@@ -557,11 +562,16 @@ function switchSubTab(parentTab, subtabName, options = {}) {
             loadSpaceflightEvents();
             break; // Spaceflight tab
         case 'plan-my-night':
-            loadPlanMyNight();
-            break; // Plan My Night tab
+            // SkyTonight section: also remembered as the current one, so re-entering the tab
+            // (or a plan action refreshing the tables) stays on it
+            if (typeof _showSkyTonightSectionData === 'function') _showSkyTonightSectionData('plan');
+            break; // SkyTonight tab (v1.10, was under Astrodex)
         case 'observation-log':
             if (typeof loadObservationSessions === 'function') loadObservationSessions();
             break; // Astrodex tab
+        case 'projects':
+            if (typeof loadImagingProjects === 'function') loadImagingProjects();
+            break; // Astrodex tab (v1.10)
         case 'analytics':
             if (typeof loadSessionAnalytics === 'function') loadSessionAnalytics();
             break; // Astrodex tab (v1.5)

@@ -367,7 +367,7 @@ class TestListUserPlanCombinationIds:
 
 
 # ---------------------------------------------------------------------------
-# load_user_plan — error paths
+# load_user_plan - error paths
 # ---------------------------------------------------------------------------
 
 
@@ -434,7 +434,7 @@ class TestSaveUserPlanEdgeCases:
         user_id = str(uuid.uuid4())
         # Save once to create the file
         save_user_plan(user_id, {"user_id": user_id, "plan": None}, username="alice")
-        # Save again — should create backup of existing file
+        # Save again - should create backup of existing file
         result = save_user_plan(user_id, {"user_id": user_id, "plan": None}, username="alice")
         assert result is True
 
@@ -462,7 +462,7 @@ class TestInvalidUserId:
 
 
 # ---------------------------------------------------------------------------
-# load_user_plan — plan is not a dict
+# load_user_plan - plan is not a dict
 # ---------------------------------------------------------------------------
 
 

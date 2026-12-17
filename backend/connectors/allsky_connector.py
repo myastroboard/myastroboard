@@ -1,5 +1,5 @@
 """
-AllSky connector — integrates with an AllSky all-sky camera instance.
+AllSky connector - integrates with an AllSky all-sky camera instance.
 
 Two channels:
 
@@ -89,7 +89,7 @@ def _normalize_sensor_data(data: Any) -> dict[str, Any]:
 class AllSkyConnector(BaseConnector):
     name = "allsky"
     label = "AllSky"
-    description = "All-sky camera — live image, keogram, startrails, sensor data, timelapse"
+    description = "All-sky camera - live image, keogram, startrails, sensor data, timelapse"
     min_version = "v2024.12"
     homepage = "https://github.com/AllskyTeam/allsky"
     target_modules = ["observatory"]
@@ -329,7 +329,7 @@ class AllSkyConnector(BaseConnector):
                 detail = "200 OK"
             elif code == 404:
                 hint = _MODULE_404_HINTS.get(slug, "File not found on AllSky server")
-                detail = f"404 — {hint}"
+                detail = f"404 - {hint}"
             elif code == 0:
                 detail = "Connection refused"
             elif code == -1:

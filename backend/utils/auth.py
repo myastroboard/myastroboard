@@ -59,49 +59,47 @@ DEFAULT_ADMIN_PASSWORD = 'admin'
 _default_password_check: tuple[str, bool] | None = None
 
 # User customization defaults and allowed values
-ALLOWED_STARTUP_MAIN_TABS = {
-    'forecast-astro',
-    'forecast-weather',
-    'skytonight',
-    'spaceflight',
-    'astrodex',
-    'equipment',
-    'my-settings',
-    'parameters',
+# The sub-tabs a user can open the app on, per main tab, in their on-screen order. Kept in
+# step with startupSubtabsByMain in static/js/auth.js (tests/utils/test_auth.py checks it).
+STARTUP_SUBTABS_BY_MAIN: dict[str, tuple[str, ...]] = {
+    'forecast-astro': ('astro-weather', 'window', 'moon', 'planets', 'sun', 'aurora', 'calendar'),
+    'forecast-weather': ('weather', 'seeing', 'trend'),
+    'skytonight': (
+        'skytonight-plot',
+        'skytonight-report',
+        'skytonight-beginner',
+        'skytonight-bodies',
+        'skytonight-comets',
+        'plan-my-night',
+    ),
+    'spaceflight': ('launches', 'astronauts', 'space-events', 'orbital-stations'),
+    'astrodex': (
+        'astrodex',
+        'observation-log',
+        'projects',
+        'analytics',
+        'progress',
+        'wishlist',
+        'photo-map',
+        'catalogue-collection',
+    ),
+    'community': ('community-activity', 'community-members'),
+    # Its sub-tabs depend on the connectors turned on: the first one opens
+    'observatory': (),
+    'equipment': ('combinations', 'fov', 'exposure-calc', 'telescopes', 'cameras', 'mounts', 'filters', 'accessories'),
+    'my-settings': ('customize', 'profile', 'location', 'notifications', 'security'),
+    'parameters': ('locations', 'configuration', 'connectors', 'logs', 'users', 'metrics', 'backup-restore'),
 }
-ALLOWED_STARTUP_SUBTABS = {
-    'astro-weather',
-    'window',
-    'moon',
-    'planets',
-    'sun',
-    'aurora',
-    'calendar',
-    'weather',
-    'seeing',
-    'trend',
-    'launches',
-    'astronauts',
-    'space-events',
-    'iss',
-    'astrodex',
-    'plan-my-night',
-    'combinations',
-    'fov',
-    'telescopes',
-    'cameras',
-    'mounts',
-    'filters',
-    'accessories',
-    'customize',
-    'location',
-    'security',
-    'locations',
-    'configuration',
-    'logs',
-    'users',
-    'metrics',
+ALLOWED_STARTUP_MAIN_TABS = set(STARTUP_SUBTABS_BY_MAIN)
+ALLOWED_STARTUP_SUBTABS = {subtab for subtabs in STARTUP_SUBTABS_BY_MAIN.values() for subtab in subtabs}
+# Saved startup choices whose sub-tab moved or was renamed: (main, sub) -> (main, sub)
+_MOVED_STARTUP_SUBTABS = {
+    ('astrodex', 'plan-my-night'): ('skytonight', 'plan-my-night'),  # v1.10
+    ('spaceflight', 'iss'): ('spaceflight', 'orbital-stations'),
 }
+# A stored account may still hold one of these: it must stay valid, or one such account would
+# fail the load of every account. sanitize_user_preferences() maps it to its new place.
+_LEGACY_STARTUP_SUBTABS = {subtab for _main, subtab in _MOVED_STARTUP_SUBTABS}
 ALLOWED_TIME_FORMATS = {'auto', '12h', '24h'}
 ALLOWED_DENSITY_MODES = {'comfortable', 'compact'}
 ALLOWED_THEME_MODES = {'auto', 'light', 'dark', 'red'}
@@ -591,7 +589,11 @@ class UserManager:
             return False, f"Invalid startup_main_tab: {startup_main_tab}"
 
         startup_subtab = preferences.get('startup_subtab')
-        if startup_subtab is not None and startup_subtab not in ALLOWED_STARTUP_SUBTABS:
+        if (
+            startup_subtab is not None
+            and startup_subtab not in ALLOWED_STARTUP_SUBTABS
+            and startup_subtab not in _LEGACY_STARTUP_SUBTABS
+        ):
             return False, f"Invalid startup_subtab: {startup_subtab}"
 
         time_format = preferences.get('time_format')
@@ -720,6 +722,9 @@ class UserManager:
             for key, value in preferences.items():
                 if key in merged:
                     merged[key] = value
+        moved = _MOVED_STARTUP_SUBTABS.get((str(merged.get('startup_main_tab')), str(merged.get('startup_subtab'))))
+        if moved:
+            merged['startup_main_tab'], merged['startup_subtab'] = moved
         return merged
 
     @_serialized_users_write

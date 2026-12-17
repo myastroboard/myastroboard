@@ -133,6 +133,14 @@ The Moon and planets, and the comets currently observable, from live orbital ele
 
 ![Comets](img/skytonight_comets.png)
 
+### Plan My Night
+
+The last SkyTonight sub-tab turns your shortlist into a timeline for the night: durations, ordering (by hand or by
+the optimizer), live progress during the night, CSV and PDF export. Shared equipment combinations
+appear in the combination selector alongside your own. Details: [PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md).
+
+![Plan My Night](img/astrodex_plan_my_night.png)
+
 ### Altitude charts
 
 An altitude-vs-time chart for every target, with the astronomical night and the observable zone,
@@ -161,14 +169,6 @@ notes. A picture can be turned into a share card, or sent to MyAstroShine for re
 ![Astrodex Collection](img/astrodex_astrodex.png)
 
 ![Astrodex Editor](img/astrodex_astrodex_edit.png)
-
-### Plan my night
-
-Turn your SkyTonight shortlist into a timeline for the night: durations, ordering (by hand or by
-the optimizer), live progress during the night, CSV and PDF export. Shared equipment combinations
-appear in the combination selector alongside your own. Details: [PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md).
-
-![Plan My Night](img/astrodex_plan_my_night.png)
 
 ### Observation Log
 
