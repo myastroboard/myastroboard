@@ -14,7 +14,7 @@ MyAstroBoard is an **opinionated core, not a plugin platform.** Extensibility is
 - **Export formatters** - a small registry shipped with v1.10 (Stellarium, NINA, AstroBin, CSV, caption; SkySafari once someone can check an import in the app: the `.skylist` format is known from a real export (`SkyObject=BeginObject` blocks with `CommonName` / `CatalogNumber=NGC 205` lines), but each block also carries SkySafari's internal `ObjectID`, which we cannot compute, and whether SkySafari finds an object from its catalogue number alone is untested; ASIAIR has no target-list import).
 - **Connectors** - the `BaseConnector` contract (talk to an external system, return data), hardened in-tree one connector at a time - see [below](#on-the-former-connector-sdk-and-mab-plugins-was-v16).
 
-The recipe per extension type lives in [docs/EXTENDING.md](docs/EXTENDING.md); the connector recipe is already filled in, the export-formatter section is filled in as v1.10 lands.
+The recipe per extension type lives in [docs/EXTENDING.md](docs/EXTENDING.md); both the connector and the export-formatter recipes are filled in.
 
 ### On the former "Connector SDK and mab-plugins" (was v1.6)
 
@@ -471,41 +471,55 @@ and can be turned off.
 |---|---|
 | **Why** | Manual entry is what makes experienced imagers drop a logbook after three nights: their capture software has already written everything into each file. This release makes the log fill itself, tracks multi-night work per filter, and lets a plan leave for the tools that run the hardware. |
 | **Effort** | High |
-| **Status** | 💡 Idea - subject to change |
+| **Status** | ✅ Implemented |
 
 #### Automatic import from FITS headers
 
-- Drop the folder of a night into the browser: only the **header** of each file is read, in the
-  browser; the images are never uploaded
-- Frames are grouped by night, target and filter; calibration frames are set aside
-- A review screen (target matched to the catalogue, proposed equipment combination, duplicates)
-  before anything is saved
-- Covers the common capture sources (NINA, ASIAIR, SharpCap, smart telescopes)
+- Pick or drop the files of a night in the browser: only the **header** of each file is read, in
+  the browser; the images and the observing position are never uploaded
+- Frames grouped by night, target, camera and filter; calibration frames left out; stacked files
+  (Seestar, Dwarf) counted from their frame count
+- A review screen (target matched to the catalogue, combination remembered per camera and mount
+  mode, equipment filters linked) before anything is saved; a night already logged is completed,
+  never duplicated
+- Checked against real headers from Seestar S50 / S50 Pro and N.I.N.A.; ASIAIR, SharpCap, Dwarf
+  and Siril samples still to collect
 
-#### Multi-night imaging projects
+#### Per-filter log entries and multi-night imaging projects
 
-- A project is a target, an equipment combination and an integration goal, optionally per filter
-  ("8 h H-alpha, 6 h OIII, 6 h SII")
-- Each project has a status: in preparation, in progress, paused, done, abandoned
-- Progress bars fed by the Observation Log; remaining time, next visibility window and end of
-  season for the target
-- Projects in progress and visible tonight are proposed first in Plan My Night
-- Requires a per-filter breakdown on log entries, which v1.3 left out of scope
+- A log entry can carry a per-filter breakdown (filter, frames, sub-exposure) whose totals fill
+  the entry
+- An Astrodex **Projects** sub-tab: a target, an equipment combination and an hours goal per filter
+  ("8 h H-alpha, 6 h OIII, 6 h SII"), with a status (in preparation, in progress, paused, done,
+  abandoned), progress from the linked log entries, nights left this season and a saved framing
+- Projects in progress and up tonight are proposed in Plan My Night
+- Sessions and targets keep their equipment as it was when chosen: editing a combination later
+  no longer rewrites the log
 
 #### Exports to external tools
 
-- Target lists from Plan My Night, the Wishlist and SkyTonight: NINA, ASIAIR, Stellarium,
-  SkySafari, extended CSV
-- Acquisition details from the log: AstroBin acquisition CSV, and a one-line technical caption
+- Target lists from Plan My Night, the Wishlist and SkyTonight: N.I.N.A., Stellarium, CSV
+- Acquisition details from the log and Astrodex: AstroBin acquisition CSV, one-line caption
 - Ships the small **export formatter registry** announced under
-  [Architecture direction](#architecture-direction)
+  [Architecture direction](#architecture-direction); SkySafari waits for an import that can be
+  checked, ASIAIR has no target-list import
 
 #### Moon-aware filter advice
 
-- Each target is tagged broadband or narrowband-friendly from its object type and catalogue
-- A plain advice line for tonight's Moon, and a "suits tonight's Moon" quick filter
-- Takes the filters of the active equipment combination into account
-- Advice only in this release; AstroScore is not changed
+- Tonight's Moon advice (galaxy night or narrowband night, with the filters of the active
+  combination), a "Suits tonight's Moon" filter, galaxy / narrowband nights in the lunar calendar
+- Advice only; AstroScore is not changed
+
+#### Also shipped in this release
+
+- **Planning visualisations**: the altitude-vs-time chart also draws the Moon, twilights, a "Now"
+  line and an hourly clouds / seeing strip; a 52-week visibility heatmap of many targets at once;
+  saved filter views on the Deep Sky Objects table
+- **Planets and Moon** (pulled forward from v1.11): a Planets tab (each planet tonight, Saturn's
+  rings, phases, Jupiter's moons and their transits), a planetary imaging calculator for the user's
+  equipment, a "Moon tonight" panel (terminator formations, libration) and the Lunar X and V in
+  the events. Every formula checked against JPL Horizons, IAU / USGS or ALPO
+- Plan My Night moved to the SkyTonight tab, next to the tables that fill it
 
 **i18n in 6 languages.**
 
@@ -515,7 +529,7 @@ and can be turned off.
 
 | | |
 |---|---|
-| **Why** | The application answers "tonight?" well but not "which night this week?", knows nothing about new objects appearing in the sky, has little for lunar and planetary observers, and gives a user nowhere to point people to. |
+| **Why** | The application answers "tonight?" well but not "which night this week?", knows nothing about new objects appearing in the sky, and gives a user nowhere to point people to. |
 | **Effort** | High |
 | **Status** | 💡 Idea - subject to change |
 
@@ -546,14 +560,16 @@ and can be turned off.
 - A notification trigger for a new bright transient observable from the location
 - Live source only: no dated hardcoded list; depends on a data source whose access terms allow it
 
-#### Planetary and lunar
+#### Planetary and lunar (remainder)
 
-- Planets tonight: best time, altitude, apparent diameter, and a planetary score driven by seeing
-  and altitude rather than Moon and sky darkness
-- Jupiter's Galilean moons and their events, Saturn's ring tilt, phases of the inner planets
-- Moon tonight: features near the terminator, known lighting effects (Lunar X and V) with their
-  time, libration
-- Planet size in pixels for the selected equipment combination
+Most of this section shipped early, in v1.10 (Planets tab, Jupiter's moons, Moon tonight, Lunar X
+and V, planetary imaging calculator). What is left:
+
+- A planetary score driven by the forecast seeing and the planet's altitude rather than Moon and
+  sky darkness - labelled as an indication, the 7Timer seeing being coarse
+- Close conjunctions and lunar occultations of planets and bright stars, with their local time
+- Great Red Spot transits only if a maintained source of its drifting longitude exists; never a
+  hardcoded value
 
 **i18n in 6 languages.**
 
@@ -639,7 +655,7 @@ Every planning tool up to this point still requires the user to decide what to s
 - **Duplicate warning** before re-planning a target already well captured
 - **Equipment recommendation** from the user's own combinations
 
-**Prerequisites** - benefits from v1.10 (projects, moon-aware advice) and v1.11 (7-night outlook).
+**Prerequisites** - builds on v1.10 (projects, moon-aware advice, already shipped) and benefits from v1.11 (7-night outlook).
 
 **i18n in 6 languages.**
 
@@ -767,8 +783,8 @@ Also:
 | v1.7 | Database storage (SQLite, relational, Alembic migrations, verified 1.6 import) | All | High | ✅ Implemented |
 | v1.8 | See and Show (framing simulator, share cards, guided tour) | All | Medium | ✅ Implemented |
 | v1.9 | My Progress (year in review, achievements and challenges, profiles and Community) | All | Medium | ✅ Implemented |
-| v1.10 | Effortless Log (FITS import, imaging projects, exports, moon-aware advice) | Advanced | High | 💡 Idea |
-| v1.11 | Open to the Outside (7-night outlook, public page, transients, planetary and lunar) | All | High | 💡 Idea |
+| v1.10 | Effortless Log (FITS import, imaging projects, exports, moon-aware advice) + planets and Moon | Advanced | High | ✅ Implemented |
+| v1.11 | Open to the Outside (7-night outlook, public page, transients, planetary remainder) | All | High | 💡 Idea |
 | v2.0 | Interactive Sky Chart + mosaic planner | All | High | 💡 Idea |
 | v2.1 | Astro Intelligence (plate solve and annotation, Night Copilot) | All | High | 💡 Idea |
 | v2.2 | Club (object of the month, outings) | Clubs | Medium | 💡 Idea |
