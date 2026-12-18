@@ -12,7 +12,9 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixes
 
-- None.
+- Equipment: the "New ..." buttons are no longer cut off on a phone, and the Edit and Delete buttons of each card
+  carry a label, in every tab.
+- Navigation: on a phone, the open menu no longer touches the menu button.
 
 ### Breaking changes
 

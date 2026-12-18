@@ -401,26 +401,18 @@ function appendInfoLine(container, label, value) {
 
 function createCardFooter(editClass, deleteClass, id) {
     const footer = document.createElement('div');
-    footer.className = 'card-footer text-center';
+    footer.className = 'card-footer equipment-card-actions';
 
-    const placeholder = document.createElement('span');
-    placeholder.className = 'btn-icon-placeholder';
-
-    const editButton = document.createElement('button');
-    editButton.className = `btn btn-outline-secondary ${editClass}`;
-    editButton.setAttribute('data-id', id);
-    editButton.setAttribute('title', i18n.t('equipment.edit'));
-    editButton.appendChild(DOMUtils.createIcon('bi bi-pencil-square'));
-
-    const deleteButton = document.createElement('button');
-    deleteButton.className = `btn btn-outline-danger ${deleteClass}`;
-    deleteButton.setAttribute('data-id', id);
-    deleteButton.setAttribute('title', i18n.t('equipment.delete'));
-    deleteButton.appendChild(DOMUtils.createIcon('bi bi-trash'));
-
-    footer.appendChild(placeholder);
-    footer.appendChild(editButton);
-    footer.appendChild(deleteButton);
+    const addButton = (className, icon, label) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `btn ${className}`;
+        button.setAttribute('data-id', id);
+        DOMUtils.append(button, DOMUtils.createIcon(`bi ${icon} icon-inline`), label);
+        footer.appendChild(button);
+    };
+    addButton(`btn-outline-secondary ${editClass}`, 'bi-pencil-square', i18n.t('equipment.edit'));
+    addButton(`btn-outline-danger ${deleteClass}`, 'bi-trash', i18n.t('equipment.delete'));
     return footer;
 }
 

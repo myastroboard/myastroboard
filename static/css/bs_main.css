@@ -262,6 +262,11 @@ label,
         transition-timing-function: ease-out;
     }
 
+    /* Keeps the first tab off the menu button once the menu is open */
+    #navBarMyAstroBoard > .navbar-nav:first-child {
+        padding-top: 0.75rem;
+    }
+
     .navbar .dropdown-menu {
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
