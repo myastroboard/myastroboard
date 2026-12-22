@@ -29,12 +29,17 @@ writable`; versions up to 1.10.0 showed a Python `PermissionError: [Errno 13] Pe
 '/app/data/myastroboard.db.migrate.lock'` instead.
 
 **Fix on a NAS** (Synology): run the application as your NAS user. Create the folder, run `id` over
-SSH as that user, add its two numbers to the `environment` of `docker-compose.yml`, then start again:
+SSH as that user and `sudo synoacltool -get data`, add the numbers to the `environment` of
+`docker-compose.yml`, then start again:
 
 ```yaml
       - PUID=1026   # uid=... from `id`
-      - PGID=100    # gid=... from `id`
+      - PGID=101    # a group from `id` that synoacltool shows with write rights (rwx...)
 ```
+
+The application gets only the `PGID` group, not your other groups. On a default DSM the folder lets in
+`administrators` (101) but not `users` (100): with `PGID=100` the output still says `Permission
+denied`, even though you can write to the folder over SSH.
 
 See [the Synology notes](1.INSTALLATION.md#on-a-synology-nas-dsm-over-ssh) (port 5000 is DSM's own,
 `sudo` is needed).
