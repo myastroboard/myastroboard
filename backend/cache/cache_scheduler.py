@@ -3,6 +3,7 @@ import sys
 import threading
 from datetime import datetime
 
+from cache import cache_store
 from cache.cache_updater import fully_initialize_caches
 from utils.constants import CACHE_SCHEDULER_INTERVAL_SECONDS, DATA_DIR_CACHE
 from utils.logging_config import get_logger
@@ -42,12 +43,21 @@ class CacheScheduler:
     def start(self):
         """Start the cache scheduler if it can acquire the lock"""
         if self._acquire_lock():
+            self._publish_initial_update_complete(False)
             self.thread.start()
             logger.info("CacheScheduler started - will update caches immediately then every %d seconds", self.interval)
             return True
         else:
             logger.debug("Cache scheduler is already running in another process")
             return False
+
+    @staticmethod
+    def _publish_initial_update_complete(complete: bool) -> None:
+        """Write the cross-process "first update done" marker, logging (not raising) a failure."""
+        try:
+            cache_store.set_initial_cache_update_complete(complete)
+        except Exception as e:
+            logger.error(f"Failed to write the initial cache update marker: {e}", exc_info=True)
 
     def _acquire_lock(self):
         """Acquire lock file to prevent multiple instances"""
@@ -122,6 +132,8 @@ class CacheScheduler:
                     logger.debug("Running scheduled cache update...")
                 self.update_all_caches()
                 if not self.cache_ready_event.is_set():
+                    # Shared marker first: it is what other worker processes read
+                    cache_store.set_initial_cache_update_complete(True)
                     self.cache_ready_event.set()
                     logger.info('Initial cache update complete - cache_ready_event set.')
             except Exception as e:

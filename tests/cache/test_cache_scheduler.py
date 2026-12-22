@@ -42,6 +42,14 @@ class DummyFile:
         self.closed = True
 
 
+@pytest.fixture(autouse=True)
+def marker_writes(monkeypatch):
+    """Record the cross-process cache-ready marker writes instead of touching the shared cache file."""
+    writes = []
+    monkeypatch.setattr(module.cache_store, "set_initial_cache_update_complete", writes.append)
+    return writes
+
+
 def test_start_starts_thread_when_lock_acquired(monkeypatch):
     scheduler = module.CacheScheduler(interval_seconds=1)
     scheduler.thread = DummyThread()
@@ -58,6 +66,46 @@ def test_start_returns_false_when_lock_not_acquired(monkeypatch):
 
     assert scheduler.start() is False
     assert scheduler.thread.started is False
+
+
+def test_start_clears_the_shared_marker_before_the_first_update(monkeypatch, marker_writes):
+    """Taking the lock clears a marker left by a previous run, before the update thread starts."""
+    scheduler = module.CacheScheduler(interval_seconds=1)
+    scheduler.thread = DummyThread()
+    monkeypatch.setattr(scheduler, "_acquire_lock", lambda: True)
+
+    scheduler.start()
+
+    assert marker_writes == [False]
+
+
+def test_start_without_the_lock_leaves_the_shared_marker_alone(monkeypatch, marker_writes):
+    """A worker that does not run the cache scheduler must not clear the running one's marker."""
+    scheduler = module.CacheScheduler(interval_seconds=1)
+    scheduler.thread = DummyThread()
+    monkeypatch.setattr(scheduler, "_acquire_lock", lambda: False)
+
+    scheduler.start()
+
+    assert marker_writes == []
+
+
+def test_start_still_starts_when_the_marker_cannot_be_written(monkeypatch):
+    """A failed marker write is logged; the cache scheduler starts anyway."""
+    scheduler = module.CacheScheduler(interval_seconds=1)
+    scheduler.thread = DummyThread()
+    monkeypatch.setattr(scheduler, "_acquire_lock", lambda: True)
+
+    def _fail(_complete):
+        raise OSError("disk full")
+
+    errors = []
+    monkeypatch.setattr(module.cache_store, "set_initial_cache_update_complete", _fail)
+    monkeypatch.setattr(module.logger, "error", lambda msg, *_a, **_k: errors.append(msg))
+
+    assert scheduler.start() is True
+    assert scheduler.thread.started is True
+    assert any("initial cache update marker" in m for m in errors)
 
 
 def test_acquire_lock_success_windows_branch(fake_msvcrt, monkeypatch, tmp_path):
@@ -338,6 +386,57 @@ def test_run_does_not_set_cache_ready_twice(monkeypatch):
     scheduler._stop_event = TwoIterEvent()
     scheduler._run()
 
+    assert scheduler.cache_ready_event.is_set()
+
+
+def test_run_publishes_the_shared_marker_once_after_the_first_update(monkeypatch, marker_writes):
+    """The first successful update sets the cross-process marker, once, so other workers see it."""
+    scheduler = module.CacheScheduler(interval_seconds=1)
+    iteration = [0]
+
+    class ThreeIterEvent:
+        def is_set(self):
+            return False
+
+        def wait(self, _interval):
+            iteration[0] += 1
+            return iteration[0] >= 3
+
+    monkeypatch.setattr(scheduler, "update_all_caches", lambda: None)
+    scheduler._stop_event = ThreeIterEvent()
+    scheduler._run()
+
+    assert marker_writes == [True]
+    assert scheduler.cache_ready_event.is_set()
+
+
+def test_run_retries_the_marker_on_the_next_cycle_when_writing_it_fails(monkeypatch):
+    """A failed marker write leaves the event unset, so the next cycle publishes both again."""
+    scheduler = module.CacheScheduler(interval_seconds=1)
+    attempts = []
+
+    def _flaky(complete):
+        attempts.append(complete)
+        if len(attempts) == 1:
+            raise OSError("disk full")
+
+    iteration = [0]
+
+    class TwoIterEvent:
+        def is_set(self):
+            return False
+
+        def wait(self, _interval):
+            iteration[0] += 1
+            return iteration[0] >= 2
+
+    monkeypatch.setattr(module.cache_store, "set_initial_cache_update_complete", _flaky)
+    monkeypatch.setattr(module.logger, "error", lambda *_a, **_k: None)
+    monkeypatch.setattr(scheduler, "update_all_caches", lambda: None)
+    scheduler._stop_event = TwoIterEvent()
+    scheduler._run()
+
+    assert attempts == [True, True]
     assert scheduler.cache_ready_event.is_set()
 
 

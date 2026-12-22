@@ -24,6 +24,11 @@ services:
       # App data directory
       - DATA_DIR=/app/data
 
+      # Run as a host user instead of uid/gid 1000 (on a NAS such as Synology: the
+      # output of `id` for a NAS user who can write to ./data)
+      #- PUID=1026
+      #- PGID=100
+
       # Security, reverse proxy, and push notification settings are managed
       # through the admin UI: App settings -> Configuration
       # They are stored in the database (data/myastroboard.db) and persist across container rebuilds.

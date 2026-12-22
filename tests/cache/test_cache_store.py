@@ -921,3 +921,63 @@ def test_write_lock_takes_an_exclusive_flock_and_releases_it_on_error(fake_fcntl
             raise RuntimeError("write failed")
 
     assert [op for _fd, op in fake.calls] == [fake.LOCK_EX, fake.LOCK_UN]
+
+
+# ---------------------------------------------------------------------------
+# Cross-process "first cache update done" marker
+# ---------------------------------------------------------------------------
+
+_SET_MARKER_SCRIPT = """
+import sys
+from cache import cache_store
+cache_store._SHARED_CACHE_FILE = sys.argv[1]
+cache_store._SHARED_CACHE_LOCK = sys.argv[2]
+cache_store.set_initial_cache_update_complete(True)
+"""
+
+
+class TestInitialCacheUpdateMarker:
+    """set_initial_cache_update_complete / is_initial_cache_update_complete in the shared cache file."""
+
+    @pytest.fixture(autouse=True)
+    def _isolated_shared_cache(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(cs, '_SHARED_CACHE_FILE', str(tmp_path / "marker.json"))
+        monkeypatch.setattr(cs, '_SHARED_CACHE_LOCK', str(tmp_path / "marker.lock"))
+
+    def test_absent_marker_is_not_complete(self):
+        """A fresh install, before the cache scheduler wrote anything, reads as not complete."""
+        assert cs.is_initial_cache_update_complete() is False
+
+    def test_set_then_clear_round_trip(self):
+        """The marker reads back what was written last, and keeps the other shared entries."""
+        cs.update_shared_cache_entry("other_key", {"x": 1}, time.time())
+
+        cs.set_initial_cache_update_complete(True)
+        assert cs.is_initial_cache_update_complete() is True
+
+        cs.set_initial_cache_update_complete(False)
+        assert cs.is_initial_cache_update_complete() is False
+        assert cs.load_shared_cache_entry("other_key")["data"] == {"x": 1}
+
+    def test_malformed_marker_is_not_complete(self, tmp_path):
+        """A marker that is not the expected object (hand-edited, older format) never counts as complete."""
+        (tmp_path / "marker.json").write_text(json.dumps({cs._INITIAL_UPDATE_KEY: True}), encoding="utf-8")
+        assert cs.is_initial_cache_update_complete() is False
+
+    def test_marker_written_by_another_process_is_seen(self, tmp_path):
+        """The marker crosses process boundaries: what another worker process writes, this one reads."""
+        import subprocess
+        from pathlib import Path
+
+        backend_dir = Path(__file__).resolve().parents[2] / "backend"
+        env = dict(os.environ, PYTHONPATH=str(backend_dir), DATA_DIR=str(tmp_path / "data"))
+        result = subprocess.run(
+            [sys.executable, "-c", _SET_MARKER_SCRIPT, cs._SHARED_CACHE_FILE, cs._SHARED_CACHE_LOCK],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+        assert result.returncode == 0, result.stderr
+        assert cs.is_initial_cache_update_complete() is True
