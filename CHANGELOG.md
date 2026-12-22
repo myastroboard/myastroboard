@@ -12,7 +12,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixes
 
-- None.
+- Docker: on a Synology NAS, `PGID` is the group the data folder's access rights let write, usually 101
+  (administrators), and the startup error now gives its reason ([1.INSTALLATION.md](docs/1.INSTALLATION.md#on-a-synology-nas-dsm-over-ssh)).
 
 ### Breaking changes
 

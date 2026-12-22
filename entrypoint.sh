@@ -31,12 +31,17 @@ chown -R appuser:appuser "$DATA_DIR" || true
 # When the chown above could not take effect (NAS ACLs, root squash on a network share,
 # a read-only mount), the application would crash at import with a Python traceback and
 # the restart policy would loop on it: say what is wrong instead, once, in plain words.
-if ! setpriv --reuid=appuser --regid=appuser --init-groups -- \
-    sh -c 'probe="$1/.write_test_$$" && : > "$probe" && rm -f "$probe"' sh "$DATA_DIR" 2>/dev/null; then
+# The application keeps only its primary group (PGID): a NAS user who reaches the folder
+# through a secondary group (Synology: administrators, 101) is refused until PGID names it.
+if ! probe_error="$(setpriv --reuid=appuser --regid=appuser --init-groups -- \
+    sh -c 'probe="$1/.write_test_$$" && : > "$probe" && rm -f "$probe"' sh "$DATA_DIR" 2>&1)"; then
   echo "[ERROR] The data directory $DATA_DIR does not exist or is not writable by the" >&2
   echo "[ERROR] application user (uid:gid $APP_IDS), and the container could not fix it." >&2
+  echo "[ERROR] Reason: $probe_error" >&2
   echo "[ERROR] Either run the application as a host user who can write to that folder:" >&2
-  echo "[ERROR]   set PUID and PGID in the container's environment (the output of 'id' on the host)," >&2
+  echo "[ERROR]   set PUID and PGID in the container's environment (the output of 'id' on the host);" >&2
+  echo "[ERROR]   PGID must be a group the folder's access rights let write (on a Synology NAS," >&2
+  echo "[ERROR]   'sudo synoacltool -get data' lists them: often 101, administrators)," >&2
   echo "[ERROR] or give the folder to uid:gid $APP_IDS on the host, e.g.:" >&2
   echo "[ERROR]   mkdir -p ./data && sudo chown -R $APP_IDS ./data" >&2
   echo "[ERROR] See https://docs.myastroboard.org/TROUBLESHOOTING.html#the-container-restarts-in-a-loop" >&2

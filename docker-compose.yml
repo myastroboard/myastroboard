@@ -25,9 +25,10 @@ services:
       - DATA_DIR=/app/data
 
       # Run as a host user instead of uid/gid 1000 (on a NAS such as Synology: the
-      # output of `id` for a NAS user who can write to ./data)
+      # uid of a NAS user who can write to ./data, and the gid of the group that gives
+      # that right - on Synology, `sudo synoacltool -get data` shows it, usually 101)
       #- PUID=1026
-      #- PGID=100
+      #- PGID=101
 
       # Security, reverse proxy, and push notification settings are managed
       # through the admin UI: App settings -> Configuration
