@@ -15,6 +15,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Equipment: the "New ..." buttons are no longer cut off on a phone, and the Edit and Delete buttons of each card
   carry a label, in every tab.
 - Navigation: on a phone, the open menu no longer touches the menu button.
+- Docker: `PUID` / `PGID` run the application as a host user, which a Synology NAS needs; a data folder that is
+  missing or not writable is now explained instead of looping on a Python error ([1.INSTALLATION.md](docs/1.INSTALLATION.md#on-a-synology-nas-dsm-over-ssh)).
 
 ### Breaking changes
 

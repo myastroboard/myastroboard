@@ -16,6 +16,41 @@ limits and file system of the data directory: it answers most resource questions
 
 ## Installation and resources
 
+### The container restarts in a loop
+
+Read the container's output: `docker logs myastroboard` (`sudo docker logs myastroboard` on a
+Synology).
+
+**Cause**: the data folder mounted on `/app/data` does not exist, or the application (by default it
+runs as uid 1000, gid 1000) cannot write to it. This happens on NAS systems (Synology DSM), whose
+access rights (ACLs) only let NAS users in, on network shares that map root to another user, and on
+read-only mounts. The output then says `The data directory /app/data does not exist or is not
+writable`; versions up to 1.10.0 showed a Python `PermissionError: [Errno 13] Permission denied:
+'/app/data/myastroboard.db.migrate.lock'` instead.
+
+**Fix on a NAS** (Synology): run the application as your NAS user. Create the folder, run `id` over
+SSH as that user, add its two numbers to the `environment` of `docker-compose.yml`, then start again:
+
+```yaml
+      - PUID=1026   # uid=... from `id`
+      - PGID=100    # gid=... from `id`
+```
+
+See [the Synology notes](1.INSTALLATION.md#on-a-synology-nas-dsm-over-ssh) (port 5000 is DSM's own,
+`sudo` is needed).
+
+**Fix elsewhere**: on the host, in the folder holding `docker-compose.yml`, create the folder and give
+it to uid 1000, then start again:
+
+```bash
+sudo mkdir -p data
+sudo chown -R 1000:1000 data
+docker compose up -d
+```
+
+A message such as `Bind mount failed: ... does not exist` comes from Docker itself before the
+container starts: create the folder as above.
+
 ### Requests fail at random, or the offline page appears, during the first SkyTonight run
 
 **Cause**: not enough memory. The worker is killed during the SkyTonight calculation and restarts
