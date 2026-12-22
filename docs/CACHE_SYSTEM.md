@@ -137,7 +137,10 @@ Signatures are tracked per preset id in `data/cache/location_cache.json`
 - `CacheScheduler` class polls at 300-second interval
 - Uses file locking to prevent multiple instances
 - Calls `fully_initialize_caches()` which handles selective execution
-- Sets `cache_ready_event` after the first successful cycle
+- Sets `cache_ready_event` after the first successful cycle, and the shared marker
+  `cache_store.set_initial_cache_update_complete()` (cleared when it takes its lock). The SkyTonight scheduler may run
+  in the other gunicorn worker, where that in-process event is never set, so its first automatic run polls the marker
+  too (`is_initial_cache_update_complete()`), up to `SKYTONIGHT_CACHE_READY_TIMEOUT_SECONDS` (10 minutes)
 
 #### 4. **`utils/constants.py`** - TTL Constants
 - `CACHE_TTL_<JOB_NAME>` constants define the TTL for each job

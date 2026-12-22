@@ -2,6 +2,7 @@
 
 import os
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from types import SimpleNamespace as NS
@@ -1486,6 +1487,9 @@ class TestRunLoopCacheReadyTimeoutAndAlreadyWaited:
 
         monkeypatch.setattr('skytonight.skytonight_scheduler.resolve_schedule', mock_resolve)
         monkeypatch.setattr('skytonight.skytonight_scheduler.time.sleep', lambda _: None)
+        # Nothing ever signals readiness: neither the local event nor the shared marker
+        monkeypatch.setattr('skytonight.skytonight_scheduler._initial_cache_update_complete', lambda: False)
+        monkeypatch.setattr('skytonight.skytonight_scheduler.SKYTONIGHT_CACHE_READY_TIMEOUT_SECONDS', 0)
 
         sched = SkyTonightScheduler(
             config_loader=lambda: {'location': {'timezone': 'UTC'}, 'skytonight': {'enabled': True}},
@@ -1545,7 +1549,9 @@ class TestRunLoopCacheReadyTimeoutAndAlreadyWaited:
 class TestWaitForInitialCacheReady:
     """Unit tests for the extracted _wait_for_initial_cache_ready helper."""
 
-    def _make_scheduler(self, monkeypatch, cache_ready_event=None):
+    def _make_scheduler(self, monkeypatch, cache_ready_event=None, shared_ready=lambda: False):
+        # The shared cross-process marker defaults to "not ready", whatever the shared cache file holds
+        monkeypatch.setattr('skytonight.skytonight_scheduler._initial_cache_update_complete', shared_ready)
         monkeypatch.setattr('skytonight.skytonight_scheduler.load_scheduler_status', lambda default=None: {})
         monkeypatch.setattr('skytonight.skytonight_scheduler.ensure_skytonight_directories', lambda: None)
         monkeypatch.setattr('skytonight.skytonight_scheduler.load_calculation_results', lambda *_a, **_k: {})
@@ -1588,6 +1594,108 @@ class TestWaitForInitialCacheReady:
             sched._wait_for_initial_cache_ready()
             mock_log.warning.assert_not_called()
         assert sched._cache_ready_waited is True
+
+    def test_shared_marker_already_set_skips_the_wait(self, monkeypatch):
+        """The cache scheduler finished in another worker before this one looked: no wait at all."""
+        event = threading.Event()  # this worker's event: never set, its cache scheduler did not start
+        sched = self._make_scheduler(monkeypatch, cache_ready_event=event, shared_ready=lambda: True)
+        with patch('skytonight.skytonight_scheduler.logger') as mock_log:
+            sched._wait_for_initial_cache_ready()
+            mock_log.info.assert_not_called()
+            mock_log.warning.assert_not_called()
+
+    def test_shared_marker_set_by_another_worker_ends_the_wait(self, monkeypatch):
+        """The two-worker case: the cache scheduler runs in the other process and never sets this
+        process's event; its shared marker ends the wait instead of the 10-minute timeout."""
+        event = threading.Event()  # never set, like the idle CacheScheduler of a worker without the lock
+        polls = [0]
+
+        def shared_ready():
+            polls[0] += 1
+            return polls[0] >= 3  # the first check plus one poll still see "not ready"
+
+        sched = self._make_scheduler(monkeypatch, cache_ready_event=event, shared_ready=shared_ready)
+        monkeypatch.setattr('skytonight.skytonight_scheduler.SKYTONIGHT_CACHE_READY_POLL_SECONDS', 0.01)
+        with patch('skytonight.skytonight_scheduler.logger') as mock_log:
+            started = time.monotonic()
+            sched._wait_for_initial_cache_ready()
+            elapsed = time.monotonic() - started
+            mock_log.warning.assert_not_called()
+        assert polls[0] == 3
+        assert elapsed < 5  # the timeout is 10 minutes: the marker, not the timeout, ended the wait
+
+    def test_local_event_set_during_the_wait_ends_it(self, monkeypatch):
+        """In the single-worker case the in-process event still ends the wait as soon as it is set."""
+        event = threading.Event()
+        sched = self._make_scheduler(monkeypatch, cache_ready_event=event)
+        monkeypatch.setattr('skytonight.skytonight_scheduler.SKYTONIGHT_CACHE_READY_POLL_SECONDS', 0.01)
+        timer = threading.Timer(0.05, event.set)
+        timer.start()
+        try:
+            with patch('skytonight.skytonight_scheduler.logger') as mock_log:
+                sched._wait_for_initial_cache_ready()
+                mock_log.warning.assert_not_called()
+        finally:
+            timer.cancel()
+        assert event.is_set()
+
+    def test_unreadable_shared_marker_counts_as_not_ready(self, monkeypatch):
+        """A failure reading the shared cache file never raises out of the scheduler loop."""
+        from skytonight import skytonight_scheduler as sched_mod
+
+        def _boom():
+            raise OSError('locked')
+
+        monkeypatch.setattr(sched_mod.cache_store, 'is_initial_cache_update_complete', _boom)
+        assert sched_mod._initial_cache_update_complete() is False
+
+    def test_marker_from_a_real_second_process_ends_the_wait(self, monkeypatch, tmp_path):
+        """End to end across processes: a separate Python process, standing in for the worker that
+        runs the cache scheduler, writes the shared marker while this process waits on an event
+        nobody will ever set."""
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        from cache import cache_store
+
+        monkeypatch.setattr(cache_store, '_SHARED_CACHE_FILE', str(tmp_path / 'astro_cache.json'))
+        monkeypatch.setattr(cache_store, '_SHARED_CACHE_LOCK', str(tmp_path / 'astro_cache.lock'))
+        cache_store.set_initial_cache_update_complete(False)  # the cache scheduler took its lock
+
+        from skytonight import skytonight_scheduler as sched_mod
+
+        monkeypatch.setattr(sched_mod, 'load_scheduler_status', lambda default=None: {})
+        monkeypatch.setattr(sched_mod, 'ensure_skytonight_directories', lambda: None)
+        monkeypatch.setattr(sched_mod, 'load_calculation_results', lambda *_a, **_k: {})
+        monkeypatch.setattr(sched_mod, 'SKYTONIGHT_CACHE_READY_POLL_SECONDS', 0.05)
+        monkeypatch.setattr(sched_mod, 'SKYTONIGHT_CACHE_READY_TIMEOUT_SECONDS', 120)
+        sched = SkyTonightScheduler(config_loader=lambda: {}, runner=lambda: {}, cache_ready_event=threading.Event())
+
+        waiter = threading.Thread(target=sched._wait_for_initial_cache_ready, daemon=True)
+        waiter.start()
+        assert waiter.is_alive()  # waiting: the marker says the first update is still running
+
+        script = (
+            'import sys\n'
+            'from cache import cache_store\n'
+            'cache_store._SHARED_CACHE_FILE = sys.argv[1]\n'
+            'cache_store._SHARED_CACHE_LOCK = sys.argv[2]\n'
+            'cache_store.set_initial_cache_update_complete(True)\n'
+        )
+        backend_dir = Path(__file__).resolve().parents[2] / 'backend'
+        env = dict(os.environ, PYTHONPATH=str(backend_dir), DATA_DIR=str(tmp_path / 'data'))
+        result = subprocess.run(
+            [sys.executable, '-c', script, cache_store._SHARED_CACHE_FILE, cache_store._SHARED_CACHE_LOCK],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert result.returncode == 0, result.stderr
+
+        waiter.join(timeout=10)
+        assert not waiter.is_alive(), 'the wait must end on the other process marker, not on the timeout'
 
 
 # ---------------------------------------------------------------------------

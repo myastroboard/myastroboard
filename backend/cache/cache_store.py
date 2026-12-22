@@ -157,6 +157,8 @@ _location_signatures_mtime_ns = None
 # to ensure visibility across all gunicorn worker processes
 _SHARED_CACHE_FILE = os.path.join(DATA_DIR_CACHE, "astro_cache.json")
 _SHARED_CACHE_LOCK = os.path.join(DATA_DIR_CACHE, "astro_cache.lock")
+# Shared-cache key of the cross-process "first cache update done" marker
+_INITIAL_UPDATE_KEY = "_cache_initial_update"
 
 
 def _ensure_data_dir():
@@ -746,6 +748,32 @@ def set_cache_initialization_in_progress(value: bool, current_step: int = 0, tot
             "step_name": step_name,
         }
         _write_shared_cache(shared_cache)
+
+
+def set_initial_cache_update_complete(complete: bool) -> None:
+    """Record in the shared cache whether the running cache scheduler finished its first update.
+
+    The cache scheduler runs in one worker process and the SkyTonight scheduler may run in
+    another, so its in-process ``cache_ready_event`` is invisible there: this marker is what
+    the other workers read. The scheduler clears it when it takes its lock (a marker left by
+    a previous container run must not count) and sets it after its first update.
+    """
+    with _cache_file_write_lock():
+        shared_cache = _read_shared_cache()
+        shared_cache[_INITIAL_UPDATE_KEY] = {
+            "complete": complete,
+            "pid": os.getpid(),
+            "timestamp": time.time(),
+        }
+        _write_shared_cache(shared_cache)
+
+
+def is_initial_cache_update_complete() -> bool:
+    """True once the running cache scheduler, in any worker process, finished its first update."""
+    with _cache_file_read_lock():
+        shared_cache = _read_shared_cache()
+    entry = shared_cache.get(_INITIAL_UPDATE_KEY)
+    return isinstance(entry, dict) and entry.get("complete") is True
 
 
 def record_cache_execution(job_name: str, duration_seconds: float, success: bool, location_id: str | None = None):

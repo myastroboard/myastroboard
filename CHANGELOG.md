@@ -17,6 +17,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Navigation: on a phone, the open menu no longer touches the menu button.
 - Docker: `PUID` / `PGID` run the application as a host user, which a Synology NAS needs; a data folder that is
   missing or not writable is now explained instead of looping on a Python error ([1.INSTALLATION.md](docs/1.INSTALLATION.md#on-a-synology-nas-dsm-over-ssh)).
+- SkyTonight: with two server workers, the first calculation after a start no longer waits 10 minutes for a cache
+  update that already finished in the other worker ([CACHE_SYSTEM.md](docs/CACHE_SYSTEM.md#3-cachecache_schedulerpy---background-task-management)).
 
 ### Breaking changes
 

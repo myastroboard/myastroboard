@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from flask import Flask
 
 from astroweather.sun_phases import SunService
+from cache import cache_store
 from skytonight.skytonight_calculator import load_calculation_results
 from skytonight.skytonight_storage import (
     append_scheduler_log,
@@ -31,6 +32,8 @@ logger = get_logger(__name__)
 
 SKYTONIGHT_FALLBACK_INTERVAL = timedelta(hours=6)
 SKYTONIGHT_CACHE_READY_TIMEOUT_SECONDS = 10 * 60
+# How often the first-run wait re-reads the shared cache-ready marker
+SKYTONIGHT_CACHE_READY_POLL_SECONDS = 5
 SKYTONIGHT_SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS = 3
 SKYTONIGHT_SCHEDULER_POLL_INTERVAL_SECONDS = 5
 SKYTONIGHT_PRE_NIGHT_OFFSET = timedelta(hours=1)
@@ -51,6 +54,15 @@ def _twilight_reports(latitude: float, longitude: float, timezone_name: str) -> 
         sun_service = SunService(latitude=latitude, longitude=longitude, timezone=timezone_name)
         reports = _twilight_reports_cache.put(key, (sun_service.get_today_report(), sun_service.get_tomorrow_report()))
     return reports
+
+
+def _initial_cache_update_complete() -> bool:
+    """Shared marker written by the cache scheduler, whichever worker process runs it."""
+    try:
+        return cache_store.is_initial_cache_update_complete()
+    except Exception as e:
+        logger.debug(f'Could not read the shared cache-ready marker: {e}')
+        return False
 
 
 @dataclass(frozen=True)
@@ -429,13 +441,27 @@ class SkyTonightScheduler:
             time.sleep(SKYTONIGHT_SCHEDULER_POLL_INTERVAL_SECONDS)
 
     def _wait_for_initial_cache_ready(self) -> None:
+        """Wait, bounded, for the cache scheduler's first update before the first automatic run.
+
+        The cache scheduler may run in another worker process, where this process's
+        ``cache_ready_event`` is never set: the shared marker it writes is polled too.
+        """
         self._cache_ready_waited = True
-        if self._cache_ready_event is None:
+        event = self._cache_ready_event
+        if event is None or event.is_set() or _initial_cache_update_complete():
             return
         logger.info('Waiting up to 10 minutes for initial cache update before first SkyTonight run...')
-        ready = self._cache_ready_event.wait(timeout=SKYTONIGHT_CACHE_READY_TIMEOUT_SECONDS)
-        if not ready:
-            logger.warning('Cache ready timeout exceeded; proceeding with SkyTonight run anyway.')
+        deadline = time.monotonic() + SKYTONIGHT_CACHE_READY_TIMEOUT_SECONDS
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                logger.warning('Cache ready timeout exceeded; proceeding with SkyTonight run anyway.')
+                return
+            if event.wait(timeout=min(SKYTONIGHT_CACHE_READY_POLL_SECONDS, remaining)):
+                return
+            if _initial_cache_update_complete():
+                logger.info('Initial cache update completed in another worker process.')
+                return
 
     def _execute_cycle(self, manual_trigger: bool = False):
         config = self.config_loader()
