@@ -12,6 +12,20 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixes
 
+- None.
+
+### Breaking changes
+
+- None.
+
+## 1.10.1 (2026-12-22)
+
+### Features
+
+- None.
+
+### Fixes
+
 - Equipment: the "New ..." buttons are no longer cut off on a phone, and the Edit and Delete buttons of each card
   carry a label, in every tab.
 - Navigation: on a phone, the open menu no longer touches the menu button.
