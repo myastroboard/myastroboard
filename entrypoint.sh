@@ -4,7 +4,8 @@ set -e
 # Honour DATA_DIR (e.g. /data when run as a Home Assistant app); default unchanged.
 DATA_DIR="${DATA_DIR:-/app/data}"
 
-# Some hosts (Synology DSM among them) do not create a missing bind-mount folder.
+# Only for a DATA_DIR that is not a mount point: a missing bind-mount folder on the host
+# is Docker's business (Synology DSM refuses to start the container), not ours.
 mkdir -p "$DATA_DIR" 2>/dev/null || true
 
 # PUID / PGID: run the application as a host user instead of uid/gid 1000. On a NAS
