@@ -7,7 +7,7 @@ earned), the rule that evaluates it and the rule's parameters. The rules themsel
 ``achievements.badges.<id>`` (one-off badges) or ``achievements.rules.<rule>`` (tiered
 badges, which take a ``{count}`` / ``{catalogue}`` placeholder).
 
-Adding a badge is one row here, its texts in the six language files, and a test.
+Adding a badge is one row here, its texts in the seven language files, and a test.
 
 Rules
 -----

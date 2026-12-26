@@ -113,7 +113,7 @@ the object is beginner-friendly and suggests a framing, plus:
 The catalogue JSON stores only structural data and an `i18n_key` per object - no English text is
 hardcoded in the data file. The `why_beginner` and `suggested_framing` strings are resolved at
 request time via `I18nManager` from `beginner_catalog.objects.<i18n_key>.why` / `.framing` in the
-i18n files, so the whole catalogue is translated in all 6 supported languages.
+i18n files, so the whole catalogue is translated in all 7 supported languages.
 
 This tab can be turned off entirely per-user via the `beginner_catalog_enabled` preference
 (**My settings -> Customize**) for users who find it redundant with the DSO table.

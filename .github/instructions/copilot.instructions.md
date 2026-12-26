@@ -982,7 +982,7 @@ function renderMyChart(data) {
 
 ### Overview
 
-MyAstroBoard supports multiple languages through a structured i18n system. Currently supported languages: **English (en)**, **French (fr)**, **Spanish (es)**, **German (de)**, **Italian (it)**, **Portuguese (pt)**.
+MyAstroBoard supports multiple languages through a structured i18n system. Currently supported languages: **English (en)**, **French (fr)**, **Spanish (es)**, **German (de)**, **Italian (it)**, **Portuguese (pt)**, **Catalan (ca)**.
 
 ### Key Principles
 
@@ -1071,7 +1071,7 @@ await i18n.setLanguage("fr"); // Switch to French
 const currentLang = i18n.getCurrentLanguage();
 
 // Get supported languages
-const langs = i18n.getSupportedLanguages(); // Returns ['en', 'fr', 'es', 'de', 'it', 'pt']
+const langs = i18n.getSupportedLanguages(); // Returns ['en', 'fr', 'es', 'de', 'it', 'pt', 'ca']
 
 // Listen for language changes (useful for components needing dynamic updates)
 window.addEventListener("i18nLanguageChanged", (e) => {
@@ -1210,7 +1210,7 @@ Example structure:
 
 #### When Adding New User-Facing Text
 
-1. **Define translation keys** in all language files (`en.json`, `fr.json`, `es.json`, `de.json`, `it.json`, `pt.json`)
+1. **Define translation keys** in all language files (`en.json`, `fr.json`, `es.json`, `de.json`, `it.json`, `pt.json`, `ca.json`)
 2. **Use descriptive key names** that reflect the content location
 3. **Group related keys** in the same namespace
 4. **Include context in comments** if key meaning is ambiguous
@@ -1336,7 +1336,7 @@ The background cache is **selective-refresh**: the scheduler polls every 5 min b
 - **Best-window single pass**: `AstroTonightService.best_windows_all_modes()` in `astroweather/moon_astrotonight.py` runs one 12-hour night-scan loop, computing Astropy AltAz transforms once per step while evaluating all three modes simultaneously. `best_window_tonight(mode)` delegates to it.
 - Execution metrics for `moon_report` **and** `dark_window` are both recorded (same timing) because they are computed together - the `moon_report` job entry records both after success or failure.
 - **ISS pass event extraction early exit**: `events_aggregator._extract_iss_pass_events()` breaks out of the passes loop as soon as `days_until > 7` since passes are generated in chronological order by Skyfield's `find_events`.
-- **ISS lunar transit**: `iss_passes.ISSPassService` detects ISS transits across the **lunar** disk in addition to the solar disk. Detection requires the `de421.bsp` ephemeris (gracefully skipped if absent). The report includes `lunar_transits` (list), `next_lunar_transit`, and `total_lunar_transits`. Each entry carries `start_time`/`peak_time`/`end_time` in the configured local timezone, `minimum_separation_arcmin`, `lunar_radius_arcmin`, `moon_altitude_deg`, `moon_azimuth_deg`, `moon_illumination_pct`, `iss_altitude_deg`, `iss_azimuth_deg`. The `events_aggregator` converts these to `EventType.ISS_LUNAR_TRANSIT` events (importance: CRITICAL, score 9.0, icon `bi bi-moon-stars`, `structure_key="iss"`). All i18n keys (`events_api.iss_lunar_transit_title`, `events_api.iss_lunar_transit_description`) are provided for all 6 supported languages.
+- **ISS lunar transit**: `iss_passes.ISSPassService` detects ISS transits across the **lunar** disk in addition to the solar disk. Detection requires the `de421.bsp` ephemeris (gracefully skipped if absent). The report includes `lunar_transits` (list), `next_lunar_transit`, and `total_lunar_transits`. Each entry carries `start_time`/`peak_time`/`end_time` in the configured local timezone, `minimum_separation_arcmin`, `lunar_radius_arcmin`, `moon_altitude_deg`, `moon_azimuth_deg`, `moon_illumination_pct`, `iss_altitude_deg`, `iss_azimuth_deg`. The `events_aggregator` converts these to `EventType.ISS_LUNAR_TRANSIT` events (importance: CRITICAL, score 9.0, icon `bi bi-moon-stars`, `structure_key="iss"`). All i18n keys (`events_api.iss_lunar_transit_title`, `events_api.iss_lunar_transit_description`) are provided for all 7 supported languages.
 - **CSS parallel system**: `css_passes.CSSPassService` is a complete, independent mirror of `ISSPassService` for NORAD 48274 (Tiangong/CSS). All state is separate (`css_tle_cache.json`, `_css_*` functions). Both run as parallel jobs in `_PARALLELIZABLE_JOBS` via `ThreadPoolExecutor`. The CSS cache key is `css_passes`; sample keys in observations use `css_altitude_deg`/`css_azimuth_deg`. The `events_aggregator` converts CSS events to `EventType.CSS_PASS`, `CSS_SOLAR_TRANSIT`, `CSS_LUNAR_TRANSIT` with `structure_key="css"`. Frontend at `#spaceflight/orbital-stations` shows both ISS and CSS side-by-side. N8 notification trigger handles CSS solar/lunar transits.
 
 ### Version Comparison

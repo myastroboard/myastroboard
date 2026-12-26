@@ -67,7 +67,7 @@ class I18nManager {
         const browserLang = navigator.language || navigator.userLanguage;
         const shortLang = browserLang.split('-')[0]; // e.g., 'en' from 'en-US'
 
-        const supportedLanguages = ['en', 'fr', 'es', 'de', 'it', 'pt'];
+        const supportedLanguages = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ca'];
         return supportedLanguages.includes(shortLang) ? shortLang : 'en';
     }
 
@@ -231,7 +231,7 @@ class I18nManager {
      * @returns {array} Array of language codes
      */
     getSupportedLanguages() {
-        return ['en', 'fr', 'es', 'de', 'it', 'pt'];
+        return ['en', 'fr', 'es', 'de', 'it', 'pt', 'ca'];
     }
 
     /**
@@ -276,7 +276,8 @@ class I18nManager {
             'en': 'en-US',
             'fr': 'fr-FR',
             'es': 'es-ES',
-            'de': 'de-DE'
+            'de': 'de-DE',
+            'ca': 'ca-ES'
         };
         return htmlLangMap[this.currentLanguage] || this.currentLanguage;
     }
