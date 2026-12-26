@@ -1,0 +1,27 @@
+name: AI Dependency Update
+
+# Weekly run of the task declared in .github/ai-tasks/deps.md, signed MyAstroBot.
+# Everything happens in the reusable workflow of myastroboard/.github, including the
+# security model: read its header before changing the permissions or secrets here.
+
+on:
+  schedule:
+    # UTC: 05:17 in Paris in winter, 06:17 in summer.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  deps:
+    name: Dependencies
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: myastroboard/.github/.github/workflows/ai-deps.yml@main
+    with:
+      python-version: "3.15"
+    secrets:
+      claude-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      bot-private-key: ${{ secrets.MYASTROBOT_PRIVATE_KEY }}
