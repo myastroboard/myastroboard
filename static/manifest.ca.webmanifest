@@ -1,0 +1,110 @@
+{
+  "name": "MyAstroBoard",
+  "short_name": "MyAstroBoard",
+  "description": "Tauler de planificació d'observacions astronòmiques amb previsions, esdeveniments i gestió d'objectius.",
+  "lang": "ca",
+  "start_url": "/",
+  "scope": "/",
+  "id": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
+  "dir": "ltr",
+  "categories": [
+    "productivity",
+    "utilities",
+    "science"
+  ],
+  "display_override": [
+    "standalone",
+    "window-controls-overlay"
+  ],
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/static/ico/android/launchericon-48x48.png",
+      "sizes": "48x48",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/ico/android/launchericon-72x72.png",
+      "sizes": "72x72",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/ico/android/launchericon-96x96.png",
+      "sizes": "96x96",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/ico/android/launchericon-144x144.png",
+      "sizes": "144x144",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/ico/android/launchericon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/ico/android/launchericon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/ico/ios/512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/static/img/pwa-screenshot-wide.png",
+      "sizes": "1556x760",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Tauler de MyAstroBoard a l'escriptori"
+    },
+    {
+      "src": "/static/img/pwa-screenshot-mobile.png",
+      "sizes": "756x1554",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Tauler de MyAstroBoard al mòbil"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Astrodex",
+      "short_name": "Astrodex",
+      "description": "Obre el catàleg Astrodex",
+      "url": "/#astrodex",
+      "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Planifica la meva nit",
+      "short_name": "Planifica la nit",
+      "description": "Planifica la teva nit astronòmica",
+      "url": "/#planmynight",
+      "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
+    },
+    {
+      "name": "Meteorologia",
+      "short_name": "Meteo",
+      "description": "Consulta la previsió meteorològica",
+      "url": "/#weather",
+      "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
+    }
+  ]
+}

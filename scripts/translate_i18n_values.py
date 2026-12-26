@@ -329,7 +329,7 @@ def translate_node(node: Any, target_lang: str, stats: dict[str, int]) -> Any:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lang", choices=["es", "de", "it", "pt"], required=True)
+    parser.add_argument("--lang", choices=["es", "de", "it", "pt", "ca"], required=True)
     args = parser.parse_args()
 
     with SOURCE_FILE.open("r", encoding="utf-8") as f:

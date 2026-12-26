@@ -504,7 +504,7 @@ The list is purely declarative - nothing is routed or wired from it. An **empty 
 4. Register it in `backend/connectors/__init__.py`
 5. Add its routes, if any, in `backend/blueprints/connectors_<name>.py` and register the
    blueprint in `backend/app.py`
-6. Add `connectors.<name>_label` / `connectors.<name>_desc` to all six `static/i18n/*.json`, and
+6. Add `connectors.<name>_label` / `connectors.<name>_desc` to all seven `static/i18n/*.json`, and
    an entry in `_CONNECTOR_UI` (`static/js/connectors/connectors.js`) for its icon and any
    config inputs beyond the common ones (text, password, url or number inputs, checkboxes,
    an optional status line and action buttons)

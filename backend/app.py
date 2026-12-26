@@ -418,7 +418,7 @@ def web_manifest():
 @app.route('/manifest.<lang>.webmanifest')
 def web_manifest_localized(lang: str):
     """Serve localized PWA web manifest"""
-    allowed = {'fr', 'es', 'de', 'it', 'pt'}
+    allowed = {'fr', 'es', 'de', 'it', 'pt', 'ca'}
     if lang not in allowed:
         return '', 404
     response = send_from_directory(STATIC_DIR, f'manifest.{lang}.webmanifest', mimetype='application/manifest+json')
@@ -454,6 +454,7 @@ _ROBOTS_TXT_INDEXABLE = (
     "Disallow: /manifest.de.webmanifest\n"
     "Disallow: /manifest.it.webmanifest\n"
     "Disallow: /manifest.pt.webmanifest\n"
+    "Disallow: /manifest.ca.webmanifest\n"
 )
 _ROBOTS_TXT_PRIVATE = "User-agent: *\nDisallow: /\n"
 

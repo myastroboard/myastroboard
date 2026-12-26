@@ -17,7 +17,7 @@ i18n namespace, its own cache jobs - that is a core change, not an extension. Op
 | Export formatter | A new format in the Export menus: a target list for another tool, or an acquisition to paste | Available | [below](#export-formatter) |
 
 Every extension follows the project-wide rules in
-[CONTRIBUTING.md](../CONTRIBUTING.md): English only, all 6 i18n files, centralized logging, tests
+[CONTRIBUTING.md](../CONTRIBUTING.md): English only, all 7 i18n files, centralized logging, tests
 that mirror the backend layout, and the validation block before you call it done.
 
 ---

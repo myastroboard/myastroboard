@@ -72,7 +72,7 @@ End-to-end Web Push notifications validated on Android (Chrome) and iOS (Safari)
 | **Effort** | Low |
 | **Status** | ✅ Implemented |
 
-`docker compose up` install with no manual steps, all 6 i18n languages complete, stabilized API routes, and up-to-date documentation.
+`docker compose up` install with no manual steps, all 7 i18n languages complete, stabilized API routes, and up-to-date documentation.
 
 ---
 
@@ -118,7 +118,7 @@ What needs to be built from scratch:
 - **Per-target entries** - actual frame count, integration time, notes, rating (1-5), link to Astrodex
 - **New backend module** (`observation_sessions.py`) with per-user JSON storage, same pattern as `astrodex.py`
 - **Import from plan** - one-click to seed a session from tonight's Plan My Night targets
-- **New frontend** - session list, session detail, entry editor, i18n in 6 languages
+- **New frontend** - session list, session detail, entry editor, i18n in 7 languages
 
 The equipment and object models (Equipment, Astrodex) are reusable as references, but the session and entry data model is entirely new. This is a full feature, not an incremental one.
 
@@ -162,7 +162,7 @@ New filter sidebar panel:
 
 Applied server-side, before the result-set truncation: the DSO payload is capped at the top targets by AstroScore, so a filter applied client-side over that list would look like a catalogue-wide search without being one.
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -200,7 +200,7 @@ RA/Dec grid showing captured objects as colored dots:
 
 For logged sessions: overlay seeing score, moon phase, and SQM at the time of capture. Helps identify: "my best sessions happen when seeing > 7 and Bortle < 5." Read-only aggregation - no new data model.
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 It adds a whole new surface (tab, sub-tabs, i18n namespace, aggregations). If building it makes a shared registry feel *necessary* rather than merely tidy, that is the signal to scope one; if the existing per-domain conventions absorb it fine, that is the signal not to.
 
@@ -258,7 +258,7 @@ Answered during implementation - the full entity and topic reference is in
   with the newest picture (resized, no coordinates)
 - Weather and night score: both published (`observation_score` 0-10 is the sky widget's score)
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 #### Astrodex Stream connector
 
@@ -283,7 +283,7 @@ integration (or any still-image viewer) without a real video stream.
   latch onto a half-blended frame until its own next poll, so every served frame is always one
   full, clean photo
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -419,7 +419,7 @@ and can be turned off.
   account, with tonight's real sky; every save is refused. Any instance becomes one with
   `DEMO_MODE=true` (see docs/DEMO_MODE.md)
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -461,7 +461,7 @@ and can be turned off.
 - The Observation Log, locations and notes are never shown; the admin can turn the tab off and
   reset a profile ([docs/COMMUNITY.md](docs/COMMUNITY.md))
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -521,7 +521,7 @@ and can be turned off.
   the events. Every formula checked against JPL Horizons, IAU / USGS or ALPO
 - Plan My Night moved to the SkyTonight tab, next to the tables that fill it
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -571,7 +571,7 @@ and V, planetary imaging calculator). What is left:
 - Great Red Spot transits only if a maintained source of its drifting longitude exists; never a
   hardcoded value
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -621,7 +621,7 @@ Multi-panel planning for targets that exceed the sensor FOV - the multi-panel ex
 
 **Technology:** [Aladin Lite](https://aladin.cds.unistra.fr/AladinLite/) (maintained by CDS Strasbourg) embedded via its JavaScript API - avoids building a sky renderer from scratch and provides professional-grade DSS/HiPS imagery as backdrop. Its license must be confirmed as AGPL-3.0 compatible before adoption; the library is vendored and its imagery goes through a server-side cached proxy, like the map tiles.
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -657,7 +657,7 @@ Every planning tool up to this point still requires the user to decide what to s
 
 **Prerequisites** - builds on v1.10 (projects, moon-aware advice, already shipped) and benefits from v1.11 (7-night outlook).
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -677,7 +677,7 @@ Every planning tool up to this point still requires the user to decide what to s
 - **Club page** - the aggregated version of the v1.11 public page
 - No external server required - purely local
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -705,7 +705,7 @@ Every planning tool up to this point still requires the user to decide what to s
 - The v1.10 FITS import recognises ASIAIR and smart-telescope folder layouts for a no-setup import
 - End-of-night report: planned versus captured
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 
@@ -728,7 +728,7 @@ If it starts, it proceeds in this order, each step usable on its own:
 
 Already covered without any live connection: observatory state through the v1.6 MQTT connector and Home Assistant, the AllSky camera in the Observatory tab, and the after-the-fact picture of a night through the v1.10 FITS import and v2.3 file bridges.
 
-**i18n in 6 languages.**
+**i18n in 7 languages.**
 
 ---
 

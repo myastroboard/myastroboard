@@ -1256,7 +1256,7 @@ class TestNewBlocksInTheSummary:
         assert on['display']['carousel'] == {'interval_s': 20}
         assert summary.etag(on) != summary.etag(off)
 
-    @pytest.mark.parametrize('language', ['en', 'fr', 'es', 'de', 'it', 'pt'])
+    @pytest.mark.parametrize('language', ['en', 'fr', 'es', 'de', 'it', 'pt', 'ca'])
     def test_weekday_names_exist_in_every_language(self, language):
         """The seven short weekday names are translated in every supported language."""
         manager = summary._translator(language)

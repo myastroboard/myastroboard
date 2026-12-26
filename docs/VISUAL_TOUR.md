@@ -329,4 +329,4 @@ Administration of the instance (admin only). Details: [CONFIGURATION.md](CONFIGU
 - **Share cards**: a picture, a session, tonight's sky or an event as a ready-to-post image
   ([SHARE_CARDS.md](SHARE_CARDS.md)).
 - **Phones**: installable as an app, with push notifications ([MOBILE.md](MOBILE.md)).
-- **Six languages**: English, French, Spanish, German, Italian, Portuguese.
+- **Seven languages**: English, French, Spanish, German, Italian, Portuguese and Catalan.

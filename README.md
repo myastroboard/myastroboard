@@ -47,7 +47,7 @@ nothing you change is saved.
 - Home Assistant: publish sky conditions, weather, tonight's targets and your activity to an MQTT broker with automatic discovery ([details](https://docs.myastroboard.org/HOME_ASSISTANT.html))
 - Multi-user auth system with admin, user and read-only roles, optional two-factor authentication
 - Multi-location profiles: up to 5 admin-managed observing sites with per-user attribution, one-tap switching, and per-location caches ([details](https://docs.myastroboard.org/LOCATIONS.html))
-- Six interface languages: English, French, Spanish, German, Italian and Portuguese
+- Seven interface languages: English, French, Spanish, German, Italian, Portuguese and Catalan
 
 ### A real observing logbook
 

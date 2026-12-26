@@ -80,7 +80,7 @@ def test_is_safe_identifier_rejects_disallowed_chars():
 
 
 def test_sanitize_lang_passes_known_langs():
-    for lang in ('en', 'fr', 'de', 'es', 'it', 'pt'):
+    for lang in ('en', 'fr', 'de', 'es', 'it', 'pt', 'ca'):
         assert _sanitize_lang(lang) == lang
 
 

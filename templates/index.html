@@ -30,7 +30,7 @@
     <script>
       (function() {
         var lang = localStorage.getItem('myastroboard_language') || '';
-        var supported = ['fr', 'es', 'de', 'it', 'pt'];
+        var supported = ['fr', 'es', 'de', 'it', 'pt', 'ca'];
         if (supported.indexOf(lang) !== -1) {
           document.getElementById('pwa-manifest').href = '/manifest.' + lang + '.webmanifest?v={{ version }}';
         }
@@ -3703,6 +3703,7 @@
                     <label class="visually-hidden" for="language-select-footer" data-i18n="common.language">Language</label>
                     <i class="bi bi-translate footer-select-icon" aria-hidden="true"></i>
                     <select id="language-select-footer" class="form-select form-select-sm footer-select-input" data-i18n-aria-label="common.language" aria-label="Language">
+                        <option value="ca">Català</option>
                         <option value="de">Deutsch</option>
                         <option value="en">English</option>
                         <option value="es">Español</option>
@@ -3934,6 +3935,7 @@
                     <!-- The footer language selector sits behind this modal's static backdrop and is
                          unreachable while the wizard is open, so the wizard needs its own. -->
                     <select id="wizard-language-select" class="form-select form-select-sm w-auto" data-i18n-aria-label="common.language" aria-label="Language">
+                        <option value="ca">Català</option>
                         <option value="de">Deutsch</option>
                         <option value="en">English</option>
                         <option value="es">Español</option>

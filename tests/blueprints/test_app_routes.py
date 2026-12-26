@@ -222,6 +222,11 @@ class TestStaticFileRoutes:
         assert resp.status_code in (200, 404)
         resp.close()
 
+    def test_manifest_localized_ca_returns_200_or_404(self, client):
+        resp = client.get('/manifest.ca.webmanifest')
+        assert resp.status_code in (200, 404)
+        resp.close()
+
     def test_service_worker_returns_200(self, client):
         resp = client.get('/sw.js')
         assert resp.status_code == 200

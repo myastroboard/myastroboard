@@ -33,6 +33,7 @@ _TRANSLATION_FILENAMES = {
     'de': 'de.json',
     'it': 'it.json',
     'pt': 'pt.json',
+    'ca': 'ca.json',
 }
 SUPPORTED_LANGUAGES = list(_TRANSLATION_FILENAMES.keys())
 
