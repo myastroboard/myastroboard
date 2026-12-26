@@ -14,11 +14,25 @@ Update the backend and frontend dependencies, one tested batch at a time, withou
 behavior. Each update is either applied and verified, or left out with a concrete reason.
 Pinned versions are documented in `DEPENDENCY_PINS.md` and re-checked on every run.
 
-The task runs the `maj-dependances` skill in `auto` mode.
+The task runs the `maj-dependances` skill in `auto` mode. Its reference copy is
+[standards/skills/maj-dependances](https://github.com/myastroboard/.github/tree/main/standards/skills/maj-dependances).
+
+## Runner
+
+| Repository | Runs in | Signed by |
+|---|---|---|
+| myastroboard | GitHub Actions, [ai-deps.yml](https://github.com/myastroboard/.github/blob/main/.github/workflows/ai-deps.yml) | `myastrobot[bot]` |
+| myastrocast, myastroshine, myastroshot | Claude scheduled task, until they move to the workflow | the maintainer's account |
+
+In GitHub Actions the assistant only has a read-only token: it commits locally and writes the text
+of the pull request. A second job, without AI, checks the commits against this file, then pushes the
+branch and opens the pull request (or the issue) as MyAstroBot. During the move, a Claude scheduled
+task may still run on myastroboard; it follows the same rules.
 
 ## Schedule
 
-Weekly, on Monday early morning (Europe/Paris). Exact times per repository:
+Weekly, on Monday early morning (Europe/Paris). Times per repository (the workflow's cron is in UTC,
+so it runs one hour later in summer, and GitHub may start it late):
 
 | Repository | Time |
 |---|---|
