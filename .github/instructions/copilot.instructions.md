@@ -1210,7 +1210,7 @@ Example structure:
 
 #### When Adding New User-Facing Text
 
-1. **Define translation keys** in all language files (`en.json`, `fr.json`, `es.json`, `de.json`, `it.json`, `pt.json`)
+1. **Define translation keys** in all language files (`en.json`, `fr.json`, `es.json`, `de.json`, `it.json`, `pt.json`, `ca.json`)
 2. **Use descriptive key names** that reflect the content location
 3. **Group related keys** in the same namespace
 4. **Include context in comments** if key meaning is ambiguous
