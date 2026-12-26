@@ -18,12 +18,16 @@ name: Issue Triage (Claude)
 #    default` makes --allowedTools a strict list (the action's default auto mode
 #    may run other tool calls). The agent only returns a JSON object
 #    (--json-schema): a type, a needs_info flag, and the comment body.
-# 2. `publish` holds the only write token (issues: write) and runs no AI. A
-#    deterministic script validates that JSON: the type comes from a fixed list,
-#    labels are derived from it (never chosen freely), the body is size-capped,
-#    rejected if it looks like it carries a secret, a link outside this
-#    repository, or an @-mention, then wrapped in the fixed header and marker and
-#    posted on THIS issue only. Any failed check posts nothing.
+# 2. `publish` holds the only write token and runs no AI. The token belongs to
+#    the MyAstroBot GitHub App, so the comment is signed myastrobot[bot]: it
+#    is limited to this repository and to issues: write, created only once the
+#    result is validated, and revoked when the job ends. The App's private key
+#    never reaches the `analyze` job. A deterministic script validates that
+#    JSON: the type comes from a fixed list, labels are derived from it (never
+#    chosen freely), the body is size-capped, rejected if it looks like it
+#    carries a secret, a link outside this repository, or an @-mention, then
+#    wrapped in the fixed header and marker and posted on THIS issue only. Any
+#    failed check posts nothing.
 #    GitHub Actions also drops a job output that contains a masked secret.
 
 on:
@@ -158,8 +162,8 @@ jobs:
     if: needs.analyze.outputs.result != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      issues: write
+    # Everything is posted with the MyAstroBot token, GITHUB_TOKEN is not used.
+    permissions: {}
 
     steps:
       - name: Validate the agent's result
@@ -235,9 +239,17 @@ jobs:
               handle.write("\n".join(labels) + "\n")
           PY
 
+      - name: Create the MyAstroBot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MYASTROBOT_CLIENT_ID }}
+          private-key: ${{ secrets.MYASTROBOT_PRIVATE_KEY }}
+          permission-issues: write
+
       - name: Post the comment and labels
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           REPO: ${{ github.repository }}
           ISSUE: ${{ github.event.issue.number }}
         run: |
