@@ -16,13 +16,25 @@ jobs:
   archive-changelog:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
+    # Everything is written with the MyAstroBot token, GITHUB_TOKEN is not used: the pull request
+    # is signed myastrobot[bot], and it starts the CI checks, which one opened with GITHUB_TOKEN
+    # would not.
+    permissions: {}
 
     steps:
+      - name: Create the MyAstroBot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MYASTROBOT_CLIENT_ID }}
+          private-key: ${{ secrets.MYASTROBOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          token: ${{ steps.bot.outputs.token }}
 
       - name: Determine version
         id: version
@@ -64,7 +76,7 @@ jobs:
 
       - name: Create branch and PR to archive the CHANGELOG Unreleased section
         env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           VERSION: ${{ steps.version.outputs.VERSION }}
           RELEASE_DATE: ${{ steps.version.outputs.DATE }}
         run: |
@@ -87,8 +99,10 @@ jobs:
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          # Commits carry the App's identity, like the pull request.
+          bot_id="$(gh api '/users/myastrobot%5Bbot%5D' --jq .id)"
+          git config user.name "myastrobot[bot]"
+          git config user.email "${bot_id}+myastrobot[bot]@users.noreply.github.com"
 
           git checkout -b "$BRANCH"
 
