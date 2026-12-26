@@ -27,7 +27,7 @@ const _plotlyLoadState = { promise: null };
 function _ensurePlotlyLoaded() {
     return ensureVendorScriptLoaded(
         () => typeof Plotly !== 'undefined',
-        appUrl('/static/vendor/plotly/plotly-4.3.1.min.js?v=4.3.1'),
+        appUrl('/static/vendor/plotly/plotly-4.4.0.min.js?v=4.4.0'),
         null,
         _plotlyLoadState,
         'Plotly'
