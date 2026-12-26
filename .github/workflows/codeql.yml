@@ -1,0 +1,66 @@
+name: CodeQL
+
+# Code scanning as a workflow ("advanced setup") rather than GitHub's default setup: the default
+# setup skips pull requests from forks, while the ruleset on main waits for a CodeQL result on
+# every pull request, so a contributor's pull request could only be merged by bypassing the rules.
+#
+# The two setups are exclusive: GitHub rejects the results uploaded here while the default setup is
+# enabled (Settings -> Advanced Security -> CodeQL analysis).
+
+on:
+  push:
+    branches:
+      - main
+  # No "paths" filter: the ruleset requires a result on every pull request, so one that skipped the
+  # analysis would stay blocked. Keep "pull_request", never "pull_request_target": code from a fork
+  # must run with a read-only token and no secrets, and GitHub accepts its CodeQL results anyway.
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '23 4 * * 6'  # weekly: new CodeQL queries also run on code that did not change
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces its running analysis. Any other run is alone in its group
+# (run_id), so every commit on main is analyzed.
+concurrency:
+  group: codeql-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write  # upload the results
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+          - actions
+          - javascript-typescript
+          - python
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+
+      # Same categories as the default setup used.
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: '/language:${{ matrix.language }}'
