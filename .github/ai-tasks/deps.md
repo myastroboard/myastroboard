@@ -19,15 +19,13 @@ The task runs the `maj-dependances` skill in `auto` mode. Its reference copy is
 
 ## Runner
 
-| Repository | Runs in | Signed by |
-|---|---|---|
-| myastroboard | GitHub Actions, [ai-deps.yml](https://github.com/myastroboard/.github/blob/main/.github/workflows/ai-deps.yml) | `myastrobot[bot]` |
-| myastrocast, myastroshine, myastroshot | Claude scheduled task, until they move to the workflow | the maintainer's account |
+In all four repositories, the task runs in GitHub Actions, through
+[ai-deps.yml](https://github.com/myastroboard/.github/blob/main/.github/workflows/ai-deps.yml), and
+is signed `myastrobot[bot]`.
 
-In GitHub Actions the assistant only has a read-only token: it commits locally and writes the text
+The assistant only has a read-only token: it commits locally and writes the text
 of the pull request. A second job, without AI, checks the commits against this file, then pushes the
-branch and opens the pull request (or the issue) as MyAstroBot. During the move, a Claude scheduled
-task may still run on myastroboard; it follows the same rules.
+branch and opens the pull request (or the issue) as MyAstroBot.
 
 ## Schedule
 
