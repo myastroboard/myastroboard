@@ -102,9 +102,9 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
   newest first), or is `null` when the changelog could not be fetched.
 - `GET /api/catalogues`
 - `GET /api/map-tiles/vector/<z>/<x>/<y>.mvt`, `GET /api/map-tiles/fonts/<font>/<range>.pbf`,
-  `GET /api/map-tiles/sprites/<file>`, `GET /api/map-tiles/raster/<z>/<x>/<y>.png` - OpenStreetMap map resources
+  `GET /api/map-tiles/raster/<z>/<x>/<y>.png` - OpenStreetMap map resources
   served through the server's cache, so the browser never contacts the map servers (vector tiles and glyphs are
-  gzip-encoded; `404` for an invalid tile, font, glyph block or sprite file, `429` with `Retry-After` past the
+  gzip-encoded; `404` for an invalid tile, font or glyph block, `429` with `Retry-After` past the
   per-user download budget, `502` when the resource is neither cached nor downloadable); see
   [CACHE_SYSTEM.md](CACHE_SYSTEM.md#map-tile-cache)
 

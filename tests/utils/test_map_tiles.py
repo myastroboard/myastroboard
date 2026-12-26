@@ -97,13 +97,6 @@ class TestValidation:
         """Misaligned, oversized, out-of-Unicode-plane and non-numeric ranges are refused."""
         assert not map_tiles.is_valid_glyph_range(glyph_range)
 
-    def test_only_known_sprite_files_are_proxied(self):
-        """The sprite index and sheet, at both pixel ratios, are the only sprite files served."""
-        assert map_tiles.sprite_content_type('sprites.json') == 'application/json'
-        assert map_tiles.sprite_content_type('sprites@2x.png') == 'image/png'
-        assert map_tiles.sprite_content_type('../sprites.json') is None
-        assert map_tiles.sprite_content_type('other.png') is None
-
 
 class TestGetResource:
     def test_fetches_from_openstreetmap_and_caches(self, tile_env):
@@ -125,8 +118,8 @@ class TestGetResource:
         assert gzip.decompress(content) == MVT
         assert (tile_env['dir'] / 'vector' / '5' / '16' / '10.mvt.gz').read_bytes() == content
 
-    def test_glyphs_and_sprites_come_from_the_style_assets(self, tile_env):
-        """Fonts and sprites are fetched from the Shortbread style assets of the vector server."""
+    def test_glyphs_come_from_the_style_assets(self, tile_env):
+        """Fonts are fetched from the Shortbread style assets of the vector server."""
         tile_env['state']['response'] = _FakeResponse(content=b'\x0a\x10glyphs')
         map_tiles.get_resource(
             map_tiles.FONTS,
@@ -134,16 +127,8 @@ class TestGetResource:
             ('noto_sans_bold', '0-255.pbf'),
             'alice',
         )
-        tile_env['state']['response'] = _FakeResponse(content=b'{"icon": {}}')
-        assert (
-            map_tiles.get_resource(map_tiles.SPRITES, {'sprite_name': 'sprites.json'}, ('sprites.json',), 'alice')
-            == b'{"icon": {}}'
-        )
-
-        base = 'https://vector.openstreetmap.org/styles/shortbread'
         assert [call['url'] for call in tile_env['calls']] == [
-            f'{base}/fonts/noto_sans_bold/0-255.pbf',
-            f'{base}/sprites/basics/sprites.json',
+            'https://vector.openstreetmap.org/styles/shortbread/fonts/noto_sans_bold/0-255.pbf'
         ]
 
     def test_fresh_cached_resource_is_served_without_upstream_call(self, tile_env):
@@ -211,12 +196,6 @@ class TestGetResource:
         tile_env['state']['response'] = _FakeResponse(content=body)
         with pytest.raises(map_tiles.TileUnavailable):
             _vector(2, 1, 1)
-
-    def test_invalid_sprite_index_is_rejected(self, tile_env):
-        """A sprite index that is not a JSON object is refused."""
-        tile_env['state']['response'] = _FakeResponse(content=b'not json')
-        with pytest.raises(map_tiles.TileUnavailable):
-            map_tiles.get_resource(map_tiles.SPRITES, {'sprite_name': 'sprites.json'}, ('sprites.json',), 'alice')
 
     def test_budget_limits_upstream_fetches_per_user(self, tile_env):
         """Past the per-user budget, uncached resources are refused with a retry delay; other users are unaffected."""

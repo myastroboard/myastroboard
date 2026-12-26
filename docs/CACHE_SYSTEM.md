@@ -288,7 +288,7 @@ A "Failed" badge appears in the Duration column if the last execution threw an e
 
 ## Map tile cache
 
-The maps (locations, photo map, observation log, orbital stations) load everything they draw from
+The maps (locations, photo map, observation log, orbital stations) load their tiles and label fonts from
 `/api/map-tiles/...` instead of a map server: `utils/map_tiles.py` downloads each resource once from the
 OpenStreetMap Foundation servers and keeps it under `data/cache/map_tiles/<kind>/`. The browser never contacts a
 third-party map server, and the map servers only see the server's address.
@@ -297,7 +297,6 @@ third-party map server, and the map servers only see the server's address.
 |---|---|---|---|---|
 | Vector tiles (Shortbread) | `/api/map-tiles/vector/<z>/<x>/<y>.mvt` | `vector.openstreetmap.org` | 7 days | 1 day |
 | Glyphs (label fonts) | `/api/map-tiles/fonts/<font>/<range>.pbf` | `vector.openstreetmap.org` | 30 days | 7 days |
-| Sprites (icons) | `/api/map-tiles/sprites/<file>` | `vector.openstreetmap.org` | 30 days | 7 days |
 | Raster tiles (PNG) | `/api/map-tiles/raster/<z>/<x>/<y>.png` | `tile.openstreetmap.org` | 7 days | 1 day |
 
 - **Rendering**: with WebGL, MapLibre GL JS draws the vector tiles inside a Leaflet layer
@@ -305,8 +304,11 @@ third-party map server, and the map servers only see the server's address.
   (VersaTiles Eclipse) and red (Eclipse recoloured to dim reds, used by the night vision theme whatever the
   light/dark choice, and swapped live when the theme changes). Without WebGL the maps fall back to raster tiles,
   recoloured for the dark variant and the red theme by CSS classes.
-- **Styles**: `python scripts/build_map_styles.py` downloads the VersaTiles styles (CC0) and rewrites their URLs to
-  the proxy. Run it again after a new Shortbread major version, and bump `_MAP_STYLES_VERSION` in `utils.js`.
+- **Styles and icons**: `python scripts/build_map_styles.py` downloads the VersaTiles styles and their icon set (both
+  CC0) into `static/map-styles/` and rewrites the URLs to this server. The icons ship with the application because the
+  publisher renames them between releases, which would leave blanks on the map. Run the script again after a new
+  Shortbread major version or to pick up style fixes, and bump `_MAP_STYLES_VERSION` in `utils.js`. It writes nothing
+  when a style names an icon the set does not hold; if it reports a renamed icon set, update `SPRITE_ID` there.
 - **Outages**: an expired resource is still served while the map server is unreachable.
 - **Size**: once the folder passes 300 MiB, the oldest files are deleted down to 240 MiB (checked every 200
   downloads). Deleting the folder is always safe.

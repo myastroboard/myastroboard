@@ -794,15 +794,11 @@ class TestMapTileEndpoints:
         assert resp.headers['Content-Encoding'] == 'gzip'
         assert resource_calls[0]['kind'] is _misc_mod.map_tiles.VECTOR
 
-    def test_glyphs_and_sprites_are_served(self, client_admin, resource_calls):
-        """The fonts and sprite files the styles reference are proxied with their own content types."""
+    def test_glyphs_are_served_gzip_encoded(self, client_admin, resource_calls):
+        """The fonts the styles reference are proxied as gzipped protobuf."""
         glyphs = client_admin.get('/api/map-tiles/fonts/noto_sans_regular/256-511.pbf')
-        sprite_png = client_admin.get('/api/map-tiles/sprites/sprites@2x.png')
-        sprite_json = client_admin.get('/api/map-tiles/sprites/sprites.json')
-
         assert glyphs.status_code == 200 and glyphs.headers['Content-Encoding'] == 'gzip'
-        assert sprite_png.mimetype == 'image/png' and 'Content-Encoding' not in sprite_png.headers
-        assert sprite_json.mimetype == 'application/json'
+        assert glyphs.mimetype == 'application/x-protobuf'
         assert resource_calls[0]['url_params'] == {'fontstack': 'noto_sans_regular', 'glyph_range': '256-511'}
 
     @pytest.mark.parametrize(
@@ -813,13 +809,12 @@ class TestMapTileEndpoints:
             '/api/map-tiles/vector/15/0/0.mvt',
             '/api/map-tiles/fonts/arial/0-255.pbf',
             '/api/map-tiles/fonts/noto_sans_bold/0-511.pbf',
-            '/api/map-tiles/sprites/other.png',
             '/api/map-tiles/raster/a/0/0.png',
             '/api/map-tiles/raster/1/-1/0.png',
         ],
     )
     def test_invalid_resource_returns_404_without_upstream_call(self, client_admin, resource_calls, path):
-        """Out-of-pyramid tiles, unknown fonts, misaligned glyph blocks and unknown sprites never reach upstream."""
+        """Out-of-pyramid tiles, unknown fonts and misaligned glyph blocks never reach upstream."""
         assert client_admin.get(path).status_code == 404
         assert resource_calls == []
 
@@ -849,7 +844,6 @@ class TestMapTileEndpoints:
             '/api/map-tiles/raster/0/0/0.png',
             '/api/map-tiles/vector/0/0/0.mvt',
             '/api/map-tiles/fonts/noto_sans_regular/0-255.pbf',
-            '/api/map-tiles/sprites/sprites.json',
         ],
     )
     def test_unauthenticated_returns_401(self, client, path):

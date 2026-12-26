@@ -5,11 +5,11 @@ The browser never contacts a map server: the Leaflet maps load everything they d
 servers once, then serves it from ``data/cache/map_tiles/``. The map servers see the server's
 address, never the users' addresses.
 
-Four kinds of resources are proxied:
+Three kinds of resources are proxied:
 
 - ``vector``: Shortbread vector tiles, drawn in the browser by MapLibre with the styles in
   ``static/map-styles/`` (built by ``scripts/build_map_styles.py``);
-- ``fonts`` and ``sprites``: the label glyphs and icons those styles use;
+- ``fonts``: the label glyphs those styles use (their icons ship next to the styles);
 - ``raster``: pre-rendered PNG tiles, the fallback for browsers without WebGL.
 
 Follows the OpenStreetMap tile usage policies (https://operations.osmfoundation.org/policies/):
@@ -19,7 +19,6 @@ resource is still served when the upstream is unreachable.
 """
 
 import gzip
-import json
 import os
 import re
 import threading
@@ -41,7 +40,6 @@ MAP_TILES_CACHE_DIR = os.path.join(DATA_DIR_CACHE, 'map_tiles')
 REQUEST_TIMEOUT = 10
 _DAY = 86400
 _PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
-_STYLE_ASSETS_URL = 'https://vector.openstreetmap.org/styles/shortbread'
 
 
 @dataclass(frozen=True)
@@ -77,32 +75,18 @@ VECTOR = MapResourceKind(
 )
 FONTS = MapResourceKind(
     name='fonts',
-    upstream_url=_STYLE_ASSETS_URL + '/fonts/{fontstack}/{glyph_range}.pbf',
+    upstream_url='https://vector.openstreetmap.org/styles/shortbread/fonts/{fontstack}/{glyph_range}.pbf',
     fresh_seconds=30 * _DAY,
     browser_max_age=7 * _DAY,
     max_bytes=1024 * 1024,
     gzip=True,
 )
-SPRITES = MapResourceKind(
-    name='sprites',
-    upstream_url=_STYLE_ASSETS_URL + '/sprites/basics/{sprite_name}',
-    fresh_seconds=30 * _DAY,
-    browser_max_age=7 * _DAY,
-    max_bytes=2 * 1024 * 1024,
-    gzip=False,
-)
 
 RASTER_MAX_ZOOM = 19
 # Shortbread tiles stop at zoom 14; MapLibre over-zooms them past that
 VECTOR_MAX_ZOOM = 14
-# The only fonts and sprite set the styles in static/map-styles/ use
+# The only fonts the styles in static/map-styles/ use
 FONT_STACKS = frozenset({'noto_sans_regular', 'noto_sans_bold'})
-SPRITE_FILES = {
-    'sprites.json': 'application/json',
-    'sprites.png': 'image/png',
-    'sprites@2x.json': 'application/json',
-    'sprites@2x.png': 'image/png',
-}
 _GLYPH_RANGE_RE = re.compile(r'^(\d{1,5})-(\d{1,5})$')
 
 # The cache is trimmed back to 80% of this size, oldest files first.
@@ -151,11 +135,6 @@ def is_valid_glyph_range(glyph_range: str) -> bool:
     return start % 256 == 0 and end == start + 255 and end <= 65535
 
 
-def sprite_content_type(sprite_name: str) -> str | None:
-    """Content type of a proxied sprite file, or None when the name is not one of them."""
-    return SPRITE_FILES.get(sprite_name)
-
-
 def cache_path(kind: MapResourceKind, *parts: Any) -> str:
     """Cache file of a resource; ``parts`` are only ever validated integers or whitelisted names."""
     *dirs, filename = (str(part) for part in parts)
@@ -182,11 +161,6 @@ def _looks_genuine(kind: MapResourceKind, content: bytes, url: str) -> bool:
         return False
     if url.endswith('.png'):
         return content.startswith(_PNG_SIGNATURE)
-    if url.endswith('.json'):
-        try:
-            return isinstance(json.loads(content), dict)
-        except ValueError:
-            return False
     # Protobuf (tiles, glyphs) has no signature; an HTML or JSON error body is the usual impostor.
     # Neither byte is a valid first field tag of a vector tile or a glyph block.
     return content[:1] not in (b'<', b'{')
