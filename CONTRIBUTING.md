@@ -560,7 +560,7 @@ The failure output lists exactly which routes are unexpected or missing, so you 
    - Link related issues
    - Provide clear description of changes
    - Add screenshots for UI changes
-   - Ensure CI checks pass (`validate-i18n`, `validate-html`, `docker-publish`,
+   - Ensure CI checks pass (`codeql`, `validate-i18n`, `validate-html`, `docker-publish`,
      `cpu-compat` when `requirements.txt` or the `Dockerfile` changes - see
      [CPU compatibility](#cpu-compatibility) - and `require-changelog` for `feature/`/`fix/`
      branches)
