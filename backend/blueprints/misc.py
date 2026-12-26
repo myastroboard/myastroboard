@@ -2,7 +2,7 @@
 
 Routes: /api/skyquality, /api/convert-coordinates, /api/timezones,
 /api/health, /health, /api/cache, /api/version, /api/version/check-updates,
-/api/map-tiles/raster|vector|fonts|sprites/...
+/api/map-tiles/raster|vector|fonts/...
 """
 
 import re
@@ -293,13 +293,3 @@ def get_map_glyphs_api(fontstack: str, glyph_range: str):
         (fontstack, f'{glyph_range}.pbf'),
         'application/x-protobuf',
     )
-
-
-@misc_bp.route('/api/map-tiles/sprites/<sprite_name>', methods=['GET'])
-@login_required
-def get_map_sprite_api(sprite_name: str):
-    """Icon sheet (PNG) or its index (JSON) of the vector map styles."""
-    content_type = map_tiles.sprite_content_type(sprite_name)
-    if content_type is None:
-        return jsonify({"error": "Invalid sprite"}), 404
-    return _serve_map_resource(map_tiles.SPRITES, {'sprite_name': sprite_name}, (sprite_name,), content_type)

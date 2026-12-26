@@ -90,7 +90,6 @@ EXPECTED_ROUTES = {
     ('/api/logs/level', ('GET',)),
     ('/api/map-tiles/fonts/<fontstack>/<glyph_range>.pbf', ('GET',)),
     ('/api/map-tiles/raster/<int:z>/<int:x>/<int:y>.png', ('GET',)),
-    ('/api/map-tiles/sprites/<sprite_name>', ('GET',)),
     ('/api/map-tiles/vector/<int:z>/<int:x>/<int:y>.mvt', ('GET',)),
     ('/api/metrics', ('GET',)),
     ('/api/timezones', ('GET',)),

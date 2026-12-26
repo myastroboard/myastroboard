@@ -45,8 +45,9 @@ function formatDuration(seconds) {
 // Leaflet maps: loading and basemaps (OpenStreetMap, proxied and cached by the server)
 // =======================
 
-// The browser only talks to our own server: /api/map-tiles fetches every map resource from the
-// OpenStreetMap servers once and caches it (backend/utils/map_tiles.py).
+// The browser only talks to our own server: /api/map-tiles fetches the tiles and label fonts from
+// the OpenStreetMap servers once and caches them (backend/utils/map_tiles.py); the icons ship with
+// the styles.
 //
 // With WebGL, the basemap is OpenStreetMap vector tiles drawn by MapLibre GL JS inside a Leaflet
 // layer (maplibre-gl-leaflet), with one style per look in static/map-styles/ (built by
@@ -65,7 +66,7 @@ const _RASTER_TILES_URL = appUrl('/api/map-tiles/raster/{z}/{x}/{y}.png'); // ap
 // Placeholder origin of every URL inside static/map-styles/*.json (see scripts/build_map_styles.py)
 const _MAP_STYLE_ORIGIN = 'https://myastroboard.invalid';
 // Bump after running scripts/build_map_styles.py so browsers fetch the new styles
-const _MAP_STYLES_VERSION = '3';
+const _MAP_STYLES_VERSION = '4';
 
 const _LEAFLET_BASEMAPS = {
     light: { maxZoom: 19, rasterClassName: 'map-tiles-raster' },
