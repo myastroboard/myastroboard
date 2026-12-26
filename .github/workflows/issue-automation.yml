@@ -6,15 +6,26 @@ on:
 
 jobs:
   triage-issue:
+    # Not for an issue opened by a bot, nor one MyAstroBot reopens (stale-issues.yml): the
+    # reporter would get the same comments twice.
+    if: github.event.sender.type != 'Bot'
     runs-on: ubuntu-latest
-    permissions:
-      issues: write
+    # Everything is posted with the MyAstroBot token, GITHUB_TOKEN is not used.
+    permissions: {}
 
     steps:
+      - name: Create the MyAstroBot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MYASTROBOT_CLIENT_ID }}
+          private-key: ${{ secrets.MYASTROBOT_PRIVATE_KEY }}
+          permission-issues: write
+
       - name: Analyze issue and post feedback
         uses: actions/github-script@v9
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ steps.bot.outputs.token }}
           script: |
             const issue  = context.payload.issue;
             const body   = issue.body  || '';

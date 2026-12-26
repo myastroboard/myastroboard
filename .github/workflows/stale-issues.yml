@@ -13,6 +13,9 @@ name: Stale Issues
 # When the reporter answers, the `author-replied` job removes `needs-info`, so
 # the issue leaves the stale flow for good, and reopens it if it was closed by
 # this workflow. Comment bodies are never read or interpolated.
+#
+# Everything is posted by the MyAstroBot GitHub App. Unlike GITHUB_TOKEN, its actions start
+# workflows: a bot's comment is never an answer from the reporter, hence the check on the type.
 
 on:
   schedule:
@@ -21,8 +24,7 @@ on:
   issue_comment:
     types: [created]
 
-permissions:
-  issues: write
+permissions: {}
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -35,10 +37,18 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - name: Create the MyAstroBot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MYASTROBOT_CLIENT_ID }}
+          private-key: ${{ secrets.MYASTROBOT_PRIVATE_KEY }}
+          permission-issues: write
+
       - name: Process needs-info issues
         uses: actions/stale@v11
         with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          repo-token: ${{ steps.bot.outputs.token }}
           only-issue-labels: needs-info
           days-before-issue-stale: 14
           days-before-issue-close: 7
@@ -61,6 +71,7 @@ jobs:
     if: >-
       github.event_name == 'issue_comment' &&
       !github.event.issue.pull_request &&
+      github.event.comment.user.type != 'Bot' &&
       github.event.comment.user.login == github.event.issue.user.login &&
       (contains(github.event.issue.labels.*.name, 'needs-info') ||
        contains(github.event.issue.labels.*.name, 'stale'))
@@ -68,10 +79,18 @@ jobs:
     timeout-minutes: 5
 
     steps:
+      - name: Create the MyAstroBot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.MYASTROBOT_CLIENT_ID }}
+          private-key: ${{ secrets.MYASTROBOT_PRIVATE_KEY }}
+          permission-issues: write
+
       - name: Remove waiting labels and reopen if auto-closed
         uses: actions/github-script@v9
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ steps.bot.outputs.token }}
           script: |
             const issue = context.payload.issue;
             const labels = issue.labels.map((l) => l.name);
