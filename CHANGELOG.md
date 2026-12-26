@@ -8,6 +8,20 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Features
 
+- None.
+
+### Fixes
+
+- None.
+
+### Breaking changes
+
+- None.
+
+## 1.10.2 (2026-12-26)
+
+### Features
+
 - i18n: add Catalan (`ca`) as a seventh interface language, with a full UI translation, localized
   webmanifest and backend translation registry, by @albcn (#328, [7.TRANSLATIONS.md](docs/7.TRANSLATIONS.md)).
 
