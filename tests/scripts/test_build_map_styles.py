@@ -2,9 +2,12 @@
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
+
+from utils import map_tiles
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,7 +29,8 @@ def _style():
             }
         },
         'glyphs': 'https://tiles.versatiles.org/assets/glyphs/{fontstack}/{range}.pbf',
-        'sprite': [{'id': 'basics', 'url': 'https://tiles.versatiles.org/assets/sprites/basics/sprites'}],
+        'sprite': [{'id': 'base', 'url': 'https://tiles.versatiles.org/assets/sprites/base'}],
+        'sky': {'sky-color': '#0000ff'},
         'layers': [
             {'id': 'background', 'type': 'background', 'paint': {'background-color': '#ffffff'}},
             {
@@ -55,7 +59,8 @@ def test_localize_points_every_url_at_the_proxy():
     assert 'url' not in source
     assert source['attribution'] == build_map_styles.ATTRIBUTION
     assert style['glyphs'] == build_map_styles.GLYPHS_URL
-    assert style['sprite'] == [{'id': 'basics', 'url': build_map_styles.SPRITE_URL}]
+    assert style['sprite'] == [{'id': 'base', 'url': build_map_styles.SPRITE_URL}]
+    assert 'sky' not in style
     assert style['name'] == 'MyAstroBoard dark'
     minzooms = {layer['id']: layer.get('minzoom') for layer in style['layers']}
     assert minzooms['label-place-town'] == 8
@@ -70,6 +75,48 @@ def test_localize_rejects_unexpected_sources():
     style['sources']['other'] = {'type': 'raster'}
     with pytest.raises(ValueError, match='Unexpected sources in the light style'):
         build_map_styles.localize(style, 'light')
+
+
+@pytest.mark.unit
+def test_localize_never_delays_a_label():
+    """A label the published style already shows earlier keeps its own zoom level."""
+    style = _style()
+    town = next(layer for layer in style['layers'] if layer['id'] == 'label-place-town')
+    village = next(layer for layer in style['layers'] if layer['id'] == 'label-place-village')
+    town['minzoom'] = 7
+    del village['minzoom']
+    build_map_styles.localize(style, 'light')
+    assert town['minzoom'] == 7
+    assert village['minzoom'] == 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'sprite',
+    [
+        [{'id': 'basics', 'url': 'https://example.org/basics'}],
+        [{'id': 'base', 'url': 'https://example.org/base'}, {'id': 'extras', 'url': 'https://example.org/extras'}],
+        'https://example.org/sprites',
+    ],
+)
+def test_localize_rejects_unexpected_icon_sets(sprite):
+    """A renamed or additional icon set, which the proxy does not serve, stops the build."""
+    style = _style()
+    style['sprite'] = sprite
+    with pytest.raises(ValueError, match='Unexpected icon sets in the dark style'):
+        build_map_styles.localize(style, 'dark')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('variant', ['light', 'dark', 'red'])
+def test_committed_styles_use_the_icon_set_the_proxy_serves(variant):
+    """Every icon of a shipped style belongs to its declared set, whose four files the proxy accepts."""
+    raw = (ROOT / 'static' / 'map-styles' / f'{variant}.json').read_text(encoding='utf-8')
+    style = json.loads(raw)
+    assert style['sprite'] == [{'id': build_map_styles.SPRITE_ID, 'url': build_map_styles.SPRITE_URL}]
+    assert set(re.findall(r'"([a-z]+):(?:icon|marking|pattern)-', raw)) == {build_map_styles.SPRITE_ID}
+    sheet = style['sprite'][0]['url'].rsplit('/', 1)[1]
+    assert set(map_tiles.SPRITE_FILES) == {f'{sheet}{suffix}' for suffix in ('.json', '.png', '@2x.json', '@2x.png')}
 
 
 @pytest.mark.unit
@@ -108,6 +155,17 @@ def test_to_red_keeps_brightness_and_alpha_under_the_cap():
     dim = build_map_styles.parse_color(build_map_styles.to_red('#808080'))
     assert 0 < dim[0] < build_map_styles.RED_MAX
     assert dim[1] < dim[0] * 0.2 and dim[2] < dim[0] * 0.2
+
+
+@pytest.mark.unit
+def test_committed_red_style_keeps_a_near_black_ground():
+    """The night vision map has a very dark ground and clearly brighter place names."""
+    style = json.loads((ROOT / 'static' / 'map-styles' / 'red.json').read_text(encoding='utf-8'))
+    paints = {layer['id']: layer.get('paint', {}) for layer in style['layers']}
+    ground = build_map_styles.parse_color(paints['background']['background-color'])
+    label = build_map_styles.parse_color(paints['label-place-town']['text-color'])
+    assert ground[0] <= 25
+    assert 120 <= label[0] <= build_map_styles.RED_MAX
 
 
 @pytest.mark.unit

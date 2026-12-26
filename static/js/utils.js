@@ -65,7 +65,7 @@ const _RASTER_TILES_URL = appUrl('/api/map-tiles/raster/{z}/{x}/{y}.png'); // ap
 // Placeholder origin of every URL inside static/map-styles/*.json (see scripts/build_map_styles.py)
 const _MAP_STYLE_ORIGIN = 'https://myastroboard.invalid';
 // Bump after running scripts/build_map_styles.py so browsers fetch the new styles
-const _MAP_STYLES_VERSION = '2';
+const _MAP_STYLES_VERSION = '3';
 
 const _LEAFLET_BASEMAPS = {
     light: { maxZoom: 19, rasterClassName: 'map-tiles-raster' },

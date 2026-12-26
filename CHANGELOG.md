@@ -15,6 +15,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Docker: on a Synology NAS, `PGID` is the group the data folder's access rights let write, usually 101
   (administrators), and the startup error now gives its reason ([1.INSTALLATION.md](docs/1.INSTALLATION.md#on-a-synology-nas-dsm-over-ssh)).
+- Maps: the icons are back on every map background, after OpenStreetMap moved its icon set; the map styles are
+  updated to match ([CACHE_SYSTEM.md](docs/CACHE_SYSTEM.md#map-tile-cache)).
 
 ### Breaking changes
 

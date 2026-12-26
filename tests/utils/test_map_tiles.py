@@ -99,9 +99,11 @@ class TestValidation:
 
     def test_only_known_sprite_files_are_proxied(self):
         """The sprite index and sheet, at both pixel ratios, are the only sprite files served."""
-        assert map_tiles.sprite_content_type('sprites.json') == 'application/json'
-        assert map_tiles.sprite_content_type('sprites@2x.png') == 'image/png'
-        assert map_tiles.sprite_content_type('../sprites.json') is None
+        assert map_tiles.sprite_content_type('base.json') == 'application/json'
+        assert map_tiles.sprite_content_type('base@2x.png') == 'image/png'
+        assert map_tiles.sprite_content_type('../base.json') is None
+        # The previous icon set, whose icon names the current styles do not use
+        assert map_tiles.sprite_content_type('sprites.json') is None
         assert map_tiles.sprite_content_type('other.png') is None
 
 
@@ -136,14 +138,14 @@ class TestGetResource:
         )
         tile_env['state']['response'] = _FakeResponse(content=b'{"icon": {}}')
         assert (
-            map_tiles.get_resource(map_tiles.SPRITES, {'sprite_name': 'sprites.json'}, ('sprites.json',), 'alice')
+            map_tiles.get_resource(map_tiles.SPRITES, {'sprite_name': 'base.json'}, ('base.json',), 'alice')
             == b'{"icon": {}}'
         )
 
         base = 'https://vector.openstreetmap.org/styles/shortbread'
         assert [call['url'] for call in tile_env['calls']] == [
             f'{base}/fonts/noto_sans_bold/0-255.pbf',
-            f'{base}/sprites/basics/sprites.json',
+            f'{base}/sprites/base.json',
         ]
 
     def test_fresh_cached_resource_is_served_without_upstream_call(self, tile_env):
@@ -216,7 +218,7 @@ class TestGetResource:
         """A sprite index that is not a JSON object is refused."""
         tile_env['state']['response'] = _FakeResponse(content=b'not json')
         with pytest.raises(map_tiles.TileUnavailable):
-            map_tiles.get_resource(map_tiles.SPRITES, {'sprite_name': 'sprites.json'}, ('sprites.json',), 'alice')
+            map_tiles.get_resource(map_tiles.SPRITES, {'sprite_name': 'base.json'}, ('base.json',), 'alice')
 
     def test_budget_limits_upstream_fetches_per_user(self, tile_env):
         """Past the per-user budget, uncached resources are refused with a retry delay; other users are unaffected."""

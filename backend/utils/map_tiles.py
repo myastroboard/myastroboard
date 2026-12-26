@@ -85,7 +85,7 @@ FONTS = MapResourceKind(
 )
 SPRITES = MapResourceKind(
     name='sprites',
-    upstream_url=_STYLE_ASSETS_URL + '/sprites/basics/{sprite_name}',
+    upstream_url=_STYLE_ASSETS_URL + '/sprites/{sprite_name}',
     fresh_seconds=30 * _DAY,
     browser_max_age=7 * _DAY,
     max_bytes=2 * 1024 * 1024,
@@ -95,13 +95,15 @@ SPRITES = MapResourceKind(
 RASTER_MAX_ZOOM = 19
 # Shortbread tiles stop at zoom 14; MapLibre over-zooms them past that
 VECTOR_MAX_ZOOM = 14
-# The only fonts and sprite set the styles in static/map-styles/ use
+# The only fonts and sprite set the styles in static/map-styles/ use. The styles name each icon, so
+# a new set comes with new styles and gets its own file names: a copy of the previous set, still in
+# this cache or in a browser's, is then never paired with them.
 FONT_STACKS = frozenset({'noto_sans_regular', 'noto_sans_bold'})
 SPRITE_FILES = {
-    'sprites.json': 'application/json',
-    'sprites.png': 'image/png',
-    'sprites@2x.json': 'application/json',
-    'sprites@2x.png': 'image/png',
+    'base.json': 'application/json',
+    'base.png': 'image/png',
+    'base@2x.json': 'application/json',
+    'base@2x.png': 'image/png',
 }
 _GLYPH_RANGE_RE = re.compile(r'^(\d{1,5})-(\d{1,5})$')
 

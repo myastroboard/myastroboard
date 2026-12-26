@@ -306,7 +306,9 @@ third-party map server, and the map servers only see the server's address.
   light/dark choice, and swapped live when the theme changes). Without WebGL the maps fall back to raster tiles,
   recoloured for the dark variant and the red theme by CSS classes.
 - **Styles**: `python scripts/build_map_styles.py` downloads the VersaTiles styles (CC0) and rewrites their URLs to
-  the proxy. Run it again after a new Shortbread major version, and bump `_MAP_STYLES_VERSION` in `utils.js`.
+  the proxy. Run it again after a new Shortbread major version, or when the publisher changes its icon set (every
+  request for a sprite then answers `502`), and bump `_MAP_STYLES_VERSION` in `utils.js`. The script stops on an icon
+  set it does not know: update `SPRITE_ID` there and `SPRITE_FILES` in `map_tiles.py` together.
 - **Outages**: an expired resource is still served while the map server is unreachable.
 - **Size**: once the folder passes 300 MiB, the oldest files are deleted down to 240 MiB (checked every 200
   downloads). Deleting the folder is always safe.

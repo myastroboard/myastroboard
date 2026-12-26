@@ -797,8 +797,8 @@ class TestMapTileEndpoints:
     def test_glyphs_and_sprites_are_served(self, client_admin, resource_calls):
         """The fonts and sprite files the styles reference are proxied with their own content types."""
         glyphs = client_admin.get('/api/map-tiles/fonts/noto_sans_regular/256-511.pbf')
-        sprite_png = client_admin.get('/api/map-tiles/sprites/sprites@2x.png')
-        sprite_json = client_admin.get('/api/map-tiles/sprites/sprites.json')
+        sprite_png = client_admin.get('/api/map-tiles/sprites/base@2x.png')
+        sprite_json = client_admin.get('/api/map-tiles/sprites/base.json')
 
         assert glyphs.status_code == 200 and glyphs.headers['Content-Encoding'] == 'gzip'
         assert sprite_png.mimetype == 'image/png' and 'Content-Encoding' not in sprite_png.headers
@@ -849,7 +849,7 @@ class TestMapTileEndpoints:
             '/api/map-tiles/raster/0/0/0.png',
             '/api/map-tiles/vector/0/0/0.mvt',
             '/api/map-tiles/fonts/noto_sans_regular/0-255.pbf',
-            '/api/map-tiles/sprites/sprites.json',
+            '/api/map-tiles/sprites/base.json',
         ],
     )
     def test_unauthenticated_returns_401(self, client, path):
