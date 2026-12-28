@@ -13,7 +13,7 @@ pytest-playwright===0.10.0
 
 # Development tools (optional)
 ruff===0.17.8
-djlint===1.54.17
+djlint===1.54.22
 pyright===1.1.414
 # Same pandas types as Pylance, which bundles these stubs: without them the CLI and the editor disagree
 pandas-stubs===3.1.2.261202
