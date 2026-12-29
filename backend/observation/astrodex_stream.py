@@ -35,7 +35,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from connectors.astrodex_stream_connector import AstrodexStreamConnector
 from observation import astrodex
-from utils import image_decode
+from utils import image_decode, user_identity
 from utils.connector_secrets import load_secrets, save_secrets
 from utils.logging_config import get_logger
 from utils.striped_locks import StripedLocks
@@ -146,20 +146,19 @@ def _eligible_pictures_personal(user_id: str) -> list[dict[str, Any]]:
 
 
 def _eligible_pictures_shared() -> list[dict[str, Any]]:
-    """Every user's pictures in the merged (non-private) view, owner attached, GPS stripped.
+    """Every user's pictures in the merged (non-private) view, owner attached, private fields left out.
 
-    current_user_id="" never matches a real owner, so get_visible_astrodex()'s existing
-    per-picture GPS-stripping (private to the picture's owner) applies to every picture here -
-    nothing in this feed is treated as "owned by the viewer", which is correct: there is no
-    single viewer behind the shared feed.
+    current_user_id="" never matches a real owner, so get_visible_astrodex() shows every
+    picture here as it shows those of other members - nothing in this feed is treated as
+    "owned by the viewer", which is correct: there is no single viewer behind the shared feed.
     """
     # utils.auth loads the account store; imported here so this module stays light to import
     from utils.auth import user_manager
 
-    # The banner names each picture's owner by their display name, never their login name
-    visible = astrodex.get_visible_astrodex(
-        current_user_id="", private_mode=False, usernames_by_id=user_manager.display_names_by_id()
-    )
+    # Anyone with the address sees the banner: an owner is named by the display name they chose,
+    # never by their login name, and not at all without one
+    names = {user.user_id: user_identity.chosen_name_of(user) for user in user_manager.all_users()}
+    visible = astrodex.get_visible_astrodex(current_user_id="", private_mode=False)
     pictures: list[dict[str, Any]] = []
     for item in visible.get("items", []) or []:
         item_name = item.get("name", "")
@@ -172,7 +171,7 @@ def _eligible_pictures_shared() -> list[dict[str, Any]]:
                     "filename": filename,
                     "date": picture.get("date"),
                     "item_name": item_name,
-                    "owner_username": picture.get("owner_username"),
+                    "owner_username": names.get(picture.get("owner_user_id") or ""),
                 }
             )
     pictures.sort(key=lambda p: (p["item_name"], p["filename"]))

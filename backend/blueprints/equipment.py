@@ -54,6 +54,18 @@ def _validate_numeric_ranges(data: dict[str, Any], specs: list[Any]):
     return None
 
 
+def _in_use_answer(use: equipment_profiles.EquipmentUse):
+    """409: the item is part of combinations, those of other members being counted but not named."""
+    body = {'error': 'in_use_by_combination', 'combinations': use.own, 'other_members': use.others}
+    return jsonify(body), 409
+
+
+def _unavailable_equipment_answer():
+    """400: a component of the submitted combination is not the user's, nor shared with them."""
+    body = {'error': 'Equipment not available', 'error_key': 'equipment.component_not_available'}
+    return jsonify(body), 400
+
+
 def _request_body() -> Any:
     """The JSON sent with the request, or None; its shape is checked by the _validate_* helpers below."""
     return request.get_json(silent=True)
@@ -281,9 +293,11 @@ def delete_telescope(telescope_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete telescope'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Telescope not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting telescope: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -404,9 +418,11 @@ def delete_camera(camera_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete camera'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Camera not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting camera: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -530,9 +546,11 @@ def delete_mount(mount_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete mount'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Mount not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting mount: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -653,9 +671,11 @@ def delete_filter(filter_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete filter'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Filter not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting filter: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -776,9 +796,11 @@ def delete_accessory(accessory_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete accessory'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Accessory not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting accessory: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -847,6 +869,8 @@ def create_combination():
                 jsonify({'error': 'Failed to create combination. At minimum a telescope or camera must be selected.'}),
                 400,
             )
+    except equipment_profiles.UnavailableEquipmentError:
+        return _unavailable_equipment_answer()
     except Exception as e:
         logger.error(f"Error creating combination: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -913,6 +937,8 @@ def update_combination(combination_id: str):
             return jsonify({'status': 'success', 'data': updated_combination})
         else:
             return jsonify({'error': 'Combination not found or update failed'}), 404
+    except equipment_profiles.UnavailableEquipmentError:
+        return _unavailable_equipment_answer()
     except Exception as e:
         logger.error(f"Error updating combination: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -940,6 +966,8 @@ def delete_combination(combination_id: str):
             return jsonify({'error': 'in_use_by_session'}), 409
         else:
             return jsonify({'error': 'Failed to delete combination'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Combination not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting combination: {e}")
         return jsonify({'error': 'Internal server error'}), 500

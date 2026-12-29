@@ -33,9 +33,9 @@ to the plan from there.
 
 ## Equipment Combination Selector
 
-When a user owns or shares more than one equipment combination, adding a target from SkyTonight shows a picker to choose which combination's plan to target (badges show each combination's plan state: active/expired/no plan). With exactly one combination, it's picked automatically. Only enabled and valid combinations (see [EQUIPMENT.md](EQUIPMENT.md#disabling-equipment)) are offered for a *new* plan; an existing plan on a combination that's since been disabled still shows correctly instead of disappearing.
+When a user owns or shares more than one equipment combination, adding a target from SkyTonight shows a picker to choose which combination's plan to target (badges show each combination's plan state: active/expired/no plan). With exactly one combination, it's picked automatically. Only enabled and valid combinations (see [EQUIPMENT.md](EQUIPMENT.md#disabling-equipment)) are offered for a *new* plan; an existing plan on a combination that's since been disabled still shows correctly instead of disappearing. A new plan is refused (`400`) for a combination that is neither yours nor shared with you; one already started goes on when the sharing ends.
 
-A combination used by any plan can't be deleted while that plan exists (see [EQUIPMENT.md](EQUIPMENT.md#deletion)) - plans are never silently orphaned by a combination going away.
+A combination used by one of your plans, or by a plan of a member it is shared with, can't be deleted while that plan exists (see [EQUIPMENT.md](EQUIPMENT.md#deletion)).
 
 ## Schedule optimizer
 

@@ -965,6 +965,48 @@ class TestAstrodexVisibilityModes:
         # own_pictures (Alice's own list) is never stripped either way.
         assert merged['own_pictures'][0]['latitude'] == 45.1
 
+    def test_shared_view_keeps_the_private_fields_with_their_owner(self, temp_data_dir):
+        """Other members see the fields listed as shared; notes, ids of locations and anything
+        added later stay with the owner, who still gets everything."""
+        item = astrodex.create_astrodex_item(
+            'user2', {'name': 'M51', 'type': 'Galaxy', 'notes': 'item notes'}, username='bob'
+        )
+        astrodex.add_picture_to_item(
+            'user2',
+            item['id'],
+            {
+                'filename': 'bob_pic.jpg',
+                'notes': 'picture notes',
+                'date': '2026-11-20',
+                'frames': 12,
+                'location_id': 'loc-bob-home',
+                'location_name': 'Bob Backyard',
+                'combination_id': 'rig',
+            },
+        )
+        data = astrodex.load_user_astrodex('user2')
+        for record in (data['items'][0], data['items'][0]['pictures'][0]):
+            record['a_later_field'] = 'private until listed'
+        astrodex.save_user_astrodex('user2', data)
+        names = {'user1': 'alice', 'user2': 'bob'}
+
+        def seen_by(user_id):
+            (seen,) = astrodex.get_visible_astrodex(user_id, usernames_by_id=names)['items']
+            return seen, seen['pictures'][0]
+
+        item_of_other, picture_of_other = seen_by('user1')
+        assert (item_of_other['name'], item_of_other['owner_username']) == ('M51', 'bob')
+        assert item_of_other['is_owned_by_current_user'] is False
+        assert (picture_of_other['filename'], picture_of_other['frames']) == ('bob_pic.jpg', 12)
+        assert (picture_of_other['location_name'], picture_of_other['combination_id']) == ('Bob Backyard', 'rig')
+        for record in (item_of_other, picture_of_other):
+            assert {'notes', 'location_id', 'a_later_field'}.isdisjoint(record)
+
+        own_item, own_picture = seen_by('user2')
+        assert (own_item['notes'], own_picture['notes']) == ('item notes', 'picture notes')
+        assert own_picture['location_id'] == 'loc-bob-home'
+        assert own_item['a_later_field'] == own_picture['a_later_field'] == 'private until listed'
+
 
 class TestAstrodexMapPoints:
     """Test get_astrodex_map_points() - the Photo Map's dedicated, map_private-gated view."""

@@ -126,6 +126,11 @@ def _v12_config(location=None, **top_level):
     return config
 
 
+def _in_use(names, others=0):
+    """What a delete of the equipment package answers for an item that combinations use."""
+    return _equipment_mod.equipment_profiles.EquipmentUse(names, others)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_location_cache_hydration(monkeypatch):
     """Keep load_location_cache from hydrating slots off the on-disk shared
@@ -2030,9 +2035,9 @@ class TestEquipmentTelescopes:
         resp = client_admin.put('/api/equipment/telescopes/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_telescope_nonexistent_returns_error(self, client_admin):
+    def test_delete_telescope_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/telescopes/nonexistent-id')
-        assert resp.status_code in (404, 500, 200)
+        assert resp.status_code == 404
 
     def test_create_and_get_telescope(self, client_admin):
         create_resp = client_admin.post(
@@ -2079,17 +2084,18 @@ class TestEquipmentCameras:
         resp = client_admin.put('/api/equipment/cameras/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_camera_nonexistent_returns_error(self, client_admin):
+    def test_delete_camera_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/cameras/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
     def test_delete_camera_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_camera', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_camera', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/cameras/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2306,17 +2312,18 @@ class TestEquipmentMounts:
         resp = client_admin.put('/api/equipment/mounts/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_mount_nonexistent_returns_error(self, client_admin):
+    def test_delete_mount_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/mounts/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
     def test_delete_mount_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_mount', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_mount', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/mounts/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2350,17 +2357,18 @@ class TestEquipmentFilters:
         resp = client_admin.put('/api/equipment/filters/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_filter_nonexistent_returns_error(self, client_admin):
+    def test_delete_filter_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/filters/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
     def test_delete_filter_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_filter', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_filter', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/filters/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2394,17 +2402,18 @@ class TestEquipmentAccessories:
         resp = client_admin.put('/api/equipment/accessories/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401, 500)
 
-    def test_delete_accessory_nonexistent_returns_error(self, client_admin):
+    def test_delete_accessory_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/accessories/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
     def test_delete_accessory_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_accessory', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_accessory', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/accessories/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2442,9 +2451,9 @@ class TestEquipmentCombinations:
         resp = client_admin.put('/api/equipment/combinations/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_combination_nonexistent_returns_error(self, client_admin):
+    def test_delete_combination_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/combinations/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -5418,12 +5427,13 @@ class TestEquipmentApiRoutes:
         assert resp.status_code == 500
 
     def test_delete_telescope_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_telescope', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_telescope', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/telescopes/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
     def test_get_telescopes_exception_returns_500(self, client_admin, monkeypatch):
         monkeypatch.setattr(
@@ -5814,7 +5824,7 @@ class TestEquipmentApiRoutes:
             '/api/equipment/combinations', json={'name': 'Planned Combo', 'telescope_id': scope['id']}
         ).get_json()['data']
 
-        monkeypatch.setattr(_plan_my_night_mod.plan_my_night, 'count_plans_for_combination', lambda _cid: 1)
+        monkeypatch.setattr(_plan_my_night_mod.plan_my_night, 'count_plans_for_combination', lambda _cid, _user_id: 1)
         resp = client_admin.delete(f"/api/equipment/combinations/{combo['id']}")
         assert resp.status_code == 409
         assert resp.get_json()['error'] == 'in_use_by_plan'
@@ -5827,10 +5837,54 @@ class TestEquipmentApiRoutes:
             '/api/equipment/combinations', json={'name': 'Logged Combo', 'telescope_id': scope['id']}
         ).get_json()['data']
 
-        monkeypatch.setattr(_obs_sessions_mod, 'count_sessions_for_combination', lambda _cid: 1)
+        monkeypatch.setattr(_obs_sessions_mod, 'count_sessions_for_combination', lambda _cid, _user_id: 1)
         resp = client_admin.delete(f"/api/equipment/combinations/{combo['id']}")
         assert resp.status_code == 409
         assert resp.get_json()['error'] == 'in_use_by_session'
+
+    def test_equipment_of_another_member_is_not_found_and_tells_nothing(self, client_admin):
+        """Deleting what somebody else owns answers 404, without the combinations made with it."""
+        profiles = _equipment_mod.equipment_profiles
+        scope = profiles.create_telescope('some-owner', {**_TELESCOPE_DATA, 'is_shared': True})
+        combo = profiles.create_combination('some-owner', {'name': 'Very private name', 'telescope_id': scope['id']})
+
+        for path in (f"telescopes/{scope['id']}", f"combinations/{combo['id']}"):
+            resp = client_admin.delete(f'/api/equipment/{path}')
+            assert resp.status_code == 404
+            assert 'Very private name' not in resp.get_data(as_text=True)
+        assert profiles.get_telescope('some-owner', scope['id'])
+        assert profiles.get_combination('some-owner', combo['id'])
+
+    def test_combinations_of_other_members_are_counted_not_named(self, client_admin):
+        scope = client_admin.post('/api/equipment/telescopes', json={**_TELESCOPE_DATA, 'is_shared': True}).get_json()
+        scope_id = scope['data']['id']
+        _equipment_mod.equipment_profiles.create_combination(
+            'a-friend', {'name': 'Very private name', 'telescope_id': scope_id}
+        )
+
+        resp = client_admin.delete(f'/api/equipment/telescopes/{scope_id}')
+
+        assert resp.status_code == 409
+        assert resp.get_json() == {'error': 'in_use_by_combination', 'combinations': [], 'other_members': 1}
+
+    def test_a_combination_of_unavailable_equipment_is_refused(self, client_admin):
+        """Creating or editing a combination with equipment another member did not share: 400."""
+        private = _equipment_mod.equipment_profiles.create_telescope('some-owner', _TELESCOPE_DATA)
+        body = {'name': 'Borrowed', 'telescope_id': private['id']}
+
+        resp = client_admin.post('/api/equipment/combinations', json=body)
+        assert resp.status_code == 400
+        assert resp.get_json()['error_key'] == 'equipment.component_not_available'
+
+        scope = client_admin.post('/api/equipment/telescopes', json=_TELESCOPE_DATA).get_json()['data']
+        combo = client_admin.post(
+            '/api/equipment/combinations', json={'name': 'Mine', 'telescope_id': scope['id']}
+        ).get_json()['data']
+        resp = client_admin.put(f"/api/equipment/combinations/{combo['id']}", json=body)
+        assert resp.status_code == 400
+        assert resp.get_json()['error_key'] == 'equipment.component_not_available'
+        stored = client_admin.get(f"/api/equipment/combinations/{combo['id']}").get_json()
+        assert (stored['name'], stored['telescope_id']) == ('Mine', scope['id'])
 
     def test_get_combination_not_found_returns_404(self, client_admin):
         resp = client_admin.get('/api/equipment/combinations/nonexistent-combo-id')
@@ -7561,17 +7615,48 @@ class TestValidateConstraintsPayload:
 class TestConfigPostAdditionalBranches:
     """Cover additional branches in update_config_api."""
 
-    def test_config_with_astrodex_present_skips_default(self, client_admin, monkeypatch):
-        """'astrodex' IS in submitted config → if-body skipped."""
-        monkeypatch.setattr(_locations_mod, 'save_config', lambda *a, **kw: None)
-        resp = client_admin.post(
-            '/api/config',
-            json={
-                'location': {'latitude': 48.8, 'longitude': 2.3, 'timezone': 'Europe/Paris', 'elevation': 30},
-                'astrodex': {'private': True},  # already present → if body skipped
-            },
-        )
+    @pytest.mark.parametrize(
+        ('incoming', 'astrodex', 'community'),
+        [
+            ({}, {'private': True, 'map_private': True}, {'enabled': False}),
+            ({'astrodex': {}, 'community': {}}, {'private': True, 'map_private': True}, {'enabled': False}),
+            ({'astrodex': None, 'community': None}, {'private': True, 'map_private': True}, {'enabled': False}),
+            ({'astrodex': {'map_private': False}}, {'private': True, 'map_private': False}, {'enabled': False}),
+            ({'astrodex': {'private': False}}, {'private': False, 'map_private': True}, {'enabled': False}),
+            ({'community': {'enabled': True}}, {'private': True, 'map_private': True}, {'enabled': True}),
+        ],
+    )
+    def test_a_partial_configuration_shares_nothing_more(
+        self, client_admin, monkeypatch, incoming, astrodex, community
+    ):
+        """What members see of each other changes only through a switch that is sent."""
+        stored = _v12_config(astrodex={'private': True, 'map_private': True}, community={'enabled': False})
+        saved = {}
+        monkeypatch.setattr(_locations_mod, 'load_config', lambda: stored)
+        monkeypatch.setattr(_locations_mod, 'save_config', lambda cfg: saved.update(cfg) or True)
+
+        resp = client_admin.post('/api/config', json={'location': {'elevation': 30}, **incoming})
+
         assert resp.status_code == 200
+        assert saved['astrodex'] == astrodex
+        assert saved['community'] == community
+
+    @pytest.mark.parametrize(
+        'incoming',
+        [
+            {'astrodex': {'private': 'false'}},
+            {'astrodex': {'map_private': None}},
+            {'astrodex': []},
+            {'community': {'enabled': 0}},
+            {'community': 'on'},
+        ],
+    )
+    def test_a_sharing_switch_is_true_or_false(self, client_admin, monkeypatch, incoming):
+        """Anything else is refused, and nothing is saved."""
+        saved = []
+        monkeypatch.setattr(_locations_mod, 'save_config', saved.append)
+        assert client_admin.post('/api/config', json=incoming).status_code == 400
+        assert saved == []
 
     def test_config_with_non_dict_old_skytonight(self, client_admin, monkeypatch):
         """old_skytonight is not a dict → assigned {}."""

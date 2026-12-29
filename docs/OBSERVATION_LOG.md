@@ -316,7 +316,9 @@ user action and no automated process undoes it.
 
 Processing and stacking genuinely happen days after the session, so the photo is attached separately
 via `POST /api/observation-sessions/<id>/entries/<id>/astrodex-picture`. (Astrodex picture location
-was made editable rather than frozen for exactly this reason.)
+was made editable rather than frozen for exactly this reason.) The picture takes the figures, the
+equipment and the location of the entry, but not its notes: the log is private while an Astrodex may be
+shared. Notes for the picture are written on the picture.
 
 **No picture ever lives in Observation Log storage.** The only place an image file is uploaded is
 the existing, unchanged `POST /api/astrodex/upload` route, which writes straight into Astrodex's own

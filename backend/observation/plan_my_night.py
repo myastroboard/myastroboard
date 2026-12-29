@@ -460,12 +460,7 @@ def _resolve_plan_mount(user_id: str, combination_id: str | None) -> dict[str, A
     except ImportError:  # pragma: no cover - equipment package always present in practice
         return None
 
-    combo = equipment_profiles.get_combination(user_id, combination_id)
-    if combo is None:
-        combo = next(
-            (c for c in equipment_profiles.load_all_shared_combinations(user_id) if c.get('id') == combination_id),
-            None,
-        )
+    combo = equipment_profiles.find_accessible_combination(user_id, combination_id)
     mount_id = (combo or {}).get('mount_id')
     if not mount_id:
         return None
@@ -832,10 +827,15 @@ def create_or_add_target(
     night_end: Any,
     duration_hours: float = 0.0,
     combination_id: str | None = None,
-    combination_name: str | None = None,
     location_id: str | None = None,
     location_name: str | None = None,
 ) -> tuple[bool, str, dict[str, Any] | None, dict[str, Any] | None]:
+    """Add a target to the user's plan for a combination, creating the plan on the first one.
+
+    Returns ``(success, reason, payload, entry)``. A new plan takes a combination of the user, or
+    one shared with them ('unknown_combination' otherwise); a plan started with a combination that
+    stopped being shared goes on.
+    """
     payload = load_user_plan(user_id, username, combination_id=combination_id)
     plan = payload.get('plan')
     now_dt = _now()
@@ -850,6 +850,11 @@ def create_or_add_target(
         return False, 'invalid_night_window', payload, None
 
     if not plan:
+        from equipment import equipment_profiles  # lazy: it imports this module for its delete guards
+
+        combination = equipment_profiles.find_accessible_combination(user_id, combination_id)
+        if combination_id and not combination:
+            return False, 'unknown_combination', payload, None
         plan = {
             'plan_date': plan_date_for(night_start_dt),
             'night_start': _to_iso(night_start_dt),
@@ -858,7 +863,7 @@ def create_or_add_target(
             'created_at': _to_iso(now_dt),
             'updated_at': _to_iso(now_dt),
             'combination_id': combination_id or None,
-            'combination_name': text_or_empty(combination_name, 200) or None,
+            'combination_name': text_or_empty((combination or {}).get('name'), 200) or None,
             # Pinned at creation (v1.2): the plan's altitude/timeline math stays
             # reproducible - it is never silently recomputed against a different
             # location. location_name is a frozen snapshot for display; the UI
@@ -939,15 +944,15 @@ def delete_plans_for_location(location_id: str) -> int:
     return deleted
 
 
-def count_plans_for_combination(combination_id: str) -> int:
-    """Count plans (all users) pinned to an equipment combination - pre-delete check.
+def count_plans_for_combination(combination_id: str, user_id: str | None = None) -> int:
+    """Count plans (of one user, or of all) pinned to an equipment combination - pre-delete check.
 
     Unlike locations, combinations are never cascade-deleted: deletion is blocked while
     any plan references the combination (see equipment_profiles.delete_combination).
     """
     if not combination_id:
         return 0
-    return queries.count_plans(combination_id=combination_id)
+    return queries.count_plans(combination_id=combination_id, user_id=user_id)
 
 
 def purge_legacy_telescope_plans() -> int:

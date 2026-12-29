@@ -50,7 +50,8 @@ with:
 - **The shared stream URL** - shown only when Astrodex is **not** set to private
   (App settings -> Configuration). Shows every user's photos merged, GPS coordinates stripped, with
   the owner's display name in the banner so a shared viewer (e.g. an astronomy club's screen) can tell whose
-  photo is on display.
+  photo is on display. An owner who chose no display name (My settings -> Profile) is not named: the
+  stream opens without signing in, so it never shows a login name.
 
 Both are plain JPEG URLs (`.../current.jpg`) - paste either into a browser tab to see it work
 before wiring up Home Assistant.
@@ -123,7 +124,7 @@ refresh cadence reliably lands on each photo instead of mostly skipping between 
   already stripped for the shared/merged Astrodex view, and the same applies here: the rendering
   pipeline re-encodes every frame through Pillow without forwarding the source file's EXIF block,
   so the served JPEG carries no metadata beyond what the banner already shows on its face
-  (object name, date, and - shared feed only - the owner's display name). The orientation it held is
+  (object name, date, and - shared feed only - the display name the owner chose). The orientation it held is
   applied to the pixels first, so a phone picture is shown upright.
 
 ---

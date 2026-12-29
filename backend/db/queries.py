@@ -28,13 +28,17 @@ def _count(query: Select[Any]) -> int:
 # --- Astrodex ----------------------------------------------------------------------------
 
 
-def count_astrodex_pictures(location_id: str | None = None, combination_id: str | None = None) -> int:
-    """Pictures (all users) taken at a location preset and/or with a combination."""
+def count_astrodex_pictures(
+    location_id: str | None = None, combination_id: str | None = None, user_id: str | None = None
+) -> int:
+    """Pictures (of one user, or of all) taken at a location preset and/or with a combination."""
     query = select(func.count()).select_from(_pictures)
     if location_id is not None:
         query = query.where(_pictures.c.location_id == location_id)
     if combination_id is not None:
         query = query.where(_pictures.c.combination_id == combination_id)
+    if user_id is not None:
+        query = query.where(_pictures.c.user_id == user_id)
     return _count(query)
 
 
@@ -64,25 +68,29 @@ def count_sessions_for_location(location_id: str) -> int:
     return _count(select(func.count()).select_from(_sessions).where(_sessions.c.location_id == location_id))
 
 
-def count_sessions_for_combination(combination_id: str) -> int:
-    """Sessions (all users) using a combination, at session level or in any of their entries."""
+def count_sessions_for_combination(combination_id: str, user_id: str | None = None) -> int:
+    """Sessions (of one user, or of all) using a combination, at session level or in any of their entries."""
     entry_sessions = select(_entries.c.parent_pk).where(_entries.c.combination_id == combination_id)
     query = select(func.count(distinct(_sessions.c.pk))).where(
         or_(_sessions.c.combination_id == combination_id, _sessions.c.pk.in_(entry_sessions))
     )
+    if user_id is not None:
+        query = query.where(_sessions.c.user_id == user_id)
     return _count(query)
 
 
 # --- Plans -------------------------------------------------------------------------------
 
 
-def count_plans(location_id: str | None = None, combination_id: str | None = None) -> int:
-    """Plans (all users) pinned to a location preset and/or a combination."""
+def count_plans(location_id: str | None = None, combination_id: str | None = None, user_id: str | None = None) -> int:
+    """Plans (of one user, or of all) pinned to a location preset and/or a combination."""
     query = select(func.count()).select_from(_plans)
     if location_id is not None:
         query = query.where(_plans.c.location_id == location_id)
     if combination_id is not None:
         query = query.where(_plans.c.combination_id == combination_id)
+    if user_id is not None:
+        query = query.where(_plans.c.user_id == user_id)
     return _count(query)
 
 

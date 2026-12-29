@@ -249,8 +249,9 @@ keep it secure (legitimate interest, Art. 6(1)(f)).
 
 Who can see it: administrators of this instance; other members only for what you share
 (shared Astrodex, photo map, and your Community profile if you join the Community - you
-choose which parts). Your observation log, locations and notes are never shown to other
-members. Pictures are stripped of their GPS metadata on upload.
+choose which parts). Your observation log and your notes are never shown to other members;
+a shared picture shows the name you gave its location. Pictures are stripped of their GPS
+metadata on upload.
 
 Third parties: weather providers (Open-Meteo, 7Timer! - China) receive the coordinates
 of the observing locations; map tiles (OpenStreetMap - United Kingdom) are loaded by our server, and

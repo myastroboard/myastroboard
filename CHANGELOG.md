@@ -98,6 +98,16 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([CONNECTORS.md](docs/CONNECTORS.md#secrets)).
 - MyAstroDisplay: one network can no longer use up every pairing code, and codes claimed together stay within the number
   of screens per user ([MYASTRODISPLAY_API.md](docs/MYASTRODISPLAY_API.md#rate-limits)).
+- Astrodex and Equipment: the other members no longer get your notes, and a picture attached from the Observation Log no
+  longer takes those of the log ([ASTRODEX.md](docs/ASTRODEX.md#shared-items)).
+- Equipment: stop sharing an item to delete it even when other members use it; a combination or a new plan only takes
+  equipment that is yours or shared with you ([EQUIPMENT.md](docs/EQUIPMENT.md#equipment-sharing)).
+- Astrodex Stream: the owner of a picture appears under the display name they chose, or not at all
+  ([ASTRODEX_STREAM.md](docs/ASTRODEX_STREAM.md)).
+- Accounts: two members can no longer appear under names that read the same, whatever the characters used
+  ([COMMUNITY.md](docs/COMMUNITY.md#the-profile-my-settings---profile)).
+- Configuration: saving a part of the settings leaves the Astrodex and Community sharing switches as they are
+  ([CONFIGURATION.md](docs/CONFIGURATION.md#configuration-api)).
 
 ### Breaking changes
 

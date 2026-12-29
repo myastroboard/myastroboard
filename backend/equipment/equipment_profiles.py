@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import MISSING, asdict, dataclass, fields
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any, overload
+from typing import Any, NamedTuple, overload
 
 from db import documents, queries
 from utils.json_values import finite_number, text_or_empty
@@ -466,7 +466,8 @@ def _iter_equipment_documents(equipment_type: str) -> Iterator[tuple[str, dict[s
 def load_all_shared_equipment(equipment_type: str, exclude_user_id: str) -> list[dict[str, Any]]:
     """Return items marked is_shared=True from all users except exclude_user_id.
 
-    Each returned item is annotated with owner_id and owner_username.
+    Each returned item is annotated with owner_id and owner_username, and comes without the
+    notes, which stay with its owner.
     """
     from utils.auth import user_manager
 
@@ -478,6 +479,7 @@ def load_all_shared_equipment(equipment_type: str, exclude_user_id: str) -> list
             if not isinstance(item, dict):  # a row that could not be read
                 continue
             annotated = _clean_record(equipment_type, item)
+            annotated.pop('notes', None)
             annotated['owner_id'] = owner_id
             annotated['owner_username'] = user_map.get(owner_id, owner_id)
             shared_items.append(annotated)
@@ -549,6 +551,48 @@ def _combination_reference_ids(combination: dict[str, Any]) -> list[str]:
     return ref_ids
 
 
+class EquipmentNotFoundError(LookupError):
+    """The user owns no equipment, or no combination, with this id."""
+
+
+class UnavailableEquipmentError(ValueError):
+    """A combination names equipment that is neither the user's own nor shared with them."""
+
+
+class EquipmentUse(NamedTuple):
+    """What keeps an item from being deleted: its owner's combinations, by name, and how many
+    combinations of other members, which are only counted."""
+
+    own: list[str]
+    others: int
+
+
+def _component_ids(combination: dict[str, Any], equipment_type: str) -> set[str]:
+    """The ids of one equipment type a combination, stored or submitted, is made of, as they are stored."""
+    fields = queries.COMBINATION_SCALAR_FIELDS.get(equipment_type, ())
+    ids = {_clean_optional_text(combination.get(field)) for field in fields}
+    role = queries.COMBINATION_LIST_ROLES.get(equipment_type)
+    if role:
+        ids.update(_clean_ids(combination.get(f'{role}_ids')))
+    return {equipment_id for equipment_id in ids if equipment_id}
+
+
+def _check_components(user_id: str, combination: dict[str, Any], stored: dict[str, Any] | None = None) -> None:
+    """Raise UnavailableEquipmentError unless every component is the user's own or shared with them.
+
+    A component already in ``stored``, the combination being edited, may stay: the combination of
+    a user whose friend stopped sharing a mount can still be renamed.
+    """
+    for equipment_type in _BASIC_EQUIPMENT_TYPES:
+        added = _component_ids(combination, equipment_type) - _component_ids(stored or {}, equipment_type)
+        if not added:
+            continue
+        own = (_load_equipment_document(user_id, equipment_type) or {}).get('items', [])
+        shared = load_all_shared_equipment(equipment_type, user_id)
+        if not added <= {item['id'] for item in (*own, *shared)}:
+            raise UnavailableEquipmentError(f'{equipment_type}: not available to this user')
+
+
 def _find_combinations_referencing(equipment_type: str, equipment_id: str) -> list[dict[str, Any]]:
     """Return {name, owner_id} for every combination (any user) referencing this equipment id.
 
@@ -561,6 +605,38 @@ def _find_combinations_referencing(equipment_type: str, equipment_id: str) -> li
     except Exception as e:
         logger.error(f"Error scanning combinations referencing {equipment_type}/{equipment_id}: {e}")
         return []
+
+
+def _delete_equipment(
+    user_id: str,
+    equipment_type: str,
+    equipment_id: str,
+    load: Callable[[str], dict[str, Any]],
+    save: Callable[[str, dict[str, Any]], bool],
+) -> tuple[bool, EquipmentUse | None]:
+    """Delete an item of the user, unless a combination is made with it.
+
+    Raises EquipmentNotFoundError for an item that is not theirs, whoever uses it. Combinations of
+    other members count while the item is shared: its owner takes it back by no longer sharing it.
+    Returns (False, use) when it is in use, (False, None) on a generic failure.
+    """
+    try:
+        data = load(user_id)
+        item = next((item for item in data['items'] if item['id'] == equipment_id), None)
+        if item is None:
+            raise EquipmentNotFoundError(f'{equipment_type}: not found')
+        references = _find_combinations_referencing(equipment_type, equipment_id)
+        own = [reference['name'] for reference in references if reference['owner_id'] == user_id]
+        others = len(references) - len(own) if item.get('is_shared') else 0
+        if own or others:
+            return False, EquipmentUse(own, others)
+        data['items'] = [item for item in data['items'] if item['id'] != equipment_id]
+        return save(user_id, data), None
+    except EquipmentNotFoundError:
+        raise
+    except Exception as e:
+        logger.error(f"Error deleting an item of {equipment_type}: {e}")
+        return False, None
 
 
 def compute_combination_validity_status(
@@ -664,7 +740,8 @@ def compute_combination_share_status(
 def load_all_shared_combinations(exclude_user_id: str) -> list[dict[str, Any]]:
     """Return combinations from other users whose constituent equipment is all shared.
 
-    Computes share status from the owner's perspective for each combination.
+    Computes share status from the owner's perspective for each combination. The notes stay
+    with the owner.
     """
     from utils.auth import user_manager
 
@@ -687,6 +764,7 @@ def load_all_shared_combinations(exclude_user_id: str) -> list[dict[str, Any]]:
                     logger.error(f"Combination of user {owner_id} left out of the shared ones: {type(e).__name__}")
                     continue
                 annotated = {**combo, **status, **validity}
+                annotated.pop('notes', None)
                 annotated['owner_id'] = owner_id
                 annotated['owner_username'] = user_map.get(owner_id, owner_id)
                 result.append(annotated)
@@ -829,24 +907,9 @@ def update_telescope(user_id: str, telescope_id: str, telescope_data: dict[str, 
         return None
 
 
-def delete_telescope(user_id: str, telescope_id: str) -> tuple[bool, list[str] | None]:
-    """Delete a telescope profile.
-
-    Refuses deletion when any combination (owned by this user or another, since a shared
-    telescope can be referenced by someone else's combination) still references this
-    telescope. Returns (False, [combination names]) in that case so the caller can show a
-    specific message, or (False, None) on a generic failure.
-    """
-    blocking = _find_combinations_referencing('telescopes', telescope_id)
-    if blocking:
-        return False, [combo['name'] for combo in blocking]
-    try:
-        data = load_user_telescopes(user_id)
-        data['items'] = [item for item in data['items'] if item['id'] != telescope_id]
-        return save_user_telescopes(user_id, data), None
-    except Exception as e:
-        logger.error(f"Error deleting telescope: {e}")
-        return False, None
+def delete_telescope(user_id: str, telescope_id: str) -> tuple[bool, EquipmentUse | None]:
+    """Delete a telescope profile (see _delete_equipment)."""
+    return _delete_equipment(user_id, 'telescopes', telescope_id, load_user_telescopes, save_user_telescopes)
 
 
 # ============================================================
@@ -960,22 +1023,9 @@ def update_camera(user_id: str, camera_id: str, camera_data: dict[str, Any]) -> 
         return None
 
 
-def delete_camera(user_id: str, camera_id: str) -> tuple[bool, list[str] | None]:
-    """Delete a camera profile.
-
-    Refuses deletion when any combination references this camera, either as its imaging
-    camera or as its guide camera.
-    """
-    blocking = _find_combinations_referencing('cameras', camera_id)
-    if blocking:
-        return False, [combo['name'] for combo in blocking]
-    try:
-        data = load_user_cameras(user_id)
-        data['items'] = [item for item in data['items'] if item['id'] != camera_id]
-        return save_user_cameras(user_id, data), None
-    except Exception as e:
-        logger.error(f"Error deleting camera: {e}")
-        return False, None
+def delete_camera(user_id: str, camera_id: str) -> tuple[bool, EquipmentUse | None]:
+    """Delete a camera profile, used by a combination to image or to guide (see _delete_equipment)."""
+    return _delete_equipment(user_id, 'cameras', camera_id, load_user_cameras, save_user_cameras)
 
 
 # ============================================================
@@ -1100,18 +1150,9 @@ def update_mount(user_id: str, mount_id: str, mount_data: dict[str, Any]) -> dic
         return None
 
 
-def delete_mount(user_id: str, mount_id: str) -> tuple[bool, list[str] | None]:
-    """Delete a mount profile. Refuses deletion when a combination still references it."""
-    blocking = _find_combinations_referencing('mounts', mount_id)
-    if blocking:
-        return False, [combo['name'] for combo in blocking]
-    try:
-        data = load_user_mounts(user_id)
-        data['items'] = [item for item in data['items'] if item['id'] != mount_id]
-        return save_user_mounts(user_id, data), None
-    except Exception as e:
-        logger.error(f"Error deleting mount: {e}")
-        return False, None
+def delete_mount(user_id: str, mount_id: str) -> tuple[bool, EquipmentUse | None]:
+    """Delete a mount profile (see _delete_equipment)."""
+    return _delete_equipment(user_id, 'mounts', mount_id, load_user_mounts, save_user_mounts)
 
 
 # ============================================================
@@ -1234,18 +1275,9 @@ def update_filter(user_id: str, filter_id: str, filter_data: dict[str, Any]) -> 
         return None
 
 
-def delete_filter(user_id: str, filter_id: str) -> tuple[bool, list[str] | None]:
-    """Delete a filter profile. Refuses deletion when a combination still references it."""
-    blocking = _find_combinations_referencing('filters', filter_id)
-    if blocking:
-        return False, [combo['name'] for combo in blocking]
-    try:
-        data = load_user_filters(user_id)
-        data['items'] = [item for item in data['items'] if item['id'] != filter_id]
-        return save_user_filters(user_id, data), None
-    except Exception as e:
-        logger.error(f"Error deleting filter: {e}")
-        return False, None
+def delete_filter(user_id: str, filter_id: str) -> tuple[bool, EquipmentUse | None]:
+    """Delete a filter profile (see _delete_equipment)."""
+    return _delete_equipment(user_id, 'filters', filter_id, load_user_filters, save_user_filters)
 
 
 # ============================================================
@@ -1342,18 +1374,9 @@ def update_accessory(user_id: str, accessory_id: str, accessory_data: dict[str, 
         return None
 
 
-def delete_accessory(user_id: str, accessory_id: str) -> tuple[bool, list[str] | None]:
-    """Delete an accessory profile. Refuses deletion when a combination still references it."""
-    blocking = _find_combinations_referencing('accessories', accessory_id)
-    if blocking:
-        return False, [combo['name'] for combo in blocking]
-    try:
-        data = load_user_accessories(user_id)
-        data['items'] = [item for item in data['items'] if item['id'] != accessory_id]
-        return save_user_accessories(user_id, data), None
-    except Exception as e:
-        logger.error(f"Error deleting accessory: {e}")
-        return False, None
+def delete_accessory(user_id: str, accessory_id: str) -> tuple[bool, EquipmentUse | None]:
+    """Delete an accessory profile (see _delete_equipment)."""
+    return _delete_equipment(user_id, 'accessories', accessory_id, load_user_accessories, save_user_accessories)
 
 
 # ============================================================
@@ -1437,7 +1460,11 @@ def save_user_combinations(user_id: str, data: dict[str, Any]) -> bool:
 
 
 def create_combination(user_id: str, combination_data: dict[str, Any]) -> dict[str, Any] | None:
-    """Create a new equipment combination"""
+    """Create a new equipment combination.
+
+    Raises UnavailableEquipmentError when a component is neither the user's own nor shared with them.
+    """
+    _check_components(user_id, combination_data)
     try:
         # Validate: at minimum telescope or camera must be selected
         if not combination_data.get('telescope_id') and not combination_data.get('camera_id'):
@@ -1489,8 +1516,26 @@ def get_combination(user_id: str, combination_id: str) -> dict[str, Any] | None:
     return None
 
 
+def find_accessible_combination(user_id: str, combination_id: str | None) -> dict[str, Any] | None:
+    """The combination a user may use: their own, else one shared with them, else None."""
+    if not combination_id:
+        return None
+    return get_combination(user_id, combination_id) or next(
+        (combination for combination in load_all_shared_combinations(user_id) if combination['id'] == combination_id),
+        None,
+    )
+
+
 def update_combination(user_id: str, combination_id: str, combination_data: dict[str, Any]) -> dict[str, Any] | None:
-    """Update an equipment combination"""
+    """Update an equipment combination.
+
+    Raises UnavailableEquipmentError when a component it did not have yet is neither the user's own
+    nor shared with them.
+    """
+    stored = get_combination(user_id, combination_id)
+    if stored is None:
+        return None
+    _check_components(user_id, combination_data, stored)
     try:
         data = load_user_combinations(user_id)
 
@@ -1541,27 +1586,34 @@ def update_combination(user_id: str, combination_id: str, combination_data: dict
 
 
 def delete_combination(user_id: str, combination_id: str) -> tuple[bool, str | None]:
-    """Delete an equipment combination.
+    """Delete an equipment combination of the user.
 
-    Refuses deletion while any Astrodex picture (any user) still references this combination
-    ('in_use_by_picture'), any Plan My Night plan (any user) is pinned to it
-    ('in_use_by_plan'), or any Observation Log session (any user) references it
-    ('in_use_by_session').
+    Raises EquipmentNotFoundError for a combination that is not theirs. Refuses deletion while an
+    Astrodex picture still references it ('in_use_by_picture'), a Plan My Night plan is pinned to
+    it ('in_use_by_plan'), or an Observation Log session references it ('in_use_by_session'). What
+    the other members recorded with it counts while it is shared with them.
     """
     from observation.astrodex import count_pictures_for_combination
     from observation.observation_sessions import count_sessions_for_combination
     from observation.plan_my_night import count_plans_for_combination
 
-    if count_pictures_for_combination(combination_id) > 0:
-        return False, 'in_use_by_picture'
-    if count_plans_for_combination(combination_id) > 0:
-        return False, 'in_use_by_plan'
-    if count_sessions_for_combination(combination_id) > 0:
-        return False, 'in_use_by_session'
     try:
         data = load_user_combinations(user_id)
+        combination = next((item for item in data['items'] if item['id'] == combination_id), None)
+        if combination is None:
+            raise EquipmentNotFoundError('combinations: not found')
+        # None: the records of every member
+        only_user = None if compute_combination_share_status(combination, user_id)['is_shared'] else user_id
+        if count_pictures_for_combination(combination_id, only_user) > 0:
+            return False, 'in_use_by_picture'
+        if count_plans_for_combination(combination_id, only_user) > 0:
+            return False, 'in_use_by_plan'
+        if count_sessions_for_combination(combination_id, only_user) > 0:
+            return False, 'in_use_by_session'
         data['items'] = [item for item in data['items'] if item['id'] != combination_id]
         return save_user_combinations(user_id, data), None
+    except EquipmentNotFoundError:
+        raise
     except Exception as e:
         logger.error(f"Error deleting combination: {e}")
         return False, None

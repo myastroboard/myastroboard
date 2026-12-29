@@ -42,3 +42,20 @@ def test_an_incomplete_shared_combination_leaves_the_other_cards(page, live_serv
     cards.get_by_text('Fine combo').first.wait_for()
     assert cards.get_by_text('Odd combo').count() > 0
     assert page.locator('#equipment-filters-display').get_by_text('Ha filter').count() > 0
+
+
+def test_an_item_other_members_use_says_so_when_deleted(page, live_server_url, login):
+    """The owner reads which of their combinations use it, and how many of other members do."""
+    answer = {'error': 'in_use_by_combination', 'combinations': ['My rig'], 'other_members': 2}
+    page.route(
+        '**/api/equipment/telescopes/t1',
+        lambda route: route.fulfill(status=409, content_type='application/json', body=json.dumps(answer)),
+    )
+    login(page, live_server_url)
+    page.on('dialog', lambda dialog: dialog.accept())
+
+    page.evaluate("deleteEquipment('telescopes', 't1')")
+
+    message = page.get_by_text('My rig')
+    message.wait_for()
+    assert '(2)' in message.inner_text()

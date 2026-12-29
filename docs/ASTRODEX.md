@@ -227,6 +227,9 @@ When multiple users on the same instance image the same object, items are **merg
 - The `owner_username` field shows who added which picture.
 - Users can only edit or delete their own items and pictures.
 - The `is_owned_by_current_user` flag drives UI permissions.
+- Of somebody else's picture you see the file, its date, how it was taken, the *name* of its location and its
+  rating. The notes, the coordinates and any other field stay with the owner: only the fields listed in
+  `_SHARED_ITEM_FIELDS` and `_SHARED_PICTURE_FIELDS` (`backend/observation/astrodex.py`) are shown to the others.
 
 ---
 

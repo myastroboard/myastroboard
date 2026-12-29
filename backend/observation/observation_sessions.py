@@ -1358,8 +1358,8 @@ def get_session_stats(user_id: str) -> dict[str, Any]:
     }
 
 
-def count_sessions_for_combination(combination_id: str) -> int:
-    """Count sessions (all users) referencing an equipment combination - pre-delete check.
+def count_sessions_for_combination(combination_id: str, user_id: str | None = None) -> int:
+    """Count sessions (of one user, or of all) referencing an equipment combination - pre-delete check.
 
     A session counts once whether it's the session-level ``combination_id`` that
     matches, any of its entries' own optional per-entry override, or both - an entry's
@@ -1371,7 +1371,7 @@ def count_sessions_for_combination(combination_id: str) -> int:
     """
     if not combination_id:
         return 0
-    return queries.count_sessions_for_combination(combination_id)
+    return queries.count_sessions_for_combination(combination_id, user_id)
 
 
 def count_sessions_for_location(location_id: str) -> int:

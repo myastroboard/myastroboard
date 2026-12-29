@@ -313,7 +313,7 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `POST /api/observation-sessions/<session_id>/entries` - Side effect: auto-registers the target in Astrodex when `frame_count > 0`
 - `PUT /api/observation-sessions/<session_id>/entries/<entry_id>` - Same auto-registration whenever `frame_count` newly becomes `> 0`
 - `DELETE /api/observation-sessions/<session_id>/entries/<entry_id>`
-- `POST /api/observation-sessions/<session_id>/entries/<entry_id>/astrodex-picture` - Manual attach of an image already uploaded through `POST /api/astrodex/upload`
+- `POST /api/observation-sessions/<session_id>/entries/<entry_id>/astrodex-picture` - Manual attach of an image already uploaded through `POST /api/astrodex/upload`; the notes of the entry are not copied to the picture
 - `POST /api/observation-sessions/<session_id>/attachments` - Upload + record a generic session attachment (image/PDF/text/Word) in one step (v1.3.1); same `400` / `413` answers as `POST /api/astrodex/upload`
 - `GET /api/observation-sessions/attachments/<filename>` - Serve an attachment file, ownership-checked (v1.3.1)
 - `PUT /api/observation-sessions/<session_id>/attachments/<attachment_id>` - Set/clear an attachment's custom display name (v1.3.1)
@@ -387,6 +387,9 @@ the profile blocks they show.
 - `GET /api/community/activity` - The activity feed (one entry per member and day, newest first) and the shared "together" totals; cached for one minute. Admins also get `account_count`
 
 ## Equipment
+
+Every `DELETE` below answers `404` for an item that is not the caller's, and `409` while it is in use
+([EQUIPMENT.md](EQUIPMENT.md#equipment-sharing)).
 
 - `GET /api/equipment/telescopes`
 - `POST /api/equipment/telescopes`

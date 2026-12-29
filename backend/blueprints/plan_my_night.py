@@ -261,7 +261,6 @@ def add_target_to_plan_my_night():
             return jsonify({'error': 'Night window unavailable'}), 409
 
         combination_id = data.get('combination_id') or None
-        combination_name = str(data.get('combination_name') or '').strip() or None
 
         # New plans are pinned to the creator's CURRENT active location (v1.2)
         active_location = _resolve_active_location()
@@ -275,7 +274,6 @@ def add_target_to_plan_my_night():
             night_end=end_value,
             duration_hours=duration_hours,
             combination_id=combination_id,
-            combination_name=combination_name,
             location_id=active_location.get('id'),
             location_name=active_location.get('name'),
         )
@@ -285,6 +283,8 @@ def add_target_to_plan_my_night():
                 return jsonify({'error': 'Plan belongs to previous night'}), 409
             if reason == 'invalid_night_window':
                 return jsonify({'error': 'Invalid night window'}), 409
+            if reason == 'unknown_combination':
+                return jsonify({'error': 'Equipment combination not available'}), 400
             return jsonify({'error': 'Failed to add target'}), 500
 
         return jsonify(

@@ -1975,7 +1975,8 @@ async function saveCombination(id) {
         showMessage('success', id ? i18n.t('equipment.combination_updated') : i18n.t('equipment.combination_created'));
     } catch (error) {
         console.error('Error saving combination:', error);
-        showMessage('error', i18n.t('equipment.failed_to_save_combination'));
+        const key = error.data?.error_key;
+        showMessage('error', i18n.t(key && i18n.has(key) ? key : 'equipment.failed_to_save_combination'));
     }
 }
 
@@ -2007,9 +2008,17 @@ async function deleteEquipment(type, id) {
 
         if (!response.ok) {
             if (response.status === 409 && result.error === 'in_use_by_combination') {
-                showMessage('error', i18n.t('equipment.delete_blocked_by_combination', {
-                    combinations: (result.combinations || []).join(', ')
-                }));
+                // The user's own combinations are named, those of other members only counted
+                const reasons = [];
+                if (result.combinations?.length) {
+                    reasons.push(i18n.t('equipment.delete_blocked_by_combination', {
+                        combinations: result.combinations.join(', ')
+                    }));
+                }
+                if (result.other_members) {
+                    reasons.push(i18n.t('equipment.delete_blocked_by_other_members', { count: result.other_members }));
+                }
+                showMessage('error', reasons.join('. '));
             } else if (response.status === 409 && result.error === 'in_use_by_picture') {
                 showMessage('error', i18n.t('equipment.delete_blocked_by_picture'));
             } else if (response.status === 409 && result.error === 'in_use_by_plan') {

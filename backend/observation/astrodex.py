@@ -342,21 +342,46 @@ def _attach_picture_owner_metadata(
         picture['is_owned_by_current_user'] = owner_user_id == current_user_id
 
 
-_PRIVATE_PICTURE_FIELDS = ('latitude', 'longitude', 'elevation')
+_OWNER_FIELDS = ('owner_user_id', 'owner_username', 'is_owned_by_current_user')
+# What the other members see of an item and of a picture. Everything else stays with its owner: the
+# notes, the coordinates (for a "home" preset, their address), the id of their location,
+# and any field added later until it is listed here. The *name* of the location is shown.
+_SHARED_ITEM_FIELDS = (
+    'id',
+    'name',
+    'type',
+    'catalogue',
+    'constellation',
+    'created_at',
+    'updated_at',
+    'external_aliases',
+    'catalogue_aliases',
+    'catalogue_group_id',
+    *_OWNER_FIELDS,
+)
+_SHARED_PICTURE_FIELDS = (
+    'id',
+    'filename',
+    'date',
+    'exposition_time',
+    'device',
+    'filters',
+    'iso',
+    'frames',
+    'integration_minutes',
+    'location_name',
+    'combination_id',
+    'rating',
+    'is_main',
+    'created_at',
+    'enhanced_by',
+    'enhanced_at',
+    *_OWNER_FIELDS,
+)
 
 
-def _strip_private_picture_fields(picture: dict[str, Any]) -> dict[str, Any]:
-    """Remove a picture's precise coordinates in place, keeping location_name.
-
-    Coordinates are private to the picture's owner (v1.2) - the shared/merged
-    astrodex view must never expose another user's exact capture location
-    (which, for a "home" preset, is effectively their address). The location
-    *name* stays visible either way; that's the whole point of the frozen
-    name snapshot on Astrodex items/pictures.
-    """
-    for field in _PRIVATE_PICTURE_FIELDS:
-        picture.pop(field, None)
-    return picture
+def _only(record: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
+    return {name: copy.deepcopy(record[name]) for name in names if name in record}
 
 
 def _build_stats_from_items(items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -466,9 +491,7 @@ def get_visible_astrodex(
     merged_items: list[dict[str, Any]] = []
     for source_items in grouped.values():
         own_item = next((item for item in source_items if item.get('owner_user_id') == current_user_id), None)
-        base_item = own_item or source_items[0]
-
-        merged_item = copy.deepcopy(base_item)
+        merged_item = copy.deepcopy(own_item) if own_item else _only(source_items[0], _SHARED_ITEM_FIELDS)
         merged_item['is_owned_by_current_user'] = own_item is not None
 
         merged_pictures: list[dict[str, Any]] = []
@@ -483,10 +506,8 @@ def get_visible_astrodex(
                 if picture_key in seen_picture_keys:
                     continue
                 seen_picture_keys.add(picture_key)
-                picture_copy = copy.deepcopy(picture)
-                if not picture_copy.get('is_owned_by_current_user'):
-                    _strip_private_picture_fields(picture_copy)
-                merged_pictures.append(picture_copy)
+                is_own = picture.get('is_owned_by_current_user')
+                merged_pictures.append(copy.deepcopy(picture) if is_own else _only(picture, _SHARED_PICTURE_FIELDS))
 
         own_pictures = copy.deepcopy(own_item.get('pictures', [])) if own_item else []
 
@@ -523,12 +544,11 @@ def get_astrodex_map_points(
     map_private=True -> only current user's own geotagged pictures.
     map_private=False -> geotagged pictures from every user, WITH real coordinates.
 
-    This deliberately never calls _strip_private_picture_fields(): coordinate
-    exposure on the map is governed entirely by the dedicated `map_private`
-    config flag (independent from the general astrodex `private` flag used by
-    get_visible_astrodex()), per product decision - this app targets small
-    trusted deployments (family/astro-club), not public multi-tenant use.
-    Do not "fix" this by reintroducing the strip call.
+    The coordinates are there on purpose, unlike in get_visible_astrodex(): on the
+    map they are governed entirely by the dedicated `map_private` config flag
+    (independent from the general astrodex `private` flag), per product decision -
+    this app targets small trusted deployments (family/astro-club), not public
+    multi-tenant use. Do not "fix" this by removing them.
     """
     if map_private:
         collections = [
@@ -810,8 +830,8 @@ def count_pictures_for_location(location_id: str) -> int:
     return queries.count_astrodex_pictures(location_id=location_id)
 
 
-def count_pictures_for_combination(combination_id: str) -> int:
-    """Count Astrodex pictures (all users) referencing an equipment combination.
+def count_pictures_for_combination(combination_id: str, user_id: str | None = None) -> int:
+    """Count Astrodex pictures (of one user, or of all) referencing an equipment combination.
 
     Delete-guard pre-check for equipment_profiles.delete_combination(). Mirrors
     count_pictures_for_location(): counts every user's pictures (not
@@ -820,7 +840,7 @@ def count_pictures_for_combination(combination_id: str) -> int:
     """
     if not combination_id:
         return 0
-    return queries.count_astrodex_pictures(combination_id=combination_id)
+    return queries.count_astrodex_pictures(combination_id=combination_id, user_id=user_id)
 
 
 def build_combination_photo_index(
@@ -1040,9 +1060,9 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
             - location_id / location_name / latitude / longitude / elevation:
               where this picture was taken (v1.2, resolved server-side from
               the uploader's chosen location - see new_item's location fields
-              for the same best-effort-id/frozen-name split). Coordinates are
-              private to the picture's owner - get_visible_astrodex() strips
-              them from every picture it shows to a different user.
+              for the same best-effort-id/frozen-name split). Coordinates and
+              notes are private to the picture's owner: get_visible_astrodex()
+              shows other users the fields of _SHARED_PICTURE_FIELDS only.
             - combination_id: linked equipment combination (validated server-side
               in blueprints/astrodex.py before this is called), or None for the
               free-text "Other equipment" path.

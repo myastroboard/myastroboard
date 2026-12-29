@@ -983,6 +983,7 @@ class UserManager:
         """Raise ValueError when an account cannot be created with these values."""
         if self._username_taken(username):
             raise ValueError(f"User {username} already exists")
+        self._check_not_a_display_name(username)
 
         if role not in [ROLE_ADMIN, ROLE_USER, ROLE_READ_ONLY]:
             raise ValueError(f"Invalid role: {role}")
@@ -1039,6 +1040,18 @@ class UserManager:
             _same_username(user.username, username) for user in self.users.values() if user.user_id != exclude_user_id
         )
 
+    def _check_not_a_display_name(self, username: str, exclude_user_id: str | None = None):
+        """Raise ValueError when ``username`` reads like the display name of another member.
+
+        Members without a display name are shown by their login name: both would appear as one.
+        """
+        key = user_identity.name_key(username)
+        for user in self.users.values():
+            if user.user_id == exclude_user_id:
+                continue
+            if key and key == user_identity.name_key(user.profile.get('display_name')):
+                raise ValueError(f"Name {username} is the display name of another member")
+
     def get_user_by_id(self, user_id: str):
         """Get user by UUID"""
         self._reload_users_if_changed()
@@ -1073,6 +1086,7 @@ class UserManager:
         if username and username != user.username:
             if self._username_taken(username, exclude_user_id=user_id):
                 raise ValueError(f"Username {username} already taken")
+            self._check_not_a_display_name(username, exclude_user_id=user_id)
             logger.info(f"Changing username from {user.username} to {username}")
             user.username = username
             end_sessions = True
@@ -1512,16 +1526,16 @@ class UserManager:
     # ------------------------------------------------------------------
 
     def _display_name_taken(self, name: str, exclude_user_id: str):
-        """A display name may not be another member's display name or login name.
+        """A display name may not read like another member's display name or login name.
 
         Otherwise anyone could appear as "admin", or as somebody else.
         """
-        for user in self.users.values():
-            if user.user_id == exclude_user_id:
-                continue
-            if _same_username(user.username, name) or _same_username(user.profile.get('display_name'), name):
-                return True
-        return False
+        key = user_identity.name_key(name)
+        return any(
+            key in (user_identity.name_key(user.username), user_identity.name_key(user.profile.get('display_name')))
+            for user in self.users.values()
+            if user.user_id != exclude_user_id
+        )
 
     @_serialized_users_write
     def update_user_profile(self, user_id: str, updates: dict[str, Any]):
@@ -1532,7 +1546,8 @@ class UserManager:
             raise ValueError("User not found")
         profile = user_identity.apply_profile_update(user.profile, updates)
         name = profile.get('display_name')
-        if name and self._display_name_taken(name, user_id):
+        # A name kept as it is does not stand in the way of the other changes
+        if name and name != user.profile.get('display_name') and self._display_name_taken(name, user_id):
             raise user_identity.ProfileError('Display name already used', 'profile.error_display_name_taken')
         user.profile = profile
         self.save_users()

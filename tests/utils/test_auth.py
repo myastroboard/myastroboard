@@ -2781,3 +2781,64 @@ class TestStoredAccountRepair:
         user = auth.User('alice', 'hash', auth.ROLE_USER)
         user.preferences['notifications']['enabled'] = False
         assert auth.DEFAULT_USER_PREFERENCES['notifications']['enabled'] is True
+
+
+class TestNamesOfMembers:
+    """One name on screen is one member: login names and display names share the same space."""
+
+    @staticmethod
+    def _member(manager, username, display_name=None):
+        user = manager.create_user(username, 'password-123', 'user')
+        if display_name:
+            manager.update_user_profile(user.user_id, {'display_name': display_name})
+        return manager.get_user_by_id(user.user_id)
+
+    @pytest.mark.parametrize(
+        'name',
+        ['ADMIN', 'ad' + chr(0x34F) + 'min', chr(0x3164) + 'admin', chr(0x430) + 'dmin', chr(0xFF41) + 'dmin'],
+    )
+    def test_a_display_name_cannot_read_like_another_name(self, isolated_user_manager, name):
+        """Neither the login name of the administrator nor another member's display name."""
+        manager = isolated_user_manager
+        user, other = self._member(manager, 'sam'), self._member(manager, 'lee', 'Orion')
+        for taken in (name, 'Ori' + chr(0xFE00) + 'on'):
+            with pytest.raises(auth.user_identity.ProfileError, match='already used'):
+                manager.update_user_profile(user.user_id, {'display_name': taken})
+        assert manager.get_user_by_id(user.user_id).display_name == 'sam'
+        assert manager.get_user_by_id(other.user_id).display_name == 'Orion'
+
+    def test_a_member_may_take_their_own_login_name(self, isolated_user_manager):
+        user = self._member(isolated_user_manager, 'sam')
+        assert isolated_user_manager.update_user_profile(user.user_id, {'display_name': 'Sam'})['display_name'] == 'Sam'
+
+    def test_a_name_stored_before_the_rule_does_not_block_the_profile(self, isolated_user_manager):
+        """The member can edit the rest and keep the name."""
+        manager = isolated_user_manager
+        user = self._member(manager, 'sam', 'Vega')
+        stored_name = 'ad' + chr(0x34F) + 'min'
+        manager.modify_user(user.user_id, lambda account: account.profile.update(display_name=stored_name))
+
+        profile = manager.update_user_profile(user.user_id, {'display_name': stored_name, 'bio': 'Clear skies'})
+
+        assert (profile['display_name'], profile['bio']) == (stored_name, 'Clear skies')
+
+    def test_a_login_name_cannot_read_like_a_display_name(self, isolated_user_manager):
+        """A member without a display name is shown by their login name."""
+        manager = isolated_user_manager
+        self._member(manager, 'sam', 'Orion')
+        lee = self._member(manager, 'lee')
+        with pytest.raises(ValueError, match='is the display name of another member'):
+            manager.create_user('orion', 'password-123', 'user')
+        with pytest.raises(ValueError, match='is the display name of another member'):
+            manager.update_user(lee.user_id, username='ORION')
+        assert manager.get_user_by_username('orion') is None
+
+    def test_a_login_name_may_be_the_display_name_of_the_same_member(self, isolated_user_manager):
+        manager = isolated_user_manager
+        sam = self._member(manager, 'sam', 'Orion')
+        assert manager.update_user(sam.user_id, username='orion').username == 'orion'
+
+    def test_members_without_a_display_name_stand_in_nobodys_way(self, isolated_user_manager):
+        """A login name that shows nothing is not mistaken for the absent name of the others."""
+        self._member(isolated_user_manager, 'sam')
+        assert isolated_user_manager.create_user(chr(0x3164), 'password-123', 'user')

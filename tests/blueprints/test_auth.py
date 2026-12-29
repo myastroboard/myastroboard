@@ -915,6 +915,19 @@ class TestAdminUserTwoFactor:
             if created:
                 user_manager.delete_user(created.user_id)
 
+    def test_a_login_name_that_is_a_display_name_is_refused_with_a_key(self, client_admin, make_user):
+        """The administrator is told why: another member already appears under this name."""
+        sam, lee = make_user()[0], make_user()[0]
+        shown = f'Orion {sam.user_id[:8]}'
+        user_manager.update_user_profile(sam.user_id, {'display_name': shown})
+
+        created = client_admin.post('/api/users', json={'username': shown, 'password': 'password123', 'role': 'user'})
+        renamed = client_admin.put(f'/api/users/{lee.user_id}', json={'username': shown.lower()})
+
+        for resp in (created, renamed):
+            assert resp.status_code == 400
+            assert resp.get_json()['error_key'] == 'users.username_is_display_name'
+
     def test_create_user_rejects_an_unknown_scope(self, client_admin, security_settings):
         resp = client_admin.post(
             '/api/users',

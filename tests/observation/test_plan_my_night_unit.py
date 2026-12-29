@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
+from equipment import equipment_profiles
 from observation import plan_my_night
 
 _parse_datetime = plan_my_night._parse_datetime
@@ -1570,22 +1571,62 @@ class TestCreateOrAddTargetExtra:
         assert reason == "save_failed"
 
     def test_add_with_combination(self, temp_plan_dir):
+        """The plan carries the combination's own name."""
         uid = "a1b2c3d4-0003-4000-8000-000000000003"
-        combo_id = "a1b2c3d4-0004-4000-8000-000000000004"
+        combo_id = self._combination(uid)["id"]
+        assert self._add(uid, "NGC 224", combo_id)[:2] == (True, "added")
+        loaded = load_user_plan(uid, "user", combination_id=combo_id)
+        assert loaded["plan"]["combination_id"] == combo_id
+        assert loaded["plan"]["combination_name"] == "My Combo"
+
+    @staticmethod
+    def _combination(uid, is_shared=False):
+        """A combination of ``uid``, open to the others when its telescope is."""
+        scope = equipment_profiles.create_telescope(
+            uid,
+            {
+                "name": "T",
+                "telescope_type": "Refractor",
+                "aperture_mm": 100,
+                "focal_length_mm": 500,
+                "is_shared": is_shared,
+            },
+        )
+        return equipment_profiles.create_combination(uid, {"name": "My Combo", "telescope_id": scope["id"]})
+
+    @staticmethod
+    def _add(uid, name, combination_id):
         now = datetime.now().astimezone()
-        ok, reason, _, target = create_or_add_target(
+        return create_or_add_target(
             user_id=uid,
             username="user",
-            item_data={"name": "NGC 224"},
+            item_data={"name": name},
             catalogue="NGC",
             night_start=(now - timedelta(hours=1)).isoformat(),
             night_end=(now + timedelta(hours=3)).isoformat(),
-            combination_id=combo_id,
-            combination_name="My Combo",
+            combination_id=combination_id,
         )
-        assert ok is True
-        loaded = load_user_plan(uid, "user", combination_id=combo_id)
-        assert loaded["plan"]["combination_id"] == combo_id
+
+    def test_a_plan_takes_only_a_combination_open_to_its_owner(self, temp_plan_dir):
+        """One that is private to another member, or that does not exist, starts no plan."""
+        uid, owner = "a1b2c3d4-0005-4000-8000-000000000005", "a1b2c3d4-0006-4000-8000-000000000006"
+        for combo_id in (self._combination(owner)["id"], "a1b2c3d4-0007-4000-8000-000000000007"):
+            assert self._add(uid, "NGC 224", combo_id)[:2] == (False, "unknown_combination")
+            assert load_user_plan(uid, "user", combination_id=combo_id).get("plan") is None
+        assert plan_my_night.count_plans_for_combination(combo_id) == 0
+        assert self._add(uid, "NGC 224", self._combination(owner, is_shared=True)["id"])[0] is True
+
+    def test_a_plan_goes_on_when_its_combination_is_no_longer_shared(self, temp_plan_dir):
+        uid, owner = "a1b2c3d4-0008-4000-8000-000000000008", "a1b2c3d4-0009-4000-8000-000000000009"
+        combo = self._combination(owner, is_shared=True)
+        assert self._add(uid, "NGC 224", combo["id"])[0] is True
+
+        scope = equipment_profiles.get_telescope(owner, combo["telescope_id"])
+        equipment_profiles.update_telescope(owner, scope["id"], {**scope, "is_shared": False})
+
+        assert self._add(uid, "NGC 7000", combo["id"])[:2] == (True, "added")
+        entries = load_user_plan(uid, "user", combination_id=combo["id"])["plan"]["entries"]
+        assert [entry["name"] for entry in entries] == ["NGC 224", "NGC 7000"]
 
 
 # ============================================================

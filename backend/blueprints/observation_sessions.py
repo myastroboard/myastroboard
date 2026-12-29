@@ -1119,7 +1119,8 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
                 if 'integration_minutes' in payload
                 else entry.get('integration_minutes')
             ),
-            'notes': payload.get('notes') if 'notes' in payload else entry.get('notes', ''),
+            # Never the notes of the entry: the log is private, an Astrodex may be shared
+            'notes': payload.get('notes', ''),
             'location_id': session.get('location_id'),
             'location_name': session.get('location_name'),
             'latitude': session.get('location_latitude'),

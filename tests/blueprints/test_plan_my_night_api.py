@@ -212,6 +212,14 @@ def test_add_target_with_combination_id(client_admin):
     assert plan_payload['plan']['combination_name'] == combo['name']
 
 
+def test_add_target_with_an_unknown_combination_is_refused(client_admin):
+    target = {**_sample_target(), 'combination_id': 'no-such-combination', 'combination_name': 'Made up'}
+    response = client_admin.post('/api/plan-my-night/targets', json=target)
+    assert response.status_code == 400
+    listed = client_admin.get('/api/plan-my-night/list').get_json()['plans']
+    assert 'no-such-combination' not in [plan['combination_id'] for plan in listed]
+
+
 def test_list_plan_my_night_returns_combination_count(client_admin):
     # Assert this combo is present rather than an absolute count, so the test does not
     # depend on what else the admin user owns.

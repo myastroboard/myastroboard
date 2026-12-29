@@ -1041,6 +1041,18 @@ class TestAttachPicture:
         stored = client.get(f"/api/observation-sessions/{session['id']}").get_json()
         assert stored['entries'][0]['astrodex_picture_id'] == payload['astrodex_picture_id']
 
+    def test_the_notes_of_the_log_stay_in_the_log(self, client, admin_user_id):
+        """An Astrodex may be shared: its picture gets the notes written for it, never the log's."""
+        session = _create_session(client)
+        entry = _add_entry(client, session['id'], notes='Neighbours away until Sunday').get_json()['data']
+        url = f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture"
+
+        for body, notes in (({}, ''), ({'notes': 'First light'}, 'First light')):
+            payload = client.post(url, json={'filename': _uploaded_picture(), **body}).get_json()
+            item = astrodex.get_astrodex_item(admin_user_id, payload['astrodex_item_id'])
+            picture = next(p for p in item['pictures'] if p['id'] == payload['astrodex_picture_id'])
+            assert picture['notes'] == notes
+
     def test_attach_picture_without_frame_count(self, client):
         """A photo can be attached before any numbers were logged."""
         session = _create_session(client)
