@@ -2669,9 +2669,10 @@ class TestPreferencePayloads:
         assert set(prefs) == set(auth.DEFAULT_USER_PREFERENCES)
         assert prefs['wizard'] == {'completed': True}
         assert prefs['notifications'] == {'enabled': False, 'triggers': {'N1': {'enabled': False}}}
-        assert prefs['location'] == {'default_location_id': 'home', 'active_location_id': None}
+        assert set(prefs['location']) == set(auth.DEFAULT_USER_PREFERENCES['location'])
         location = get_user_location_prefs(manager.get_user_by_id(user.user_id))
-        assert location['attributed_location_ids'] == [] and location['order'] == []
+        assert location['attributed_location_ids'] == get_user_location_prefs(user)['attributed_location_ids']
+        assert location['order'] == [] and location['active_location_id'] is None
 
     def test_payload_of_the_notification_form_is_stored_unchanged(self, isolated_user_manager):
         """What the notification form sends is stored as sent."""

@@ -28,6 +28,7 @@ from utils.constants import (
 from utils.i18n_utils import create_translated_alert
 from utils.logging_config import get_logger
 from utils.repo_config import load_config
+from utils.request_errors import describe_request_error
 from weather.weather_openmeteo import (
     _is_openmeteo_transient_error,
     hourly_values,
@@ -124,6 +125,8 @@ _ASTRO_ANALYSIS_LOCK = threading.Lock()
 _ASTRO_ANALYSIS_LAST_SUCCESS: dict[tuple[int, str, str], dict[str, Any]] = {}
 _ASTRO_ANALYSIS_LAST_SUCCESS_TS: dict[tuple[int, str, str], float] = {}
 _ASTRO_ANALYSIS_LAST_FAILURE_TS: dict[tuple[int, str, str], float] = {}
+# The exact site each kept analysis was made for: a preset keeps its id when it moves
+_ASTRO_ANALYSIS_SITE: dict[tuple[int, str, str], tuple[Any, ...] | None] = {}
 _ASTRO_ANALYSIS_FAILURE_COOLDOWN = 90.0  # seconds to wait before retrying after a failed fetch
 _ASTRO_ANALYSIS_CACHE_TTL = 1800.0  # 30 minutes - Open-Meteo data doesn't change faster than hourly
 
@@ -135,17 +138,31 @@ def _analysis_cache_key(hours: int, language: str, location_id: str = "") -> tup
     return (int(hours), language or "en", location_id or "")
 
 
-def _get_last_successful_analysis(hours: int, language: str, location_id: str = "") -> dict[str, Any] | None:
-    key = _analysis_cache_key(hours, language, location_id)
+def _analysis_site(location: dict[str, Any] | None) -> tuple[Any, ...] | None:
+    """What an analysis depends on besides the preset id, None without an explicit location."""
+    if not location:
+        return None
+    return tuple(location.get(key) for key in ("latitude", "longitude", "elevation", "timezone"))
+
+
+def _get_last_successful_analysis(
+    hours: int, language: str, location: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    """A copy of the last analysis of this exact site, None when there is none (or the preset moved since)."""
+    key = _analysis_cache_key(hours, language, (location or {}).get("id") or "")
+    site = _ASTRO_ANALYSIS_SITE.get(key)  # read first: it is written last, after its analysis
     cached = _ASTRO_ANALYSIS_LAST_SUCCESS.get(key)
-    if cached is None:
+    if cached is None or site != _analysis_site(location):
         return None
     return copy.deepcopy(cached)
 
 
-def _store_last_successful_analysis(hours: int, language: str, data: dict[str, Any], location_id: str = "") -> None:
-    key = _analysis_cache_key(hours, language, location_id)
+def _store_last_successful_analysis(
+    hours: int, language: str, data: dict[str, Any], location: dict[str, Any] | None = None
+) -> None:
+    key = _analysis_cache_key(hours, language, (location or {}).get("id") or "")
     _ASTRO_ANALYSIS_LAST_SUCCESS[key] = copy.deepcopy(data)
+    _ASTRO_ANALYSIS_SITE[key] = _analysis_site(location)
     _ASTRO_ANALYSIS_LAST_SUCCESS_TS[key] = time.time()
 
 
@@ -256,9 +273,10 @@ class AstroWeatherAnalyzer:
                 if _is_openmeteo_concurrency_error(full_error):
                     raise  # Don't retry on concurrency errors, let main handler deal with it
 
-                # The error text ends with the request URL, which carries the coordinates: keep it out.
-                reason = str(full_error).split(" for url:", 1)[0][:120]
-                logger.warning(f"Full astro weather request failed, retrying with core variables only - {reason}")
+                logger.warning(
+                    "Full astro weather request failed, retrying with core variables only - "
+                    f"{describe_request_error(full_error)}"
+                )
                 params["hourly"] = hourly_vars_core
 
                 try:
@@ -279,9 +297,9 @@ class AstroWeatherAnalyzer:
                 record_openmeteo_rate_limit()
                 logger.warning("Open-Meteo API: CONCURRENCY LIMIT REACHED - Too many concurrent requests")
             elif _is_openmeteo_transient_error(e):
-                logger.warning(f"Open-Meteo API: transient error fetching astro weather - {str(e)[:120]}")
+                logger.warning(f"Open-Meteo API: transient error fetching astro weather - {describe_request_error(e)}")
             else:
-                logger.warning(f"Open-Meteo API: unexpected error fetching astro weather - {str(e)[:120]}")
+                logger.warning(f"Open-Meteo API: unexpected error fetching astro weather - {describe_request_error(e)}")
                 logger.debug("Full traceback:", exc_info=True)
             return None
 
@@ -960,7 +978,7 @@ def get_astro_weather_analysis(
     # every browser poll (e.g. weather-alerts polls every 5 minutes).
     last_success_ts = _ASTRO_ANALYSIS_LAST_SUCCESS_TS.get(cache_key, 0.0)
     if time.time() - last_success_ts < _ASTRO_ANALYSIS_CACHE_TTL:
-        cached = _get_last_successful_analysis(hours, language, location_id)
+        cached = _get_last_successful_analysis(hours, language, location)
         if cached is not None:
             logger.debug(f"Serving cached astro weather analysis (TTL not expired) {cache_key}")
             return cached
@@ -968,7 +986,7 @@ def get_astro_weather_analysis(
     # Check shared Open-Meteo gate first: if ANY module recently hit the concurrency
     # limit, all callers back off together so they don't cycle out-of-phase.
     if is_openmeteo_rate_limited():
-        cached = _get_last_successful_analysis(hours, language, location_id)
+        cached = _get_last_successful_analysis(hours, language, location)
         if cached is not None:
             logger.debug(f"Serving stale analysis (shared Open-Meteo rate limit active) {cache_key}")
             return cached
@@ -978,7 +996,7 @@ def get_astro_weather_analysis(
     # If we failed recently, serve stale cache instead of hammering the API again
     last_failure = _ASTRO_ANALYSIS_LAST_FAILURE_TS.get(cache_key, 0.0)
     if time.time() - last_failure < _ASTRO_ANALYSIS_FAILURE_COOLDOWN:
-        cached = _get_last_successful_analysis(hours, language, location_id)
+        cached = _get_last_successful_analysis(hours, language, location)
         if cached is not None:
             logger.debug(f"Serving stale analysis during failure cooldown {cache_key}")
             return cached
@@ -987,7 +1005,7 @@ def get_astro_weather_analysis(
 
     lock_acquired = _ASTRO_ANALYSIS_LOCK.acquire(blocking=False)
     if not lock_acquired:
-        cached = _get_last_successful_analysis(hours, language, location_id)
+        cached = _get_last_successful_analysis(hours, language, location)
         if cached is not None:
             logger.debug(f"Using cached astro weather analysis (another request in progress): {cache_key}")
             return cached
@@ -997,7 +1015,7 @@ def get_astro_weather_analysis(
         analyzer = AstroWeatherAnalyzer(language=language, location=location)
         analysis = analyzer.generate_comprehensive_analysis(hours)
         if analysis is not None:
-            _store_last_successful_analysis(hours, language, analysis, location_id)
+            _store_last_successful_analysis(hours, language, analysis, location)
             # Clear any failure timestamp on success
             _ASTRO_ANALYSIS_LAST_FAILURE_TS.pop(cache_key, None)
             logger.debug(f"Fresh astro weather analysis retrieved successfully {cache_key}")
@@ -1005,7 +1023,7 @@ def get_astro_weather_analysis(
 
         # Fetch failed - record failure timestamp to trigger cooldown
         _ASTRO_ANALYSIS_LAST_FAILURE_TS[cache_key] = time.time()
-        cached = _get_last_successful_analysis(hours, language, location_id)
+        cached = _get_last_successful_analysis(hours, language, location)
         if cached is not None:
             logger.warning(f"DEGRADED: Serving STALE astro weather analysis (fresh fetch failed) {cache_key}")
             return cached
@@ -1013,10 +1031,11 @@ def get_astro_weather_analysis(
         return None
     except Exception as e:
         _ASTRO_ANALYSIS_LAST_FAILURE_TS[cache_key] = time.time()
-        cached = _get_last_successful_analysis(hours, language, location_id)
+        cached = _get_last_successful_analysis(hours, language, location)
         if cached is not None:
             logger.warning(
-                f"DEGRADED: Serving STALE astro weather analysis (exception occurred) {cache_key}: {str(e)[:80]}"
+                f"DEGRADED: Serving STALE astro weather analysis (exception occurred) {cache_key}: "
+                f"{describe_request_error(e)}"
             )
             logger.debug("Exception traceback:", exc_info=True)
             return cached

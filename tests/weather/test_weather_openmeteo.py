@@ -4,6 +4,7 @@ import time
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from weather import weather_openmeteo as wom
 
@@ -408,6 +409,29 @@ class TestFetchWeather:
         monkeypatch.setattr(wom, 'create_weather_client', lambda: mock_client)
         result = wom.fetch_weather(45.5, -73.5, "UTC", ["temperature_2m"], use_cache=True)
         assert result is mock_response
+
+
+class TestRequestErrorsInLogs:
+    """What a failed Open-Meteo request leaves in the logs."""
+
+    def test_failures_are_logged_without_the_request_url(self, monkeypatch, caplog):
+        """Every step of the fallback chain names its failure without the URL and its coordinates."""
+        location = {'id': 'log-test-loc', 'latitude': 45.5123, 'longitude': -73.5432, 'timezone': 'UTC', 'name': 'T'}
+
+        def _fail(*_args, **_kwargs):
+            raise requests.ConnectionError('Max retries exceeded with url: /v1?latitude=45.5123&longitude=-73.5432')
+
+        monkeypatch.setattr(wom, '_FORECAST_LAST_FAILURE_TS', 0.0)
+        monkeypatch.setattr(wom, 'fetch_weather', _fail)
+        monkeypatch.setattr(wom, 'fetch_weather_json', _fail)
+
+        with caplog.at_level('DEBUG'):
+            wom.get_hourly_forecast(location=location)
+            wom.get_skytonight_conditions(location=location)
+
+        messages = [record.getMessage() for record in caplog.records]
+        assert sum('ConnectionError' in message for message in messages) >= 3
+        assert not any('45.5123' in message or '/v1?' in message for message in messages)
 
 
 class TestParseHourly:

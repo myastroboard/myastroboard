@@ -41,7 +41,7 @@ def other_service_port():
 @pytest.fixture
 def lan_page(playwright):
     browser = playwright.chromium.launch(args=[f'--host-resolver-rules=MAP {LAN_HOST} 127.0.0.1'])
-    yield browser.new_page()
+    yield browser.new_context().new_page()
     browser.close()
 
 
@@ -118,8 +118,9 @@ def test_plain_http_proxy_that_rewrites_the_host(lan_page):
         assert _is_signed_in(lan_page, board_url)
         lan_page.goto(f'{board_url}/')
         assert lan_page.evaluate("fetch('/api/auth/logout', { method: 'POST' }).then((r) => r.status)") == 200
-        assert not _is_signed_in(lan_page, board_url)
-        lan_page.goto('about:blank')
+        # Read from another tab: the dashboard leaves for the sign-in page on its own once signed out
+        assert not _is_signed_in(lan_page.context.new_page(), board_url)
+        lan_page.context.close()  # no page keeps polling the proxy being stopped
 
 
 def test_backup_button_downloads_and_stays_on_the_page(logged_in_page):

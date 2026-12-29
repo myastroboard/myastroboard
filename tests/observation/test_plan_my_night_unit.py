@@ -3001,3 +3001,112 @@ def test_plan_helpers_skip_junk_and_handle_errors(monkeypatch):
         plan_my_night.documents, 'delete_document', lambda *_a: (_ for _ in ()).throw(OSError('locked'))
     )
     assert plan_my_night.delete_plans_for_location('L9') == 0
+
+
+class TestPlanAtALocationNoLongerAvailable:
+    """A plan pinned to a preset its owner cannot use any more: kept, without the preset's live data."""
+
+    NIGHT_START = datetime(2026, 7, 18, 21, 0, tzinfo=UTC)
+    MOUNT = {'meridian_flip_required': True, 'meridian_flip_delay_min': 0, 'meridian_flip_duration_min': 5}
+
+    @pytest.fixture
+    def member(self, temp_plan_dir, monkeypatch):
+        """A member with a plan at 'site-b', whose altitude curve is on disk."""
+        from utils import repo_config
+        from utils.auth import user_manager
+
+        presets = [
+            {'id': 'site-a', 'name': 'A', 'latitude': 45.0, 'longitude': 2.0, 'is_install_default': True},
+            {'id': 'site-b', 'name': 'B', 'latitude': 46.0, 'longitude': 3.0},
+        ]
+        monkeypatch.setattr(repo_config, 'load_config', lambda: {'locations': presets})
+        monkeypatch.setattr(plan_my_night, '_now', lambda: self.NIGHT_START)
+        monkeypatch.setattr(plan_my_night, '_resolve_plan_mount', lambda *_a, **_k: dict(self.MOUNT))
+        monkeypatch.setattr('skytonight.skytonight_storage.get_alttime_dir', lambda *_a, **_k: temp_plan_dir)
+        times = [(self.NIGHT_START + timedelta(minutes=30 * i)).strftime('%Y-%m-%dT%H:%M:%SZ') for i in range(17)]
+        _write_alttime(temp_plan_dir, 'm31', times, [50.0] * 17)
+
+        user = user_manager.create_user('plan-member', 'password123', 'user')
+        user_manager.set_user_location_prefs(user.user_id, attributed_location_ids=['site-a', 'site-b'])
+        plan = {
+            'night_start': self.NIGHT_START.isoformat(),
+            'night_end': (self.NIGHT_START + timedelta(hours=8)).isoformat(),
+            'start_delay_minutes': 0,
+            'location_id': 'site-b',
+            'location_name': 'B',
+            'combination_id': 'combo-1',
+            'entries': [
+                {
+                    'id': 'e1',
+                    'name': 'M31',
+                    'ra': '22h 00m 00s',
+                    'planned_minutes': 60,
+                    'alttime_file': 'm31',
+                    'done': False,
+                }
+            ],
+        }
+        save_user_plan(user.user_id, {'plan': plan}, username='plan-member')
+        return user
+
+    @staticmethod
+    def _withdraw(member):
+        from utils.auth import user_manager
+
+        user_manager.set_user_location_prefs(member.user_id, attributed_location_ids=['site-a'])
+
+    def test_live_data_is_given_while_the_preset_is_available(self, member):
+        """With access, the plan carries the visibility and the meridian flip of its targets."""
+        payload = get_plan_with_timeline(member.user_id, 'plan-member')
+        entry = payload['plan']['entries'][0]
+        assert payload['site_available'] is True
+        assert entry['visibility'] is not None
+        assert entry['meridian_flip']['flip_time']
+
+    def test_live_data_stops_with_the_access(self, member):
+        """Without access, the targets, their hours and the name of the place stay; nothing is read from the preset."""
+        self._withdraw(member)
+
+        payload = get_plan_with_timeline(member.user_id, 'plan-member')
+
+        entry = payload['plan']['entries'][0]
+        assert payload['site_available'] is False
+        assert (entry['name'], entry['planned_minutes']) == ('M31', 60)
+        assert entry['timeline_start'] and entry['timeline_end']
+        assert payload['plan']['location_name'] == 'B'
+        assert entry['visibility'] is None
+        assert entry['meridian_flip'] == {'state': 'none'}  # no time: as for a plan at a deleted preset
+
+    def test_optimizer_reads_no_curve_without_access(self, member, monkeypatch):
+        """The proposed order is still given, computed without the altitude curves or the position."""
+        self._withdraw(member)
+        read = []
+        monkeypatch.setattr(plan_my_night, '_load_alttime', lambda *args: read.append(args))
+        monkeypatch.setattr(plan_my_night, '_plan_location_latlon', lambda *args: read.append(args) or (None, None))
+
+        result = compute_optimized_schedule(member.user_id, 'plan-member')
+
+        assert result is not None
+        assert result['order'] == ['e1']
+        assert read == []
+
+    @pytest.mark.parametrize('withdrawn', [False, True])
+    def test_pdf_has_the_curves_only_with_access(self, member, withdrawn, monkeypatch):
+        """The exported PDF leaves the altitude chart out once the preset is no longer available."""
+        if withdrawn:
+            self._withdraw(member)
+        payload = get_plan_with_timeline(member.user_id, 'plan-member')
+        read = []
+        load = plan_my_night._load_alttime
+        monkeypatch.setattr(plan_my_night, '_load_alttime', lambda *args: read.append(args) or load(*args))
+
+        metrics = {'fill_percent': 12.5, 'planned_minutes': 60, 'night_minutes': 480, 'overflow_minutes': 0}
+        result = generate_plan_pdf(payload, metrics, _DummyI18n())
+
+        assert result.getvalue().startswith(b'%PDF')
+        assert read == ([] if withdrawn else [('m31', 'site-b')])
+
+    def test_plan_without_a_preset_is_not_restricted(self, member):
+        """A plan older than the location presets has nothing to check."""
+        assert plan_my_night._plan_site_available(member.user_id, None) is True
+        assert plan_my_night._plan_site_available(member.user_id, 'deleted-site') is False

@@ -394,6 +394,21 @@ def _transit_datetime_from_hhmm(hhmm: str, night_start: datetime, night_end: dat
     return None
 
 
+def _plan_site_available(user_id: str, location_id: str | None) -> bool:
+    """Whether the plan's owner can (still) use the location preset the plan is pinned to.
+
+    Its altitude curves and position are read live from the preset, so they stop with the
+    access; the plan itself (targets, hours, location name) is the user's own and stays.
+    """
+    if not location_id:
+        return True  # a plan from before the location presets
+    from utils.auth import user_manager  # lazy: utils.auth is not needed to load this module
+    from utils.repo_config import get_locations_for_user, load_config
+
+    user = user_manager.get_user_by_id(user_id)
+    return any(location.get('id') == location_id for location in get_locations_for_user(load_config(), user))
+
+
 def _plan_location_latlon(location_id: str | None) -> tuple[float | None, float | None]:
     """Resolve a pinned plan location id to (latitude, longitude) in degrees."""
     if not location_id:
@@ -1129,6 +1144,7 @@ def get_plan_with_timeline(user_id: str, username: str, combination_id: str | No
 
     plan_copy = copy.deepcopy(plan)
     state = get_plan_state(plan_copy)
+    site_available = _plan_site_available(user_id, plan_copy.get('location_id'))
 
     entries = plan_copy.get('entries', [])
     night_start = _parse_datetime(plan_copy.get('night_start'))
@@ -1151,7 +1167,7 @@ def get_plan_with_timeline(user_id: str, username: str, combination_id: str | No
         alttime_cache: dict[str, Any] = {}
         # Meridian-flip estimator inputs, resolved once for the whole plan (v1.4).
         flip_mount = _resolve_plan_mount(user_id, plan_copy.get('combination_id'))
-        flip_lat, flip_lon = _plan_location_latlon(location_id)
+        flip_lat, flip_lon = _plan_location_latlon(location_id) if site_available else (None, None)
         flip_lst0 = _flip_lst_start_hours(flip_mount, flip_lon, night_start)
         for entry in entries:
             planned_minutes = int(entry.get('planned_minutes') or 0)
@@ -1164,8 +1180,10 @@ def get_plan_with_timeline(user_id: str, username: str, combination_id: str | No
 
             entry['timeline_start'] = _to_iso(start_dt)
             entry['timeline_end'] = _to_iso(end_dt)
-            entry['visibility'] = _compute_entry_visibility(
-                entry, location_id, night_start, night_end, start_dt, end_dt, alttime_cache
+            entry['visibility'] = (
+                _compute_entry_visibility(entry, location_id, night_start, night_end, start_dt, end_dt, alttime_cache)
+                if site_available
+                else None
             )
             entry['meridian_flip'] = _compute_entry_meridian_flip(
                 entry, start_dt, end_dt, flip_mount, flip_lat, flip_lon, night_start, night_end, flip_lst0
@@ -1187,6 +1205,7 @@ def get_plan_with_timeline(user_id: str, username: str, combination_id: str | No
             'current_target_id': current_target_id,
         },
         'current_banner': current_entry,
+        'site_available': site_available,
     }
 
 
@@ -1224,7 +1243,8 @@ def compute_optimized_schedule(user_id: str, username: str, combination_id: str 
 
     # v1.4: flip-aware ordering inputs, resolved once for the whole plan.
     flip_mount = _resolve_plan_mount(user_id, plan.get('combination_id'))
-    flip_lat, flip_lon = _plan_location_latlon(location_id)
+    site_available = _plan_site_available(user_id, location_id)
+    flip_lat, flip_lon = _plan_location_latlon(location_id) if site_available else (None, None)
     flip_lst0 = _flip_lst_start_hours(flip_mount, flip_lon, night_start)
 
     candidates = []
@@ -1232,7 +1252,7 @@ def compute_optimized_schedule(user_id: str, username: str, combination_id: str 
         planned_minutes = int(entry.get('planned_minutes') or 0)
         alttime_file = entry.get('alttime_file')
         data = None
-        if alttime_file:
+        if alttime_file and site_available:
             if alttime_file not in alttime_cache:
                 alttime_cache[alttime_file] = _load_alttime(alttime_file, location_id)
             data = alttime_cache[alttime_file]
@@ -1684,7 +1704,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
     alttime_map: dict[str, Any] = {}
     for entry in entries:
         af = entry.get('alttime_file')
-        if af:
+        if af and payload.get('site_available', True):
             data = _load_alttime(af, _plan_location_id)
             if data:
                 alttime_map[entry.get('id')] = data

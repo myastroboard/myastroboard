@@ -258,7 +258,10 @@ Log lines are JSONL-formatted (one JSON object per line): `{"level": "INFO", "ti
 - `myastroboard.log` - main application log
 - `skytonight/logs/last_calculation.log` - last SkyTonight run log
 
-Attach this file to GitHub issues to help maintainers diagnose problems.
+Attach this file to GitHub issues to help maintainers diagnose problems. Exact coordinates are masked (`***`) when a
+line is written, and a failed weather request is logged by its error type and HTTP status only. Location names, usernames
+and IP addresses do appear: read the file before posting it. Lines written before this masking existed keep what they
+held until they expire ([Retention](#retention)) or are cleared.
 
 ### Clear logs
 
@@ -298,7 +301,7 @@ The metrics tab is the first place to check if a cache job is repeatedly failing
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/config` | login | Read full config; also exposes the caller's *active* location under `location` (compat shim) |
+| `GET` | `/api/config` | login | Administrators read the full config. Other accounts get the sections the interface needs (`astrodex`, `community`, `skytonight`, `location_configured`) and, under `locations`, the presets they can use. Both get the caller's *active* location under `location` (compat shim) |
 | `POST` | `/api/config` | admin | Save global config; a legacy `location` payload updates the install default preset (its caches only are reset) |
 | - | `/api/locations*` | admin/login | Location preset CRUD, attribution, switcher - see [LOCATIONS.md](LOCATIONS.md) and [API_ENDPOINTS.md](API_ENDPOINTS.md) |
 | `GET` | `/api/config/export` | admin | Download the configuration as `config.json` |

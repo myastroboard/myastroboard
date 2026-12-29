@@ -367,7 +367,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - `GET /api/skytonight/data/comets`
   - `GET /api/skytonight/alttime/<id>`
   - `GET /api/skytonight/skymap`
-  - `GET /api/skytonight/log`
+  - `GET /api/skytonight/log` (`@admin_required`)
 - **Other key feature endpoints** (`@login_required` unless noted):
   - Push notifications: `GET /api/push/vapid-public-key`, `GET /api/push/vapid-config-status`, `POST /api/push/subscribe`, `GET/DELETE /api/push/subscriptions`, `DELETE /api/push/unsubscribe`, `POST /api/push/test`, `POST /api/push/test/<trigger_id>`
   - Admin operations (`@admin_required`): `GET/POST /api/admin/app-settings`, `POST /api/admin/restart`

@@ -106,6 +106,7 @@ A plan is **pinned to the user's active location at creation time** (`location_i
 - The plan view shows which location the plan was computed for.
 - If the viewer's *current* active location differs from the plan's pinned location, a non-blocking warning banner appears (altitudes shown may not match what you'll actually see).
 - When an admin deletes a location preset, plans pinned to it are cascade-deleted by default (`DELETE /api/locations/<id>?plans=cascade`), or kept orphaned with the stale-location banner (`?plans=orphan`). See [LOCATIONS.md](LOCATIONS.md).
+- When an admin withdraws the preset from the plan's owner, the plan stays with its targets, hours and location name, but its altitude curves, visibility and meridian flips are no longer computed.
 
 ## Access Rules
 

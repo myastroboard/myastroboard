@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pandas as pd
 import pytest
+import requests
 
 from weather import weather_astro
 
@@ -398,6 +399,23 @@ class TestCacheLogic:
         retrieved = _get_last_successful_analysis(48, "fr")
         assert retrieved is None
 
+    @pytest.mark.parametrize(
+        "moved", [{"latitude": 48.0}, {"longitude": 3.0}, {"elevation": 500}, {"timezone": "Europe/London"}]
+    )
+    def test_analysis_of_a_moved_preset_is_not_returned(self, moved):
+        """A preset keeps its id when it moves: the analysis of its previous position is not served."""
+        location = {
+            "id": "moving-preset",
+            "latitude": 47.0,
+            "longitude": 2.0,
+            "elevation": 100,
+            "timezone": "Europe/Paris",
+        }
+        _store_last_successful_analysis(24, "en", {"test": "data"}, location)
+
+        assert _get_last_successful_analysis(24, "en", {**location, "name": "Renamed"}) == {"test": "data"}
+        assert _get_last_successful_analysis(24, "en", {**location, **moved}) is None
+
 
 class TestErrorHandling:
     """Tests for error handling and edge cases."""
@@ -708,8 +726,13 @@ class TestFetchExtendedWeatherDataErrors:
         coordinates it carries."""
         analyzer = self._build_analyzer_with_location()
         mock_client = MagicMock()
+        response = requests.Response()
+        response.status_code = 500
         mock_client.weather_api.side_effect = [
-            Exception("500 Server Error: Internal Server Error for url: https://example.test/?latitude=48.0"),
+            requests.HTTPError(
+                "500 Server Error: Internal Server Error for url: https://example.test/?latitude=48.0",
+                response=response,
+            ),
             [MagicMock()],
         ]
 
@@ -719,8 +742,9 @@ class TestFetchExtendedWeatherDataErrors:
                     analyzer.fetch_extended_weather_data(24)
 
         warning = next(r.getMessage() for r in caplog.records if "retrying with core variables" in r.getMessage())
-        assert "500 Server Error: Internal Server Error" in warning
+        assert "HTTPError, HTTP 500" in warning
         assert "latitude" not in warning
+        assert "example.test" not in warning
 
     def test_both_requests_fail_returns_none(self):
         """both full and core requests fail → None."""

@@ -344,6 +344,8 @@ def build_source_payload(claims: dict[str, Any], token: str = '') -> dict[str, A
 
     ``token`` is the raw handoff string; it is echoed back into ``image.url`` so
     MyAstroShine can fetch the bytes without reassembling the query itself.
+    The payload says what the picture is and how it was taken, never where nor the owner's
+    notes: the enhanced duplicate gets those from the source picture, on this side.
     Returns None when the item or picture named in the handoff no longer exists.
     """
     user_id = claims.get('user_id', '')
@@ -382,13 +384,7 @@ def build_source_payload(claims: dict[str, Any], token: str = '') -> dict[str, A
             'filters': picture.get('filters', ''),
             'combination_id': picture.get('combination_id'),
             'combination_used_components': picture.get('combination_used_components'),
-            'location_id': picture.get('location_id'),
-            'location_name': picture.get('location_name'),
-            'latitude': picture.get('latitude'),
-            'longitude': picture.get('longitude'),
-            'elevation': picture.get('elevation'),
             'rating': picture.get('rating'),
-            'notes': picture.get('notes', ''),
         },
         'image': {
             'url': (

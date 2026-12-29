@@ -6,6 +6,7 @@ import sys
 import tempfile
 import types
 import uuid
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -418,12 +419,18 @@ class TestPrivateHelpersDirect:
     the API (edge cases the routes structurally can't produce)."""
 
     def test_location_preset_sqm_without_location_id(self):
-        assert observation_sessions_bp_module._location_preset_sqm(None) is None
-        assert observation_sessions_bp_module._location_preset_sqm('') is None
+        assert observation_sessions_bp_module._location_preset_sqm(None, MagicMock()) is None
+        assert observation_sessions_bp_module._location_preset_sqm('', MagicMock()) is None
 
-    def test_location_preset_sqm_unknown_location(self, monkeypatch):
-        monkeypatch.setattr(observation_sessions_bp_module, 'get_location_by_id', lambda config, location_id: None)
-        assert observation_sessions_bp_module._location_preset_sqm('missing') is None
+    def test_location_preset_sqm_only_reads_the_presets_of_the_user(self, monkeypatch):
+        """A preset the user cannot use gives no SQM, as an unknown one."""
+        presets = [{'id': 'mine', 'sqm': 21.0}, {'id': 'other', 'sqm': 21.9}]
+        monkeypatch.setattr(observation_sessions_bp_module, 'load_config', lambda: {'locations': presets})
+        monkeypatch.setattr(observation_sessions_bp_module, 'get_locations_for_user', lambda config, user: presets[:1])
+        user = MagicMock()
+        assert observation_sessions_bp_module._location_preset_sqm('mine', user) == pytest.approx(21.0)
+        assert observation_sessions_bp_module._location_preset_sqm('other', user) is None
+        assert observation_sessions_bp_module._location_preset_sqm('missing', user) is None
 
     def test_location_preset_sqm_survives_a_config_read_failure(self, monkeypatch):
         """No SQM prefill when the configuration cannot be read; the session is still created."""
@@ -432,7 +439,7 @@ class TestPrivateHelpersDirect:
             raise OSError('database locked')
 
         monkeypatch.setattr(observation_sessions_bp_module, 'load_config', _boom)
-        assert observation_sessions_bp_module._location_preset_sqm('loc-1') is None
+        assert observation_sessions_bp_module._location_preset_sqm('loc-1', MagicMock()) is None
 
     def test_moon_illumination_survives_an_ephemeris_failure(self, monkeypatch):
         """An ephemeris error leaves the illumination empty instead of failing the session."""

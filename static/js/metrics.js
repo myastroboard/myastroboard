@@ -279,7 +279,7 @@ function _cacheExecFamilyKey(jobKey) {
 }
 
 // Match execution_metrics entries to this job, across every location label
-// variant ("<job>" for the install default, "<job>@<slug>" for the rest).
+// variant ("<job>" for the install default, "<job>@<location id>" for the rest).
 function _cacheJobExecEntries(jobKey, execMeta, installDefaultId) {
     const execKey = _cacheExecFamilyKey(jobKey);
     const entries = [];

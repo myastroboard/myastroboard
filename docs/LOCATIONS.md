@@ -29,9 +29,26 @@ calculation (weather, astro forecasts, aurora, ISS/CSS passes, seeing, events, s
 |---|---|
 | **Location preset** | Admin-created record: name, lat/lon, elevation, timezone, Bortle/SQM, per-location horizon profile. Stored in the configuration under `locations[]`. |
 | **Install default** | Exactly one preset carries `is_install_default: true` at all times. It is the fallback for users with no attributed location, the cadence anchor for the nightly SkyTonight batch, and the anchor for legacy compatibility. |
-| **Attribution** | Admin-controlled many-to-many: a preset can be attributed to several users, a user can hold several presets. Admins implicitly have access to every preset. |
+| **Attribution** | Admin-controlled many-to-many: a preset can be attributed to several users, a user can hold several presets. Admins implicitly have access to every preset. What an account reads leaves out the presets it was not given ([details](#what-an-account-sees)). |
 | **Default location** (per user) | The durable preference "what should be shown when I connect" (`preferences.location.default_location_id`). |
 | **Active location** (per user) | What actually drives calculations *right now*, this session (`preferences.location.active_location_id`). Changed via the sky-widget switcher; reset to the default on every fresh login. |
+
+### What an account sees
+
+A new preset is attributed to every account; an administrator then removes the ones that should not have it, in
+**App settings -> Locations**. For an account without access to a preset:
+
+- `GET /api/config`, `GET /api/cache` and the SkyTonight status list the account's own presets only, so its name,
+  position and time zone are not given;
+- the times of the SkyTonight runs are given only with access to the install default preset, since they follow its
+  twilight;
+- the account's own preferences (`PUT /api/auth/preferences`) choose among its presets, and never add one.
+
+Withdrawing a preset stops what was read live from it: the visibility, meridian flip and altitude chart of a plan
+pinned to it, and the SQM pre-filled in new observation nights. What the user recorded there stays theirs, with the
+location name it was saved with.
+
+### Switcher
 
 The sky-widget switcher panel opens on click/tap only (never hover - a hover-open panel is unreachable by pointer once the location list needs to be clicked). Each row shows the location's current observation score (0-10, read from that location's warm `weather_forecast` cache - never a live fetch). When the active location's timezone differs from the viewer's browser timezone, the widget shows a small offset badge and an explanatory note: every time displayed anywhere in the app (sun/moon times, forecasts, passes) is the **location's own local time**, not the viewer's.
 
@@ -52,8 +69,9 @@ The sky-widget switcher panel opens on click/tap only (never hover - a hover-ope
    session is a historical record and keeps its frozen `location_name` snapshot. The
    pre-delete report counts them under `observation_sessions` for information only (see
    [OBSERVATION_LOG.md](OBSERVATION_LOG.md#deletion-and-reference-counting)).
-6. The preset's cache slots and tracked signature are dropped
-   (`cache_store.drop_location_caches`).
+6. The preset's cache slots, job metrics and tracked signature are dropped
+   (`cache_store.drop_location_caches`). What a refresh still running at that moment writes
+   afterwards is removed at the next scheduler cycle (`cache_store.prune_unknown_locations`).
 
 ---
 
@@ -80,7 +98,8 @@ overlays the right site's horizon.
   no results yet (new preset, or results dropped after a coordinate change).
 - Creating/attributing a preset makes it part of the next batch automatically;
   updating a preset's coordinates or deleting it drops its result files
-  (`skytonight_storage.drop_location_results`).
+  (`skytonight_storage.drop_location_results`), including those of a calculation that was
+  running for it at that moment.
 - The **live conditions** fetch (`get_skytonight_conditions`) uses the requester's
   active location, debounced server-side per location.
 
@@ -109,7 +128,8 @@ bounded by `MAX_LOCATIONS = 5`.
   location (`plan.location_id` + `plan.location_name`). The plan is never silently
   recomputed against different coordinates; the UI shows a warning banner when the
   viewer's active location differs from the plan's pinned location. Plans pinned to a
-  deleted preset are cascade-deleted by default.
+  deleted preset are cascade-deleted by default. A plan whose owner no longer has access to
+  the preset keeps its targets, hours and location name, without live altitude data.
 
 ---
 
@@ -243,8 +263,10 @@ same fixed-size `ThreadPoolExecutor(max_workers≤6)` pool, so total in-flight r
 never exceed the pre-v1.2 ceiling regardless of location count.
 
 Editing one preset's coordinates invalidates only that preset's caches
-(`cache_store.reset_caches_for_location(id)`), not the whole install. Metrics rows for
-non-default locations are recorded as `"<job>@<location-slug>"`.
+(`cache_store.reset_caches_for_location(id)`), not the whole install. Each slot also keeps the
+position it was computed for, so a result of the previous one is never served after the edit
+([CACHE_SYSTEM.md](CACHE_SYSTEM.md#automatic-location-change-detection)). Metrics rows for
+non-default locations are recorded as `"<job>@<location id>"`.
 
 The Open-Meteo single-flight lock, failure cooldown and shared concurrency gate stay
 **global** (not per-location) so multi-location installs respect the provider's
@@ -252,7 +274,8 @@ concurrency limit as one shared budget.
 
 `weather/weather_astro.py`'s in-memory analysis cache is keyed by
 `(hours, language, location_id)` - pre-v1.2 it lacked the location dimension, which
-would have served one location's analysis to another location's tab.
+would have served one location's analysis to another location's tab. An analysis is only
+reused for the position, elevation and time zone it was made for.
 
 ---
 
@@ -290,7 +313,7 @@ survives renames.
 
 ```jsonc
 "location": {
-  "attributed_location_ids": ["<id>"],  // admin-assigned; empty = install default only
+  "attributed_location_ids": ["<id>"],  // set by administrators only; empty = install default only
   "default_location_id": "<id>",         // shown when the user connects
   "active_location_id": "<id>",           // drives calculations right now
   "order": ["<id>"]                        // display order in the quick switcher
@@ -316,5 +339,6 @@ mid-session switch never outlives the session.
 | `POST` | `/api/locations/active` | any user | `{location_id}` - set the caller's active location |
 
 Compatibility: `GET /api/config` still exposes the **caller's active location** under
-the legacy `location` key; `POST /api/config` with a legacy `location` payload updates
+the legacy `location` key, and under `locations` the presets the caller can use (all of them
+for an administrator); `POST /api/config` with a legacy `location` payload updates
 the **install default** preset (used by the setup wizard).

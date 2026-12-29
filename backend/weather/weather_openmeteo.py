@@ -18,6 +18,7 @@ from utils import save_json_file
 from utils.constants import CONDITIONS_FILE, SKYTONIGHT_LIVE_CONDITIONS_DEBOUNCE_SECONDS, URL_OPENMETEO
 from utils.logging_config import get_logger
 from utils.repo_config import get_install_default_location, load_config
+from utils.request_errors import describe_request_error
 from weather.weather_utils import create_fresh_weather_client, create_weather_client
 
 # Create logger with centralized configuration
@@ -472,7 +473,8 @@ def get_hourly_forecast(location: dict[str, Any] | None = None) -> dict[str, Any
             if _is_openmeteo_concurrency_error(full_error):
                 raise
             logger.debug(
-                f"Weather forecast: full request failed, retrying with core variables - {str(full_error)[:120]}"
+                "Weather forecast: full request failed, retrying with core variables - "
+                f"{describe_request_error(full_error)}"
             )
 
         try:
@@ -492,7 +494,8 @@ def get_hourly_forecast(location: dict[str, Any] | None = None) -> dict[str, Any
             if _is_openmeteo_concurrency_error(core_error):
                 raise
             logger.debug(
-                f"Weather forecast: core request failed, retrying with JSON fallback - {str(core_error)[:120]}"
+                "Weather forecast: core request failed, retrying with JSON fallback - "
+                f"{describe_request_error(core_error)}"
             )
 
         payload = fetch_weather_json(
@@ -523,9 +526,9 @@ def get_hourly_forecast(location: dict[str, Any] | None = None) -> dict[str, Any
             record_openmeteo_rate_limit()
             logger.warning("Weather forecast: Open-Meteo concurrency limit reached, will retry after cooldown")
         elif _is_openmeteo_transient_error(e):
-            logger.warning(f"Weather forecast: transient API error - {str(e)[:120]}")
+            logger.warning(f"Weather forecast: transient API error - {describe_request_error(e)}")
         else:
-            logger.warning(f"Weather forecast: unexpected error - {str(e)[:120]}")
+            logger.warning(f"Weather forecast: unexpected error - {describe_request_error(e)}")
             logger.debug("Weather forecast exception detail:", exc_info=True)
         logger.debug(f"Weather forecast cooldown active until {cooldown_until}")
         return None
@@ -599,6 +602,7 @@ def get_skytonight_conditions(location: dict[str, Any] | None = None):
 
         return conditions
 
-    except Exception:
-        logger.exception("Error while fetching SkyTonight conditions")
+    except Exception as e:
+        logger.error(f"Error while fetching SkyTonight conditions - {describe_request_error(e)}")
+        logger.debug("SkyTonight conditions exception detail:", exc_info=True)
         return None

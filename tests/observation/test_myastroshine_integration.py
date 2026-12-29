@@ -220,10 +220,24 @@ def test_build_source_payload_shape(temp_data_dir):
     }
     assert payload["picture"]["source_picture_id"] == picture["id"]
     assert payload["picture"]["exposition_time"] == 120
-    assert payload["picture"]["location_name"] == "Col de l'Ecre"
     assert payload["image"]["url"] == "/api/astrodex/integration/source/image?handoff=TOK"
     assert payload["image"]["filename"] == "src.jpg"
     assert payload["image"]["content_type"] == "image/jpeg"
+
+
+def test_build_source_payload_leaves_out_the_place_and_the_notes(temp_data_dir):
+    """The payload says how the picture was taken, never where, nor what its owner wrote about it."""
+    item, picture = _seed_item_with_picture()
+    claims = {"user_id": _UID, "item_id": item["id"], "picture_id": picture["id"]}
+
+    payload = integration.build_source_payload(claims, token="TOK")
+
+    assert payload is not None
+    private_fields = {"location_id", "location_name", "latitude", "longitude", "elevation", "notes"}
+    assert private_fields.isdisjoint(payload["picture"])
+    serialized = json.dumps(payload)
+    for value in ("Col de l'Ecre", "43.75", "6.9", "1200", "loc-1", "first light"):
+        assert value not in serialized
 
 
 def test_build_source_payload_missing_returns_none(temp_data_dir):

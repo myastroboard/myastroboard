@@ -1269,7 +1269,10 @@ class UserManager:
             raise ValueError(error_msg)
 
         current_preferences = self.sanitize_user_preferences(user.preferences)
-        current_preferences.update(clean_user_preferences(preferences))
+        chosen = clean_user_preferences(preferences)
+        if 'location' in chosen:
+            chosen['location'] = self._own_location_choices(user, chosen['location'])
+        current_preferences.update(chosen)
 
         # Validate merged preferences as well.
         is_valid_merged, merged_error = self.validate_user_preferences(current_preferences)
@@ -1298,6 +1301,24 @@ class UserManager:
             if key in block:
                 normalized[key] = _copy.deepcopy(block[key])
         return normalized
+
+    def _own_location_choices(self, user: User, chosen: dict[str, Any]) -> dict[str, Any]:
+        """The user's location block with the choices they may make themselves.
+
+        Which locations an account can use is decided by the administrators
+        (:meth:`set_location_attribution`): that list stays as stored, and the default, the
+        active one and the display order only take locations of it.
+        """
+        from utils.repo_config import get_locations_for_user, load_config  # lazy: repo_config imports this module
+
+        accessible_ids = {loc['id'] for loc in get_locations_for_user(load_config(), user)}
+        block = self._get_location_prefs_block(user)
+        for key in ('default_location_id', 'active_location_id'):
+            if key in chosen and (chosen[key] is None or chosen[key] in accessible_ids):
+                block[key] = chosen[key]
+        if 'order' in chosen:
+            block['order'] = [lid for lid in chosen['order'] if lid in accessible_ids]
+        return block
 
     @_serialized_users_write
     def set_user_location_prefs(self, user_id: str, **updates: Any) -> dict[str, Any]:

@@ -10,6 +10,7 @@ from typing import Any
 import requests
 
 from utils.logging_config import get_logger
+from utils.request_errors import describe_request_error
 
 logger = get_logger(__name__)
 
@@ -307,10 +308,11 @@ class SeeingForecastService:
             return result
 
         except requests.RequestException as e:
-            logger.error(f"Failed to fetch seeing forecast from 7Timer: {e}")
+            logger.error(f"Failed to fetch seeing forecast from 7Timer: {describe_request_error(e)}")
             return None
         except Exception as e:
-            logger.error(f"Error processing 7Timer seeing forecast: {e}")
+            logger.error(f"Error processing 7Timer seeing forecast: {describe_request_error(e)}")
+            logger.debug("7Timer processing exception detail:", exc_info=True)
             return None
 
     def _build_forecast_entry(

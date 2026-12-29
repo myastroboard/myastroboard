@@ -32,7 +32,7 @@ The scheduler runs each location-scoped job once per *scheduler location* (`repo
 default + attributed or selected presets + every preset once an admin exists, so in practice all of them), gated by the `(job, location)`
 TTL. Job × location units share the same fixed-size thread pool (≤6 workers), so total
 concurrent API calls never exceed the pre-v1.2 ceiling. Metrics rows for non-default
-locations use the `"<job>@<location-slug>"` key format.
+locations use the `"<job>@<location id>"` key format: the id, never the name.
 
 ## Key Features
 
@@ -97,8 +97,16 @@ untouched:
 
 Signatures are tracked per preset id in `data/cache/location_cache.json`
 (`cache_store.has_location_changed(preset)` / `update_location_config(preset)` /
-`reset_caches_for_location(id)`). Deleting a preset drops its slots and signature
-(`drop_location_caches(id)`).
+`reset_caches_for_location(id)`). Deleting a preset drops its slots, metrics and signature
+(`drop_location_caches(id)`); each scheduler cycle then removes what is left of presets that no
+longer exist (`prune_unknown_locations(known_ids)`).
+
+A slot also carries the **signature it was computed for** (`"signature"` in `astro_cache.json`), because a
+refresh started before an edit can end after it, and another worker may still hold the previous
+payload in memory. An update function therefore passes its preset to
+`update_location_cache(name, id, data, location=location)`: a payload whose signature is no longer the
+preset's is not stored, and one already in memory or on disk is not served. Slots written by an earlier
+version have no signature and are served until their TTL ends.
 
 ### Background Cache Scheduler
 - Runs in a dedicated daemon thread
@@ -189,6 +197,10 @@ When location is updated via `/api/config` POST endpoint:
 
 ### `/api/cache` - Cache Status (GET)
 **Purpose**: Informational - allows UI to display cache status and job metrics
+
+`details.locations`, `details.execution_metrics`, `step_name` and `location_names` cover the presets the caller can
+use (all of them for an administrator); `install_default_location_id` is `null` when it is not one of them.
+
 **Returns**:
 ```json
 {

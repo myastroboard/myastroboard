@@ -5,6 +5,8 @@ v1.2 per-location cache slots (update functions write through
 cache_store.update_location_cache keyed by the preset id).
 """
 
+import ast
+import inspect
 import sys
 import types
 from datetime import UTC
@@ -2316,7 +2318,6 @@ def test_fully_initialize_caches_multi_location_labels_and_missing_id(monkeypatc
     )
     monkeypatch.setattr(cache_updater, "get_scheduler_locations", lambda cfg: cfg["locations"])
     monkeypatch.setattr(cache_updater, "get_install_default_location", lambda cfg: cfg["locations"][0])
-    monkeypatch.setattr(cache_updater, "slugify_location_name", lambda s: s.lower().replace(" ", "-"))
     monkeypatch.setattr(cache_updater, "update_iers_cache", lambda: None)
     monkeypatch.setattr(cache_updater, "cache_store", mock_cs)
     monkeypatch.setattr(cache_updater, "_LOCATION_JOBS", (("moon_report", "moon_report", "_cov_job", 1, True),))
@@ -2328,7 +2329,26 @@ def test_fully_initialize_caches_multi_location_labels_and_missing_id(monkeypatc
 
     assert calls == ["dflt", "other"]
     labels = [c.args[0] for c in mock_cs.record_cache_execution.call_args_list]
-    assert any(label.startswith("moon_report@") for label in labels)
+    # The label is the preset's id: a name would be stored and shown with the job
+    assert {label for label in labels if label.startswith("moon_report")} == {"moon_report", "moon_report@other"}
+
+
+def test_every_location_job_says_which_position_its_result_is_for():
+    """The cache store drops a result whose preset moved meanwhile: it needs the preset of every write."""
+    from cache import cache_updater
+
+    tree = ast.parse(inspect.getsource(cache_updater))
+    writes = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "update_location_cache"
+    ]
+
+    assert len(writes) >= len(cache_updater._LOCATION_JOBS)
+    missing = [ast.unparse(node) for node in writes if "location" not in {keyword.arg for keyword in node.keywords}]
+    assert missing == []
 
 
 def test_fully_initialize_caches_preparallel_iers_failure(monkeypatch):

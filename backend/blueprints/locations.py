@@ -29,18 +29,28 @@ logger = get_logger(__name__)
 locations_bp = Blueprint('locations', __name__)
 
 
+# The configuration sections every account may read: what the interface adapts to. An allowlist, so a
+# section added later (a connector, a broker connection) stays with the administrators by default.
+_CONFIG_KEYS_FOR_MEMBERS = ('astrodex', 'community', 'skytonight', 'location_configured')
+
+
 @locations_bp.route('/api/config', methods=['GET'])
 @login_required
 def get_config_api():
-    """Get current configuration.
+    """Get the current configuration: complete for an administrator, else what the account can use.
 
     Compatibility shim (v1.2): the response still exposes the caller's
     *active* location under the legacy ``location`` key so unmigrated frontend
     code keeps working; the authoritative store is the ``locations`` list.
     """
     config = load_config()
-    response = dict(config)
-    response['location'] = get_active_location(config, get_current_user())
+    user = get_current_user()
+    if user is not None and user.is_admin():
+        response = dict(config)
+    else:
+        response = {key: config[key] for key in _CONFIG_KEYS_FOR_MEMBERS if key in config}
+        response['locations'] = get_locations_for_user(config, user)
+    response['location'] = get_active_location(config, user)
     return jsonify(response)
 
 

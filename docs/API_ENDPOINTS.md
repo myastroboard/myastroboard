@@ -26,7 +26,7 @@ origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#r
 - `GET /api/auth/status`
 - `POST /api/auth/change-password`
 - `GET /api/auth/preferences`
-- `PUT /api/auth/preferences`
+- `PUT /api/auth/preferences` - Of the `location` block, only `default_location_id`, `active_location_id` and `order` are taken, among the presets the account can use; which presets those are is set by an administrator
 - `POST /api/auth/2fa/setup` - Body `{"password": ...}`: the current password
 - `POST /api/auth/2fa/confirm`
 - `POST /api/auth/2fa/disable`
@@ -63,7 +63,7 @@ origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#r
 
 ## Configuration
 
-- `GET /api/config`
+- `GET /api/config` - Complete for an administrator; other accounts get the sections the interface needs and the location presets they can use ([CONFIGURATION.md](CONFIGURATION.md#configuration-api))
 - `POST /api/config` (admin)
 - `GET /api/config/export` (admin)
 - `GET /api/skyquality`
@@ -100,7 +100,7 @@ origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#r
 - `POST /api/translate/on-demand`
 - `GET /api/health`
 - `GET /health`
-- `GET /api/cache`
+- `GET /api/cache` - Per-location details (names, readiness, job metrics) cover the presets the caller can use
 - `GET /api/version`
 - `GET /api/version/check-updates` - latest GitHub release (cached 4 h). When an update is available, `changes` lists the
   CHANGELOG.md sections between the installed and the latest version (`version`, `date`, `features`, `fixes`, `breaking`;
@@ -120,11 +120,11 @@ origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#r
 
 ## SkyTonight
 
-- `GET /api/skytonight/scheduler/status`
+- `GET /api/skytonight/scheduler/status` - Complete for an administrator. Other accounts get no `last_error`, the results of the presets they can use, and the run times only if they can use the install default location
 - `POST /api/skytonight/scheduler/trigger` (admin)
-- `GET /api/skytonight/dataset/status`
+- `GET /api/skytonight/dataset/status` - Its `scheduler` part follows the same rule
 - `POST /api/skytonight/dataset/rebuild` (admin)
-- `GET /api/skytonight/log`
+- `GET /api/skytonight/log` (admin)
 - `GET /api/skytonight/reports`
 - `GET /api/skytonight/reports/<catalogue>`
 - `GET /api/skytonight/alttime/<target_id>` - Altitude-time series of one target for tonight (optional `location_id`), with the night context of the chart: `moon_altitudes` (the Moon on the same samples, or `null`) and `conditions` (hourly cloud cover, Pickering seeing and observation score from the cache). See [SKYTONIGHT.md](SKYTONIGHT.md#altitude-vs-time-chart).
@@ -138,7 +138,7 @@ origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#r
 - `GET /api/skytonight/moon-advice` - Tonight's Moon-aware filter advice for the active location (v1.10): `level` (`dark`, `partial`, `moderate`, `moonlit`), `illumination_percent`, `moonless_hours`, `astro_night_hours`, `next_dark_date`, and with an optional `combination_id` an `equipment` part (`kind`: `mono_line`, `line`, `no_line`; `filter_name`). See [SKYTONIGHT.md](SKYTONIGHT.md#moon-aware-filter-advice).
 - `GET /api/skytonight/data/bodies`
 - `GET /api/skytonight/data/comets`
-- `GET /api/skytonight/logs/<catalogue>`
+- `GET /api/skytonight/logs/<catalogue>` (admin)
 - `GET /api/skytonight/logs/<catalogue>/exists`
 - `GET /api/skytonight/target-debug`
 - `GET /api/skytonight/recommendations` - Difficulty-aware "what to shoot tonight" recommendations, filtered by the user's `experience_level` preference. Params: `limit` (default 5, max 10), `lang` (mandatory for translated content).
@@ -267,7 +267,7 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `GET /api/astrodex/integration/status` - `{ enabled: bool }` - drives the per-photo "Send to MyAstroShine" button
 - `GET|POST /api/connectors/myastroshine/health` - Best-effort reachability probe of `<url>/api/health` (loopback / link-local / unspecified / multicast refused). GET probes the saved URL, POST the one in the body. The card's config is served by the shared connector routes above
 - `POST /api/astrodex/integration/handoff` - Mint a signed, single-use handoff token for one of the caller's own pictures; returns `{ handoff, myastroshine_url, open_url }`
-- `GET /api/astrodex/integration/source?handoff=<token>` - **No session cookie** (MyAstroShine container calls it). Source picture metadata for a valid handoff
+- `GET /api/astrodex/integration/source?handoff=<token>` - **No session cookie** (MyAstroShine container calls it). Source picture metadata for a valid handoff: how it was taken, without its location nor its notes
 - `GET /api/astrodex/integration/source/image?handoff=<token>` - **No session cookie.** Source image bytes
 - `POST /api/astrodex/integration/enhanced` - **No session cookie.** `multipart/form-data` (`handoff`, `payload`, `image`) + `X-Webhook-Signature: sha256=<hex>`. Creates a duplicated picture on the same item; `201` / `401` bad signature or handoff / `403` account deleted or read-only / `409` handoff already consumed / `404` item or picture gone / `413` image too large
 

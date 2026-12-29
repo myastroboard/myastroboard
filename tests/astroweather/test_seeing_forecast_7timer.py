@@ -329,6 +329,20 @@ class TestSeeingForecastService:
 
         assert result is None
 
+    @pytest.mark.parametrize("error_type", [requests.ConnectionError, ValueError])
+    @patch('astroweather.seeing_forecast_7timer.requests.get')
+    def test_failed_fetch_is_logged_without_the_request_url(self, mock_get, error_type, service, caplog):
+        """The error log names the failure, not the URL: 7Timer takes the position of the site in it."""
+        mock_get.side_effect = error_type("Max retries exceeded with url: /bin/astro.php?lon=2.333&lat=48.867")
+
+        with caplog.at_level("INFO"):
+            assert service.fetch_tonight_seeing() is None
+
+        messages = [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
+        assert len(messages) == 1
+        assert error_type.__name__ in messages[0]
+        assert "astro.php" not in messages[0] and "48.867" not in messages[0]
+
     @patch('astroweather.seeing_forecast_7timer.requests.get')
     def test_fetch_tonight_seeing_invalid_response(self, mock_get, service):
         """Test fetch handles invalid API response."""

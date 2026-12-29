@@ -29,6 +29,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - App settings: the HTTPS-only session cookie applies at once whatever the number of workers, also behind a proxy whose
   headers are not trusted ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#settings-reference)).
 - Backup: one archive is prepared at a time ([CONFIGURATION.md](docs/CONFIGURATION.md#download-backup)).
+- Locations: an account only sees, and can only select, the locations an administrator gave it; the SkyTonight
+  calculation log is now for administrators ([LOCATIONS.md](docs/LOCATIONS.md#what-an-account-sees)).
+- Locations: after a location is moved or deleted, no result computed for its previous position is shown or kept
+  ([CACHE_SYSTEM.md](docs/CACHE_SYSTEM.md#automatic-location-change-detection)).
+- Logs: exact coordinates are masked, in the log file, the console and the export
+  ([CONFIGURATION.md](docs/CONFIGURATION.md#export-logs)).
+- MyAstroShine: a picture is sent without its location and notes, which the enhanced copy still gets from the original.
+  Consumer: `myastroshine`, no change needed there ([MYASTROSHINE.md](docs/MYASTROSHINE.md#the-duplicated-picture)).
 
 ### Breaking changes
 

@@ -711,3 +711,60 @@ def test_env_log_level(monkeypatch, value, expected):
 def test_no_retention_without_a_provider(monkeypatch):
     monkeypatch.setattr(module, "_retention_days_provider", None)
     assert module._current_retention_days() == 0
+
+
+# ---------------------------------------------------------------------------
+# Coordinates never reach the logs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "GET /v1/forecast?latitude=48.8566&longitude=2.3522&hourly=x",
+            "GET /v1/forecast?latitude=***&longitude=***&hourly=x",
+        ),
+        ("astro.php?lon=2.352&lat=-48.857&ac=0", "astro.php?lon=***&lat=***&ac=0"),
+        ("{'latitude': 48.8566, 'longitude': -2.3522}", "{'latitude': ***, 'longitude': ***}"),
+        ('{"lat": "48.8566", "lng": 2.35}', '{"lat": "***", "lng": ***}'),
+        ("Latitude = +48.8566", "Latitude = ***"),
+        # Whole degrees only give the region; other decimals are not coordinates
+        ("TLE lookup lat=48, lon=2", "TLE lookup lat=48, lon=2"),
+        ("flat=48.5, elevation: 120.5, version 1.10.2", "flat=48.5, elevation: 120.5, version 1.10.2"),
+    ],
+)
+def test_mask_coordinates(text, expected):
+    """A decimal latitude or longitude next to its name is masked; everything else is left as it is."""
+    assert module.mask_coordinates(text) == expected
+
+
+def test_log_lines_and_tracebacks_carry_no_coordinates(monkeypatch, tmp_path):
+    """The file handler masks the message and the traceback: a request error quotes its URL in both."""
+    log_path = tmp_path / "app.log"
+    monkeypatch.setattr(module, "LOG_FILE", str(log_path))
+    logger = module.setup_logger("test.coordinates", include_console=False)
+
+    try:
+        raise ValueError("Max retries exceeded with url: /v1?latitude=48.8566&longitude=2.3522")
+    except ValueError as error:
+        logger.exception("Request failed: %s", error)
+    logger.handlers[0].close()
+
+    content = log_path.read_text(encoding="utf-8")
+    assert "Request failed" in content and "Traceback" in content
+    # In the message, in the source line quoted by the traceback, and in the exception itself
+    assert content.count("latitude=***&longitude=***") == 3
+    assert "48.8566" not in content and "2.3522" not in content
+
+
+def test_console_uses_the_same_masking(monkeypatch, tmp_path):
+    """The console (``docker logs``) masks coordinates too."""
+    monkeypatch.setattr(module, "LOG_FILE", str(tmp_path / "app.log"))
+    logger = module.setup_logger("test.coordinates_console", include_console=True)
+
+    lines = [handler.format(_make_record("lat=48.8566")) for handler in logger.handlers]
+
+    assert len(lines) == 2
+    assert all(line.endswith("lat=***") for line in lines)
+    logger.handlers[0].close()

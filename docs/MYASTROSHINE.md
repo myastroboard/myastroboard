@@ -110,7 +110,8 @@ cookieless endpoints are rate-limited per client IP.
 
 The board copies the **frozen snapshot** of the source picture's metadata (`date`,
 `exposition_time`, `frames`, `integration_minutes`, `iso`, `device`, `filters`, `notes`,
-location fields, `combination_id`, `combination_used_components`) onto the new picture, swaps in
+location fields, `combination_id`, `combination_used_components`) onto the new picture. The location and
+the notes are copied on the board only: `/source` does not send them to MyAstroShine. It then swaps in
 the enhanced image file, and stamps immutable provenance fields:
 
 | Field | Value |

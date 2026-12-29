@@ -1028,8 +1028,9 @@ def _plan_state(user_id: str, username: str, config: dict[str, Any], state: dict
         try:
             from utils.repo_config import get_location_by_id
 
-            loc = get_location_by_id(config, location_id)
-            state["plan_location"] = text((loc or {}).get("name"))
+            # The plan's own copy of the name once its owner can no longer use the preset
+            loc = get_location_by_id(config, location_id) if payload.get("site_available", True) else None
+            state["plan_location"] = text((loc or {}).get("name") or plan.get("location_name"))
         except Exception:
             state["plan_location"] = None
     return plan.get("combination_id") or None

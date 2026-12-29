@@ -564,7 +564,7 @@ def test_n5_reads_the_payload_the_cache_job_actually_writes(monkeypatch):
         patch.object(cache_updater, 'load_config', return_value={'locations': []}),
     ):
         mock_service.return_value.get_next_eclipse.return_value = eclipse
-        mock_store.update_location_cache.side_effect = lambda name, loc_id, data: stored.update(data)
+        mock_store.update_location_cache.side_effect = lambda name, loc_id, data, **_kwargs: stored.update(data)
         cache_updater.update_solar_eclipse_cache(
             config={'locations': []},
             location={'id': 'loc', 'latitude': 45.0, 'longitude': 2.0, 'timezone': 'UTC'},

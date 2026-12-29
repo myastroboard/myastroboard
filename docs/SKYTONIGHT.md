@@ -620,7 +620,7 @@ All paths are relative to `/data/skytonight/`.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/skytonight/scheduler/status` | Scheduler status, progress, last run time |
+| `GET` | `/api/skytonight/scheduler/status` | Scheduler status, progress, last run time - limited to the caller's locations ([details](LOCATIONS.md#what-an-account-sees)) |
 | `POST` | `/api/skytonight/scheduler/trigger` | Manually trigger a recalculation (admin) |
 | `GET` | `/api/skytonight/dataset/status` | Dataset build status and catalogue counts |
 | `POST` | `/api/skytonight/dataset/rebuild` | Force a dataset rebuild |
@@ -633,7 +633,7 @@ All paths are relative to `/data/skytonight/`.
 | `GET` | `/api/skytonight/framing/image/<filename>` | Cached DSS2 background image of the framing simulator |
 | `GET` | `/api/skytonight/alttime/<id>` | Altitude-time data for one target |
 | `GET` | `/api/skytonight/skymap` | Sky map trajectory data |
-| `GET` | `/api/skytonight/log` | Last calculation log content (JSONL) |
+| `GET` | `/api/skytonight/log` | Last calculation log content (JSONL), every location included (admin) |
 
 Full parameter details: [API_ENDPOINTS.md](API_ENDPOINTS.md)
 

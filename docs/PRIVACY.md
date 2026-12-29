@@ -49,7 +49,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Imaging projects: target, goals per filter, status, notes, saved framing | database, `imaging_projects` / `imaging_project_filter_goals` | Private to their owner; progress is computed from the log, never stored ([details](IMAGING_PROJECTS.md)). |
 | FITS import: camera id (`TELESCOP`, a per-device serial on smart telescopes) -> combination, its `FILTER` values -> equipment filter, file object name -> target | database, `user_documents` kind `fits_mappings` | Private; the equipment links are deletable one by one from the FITS badge in Equipment. The pictures are never uploaded; the browser reads their headers locally and never sends the observing site written in them ([details](OBSERVATION_LOG.md#import-from-fits-files)). |
 | MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting and are never backed up ([details](MYASTRODISPLAY.md)). |
-| Application log | `myastroboard.log*` | Contains usernames and client IP addresses (sign-ins, refused access). See [Retention](#retention). |
+| Application log | `myastroboard.log*` | Contains usernames, client IP addresses (sign-ins, refused access) and location names. Exact coordinates are masked. See [Retention](#retention). |
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |
 
 The browser keeps only the session cookie and a few display settings in `localStorage`
@@ -141,7 +141,8 @@ Optional integrations send data only when an administrator enables them:
   own switch is on, location devices carry no coordinates and pictures are sent without location
   data ([details](HOME_ASSISTANT.md#privacy-and-security)).
 - **MyAstroShine** - the chosen picture is sent to the MyAstroShine instance configured by the
-  administrator ([details](MYASTROSHINE.md)).
+  administrator, with the object's name and how it was taken, without its location nor its notes
+  ([details](MYASTROSHINE.md)).
 - **Astrodex Stream** - a signed URL that exposes one user's pictures to whoever holds it
   ([details](ASTRODEX_STREAM.md)).
 - **MyAstroDisplay** - a paired desk screen fetches its own user's summary (location name and timezone, scores,

@@ -559,14 +559,11 @@ async function saveMyLocationPreferences() {
     if (!select) return;
 
     try {
-        const currentPrefs = await fetchJSON('/api/auth/preferences');
-        const prefs = currentPrefs.preferences || currentPrefs || {};
-        const locationBlock = Object.assign(
-            { attributed_location_ids: [], default_location_id: null, active_location_id: null, order: [] },
-            prefs.location || {}
-        );
-        locationBlock.default_location_id = select.value || null;
-        locationBlock.order = _myLocationOrder.slice();
+        // Only what is chosen here: the server keeps the rest of the block as it is.
+        const locationBlock = {
+            default_location_id: select.value || null,
+            order: _myLocationOrder.slice()
+        };
 
         const result = await fetchJSON('/api/auth/preferences', {
             method: 'PUT',

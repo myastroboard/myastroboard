@@ -1069,6 +1069,42 @@ class TestUserDevice:
         assert s["plan_next_target"] == "M31"
         assert s["plan_location"] is None
 
+    @pytest.mark.parametrize(
+        ("site_available", "preset", "expected"),
+        [
+            (True, {"id": "loc-1", "name": "Renamed since"}, "Renamed since"),
+            (False, {"id": "loc-1", "name": "Renamed since"}, "Garden"),
+            (True, None, "Garden"),
+        ],
+    )
+    def test_plan_location_keeps_its_own_name_without_the_preset(
+        self, user_sources, monkeypatch, site_available, preset, expected
+    ):
+        """The live name of the preset is published while the user can use it, else the name the plan was made with."""
+        from observation import plan_my_night
+        from utils import repo_config
+
+        payload = {
+            "state": "current",
+            "timeline": {"is_inside_night": False, "progress_percent": 0},
+            "current_banner": None,
+            "site_available": site_available,
+            "plan": {
+                "night_start": "2026-09-17T21:41:00+02:00",
+                "night_end": "2026-09-18T05:44:00+02:00",
+                "location_id": "loc-1",
+                "location_name": "Garden",
+                "combination_id": None,
+                "entries": [{"id": "e1", "name": "M31", "done": False}],
+            },
+        }
+        monkeypatch.setattr(plan_my_night, "pick_active_plan", lambda user_id, username: payload)
+        monkeypatch.setattr(repo_config, "get_location_by_id", lambda config, lid: preset)
+
+        device = mp.build_user_device(_connector(["user_activity"]), {}, _user(), NOW)
+
+        assert device.state["plan_location"] == expected
+
     def test_plan_no_remaining_targets_after_the_current_one(self, user_sources, monkeypatch):
         from observation import plan_my_night
 

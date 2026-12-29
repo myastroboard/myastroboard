@@ -5,6 +5,7 @@ Provides consistent logging setup across all modules with configurable log level
 
 import logging
 import os
+import re
 import sys
 import time
 import weakref
@@ -55,6 +56,17 @@ _TIMESTAMP_FORMAT = '%Y-%m-%d %H:%M:%S,%f %z'
 # Bytes read from the head of a log file to find its oldest record
 _HEAD_BYTES = 64 * 1024
 
+# A decimal coordinate next to its name: a URL parameter (latitude=48.85, lon=2.35) or a
+# printed dict ('longitude': 2.35). Whole degrees stay: they only give the region.
+_COORDINATE_PATTERN = re.compile(
+    r"\b(?P<name>lat(?:itude)?|lon(?:gitude)?|lng)(?P<separator>['\"]?\s*[=:]\s*['\"]?)[+-]?\d+\.\d+", re.IGNORECASE
+)
+
+
+def mask_coordinates(text: str) -> str:
+    """``text`` with every decimal latitude and longitude replaced by ``***``."""
+    return _COORDINATE_PATTERN.sub(r'\g<name>\g<separator>***', text)
+
 
 class _ConfiguredTzFormatter(logging.Formatter):
     """Formatter that timestamps log records using the TZ environment variable.
@@ -63,6 +75,10 @@ class _ConfiguredTzFormatter(logging.Formatter):
     lifetime of the process. Falls back to UTC if TZ is unset or invalid.
     The UTC offset is always appended to the timestamp so records are
     unambiguous without cross-referencing the container configuration.
+
+    The finished text, traceback included, never carries the exact position of an
+    observing site: a failed request quotes its URL in the exception, and logs are
+    meant to be attached to issue reports.
     """
 
     _cached_tz = None
@@ -87,6 +103,9 @@ class _ConfiguredTzFormatter(logging.Formatter):
         if datefmt:
             return dt.strftime(datefmt)
         return dt.strftime('%Y-%m-%d %H:%M:%S') + f',{int(record.msecs):03d}' + dt.strftime(' %z')
+
+    def format(self, record: logging.LogRecord) -> str:
+        return mask_coordinates(super().format(record))
 
 
 class MultiProcessRotatingFileHandler(RotatingFileHandler):

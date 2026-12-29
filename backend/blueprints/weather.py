@@ -147,7 +147,7 @@ def get_hourly_forecast_api():
 
         # Keep cache status/metrics consistent even when this endpoint performs
         # an on-demand refresh outside the scheduler cycle.
-        cache_store.update_location_cache("weather_forecast", location_id, response_payload)
+        cache_store.update_location_cache("weather_forecast", location_id, response_payload, location=active_location)
 
         return jsonify(_forecast_with_observation_score(response_payload, location_id))
 

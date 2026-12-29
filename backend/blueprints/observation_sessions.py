@@ -309,12 +309,17 @@ def _resolve_session_location_snapshot(
     return dict(_EMPTY_SESSION_LOCATION)
 
 
-def _location_preset_sqm(location_id: str | None) -> float | None:
-    """Return a location preset's own configured SQM, used to pre-fill a new session."""
+def _location_preset_sqm(location_id: str | None, user: User) -> float | None:
+    """Return a location preset's own configured SQM, used to pre-fill a new session.
+
+    None when the user cannot use the preset (any more): a session keeps the location it was
+    created with, not a view of what an administrator sets there later.
+    """
     if not location_id:
         return None
     try:
-        location = get_location_by_id(load_config(), location_id)
+        accessible = {loc['id']: loc for loc in get_locations_for_user(load_config(), user)}
+        location = accessible.get(location_id)
     except Exception as error:
         logger.error(f'Error reading location preset {location_id} for SQM prefill: {error}')
         return None
@@ -518,7 +523,7 @@ def create_observation_session():
         # Sky quality defaults to the chosen preset's own configured value; the user can
         # always override it afterwards (measured SQM varies night to night).
         if payload.get('sqm') in (None, '') and payload.get('location_id'):
-            payload['sqm'] = _location_preset_sqm(payload['location_id'])
+            payload['sqm'] = _location_preset_sqm(payload['location_id'], user)
 
         payload['moon_illumination_percent'] = _compute_moon_illumination_for_date(payload.get('date'))
 
@@ -592,7 +597,7 @@ def add_observation_session_night(session_id: str):
         # Same SQM-from-preset prefill as session creation, keyed off the session's own
         # (fixed-for-the-whole-trip) location rather than a per-night one.
         if payload.get('sqm') in (None, '') and session.get('location_id'):
-            payload['sqm'] = _location_preset_sqm(session['location_id'])
+            payload['sqm'] = _location_preset_sqm(session['location_id'], user)
         payload['moon_illumination_percent'] = _compute_moon_illumination_for_date(payload.get('date'))
 
         night = observation_sessions.add_night(user.user_id, session_id, payload)

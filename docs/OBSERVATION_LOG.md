@@ -433,7 +433,7 @@ the earliest night's date (`session_date_range(session)[0]`) for a single value,
 | `id` | str (uuid4) | |
 | `date` | str `YYYY-MM-DD` | Usually in the past (sessions are logged the morning after). **Required** - a night can never be undated, mirroring the pre-v1.3.1 session-level rule this replaced |
 | `start_time` / `end_time` | str (iso8601) \| null | *Actual* observing start/end - distinct from Plan My Night's *planned* `night_start`/`night_end` |
-| `sqm` | float \| null | Measured/estimated sky quality; pre-filled from the location preset's own `sqm` when the night is created, always editable |
+| `sqm` | float \| null | Measured/estimated sky quality; pre-filled from the location preset's own `sqm` when the night is created and the user can use that preset, always editable |
 | `seeing` | int 1-8 \| null | Same scale as `astroweather/seeing_forecast_7timer.py`'s `SEEING_SCALE` (1 = best ... 8 = worst) |
 | `transparency` | int 1-8 \| null | Same scale as `TRANSPARENCY_SCALE` in `astroweather/seeing_forecast_7timer.py` (1 = worst ... 8 = best; 7Timer's raw value is flipped on reception, see [WEATHER.md](WEATHER.md#transparency-scale-7timer)) |
 | `moon_illumination_percent` | float 0-100 \| null | **Server-computed**, never client-supplied - see [Multi-night sessions](#multi-night-sessions) |

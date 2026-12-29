@@ -339,14 +339,13 @@ async function checkCacheStatus() {
                 if (bannerDetail && stepName) {
                     const [rawStepKey, rawStepLocation = ''] = String(stepName).split('@', 2);
                     const stepKey = (rawStepKey || '').trim();
-                    const stepLocation = (rawStepLocation || '').trim();
+                    // "<job>@<location id>": the names cover the locations this account can use
+                    const stepLocation = data.location_names?.[(rawStepLocation || '').trim()] || '';
                     const translatedStep = stepKey ? i18n.t(`cache.step_${stepKey}`) : '';
                     const baseLabel = (stepKey && translatedStep !== `cache.step_${stepKey}`)
                         ? translatedStep
                         : (stepKey || stepName);
-                    const locationLabel = stepLocation
-                        ? ` (${capitalizeWords(stepLocation.replace(/[-_]+/g, ' '))})`
-                        : '';
+                    const locationLabel = stepLocation ? ` (${stepLocation})` : '';
                     const label = `${baseLabel}${locationLabel}`;
                     bannerDetail.textContent = (stepKey === 'parallel_network' && totalSteps > 0)
                         ? `${label} (${currentStep}/${totalSteps})`

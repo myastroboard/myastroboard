@@ -18,7 +18,9 @@ Caches are split into two buckets:
   single-slot module-level shape and plain on-disk keys.
 
 Editing one preset's coordinates invalidates only that preset's caches
-(:func:`reset_caches_for_location`), not the whole install.
+(:func:`reset_caches_for_location`), not the whole install. Each slot also keeps the
+site it was computed for (its *signature*): a payload of the previous position, still in
+another worker's memory or finished by a refresh that was running, is never served.
 """
 
 import json
@@ -26,6 +28,7 @@ import os
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -119,7 +122,7 @@ LOCATION_SCOPED_CACHE_TTLS = {
 _LIVE_FETCH_LOCATION_CACHES = frozenset({"weather_forecast", "astro_weather"})
 _READINESS_LOCATION_CACHES = tuple(n for n in LOCATION_SCOPED_CACHE_TTLS if n not in _LIVE_FETCH_LOCATION_CACHES)
 
-# name -> {location_id -> {"timestamp": float, "data": Any}}
+# name -> {location_id -> {"timestamp": float, "data": Any, "signature": dict (when known)}}
 _location_caches = {name: {} for name in LOCATION_SCOPED_CACHE_TTLS}
 
 # Global caches (external data does not vary by observer location)
@@ -240,11 +243,14 @@ def _write_shared_cache(shared_cache: dict[str, Any]):
     os.replace(tmp_path, _SHARED_CACHE_FILE)
 
 
-def update_shared_cache_entry(key: str, data: Any, timestamp: float):
-    """Update a single shared cache entry"""
+def update_shared_cache_entry(key: str, data: Any, timestamp: float, signature: dict[str, Any] | None = None):
+    """Update a single shared cache entry (``signature``: the site a location payload was computed for)"""
+    entry = {"timestamp": timestamp, "data": data}
+    if signature is not None:
+        entry["signature"] = signature
     with _cache_file_lock():
         shared_cache = _read_shared_cache()
-        shared_cache[key] = {"timestamp": timestamp, "data": data}
+        shared_cache[key] = entry
         _write_shared_cache(shared_cache)
 
 
@@ -286,13 +292,31 @@ def location_cache_key(name: str, location_id: str | None):
 
 
 def get_location_cache_entry(name: str, location_id: str | None) -> dict[str, Any]:
-    """Return the mutable in-memory entry for (name, location), creating it if needed."""
+    """Return the mutable in-memory entry for (name, location), creating it if needed.
+
+    An entry computed for a position the preset no longer has is replaced by an empty one.
+    """
     if name not in _location_caches:
         raise KeyError(f"Unknown location-scoped cache: {name}")
     slots = _location_caches[name]
-    if location_id not in slots:
-        slots[location_id] = {"timestamp": 0, "data": None}
-    return slots[location_id]
+    entry = slots.get(location_id)
+    if entry is None or _is_outdated_signature(location_id, entry.get("signature")):
+        entry = {"timestamp": 0, "data": None}
+        slots[location_id] = entry
+    return entry
+
+
+def _fill_location_entry(
+    entry: dict[str, Any], data: Any, timestamp: float, signature: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Put a payload in an in-memory entry, with the site it was computed for when it is known."""
+    entry["data"] = data
+    entry["timestamp"] = timestamp
+    if signature is None:
+        entry.pop("signature", None)
+    else:
+        entry["signature"] = signature
+    return entry
 
 
 def load_location_cache(name: str, location_id: str | None) -> dict[str, Any]:
@@ -300,18 +324,35 @@ def load_location_cache(name: str, location_id: str | None) -> dict[str, Any]:
     in-memory copy is empty or older than the persisted one."""
     entry = get_location_cache_entry(name, location_id)
     shared = load_shared_cache_entry(location_cache_key(name, location_id))
-    if shared and shared.get("data") is not None and shared.get("timestamp", 0) >= entry["timestamp"]:
-        entry["data"] = shared["data"]
-        entry["timestamp"] = shared.get("timestamp", 0)
+    if (
+        shared
+        and shared.get("data") is not None
+        and shared.get("timestamp", 0) >= entry["timestamp"]
+        and not _is_outdated_signature(location_id, shared.get("signature"))
+    ):
+        _fill_location_entry(entry, shared["data"], shared.get("timestamp", 0), shared.get("signature"))
     return entry
 
 
-def update_location_cache(name: str, location_id: str, data: Any, timestamp: float | None = None) -> dict[str, Any]:
-    """Write a (name, location) cache entry to memory and to the shared file."""
+def update_location_cache(
+    name: str,
+    location_id: str,
+    data: Any,
+    timestamp: float | None = None,
+    location: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Write a (name, location) cache entry to memory and to the shared file.
+
+    ``location`` is the preset the payload was computed from. When the preset has moved
+    since (a refresh can take minutes), the payload describes its previous position and is
+    dropped; the next refresh cycle computes the new one.
+    """
     entry = get_location_cache_entry(name, location_id)
-    entry["data"] = data
-    entry["timestamp"] = timestamp if timestamp is not None else time.time()
-    update_shared_cache_entry(location_cache_key(name, location_id), entry["data"], entry["timestamp"])
+    signature = get_current_location_signature(location)
+    if _is_outdated_signature(location_id, signature):
+        return entry
+    _fill_location_entry(entry, data, timestamp if timestamp is not None else time.time(), signature)
+    update_shared_cache_entry(location_cache_key(name, location_id), data, entry["timestamp"], signature)
     return entry
 
 
@@ -332,7 +373,7 @@ def reset_caches_for_location(location_id: str):
 
 
 def drop_location_caches(location_id: str):
-    """Remove all cache slots and the tracked signature for a deleted preset."""
+    """Remove all cache slots, execution metrics and the tracked signature for a deleted preset."""
     for name in _location_caches:
         _location_caches[name].pop(location_id, None)
     with _cache_file_write_lock():
@@ -340,8 +381,58 @@ def drop_location_caches(location_id: str):
         removed = [key for key in shared if isinstance(key, str) and key.endswith(f":{location_id}")]
         for key in removed:
             del shared[key]
+        _drop_metrics(shared, lambda metric_location_id: metric_location_id == location_id)
         _write_shared_cache(shared)
     remove_location_signature(location_id)
+
+
+def _metric_location_id(label: str, metric: Any) -> str | None:
+    """The preset an execution metric belongs to, None for a global job."""
+    recorded = metric.get("location_id") if isinstance(metric, dict) else None
+    _, separator, suffix = label.partition("@")
+    return suffix if separator else recorded
+
+
+def _drop_metrics(shared: dict[str, Any], is_dropped: Callable[[str], bool]) -> int:
+    """Remove the execution metrics of some presets from the shared cache dict; return how many."""
+    metrics = shared.get("_cache_metrics")
+    if not isinstance(metrics, dict):
+        return 0
+    dropped = [
+        label
+        for label, metric in metrics.items()
+        if (location_id := _metric_location_id(label, metric)) is not None and is_dropped(location_id)
+    ]
+    for label in dropped:
+        del metrics[label]
+    return len(dropped)
+
+
+def prune_unknown_locations(known_ids: set[str]) -> int:
+    """Remove what the caches still hold about presets that no longer exist; return how many entries.
+
+    A refresh running while a preset is deleted writes its last results after
+    :func:`drop_location_caches`; versions up to 1.10.2 also labelled the metrics with the
+    preset's name, and kept them after a rename or a deletion.
+    """
+    for slots in _location_caches.values():
+        for location_id in [lid for lid in list(slots) if lid is not None and lid not in known_ids]:
+            slots.pop(location_id, None)
+    with _cache_file_write_lock():
+        shared = _read_shared_cache()
+        stale = [
+            key
+            for key in shared
+            if key.partition(":")[0] in LOCATION_SCOPED_CACHE_TTLS
+            and ":" in key
+            and key.partition(":")[2] not in known_ids
+        ]
+        for key in stale:
+            del shared[key]
+        removed = len(stale) + _drop_metrics(shared, lambda location_id: location_id not in known_ids)
+        if removed:
+            _write_shared_cache(shared)
+    return removed
 
 
 def migrate_legacy_cache_keys(location_id: str):
@@ -437,16 +528,15 @@ def _location_signatures_write():
 _load_location_signatures()
 
 
+# What a location's results depend on
+_SIGNATURE_KEYS = ("latitude", "longitude", "elevation", "timezone")
+
+
 def get_current_location_signature(location_config: dict[str, Any] | None) -> dict[str, Any] | None:
     """Create a signature of location parameters for change detection"""
     if not location_config:
         return None
-    return {
-        "latitude": location_config.get("latitude"),
-        "longitude": location_config.get("longitude"),
-        "elevation": location_config.get("elevation"),
-        "timezone": location_config.get("timezone"),
-    }
+    return {key: location_config.get(key) for key in _SIGNATURE_KEYS}
 
 
 def _signature_slot(location_config: dict[str, Any] | None) -> str:
@@ -454,6 +544,21 @@ def _signature_slot(location_config: dict[str, Any] | None) -> str:
     if isinstance(location_config, dict) and location_config.get("id"):
         return location_config["id"]
     return _LEGACY_SIGNATURE_KEY
+
+
+def _is_outdated_signature(location_id: str | None, signature: dict[str, Any] | None) -> bool:
+    """True when a payload computed for ``signature`` no longer describes the preset's position.
+
+    Unknown on either side (a payload stored without one, a preset not tracked yet) is not
+    outdated: the TTL decides.
+    """
+    if not signature or location_id is None:
+        return False
+    _refresh_location_signatures()
+    tracked = _last_known_location_signatures.get(location_id)
+    if not tracked or tracked.get("latitude") is None:
+        return False
+    return any(tracked.get(key) != signature.get(key) for key in _SIGNATURE_KEYS)
 
 
 def has_location_changed(new_location_config: dict[str, Any] | None) -> bool:
@@ -475,12 +580,7 @@ def has_location_changed(new_location_config: dict[str, Any] | None) -> bool:
     if not stored or stored.get("latitude") is None:
         return True
 
-    return (
-        stored.get("latitude") != current_signature["latitude"]
-        or stored.get("longitude") != current_signature["longitude"]
-        or stored.get("elevation") != current_signature["elevation"]
-        or stored.get("timezone") != current_signature["timezone"]
-    )
+    return any(stored.get(key) != current_signature[key] for key in _SIGNATURE_KEYS)
 
 
 def is_location_tracked(location_config: dict[str, Any]):
@@ -600,9 +700,9 @@ def _sync_all_from_shared() -> dict[str, Any]:
         name, location_id = key.split(":", 1)
         if name in _location_caches and entry.get("data") is not None:
             slot = get_location_cache_entry(name, location_id)
-            if entry.get("timestamp", 0) >= slot["timestamp"]:
-                slot["data"] = entry["data"]
-                slot["timestamp"] = entry.get("timestamp", 0)
+            signature = entry.get("signature")
+            if entry.get("timestamp", 0) >= slot["timestamp"] and not _is_outdated_signature(location_id, signature):
+                _fill_location_entry(slot, entry["data"], entry.get("timestamp", 0), signature)
     return shared
 
 
@@ -779,10 +879,10 @@ def is_initial_cache_update_complete() -> bool:
 def record_cache_execution(job_name: str, duration_seconds: float, success: bool, location_id: str | None = None):
     """Persist per-job execution timing and result to shared cache for metrics reporting.
 
-    ``job_name`` is the (possibly location-suffixed) job label used across the
-    scheduler and metrics UI. ``location_id`` is recorded alongside it so
-    consumers can group per-location executions back under their base job
-    without having to reverse-engineer the label's slug.
+    ``job_name`` is the job label used across the scheduler and metrics UI: the job, or
+    ``<job>@<location id>`` for a preset other than the install default. ``location_id`` is
+    recorded alongside it so consumers can group per-location executions back under their
+    base job.
     """
     with _cache_file_write_lock():
         shared = _read_shared_cache()
