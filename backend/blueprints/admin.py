@@ -9,14 +9,14 @@ import time
 import zipfile
 from datetime import UTC, datetime
 
-from flask import Blueprint, current_app, jsonify, request, send_file, session
+from flask import Blueprint, jsonify, request, send_file, session
 
 from db import legacy_import
 from utils import app_settings as _app_settings
 from utils import backup_archive, repo_config
 from utils.auth import admin_required
 from utils.constants import DATA_DIR, SKYTONIGHT_LOGS_DIR, SKYTONIGHT_SCHEDULER_STATUS_FILE
-from utils.file_lock import interprocess_lock
+from utils.file_lock import interprocess_lock, try_interprocess_lock
 from utils.image_privacy import strip_stored_pictures
 from utils.ingress import browser_keeps_secure_cookies
 from utils.logging_config import apply_log_retention, env_log_level, get_logger, refresh_log_levels
@@ -141,10 +141,8 @@ def update_app_settings_api():
     ):
         apply_log_retention(new_settings['log_retention_days'])
 
-    # SESSION_COOKIE_SECURE can be applied live without restart
-    current_app.config['SESSION_COOKIE_SECURE'] = new_settings['session_cookie_secure']
-
-    # trust_proxy_headers requires restart (ProxyFix is applied to wsgi_app at startup)
+    # trust_proxy_headers requires restart (ProxyFix is applied to wsgi_app at startup); every other
+    # setting, the HTTPS-only session cookie included, is read live by every worker
     requires_restart = new_settings['trust_proxy_headers'] != old_settings.get('trust_proxy_headers', False)
 
     logger.info(
@@ -253,13 +251,18 @@ def backup_download_api():
     """
     Stream a ZIP archive of the user data: configuration, accounts, Astrodex (with pictures),
     equipment, observation log (with attachments) and wishlists, in the pre-1.7 JSON layout
-    (see utils/backup_archive.py). Built in memory so no temporary file is left on disk.
+    (see utils/backup_archive.py). Built in memory so no temporary file is left on disk, one
+    archive at a time: a request made meanwhile is answered 409.
     """
     try:
         buf = io.BytesIO()
         timestamp = datetime.now(UTC).strftime('%Y%m%d_%H%M%S')
         zip_filename = f"myastroboard_backup_{timestamp}.zip"
-        backup_archive.write_backup(buf)
+        with try_interprocess_lock(os.path.join(DATA_DIR, 'backup_download.lock')) as acquired:
+            if not acquired:
+                logger.info('Backup refused: another backup is being prepared')
+                return jsonify({'error': 'A backup is already being prepared, try again once it is done'}), 409
+            backup_archive.write_backup(buf)
         buf.seek(0)
         logger.info(f"Backup archive created: {zip_filename}")
         return send_file(buf, mimetype='application/zip', as_attachment=True, download_name=zip_filename)
@@ -316,7 +319,6 @@ def backup_restore_api():
 
         if 'app_settings' in plan.settings:
             _app_settings.reload_app_settings()
-            current_app.config['SESSION_COOKIE_SECURE'] = _app_settings.get_app_settings()['session_cookie_secure']
             refresh_log_levels(force=True)
 
         logger.info(f"Backup restore completed: {report.restored} item(s) restored, {len(report.skipped)} skipped")

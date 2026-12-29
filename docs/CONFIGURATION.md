@@ -216,7 +216,8 @@ layout as 1.6 backups:
 | `wishlist/` | All wishlists (one JSON per user) |
 | `myastrodisplay/` | MyAstroDisplay screens (one JSON per user) |
 
-The archive is named `myastroboard_backup_<timestamp>.zip`.
+The archive is named `myastroboard_backup_<timestamp>.zip`. One archive is prepared at a time: a
+second request made meanwhile is answered `409`.
 
 **Not included**: Plan My Night plans (they last one night), the connector secrets, the session secret key and the VAPID keys (host-specific or secret), and the security settings (trusted networks, instance-wide 2FA switch) are
 deliberately excluded from both the backup ZIP and `/api/config/export`, for the same reason as
@@ -289,7 +290,7 @@ The metrics tab is the first place to check if a cache job is repeatedly failing
 
 ## App restart
 
-`POST /api/admin/restart` (admin only) triggers a graceful application restart. This is needed after changes to the app settings that affect Flask configuration (e.g. enabling `session_cookie_secure`).
+`POST /api/admin/restart` (admin only) triggers a graceful application restart. This is needed after changing `trust_proxy_headers`; every other app setting, `session_cookie_secure` included, applies without a restart.
 
 ---
 

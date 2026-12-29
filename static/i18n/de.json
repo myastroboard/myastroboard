@@ -6,6 +6,7 @@
     "loading": "Laden...",
     "cache_not_ready": "Daten werden abgerufen. Bitte versuchen Sie es gleich erneut.",
     "error": "Fehler",
+    "request_from_another_page": "Diese Anfrage stammt nicht von dieser MyAstroBoard-Seite und wurde abgelehnt. Laden Sie die Seite neu und versuchen Sie es erneut.",
     "success": "Erfolg",
     "warning": "Warnung",
     "info": "Information",

@@ -23,7 +23,6 @@ from flask import (
     url_for,
 )
 from flask_compress import Compress
-from flask_cors import CORS
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Add backend to path for imports
@@ -79,7 +78,7 @@ from space import (
     css_passes,  # noqa: F401
     iss_passes,  # noqa: F401
 )
-from utils import demo_mode
+from utils import demo_mode, request_origin
 
 # Authentication
 # user_manager is unused directly by this module but kept as a test-patching seam,
@@ -120,6 +119,11 @@ from utils.request_activity import RequestActivityMiddleware
 
 app.wsgi_app = RequestActivityMiddleware(app.wsgi_app)
 
+# Closest to Flask, so it checks the sub-path whatever layer set it (ProxyFix, ingress, gunicorn)
+from utils import ingress as _ingress
+
+app.wsgi_app = _ingress.SubPathMiddleware(app.wsgi_app)
+
 # Load persistent app settings (replaces SECRET_KEY / TRUST_PROXY_HEADERS /
 # SESSION_COOKIE_SECURE / VAPID_CONTACT_EMAIL environment variables).
 from utils import app_settings as _app_settings
@@ -147,8 +151,6 @@ if _startup_settings['trust_proxy_headers']:  # pragma: no cover
     logger.info("ProxyFix middleware enabled (Trust proxy headers is on)")
 
 # Home Assistant ingress: outermost, so it consumes the Supervisor's X-Forwarded-* before ProxyFix
-from utils import ingress as _ingress
-
 if _ingress.ingress_enabled():  # pragma: no cover - env flag set by the HA app only
     app.wsgi_app = _ingress.IngressMiddleware(app.wsgi_app)
     logger.info("Home Assistant ingress enabled")
@@ -158,10 +160,8 @@ app.session_interface = _ingress.IngressAwareSessionInterface()
 app.secret_key = _app_settings.load_or_generate_secret_key()
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-app.config['SESSION_COOKIE_SECURE'] = _startup_settings['session_cookie_secure']
+# The Secure flag follows the saved setting live (IngressAwareSessionInterface.get_cookie_secure)
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)  # 30 days for remember-me
-
-CORS(app, supports_credentials=True)
 
 # Enable gzip/brotli compression for all responses
 Compress(app)
@@ -247,6 +247,15 @@ def block_requests_in_maintenance():
 
 
 @app.before_request
+def refuse_other_pages():
+    """Writes, and archive downloads, come from this app's own pages (or a program), not from a page
+    of another service open in the same browser (see utils/request_origin.py)."""
+    if request_origin.must_come_from_this_app() and request_origin.is_from_another_site():
+        return request_origin.refused_response()
+    return None
+
+
+@app.before_request
 def block_demo_writes():
     """Public demo (DEMO_MODE=true): refuse every write made from the shared demo account."""
     if demo_mode.blocked_demo_write(request.method, request.endpoint):
@@ -313,7 +322,7 @@ def inject_base_path() -> dict[str, Any]:
 
 @app.after_request
 def set_cache_headers(response: Response) -> Response:
-    """Set long-term cache headers for versioned static assets."""
+    """Long-term cache headers for versioned static assets, none at all for the HTML pages."""
     if request.endpoint == 'static' or request.path.startswith('/static/'):
         # In development/debug, always bypass browser cache so frontend changes are visible immediately.
         in_debug_mode = (
@@ -335,6 +344,10 @@ def set_cache_headers(response: Response) -> Response:
         else:
             # Unversioned static assets get a short cache with revalidation
             response.headers['Cache-Control'] = 'public, max-age=3600, must-revalidate'
+    elif response.mimetype == 'text/html' and 'Cache-Control' not in response.headers:
+        # Pages and redirects depend on the session and on the sub-path: a shared cache in front of
+        # the app must not serve one visitor's copy to another
+        response.headers['Cache-Control'] = 'no-store'
     return response
 
 

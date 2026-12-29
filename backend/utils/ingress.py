@@ -23,7 +23,7 @@ from urllib.parse import urlsplit
 from flask import Flask, has_request_context, request
 from flask.sessions import SecureCookieSessionInterface
 
-from utils import app_settings
+from utils import app_settings, request_origin
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -36,12 +36,13 @@ SUPERVISOR_IP = '172.30.32.2'
 # hop to X-Forwarded-For, so these addresses are never the real client.
 HASSIO_NETWORK = ipaddress.ip_network('172.30.32.0/23')
 
-# Name of the session cookie under ingress: every ingress app shares the HA origin, and
-# Flask's default "session" would collide with any other Flask-based app there.
-INGRESS_SESSION_COOKIE_NAME = 'myastroboard_session'
+# Name of the session cookie under a sub-path (ingress, or a reverse proxy): the other apps served
+# there share the host, and Flask's default "session" would collide with any Flask-based one.
+PREFIXED_SESSION_COOKIE_NAME = 'myastroboard_session'
 
-# A URL path made of safe characters only: it ends up in HTML, JS and a cookie Path
-_PREFIX_RE = re.compile(r'^(/[A-Za-z0-9._~-]+)+$')
+# A URL path made of safe characters only, without "." or ".." steps: it ends up in HTML, JS,
+# redirects and a cookie Path
+_PREFIX_RE = re.compile(r'(/(?!\.{1,2}(?:/|$))[A-Za-z0-9._~-]+)+')
 
 _FORWARDED_KEYS = (
     'HTTP_X_FORWARDED_FOR',
@@ -63,9 +64,9 @@ def trusted_proxy_ip() -> str:
 
 
 def _clean_prefix(raw: str) -> str | None:
-    """Validated ingress prefix without trailing slash, or None when unusable."""
+    """Validated sub-path without trailing slash, or None when unusable."""
     prefix = raw.strip().rstrip('/')
-    return prefix if _PREFIX_RE.match(prefix) else None
+    return prefix if _PREFIX_RE.fullmatch(prefix) else None
 
 
 def _parse_ip(value: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -143,6 +144,27 @@ class IngressMiddleware:
         return self.wsgi_app(environ, start_response)
 
 
+class SubPathMiddleware:
+    """WSGI middleware that keeps the sub-path (``SCRIPT_NAME``) only when it is a plain path.
+
+    A reverse proxy announces it in ``X-Forwarded-Prefix``, and one that does not set the header
+    itself passes on what the client sent. The app builds the address of its scripts and redirects
+    from it, so anything else than a plain path is dropped: the app then answers as at the root.
+    """
+
+    def __init__(self, wsgi_app: Callable[..., Iterable[bytes]]):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ: dict[str, Any], start_response: Callable[..., Any]) -> Iterable[bytes]:
+        raw = environ.get('SCRIPT_NAME', '')
+        if raw:
+            prefix = _clean_prefix(raw)
+            if prefix is None and raw.strip('/ '):
+                logger.warning('Ignoring a malformed sub-path (X-Forwarded-Prefix header)')
+            environ['SCRIPT_NAME'] = prefix or ''
+        return self.wsgi_app(environ, start_response)
+
+
 def is_ingress_request() -> bool:
     """True when the current request came through HA ingress."""
     return bool(request.environ.get('myastroboard.ingress'))
@@ -154,10 +176,11 @@ _LOOPBACK_HOSTS = {'localhost', '127.0.0.1', '::1'}
 def browser_keeps_secure_cookies() -> bool:
     """True when the browser will accept a ``Secure`` cookie from the current request.
 
-    That is HTTPS (as seen through ProxyFix when the proxy headers are trusted), or a loopback
-    address, which browsers treat as secure even over plain HTTP.
+    That is HTTPS, or a loopback address, which browsers treat as secure even over plain HTTP.
+    Behind an HTTPS proxy whose headers are not trusted the app itself only sees plain HTTP, but the
+    browser sends ``Sec-Fetch-Site`` to HTTPS and loopback addresses only, so its presence is enough.
     """
-    if request.is_secure:
+    if request_origin.browser_scheme() == 'https' or 'Sec-Fetch-Site' in request.headers:
         return True
     try:
         host = urlsplit(f'//{request.host}').hostname or ''  # lower-cased, port and IPv6 brackets removed
@@ -167,9 +190,10 @@ def browser_keeps_secure_cookies() -> bool:
 
 
 class IngressAwareSessionInterface(SecureCookieSessionInterface):
-    """Session cookie scoped to the ingress prefix, with its own name, under ingress.
+    """Session cookie scoped to the sub-path, with its own name, when the app is served under one
+    (Home Assistant ingress, or a reverse proxy).
 
-    Direct-port requests keep Flask's defaults, so existing sessions survive the upgrade.
+    At the root of a host Flask's defaults apply, so existing sessions survive the upgrade.
     """
 
     def get_cookie_secure(self, app: Flask) -> bool:
@@ -179,21 +203,22 @@ class IngressAwareSessionInterface(SecureCookieSessionInterface):
         only lock the user out there (an instance reached over HTTPS through its public name
         and over http://<lan address> at home): the page reloads forever, never signed in.
         The cookie sent over HTTPS keeps the flag, and never travels over plain HTTP.
+
+        Read from the saved settings on every answer, not from ``app.config``: with several worker
+        processes, a change made through one of them applies in all.
         """
-        secure = super().get_cookie_secure(app)
+        secure = bool(app_settings.get_app_settings().get('session_cookie_secure'))
         if secure and has_request_context():
             return browser_keeps_secure_cookies()
         return secure
 
     def get_cookie_name(self, app: Flask) -> str:
-        if is_ingress_request():
-            return INGRESS_SESSION_COOKIE_NAME
+        if request.script_root:
+            return PREFIXED_SESSION_COOKIE_NAME
         return super().get_cookie_name(app)
 
     def get_cookie_path(self, app: Flask) -> str:
-        if is_ingress_request():
-            return request.script_root or '/'
-        return super().get_cookie_path(app)
+        return request.script_root or super().get_cookie_path(app)
 
 
 def external_base_url() -> str | None:

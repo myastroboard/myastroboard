@@ -301,11 +301,15 @@ MyAstroBoard uses Flask's default sessions: the session lives in a cookie signed
 
 The `SECRET_KEY` is generated once on first startup and stored in the database. It persists across container restarts so existing sessions remain valid; deleting the database invalidates all active sessions.
 
-The session cookie name is `session` (`myastroboard_session` in the Home Assistant sidebar panel, where every app shares the Home Assistant origin). Without *Remember me* it is a browser session (gone when the browser closes); with it the session is permanent and lasts 30 days (`PERMANENT_SESSION_LIFETIME`). `SESSION_COOKIE_SECURE` (App settings) only restricts the cookie to HTTPS, it does not change its lifetime.
+The session cookie name is `session`. Under a sub-path (the Home Assistant sidebar panel, or a reverse proxy serving `/myastroboard/`) it is `myastroboard_session`, limited to that path, because other applications share the host. Without *Remember me* it is a browser session (gone when the browser closes); with it the session is permanent and lasts 30 days (`PERMANENT_SESSION_LIFETIME`). `SESSION_COOKIE_SECURE` (App settings) only restricts the cookie to HTTPS, it does not change its lifetime.
 
 A session is only valid while its account exists. When an admin deletes an account, or a backup restore
 replaces it, the next request from that browser is answered `401` and its session is cleared: the user is
 back on the sign-in page and reads nothing more, install-wide data included.
+
+The session only acts from MyAstroBoard's own pages: a change requested by a page of another service or
+site is refused with a `403` (see
+[6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#requests-from-other-pages)).
 
 ---
 

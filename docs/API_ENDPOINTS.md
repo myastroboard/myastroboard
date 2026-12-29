@@ -2,6 +2,11 @@
 
 This page lists the HTTP routes currently declared across `backend/blueprints/*.py` (registered in `backend/app.py`), including `backend/blueprints/skytonight_api.py`.
 
+A browser page that is not MyAstroBoard's own cannot use this API: any request other than `GET`, and
+the archive downloads (backup, logs, personal data), is answered `403`
+`{"error": "request_from_another_page", "error_key": ...}`, and no answer can be read from another
+origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#requests-from-other-pages)).
+
 ## Web & PWA Routes
 
 - `GET /`
@@ -76,7 +81,7 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 
 ## Backup & Restore
 
-- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/, fits_import/), built from the database
+- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/, fits_import/), built from the database; `409` while another archive is being prepared
 - `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`)
 - `POST /api/admin/database/integrity-check` (admin) - Run SQLite's integrity and foreign key checks (`{ok, problems}`)
 - `GET /api/admin/migration-backups` (admin) - What the 1.7 upgrade left in `data/backups/` (archive, reports, files set aside, size)

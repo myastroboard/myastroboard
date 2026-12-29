@@ -6,6 +6,7 @@
     "loading": "Loading...",
     "cache_not_ready": "Data is being fetched. Please try again shortly.",
     "error": "Error",
+    "request_from_another_page": "This request did not come from this MyAstroBoard page and was refused. Reload the page and try again.",
     "success": "Success",
     "warning": "Warning",
     "info": "Information",

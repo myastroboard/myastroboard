@@ -6,6 +6,7 @@
     "loading": "Carregant...",
     "cache_not_ready": "S'estan obtenint les dades. Torna-ho a provar d'aquí a poc.",
     "error": "Error",
+    "request_from_another_page": "Aquesta sol·licitud no prové d'aquesta pàgina de MyAstroBoard i s'ha rebutjat. Torna a carregar la pàgina i torna-ho a provar.",
     "success": "Correcte",
     "warning": "Avís",
     "info": "Informació",

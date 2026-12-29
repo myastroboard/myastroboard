@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from utils import file_lock
-from utils.file_lock import interprocess_lock
+from utils.file_lock import interprocess_lock, try_interprocess_lock
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2] / "backend"
 
@@ -82,7 +82,7 @@ def test_msvcrt_lock_succeeds_after_transient_contention(monkeypatch):
 
 _BUMP_SCRIPT = textwrap.dedent("""
     import sys
-    from utils.file_lock import interprocess_lock
+    from utils.file_lock import interprocess_lock, try_interprocess_lock
 
     lock_path, counter_path, times = sys.argv[1], sys.argv[2], int(sys.argv[3])
     for _ in range(times):
@@ -130,3 +130,34 @@ def test_posix_branch_takes_and_releases_an_exclusive_flock(fake_fcntl, tmp_path
             raise RuntimeError("boom")
 
     assert [op for _fd, op in fake.calls] == [fake.LOCK_EX, fake.LOCK_UN]
+
+
+def test_try_lock_gives_up_at_once_while_held(tmp_path):
+    """A second caller is told the lock is taken instead of waiting, and gets it once released."""
+    lock_path = str(tmp_path / "state.lock")
+    with try_interprocess_lock(lock_path) as first:
+        assert first is True
+        with try_interprocess_lock(lock_path) as second:
+            assert second is False
+        with try_interprocess_lock(lock_path) as third:
+            assert third is False  # the refused attempt did not release the lock of the first
+    with try_interprocess_lock(lock_path) as again:
+        assert again is True
+
+
+def test_try_lock_is_released_when_body_raises(tmp_path):
+    lock_path = str(tmp_path / "state.lock")
+    with pytest.raises(RuntimeError):
+        with try_interprocess_lock(lock_path) as acquired:
+            assert acquired
+            raise RuntimeError("boom")
+    with try_interprocess_lock(lock_path) as acquired:
+        assert acquired is True
+
+
+def test_try_lock_respects_a_blocking_lock(tmp_path):
+    """Both forms use the same lock."""
+    lock_path = str(tmp_path / "state.lock")
+    with interprocess_lock(lock_path):
+        with try_interprocess_lock(lock_path) as acquired:
+            assert acquired is False

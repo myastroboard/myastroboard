@@ -6,6 +6,7 @@
     "loading": "Caricamento...",
     "cache_not_ready": "I dati sono in fase di recupero. Si prega di riprovare tra poco.",
     "error": "Errore",
+    "request_from_another_page": "Questa richiesta non proviene da questa pagina di MyAstroBoard ed è stata rifiutata. Ricarica la pagina e riprova.",
     "success": "Successo",
     "warning": "Avvertimento",
     "info": "Informazioni",

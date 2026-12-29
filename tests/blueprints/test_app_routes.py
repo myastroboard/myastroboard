@@ -594,10 +594,19 @@ class TestAdminEndpoints:
         resp = client_admin.post('/api/admin/app-settings', json={'trust_proxy_headers': False})
         assert resp.status_code == 200
 
+    @staticmethod
+    def _cookie_is_https_only():
+        """What the session cookie of the next request gets, in any worker."""
+        return _app_mod.app.session_interface.get_cookie_secure(_app_mod.app)
+
     @pytest.fixture
-    def keep_cookie_config(self, monkeypatch):
-        """The route applies SESSION_COOKIE_SECURE live: put this process's value back afterwards."""
-        monkeypatch.setitem(_app_mod.app.config, 'SESSION_COOKIE_SECURE', _app_mod.app.config['SESSION_COOKIE_SECURE'])
+    def keep_cookie_config(self):
+        """The setting applies live: put the saved value back afterwards."""
+        from utils import app_settings
+
+        before = app_settings.get_app_settings()
+        yield
+        app_settings.save_app_settings(before)
 
     def test_https_only_cookie_is_refused_from_a_plain_http_page(self, client_admin, keep_cookie_config, monkeypatch):
         """Turning it on from http://<lan address> would lock the admin out: refused, setting stays off."""
@@ -610,7 +619,7 @@ class TestAdminEndpoints:
         assert resp.status_code == 400
         assert resp.get_json()['error_key'] == 'settings.app_settings_session_secure_needs_https'
         assert client_admin.get('/api/admin/app-settings').get_json()['session_cookie_secure'] is False
-        assert _app_mod.app.config['SESSION_COOKIE_SECURE'] is False
+        assert self._cookie_is_https_only() is False
 
     def test_https_only_cookie_turns_on_where_the_browser_keeps_it(self, client_admin, keep_cookie_config, monkeypatch):
         """From an HTTPS (or loopback) page the setting turns on and applies at once."""
@@ -621,7 +630,7 @@ class TestAdminEndpoints:
         resp = client_admin.post('/api/admin/app-settings', json={'session_cookie_secure': True})
 
         assert resp.status_code == 200
-        assert _app_mod.app.config['SESSION_COOKIE_SECURE'] is True
+        assert self._cookie_is_https_only() is True
 
     def test_https_only_cookie_already_on_does_not_block_other_saves_over_http(
         self, client_admin, keep_cookie_config, monkeypatch
@@ -2668,6 +2677,41 @@ class TestBackupEndpoints:
     def test_backup_download_returns_200(self, client_admin):
         resp = client_admin.get('/api/backup/download')
         assert resp.status_code in (200, 500)
+
+    def test_only_one_backup_is_built_at_a_time(self, client_admin, monkeypatch):
+        """A second request while an archive is being built is refused at once, without building another."""
+        from blueprints import admin as admin_bp_module
+
+        nested = []
+
+        def _write_backup(buf):
+            if not nested:
+                nested.append(_app_mod.app.test_client())
+                with client_admin.session_transaction() as current:
+                    session_data = dict(current)
+                with nested[0].session_transaction() as other:
+                    other.update(session_data)
+                nested.append(nested[0].get('/api/backup/download'))
+            buf.write(b'PK')
+
+        monkeypatch.setattr(admin_bp_module.backup_archive, 'write_backup', _write_backup)
+
+        assert client_admin.get('/api/backup/download').status_code == 200
+        assert nested[1].status_code == 409
+        # Free again afterwards
+        assert client_admin.get('/api/backup/download').status_code == 200
+
+    def test_a_failed_backup_does_not_block_the_next_one(self, client_admin, monkeypatch):
+        from blueprints import admin as admin_bp_module
+
+        def _fail(buf):
+            raise OSError('disk')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(admin_bp_module.backup_archive, 'write_backup', _fail)
+            assert client_admin.get('/api/backup/download').status_code == 500
+        monkeypatch.setattr(admin_bp_module.backup_archive, 'write_backup', lambda buf: buf.write(b'PK'))
+        assert client_admin.get('/api/backup/download').status_code == 200
 
     def test_backup_download_unauthenticated_returns_401(self, client):
         resp = client.get('/api/backup/download')

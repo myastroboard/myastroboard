@@ -342,7 +342,14 @@ async function exportConfiguration() {
 // ======================
 
 function downloadBackup() {
-    window.location.href = `${API_BASE}/api/backup/download`;
+    // A download link, not a navigation: an error answer (another backup being prepared) shows up in
+    // the browser's downloads instead of replacing the app
+    const link = document.createElement('a');
+    link.href = `${API_BASE}/api/backup/download`;
+    link.download = '';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
     showMessage('success', i18n.t('settings.backup_started'));
 }
 

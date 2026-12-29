@@ -8,6 +8,7 @@ import sys
 import types
 
 import pytest
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
@@ -237,10 +238,61 @@ class TestPagesUnderIngress:
         assert '"/static/' not in html
 
 
+class TestSubPath:
+    """The prefix ends up in script addresses, redirects and the cookie: only a plain path is used."""
+
+    @pytest.fixture
+    def proxied_client(self, flask_app, monkeypatch):
+        monkeypatch.setattr(flask_app, 'wsgi_app', ProxyFix(flask_app.wsgi_app, 1, 1, 1, 1, 1))
+        with flask_app.test_client() as client:
+            yield client
+
+    @pytest.mark.parametrize(
+        'prefix',
+        [
+            '//files.example.org',
+            'https://files.example.org',
+            '/a//b',
+            '/a b',
+            '/a"b',
+            '/a;b',
+            '/../b',
+            '/a/./b',
+            '/a\\b',
+            'myastroboard',
+            '/ok, //files.example.org',
+        ],
+    )
+    def test_anything_but_a_plain_path_is_ignored(self, proxied_client, prefix):
+        """The page is then served as if the app were at the root."""
+        page = proxied_client.get('/login', headers={'X-Forwarded-Prefix': prefix})
+        html = page.get_data(as_text=True)
+        assert page.status_code == 200
+        assert '<meta name="app-base" content="">' in html
+        assert 'src="/static/js/api_helper.js' in html
+        assert 'files.example.org' not in html
+        redirect = proxied_client.get('/', headers={'X-Forwarded-Prefix': prefix})
+        assert redirect.headers['Location'] == '/login'
+
+    @pytest.mark.parametrize(
+        'prefix, base', [('/myastroboard', '/myastroboard'), ('/apps/board/', '/apps/board'), ('/', ''), ('', '')]
+    )
+    def test_documented_prefixes_keep_working(self, proxied_client, prefix, base):
+        html = proxied_client.get('/login', headers={'X-Forwarded-Prefix': prefix}).get_data(as_text=True)
+        assert f'<meta name="app-base" content="{base}">' in html
+        assert f'src="{base}/static/js/api_helper.js' in html
+
+    def test_the_prefix_given_by_the_web_server_is_checked_too(self, flask_app):
+        """Whatever set SCRIPT_NAME, not only the proxy header."""
+        with flask_app.test_client() as client:
+            html = client.get('/login', environ_overrides={'SCRIPT_NAME': '//files.example.org'}).get_data(as_text=True)
+        assert 'files.example.org' not in html
+
+
 class TestSessionCookie:
     def test_ingress_cookie_has_its_own_name_and_the_prefix_as_path(self, flask_app):
         with flask_app.test_request_context(environ_overrides={'myastroboard.ingress': True, 'SCRIPT_NAME': PREFIX}):
-            assert flask_app.session_interface.get_cookie_name(flask_app) == ingress.INGRESS_SESSION_COOKIE_NAME
+            assert flask_app.session_interface.get_cookie_name(flask_app) == ingress.PREFIXED_SESSION_COOKIE_NAME
             assert flask_app.session_interface.get_cookie_path(flask_app) == PREFIX
 
     def test_direct_access_keeps_the_flask_defaults(self, flask_app):
@@ -248,6 +300,30 @@ class TestSessionCookie:
         with flask_app.test_request_context():
             assert flask_app.session_interface.get_cookie_name(flask_app) == 'session'
             assert flask_app.session_interface.get_cookie_path(flask_app) == '/'
+
+    def test_sub_path_cookie_is_scoped_like_the_ingress_one(self, flask_app):
+        """Served under /myastroboard by a proxy, the cookie stays out of the other apps of that host."""
+        with flask_app.test_request_context(environ_overrides={'SCRIPT_NAME': '/myastroboard'}):
+            assert flask_app.session_interface.get_cookie_name(flask_app) == ingress.PREFIXED_SESSION_COOKIE_NAME
+            assert flask_app.session_interface.get_cookie_path(flask_app) == '/myastroboard'
+
+    def test_sub_path_session_works(self, flask_app, monkeypatch):
+        """Signing in behind a trusted proxy that serves the app under a sub-path."""
+        from utils.auth import user_manager
+
+        username = 'sub_path_user'
+        if not user_manager.get_user_by_username(username):
+            user_manager.create_user(username, 'password123', 'user')
+        monkeypatch.setattr(flask_app, 'wsgi_app', ProxyFix(flask_app.wsgi_app, 1, 1, 1, 1, 1))
+        with flask_app.test_client() as client:
+            resp = client.post(
+                '/api/auth/login',
+                json={'username': username, 'password': 'password123'},
+                headers={'X-Forwarded-Prefix': '/myastroboard'},
+            )
+        cookies = resp.headers.getlist('Set-Cookie')
+        assert len(cookies) == 1
+        assert cookies[0].startswith('myastroboard_session=') and 'Path=/myastroboard' in cookies[0]
 
     def test_login_sets_the_prefixed_cookie(self, ingress_client):
         from utils.auth import user_manager
@@ -301,9 +377,36 @@ class TestSecureCookie:
         with flask_app.test_request_context('/', base_url='http://localhost:5000'):
             assert ingress.browser_keeps_secure_cookies() is False
 
+    @pytest.mark.parametrize(
+        'headers, keeps',
+        [
+            ({'Sec-Fetch-Site': 'same-origin'}, True),
+            ({'Sec-Fetch-Site': 'none'}, True),
+            ({'X-Forwarded-Proto': 'https'}, True),
+            ({'X-Forwarded-Proto': 'https, http'}, True),
+            ({'X-Forwarded-Proto': 'http'}, False),
+            ({'Origin': 'http://demo.example.org'}, False),
+        ],
+    )
+    def test_rule_sees_https_through_a_proxy_that_is_not_trusted(self, flask_app, headers, keeps):
+        """The app only sees plain HTTP from the proxy, but the browser sends Sec-Fetch-* to HTTPS and
+        loopback addresses only, and the proxy usually names the scheme."""
+        with flask_app.test_request_context('/', base_url='http://demo.example.org', headers=headers):
+            assert ingress.browser_keeps_secure_cookies() is keeps
+
+    @staticmethod
+    def _save_setting(secure):
+        app_settings.save_app_settings({**app_settings.get_app_settings(), 'session_cookie_secure': secure})
+
+    @pytest.fixture(autouse=True)
+    def restore_setting(self):
+        before = app_settings.get_app_settings()
+        yield
+        app_settings.save_app_settings(before)
+
     @pytest.fixture
-    def secure_setting_on(self, flask_app, monkeypatch):
-        monkeypatch.setitem(flask_app.config, 'SESSION_COOKIE_SECURE', True)
+    def secure_setting_on(self):
+        self._save_setting(True)
 
     @staticmethod
     def _sign_in(client, base_url):
@@ -333,9 +436,36 @@ class TestSecureCookie:
         assert '; Secure' not in cookie
         assert status['authenticated'] is True
 
-    def test_setting_off_never_flags_the_cookie(self, flask_app, monkeypatch):
-        """With the setting off the cookie is never Secure, even over HTTPS (Flask's default)."""
+    def test_https_behind_an_untrusted_proxy_gets_a_secure_cookie(self, flask_app, secure_setting_on):
+        """HTTPS-only cookie on, proxy headers not trusted: the flag is set all the same."""
+        from utils.auth import user_manager
+
+        username = 'secure_cookie_user'
+        if not user_manager.get_user_by_username(username):
+            user_manager.create_user(username, 'password123', 'user')
+        with flask_app.test_client() as client:
+            resp = client.post(
+                '/api/auth/login',
+                json={'username': username, 'password': 'password123'},
+                base_url='http://demo.example.org',
+                headers={'Sec-Fetch-Site': 'same-origin', 'Origin': 'https://demo.example.org'},
+            )
+        assert resp.status_code == 200
+        assert '; Secure' in resp.headers['Set-Cookie']
+
+    def test_a_change_saved_by_another_worker_applies_here(self, flask_app, secure_setting_on, monkeypatch):
+        """Each worker process follows the saved setting, whichever one handled the change."""
         monkeypatch.setitem(flask_app.config, 'SESSION_COOKIE_SECURE', False)
+        with flask_app.test_client() as client:
+            assert '; Secure' in self._sign_in(client, 'https://demo.example.org')
+        self._save_setting(False)
+        monkeypatch.setitem(flask_app.config, 'SESSION_COOKIE_SECURE', True)
+        with flask_app.test_client() as client:
+            assert '; Secure' not in self._sign_in(client, 'https://demo.example.org')
+
+    def test_setting_off_never_flags_the_cookie(self, flask_app):
+        """With the setting off the cookie is never Secure, even over HTTPS (Flask's default)."""
+        self._save_setting(False)
         with flask_app.test_client() as client:
             cookie = self._sign_in(client, 'https://demo.example.org')
         assert '; Secure' not in cookie

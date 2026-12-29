@@ -6,6 +6,7 @@
     "loading": "Chargement...",
     "cache_not_ready": "Les données sont en cours de récupération. Veuillez réessayer dans un instant.",
     "error": "Erreur",
+    "request_from_another_page": "Cette requête ne vient pas de cette page MyAstroBoard et a été refusée. Rechargez la page et réessayez.",
     "success": "Succès",
     "warning": "Avertissement",
     "info": "Information",

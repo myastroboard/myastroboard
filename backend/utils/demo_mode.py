@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from flask import jsonify, session
 
 from utils.logging_config import get_logger
+from utils.request_origin import SAFE_METHODS
 
 if TYPE_CHECKING:
     from utils.auth import User, UserManager
@@ -36,8 +37,6 @@ DEMO_PREFERENCES_SESSION_KEY = 'demo_preferences'
 # Preference keys a visitor may not override, even in their own session: they hold
 # server-side state (location attribution) or would subscribe the shared account.
 DEMO_LOCKED_PREFERENCE_KEYS = frozenset({'location', 'notifications', 'mqtt_publish_enabled'})
-
-SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
 # Non-GET endpoints a demo visitor may still call: signing in and out, the session-scoped
 # preferences (the badges already seen are one of them), and pure calculations that store nothing.

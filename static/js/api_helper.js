@@ -42,11 +42,28 @@ function resolveEndpoint(endpoint) {
     return `${API_BASE}/${endpoint}`;
 }
 
-// Under a prefix, every fetch('/api/...') in the codebase has to reach the prefixed URL too:
-// wrap fetch() once instead of touching each call site (and every future one).
-if (APP_BASE_PATH && typeof window.fetch === 'function') {
-    const unprefixedFetch = window.fetch.bind(window);
-    window.fetch = (resource, ...rest) => unprefixedFetch(appUrl(resource), ...rest);
+// Marks a write as sent by the app's own pages: the server refuses the ones another page sends with
+// the user's session (backend/utils/request_origin.py), and another page cannot add this header.
+const APP_REQUEST_HEADER = 'X-MyAstroBoard-Request';
+
+function withAppRequestHeader(resource, options) {
+    const method = (options?.method || 'GET').toUpperCase();
+    if (method === 'GET' || method === 'HEAD' || resource instanceof Request) return options;
+    if (new URL(resource, window.location.href).origin !== window.location.origin) return options;
+    const headers = new Headers(options.headers);
+    headers.set(APP_REQUEST_HEADER, '1');
+    return { ...options, headers };
+}
+
+// Under a prefix, every fetch('/api/...') in the codebase has to reach the prefixed URL too, and
+// every write carries the header above: wrap fetch() once instead of touching each call site (and
+// every future one).
+if (typeof window.fetch === 'function') {
+    const browserFetch = window.fetch.bind(window);
+    window.fetch = (resource, options) => {
+        const target = appUrl(resource);
+        return browserFetch(target, withAppRequestHeader(target, options));
+    };
 }
 
 function sleep(ms) {
