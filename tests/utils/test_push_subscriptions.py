@@ -19,6 +19,15 @@ def test_incomplete_subscription_is_refused(value):
     assert push_subscriptions.parse_subscription(value) is None
 
 
+def test_the_session_and_the_date_of_a_stored_subscription_are_read_back():
+    """Signing out finds the subscription of a browser by its session."""
+    entry = {'endpoint': ENDPOINT, 'keys': KEYS, 'created_at': '2026-01-01', 'session_id': 'abc'}
+    assert push_subscriptions.stored_subscriptions([entry]) == [entry]
+    assert push_subscriptions.stored_subscriptions([{**entry, 'session_id': 7, 'created_at': None}]) == [
+        {'endpoint': ENDPOINT, 'keys': KEYS}
+    ]
+
+
 @pytest.mark.parametrize(
     'endpoint',
     [

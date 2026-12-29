@@ -364,8 +364,8 @@ A role change needs no new sign-in: it applies to the next request.
 
 What was opened from these sessions goes with them:
 
-- the [push subscriptions](NOTIFICATIONS.md#push-subscription-flow) of the account are removed; a browser registers
-  again by itself at the next visit;
+- the [push subscriptions](NOTIFICATIONS.md#push-subscription-flow) registered from them are removed; a browser registers
+  again by itself once the same account signs in there;
 - the [MyAstroDisplay screens](MYASTRODISPLAY.md#pair-it-with-your-account) of the account have their own token. They are
   removed when the password changes or is reset, and have to be paired again.
 

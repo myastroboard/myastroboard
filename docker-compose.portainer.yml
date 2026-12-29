@@ -6,9 +6,6 @@ services:
 
     ports:
       - "5000:5000"
-      # Behind a reverse proxy on this host, use this line instead: the proxy is then the only way in
-      # (docs/6.REVERSE_PROXY.md)
-      #- "127.0.0.1:5000:5000"
 
     volumes:
       - myastroboard_data:/app/data

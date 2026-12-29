@@ -15,6 +15,11 @@ Browser and push notification system for time-critical astrophotography events.
 4. **Test** sends a real push through the server.
 
 Each browser or device subscribes on its own and keeps receiving alerts when the tab is closed.
+Signing out stops them in that browser; they come back by themselves when you sign in there again.
+On a browser used by several members, each one enables notifications for their own account, and only
+those of the member signed in are shown. Removing this browser from the list of devices turns them
+off here until you enable them again.
+
 Notifications need a secure address (HTTPS or `localhost`) and do not work in the Home Assistant
 sidebar panel; see [Where notifications are available](#where-notifications-are-available), and
 [MOBILE.md](MOBILE.md) for phones and iOS.
@@ -133,15 +138,25 @@ The private key is stored as a raw base64url-encoded 32-byte EC scalar (the form
 
 ### Push subscription flow
 
-1. User clicks "Enable notifications" -> `requestPermission()` granted
+1. User clicks "Enable notifications" -> `requestPermission()` granted; the browser remembers the account in
+   `localStorage` (`myastroboard_push_accounts`), as its permission is given to the site and not to an account
 2. `_subscribeToPush()` fetches `GET /api/push/vapid-public-key`
 3. Browser calls `pushManager.subscribe({ applicationServerKey: publicKey })`
 4. Subscription POSTed to `POST /api/push/subscribe`
-5. Stored under the user's `push_subscriptions[]` on their account
+5. Stored under the user's `push_subscriptions[]` on their account, with the session it was sent from
 
-The subscriptions of an account are removed when [all its sessions end](AUTHENTICATION.md#when-sessions-end) (new
-password, for example): steps 2 to 5 run again at each page load once permission is granted, so every browser
-registers again after signing in.
+A browser shows whatever is sent to its subscription, whoever is signed in there. So a subscription belongs to one
+account and one session:
+
+- it is removed with [its session](AUTHENTICATION.md#when-sessions-end): at sign-out, or with all those of the account
+  after a new password, for example. The page also drops it in the browser at sign-out;
+- registering it for an account takes it away from the account that had it, when its member did not sign out;
+- a session has one: another one registered from it takes its place;
+- steps 2 to 5 run again at each page load for an account that enabled notifications in this browser
+  (`registerPushIfGranted()`). For any other account, a subscription left there is removed.
+
+A session that ended without a sign-out (the browser was closed, the cookie expired) keeps its subscription: the alerts
+are meant to arrive with MyAstroBoard closed.
 
 An account keeps its 10 most recent devices (`MAX_SUBSCRIPTIONS` in `utils/push_subscriptions.py`): one more replaces
 the oldest, which registers again the next time it opens MyAstroBoard.
@@ -177,8 +192,8 @@ the next cycle.
 |--------|-------|------|-------------|
 | `GET` | `/api/push/vapid-public-key` | Public | Returns base64url public key for `applicationServerKey` |
 | `GET` | `/api/push/vapid-config-status` | Public | Returns whether the VAPID contact email (set in admin UI) is correctly configured |
-| `POST` | `/api/push/subscribe` | `@login_required` | Stores subscription (deduplicates by endpoint). Needs the endpoint of a [known push service](#push-services) and the `p256dh` and `auth` keys, as `PushSubscription.toJSON()` gives them; `400` otherwise |
-| `DELETE` | `/api/push/unsubscribe` | `@login_required` | Removes subscription by endpoint |
+| `POST` | `/api/push/subscribe` | `@login_required` | Stores subscription (deduplicates by endpoint). Needs the endpoint of a [known push service](#push-services) and the `p256dh` and `auth` keys, as `PushSubscription.toJSON()` gives them; `400` otherwise. The browser then gets the alerts of this account only. With `"renewal": true` (sent by the service worker), it only replaces the subscription this session had. `409` when there is none to replace, or when the session has ended |
+| `DELETE` | `/api/push/unsubscribe` | `@login_required` | Removes the subscription of a browser by its endpoint, whichever account it was registered for |
 | `GET`  | `/api/push/subscriptions` | `@login_required` | Lists subscriptions for the current user. Returns `{"subscriptions": [{index, provider, created_at, endpoint_tail}]}`. `provider` is one of `apple`, `google`, `microsoft`, `mozilla`, or `other` for an older subscription to an unknown service. Full endpoints are not exposed - only the last 20 chars as `endpoint_tail`. |
 | `DELETE` | `/api/push/subscriptions` | `@login_required` | Removes **all** server-side subscriptions for the current user. The UI also calls `pushManager.getSubscription().unsubscribe()` to clean the browser side. Returns `{"removed": N}`. |
 | `POST` | `/api/push/test` | `@login_required` | Sends a generic test push to all subscriptions; removes dead endpoints. Returns `{"delivered": N, "total": N, "cleaned": N}`, or `429` while another test of the account is running |
@@ -193,7 +208,7 @@ the next cycle.
   "user_id": "...",
   "preferences": { ... },
   "push_subscriptions": [
-    { "endpoint": "https://fcm.googleapis.com/...", "keys": { "p256dh": "...", "auth": "..." }, "created_at": "..." }
+    { "endpoint": "https://fcm.googleapis.com/...", "keys": { "p256dh": "...", "auth": "..." }, "created_at": "...", "session_id": "..." }
   ]
 }
 ```
@@ -219,6 +234,9 @@ self.addEventListener('push', event => { ... showNotification() ... });
 
 // notificationclick - focuses app window and navigates to data.url
 self.addEventListener('notificationclick', event => { ... });
+
+// pushsubscriptionchange - the browser replaced its subscription: sends the new one as a renewal
+self.addEventListener('pushsubscriptionchange', event => { ... });
 ```
 
 ### Push payload shape
@@ -241,7 +259,7 @@ self.addEventListener('notificationclick', event => { ... });
 | ID | Type | Role |
 |----|------|------|
 | `#notif-permission-banner` | `div.alert` | Permission state + push status (two lines when granted) |
-| `#notif-enable-btn` | `button.btn-warning` | Calls `requestPermission()` + `_subscribeToPush()`; hidden when granted/denied |
+| `#notif-enable-btn` | `button.btn-warning` | Calls `requestPermission()` + `_turnPushOn()`; hidden when denied, and when this account already enabled notifications in this browser |
 | `#notif-master-toggle` | `input[checkbox]` | Master enable/disable |
 | `#notif-trigger-N1` ... `#notif-trigger-N9` | `input[checkbox]` | Per-trigger toggle |
 | `#notif-lead-N1` ... `#notif-lead-N6`, `#notif-lead-N8`, `#notif-lead-N9` | `select` | Lead time (minutes for N1-N6/N8; day-equivalent minutes for N9) |
@@ -264,7 +282,7 @@ notificationManager.permission        // 'default' | 'granted' | 'denied' | 'uns
 notificationManager.canNotify()       // true if granted AND master toggle enabled
 
 const granted = await notificationManager.requestPermission();
-// Also calls _subscribeToPush() automatically on grant
+// Also calls _turnPushOn() automatically on grant
 ```
 
 ### Preferences
@@ -324,7 +342,7 @@ subscription - the server-side scheduler owns delivery in that case (see Phase A
 | `backend/utils/push_manager.py` | VAPID key generation/persistence, `send_push()` wrapper around pywebpush |
 | `backend/utils/push_scheduler.py` | Background thread; evaluates N1-N9 server-side every 5 min (every minute while a user's Plan My Night is running or starts within 30 min); sends push |
 | `templates/index.html` | Notifications sub-tab (My settings -> Notifications) |
-| `static/sw.js` | `push` + `notificationclick` event listeners |
+| `static/sw.js` | `push`, `notificationclick` + `pushsubscriptionchange` event listeners |
 | `static/i18n/*.json` | `notifications.*` namespace (N1-N9 titles/bodies) + `settings.notifications_*` |
 | database setting `vapid` | Generated VAPID key pair - **never delete or regenerate** (invalidates all subscriptions) |
 

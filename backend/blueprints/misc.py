@@ -121,7 +121,7 @@ def convert_coordinates_api():
         dms_str = data.get('dms', '')
 
         if not isinstance(dms_str, str) or len(dms_str) > 50:
-            logger.warning(f"Invalid DMS input: {dms_str}")
+            logger.warning("Coordinate conversion refused: the value is not a text of 50 characters at most")
             return jsonify({"status": "error", "message": "Invalid input"}), 400
 
         # Use module-level DMS_PATTERN constant

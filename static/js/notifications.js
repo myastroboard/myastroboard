@@ -95,12 +95,12 @@ class NotificationManager {
         if (!this.isSupported)            return false;
         if (this.permission === 'denied') return false;
         if (this.permission === 'granted') {
-            _subscribeToPush(); // ensure push sub exists for this device
+            _turnPushOn(); // ensure push sub exists for this device
             return true;
         }
         const result = await Notification.requestPermission();
         await this._patchPrefs({ permission_asked: true });
-        if (result === 'granted') _subscribeToPush();
+        if (result === 'granted') _turnPushOn();
         return result === 'granted';
     }
 
@@ -270,6 +270,66 @@ const notificationManager = new NotificationManager();
 // Web Push subscription
 // ======================
 
+// Ids of the accounts that turned notifications on in this browser. Its permission is given to the
+// site, whoever is signed in: it does not tell what the next member to sign in here asked for.
+const PUSH_ACCOUNTS_KEY = 'myastroboard_push_accounts';
+const _PUSH_ACCOUNTS_MAX = 20;
+
+function _pushAccounts() {
+    try {
+        const stored = JSON.parse(localStorage.getItem(PUSH_ACCOUNTS_KEY));
+        return Array.isArray(stored) ? stored : [];
+    } catch {
+        return [];  // storage unavailable or unreadable
+    }
+}
+
+/** Whether the signed-in member turned notifications on in this browser. */
+function _isPushWanted() {
+    return Boolean(currentUser?.user_id) && _pushAccounts().includes(currentUser.user_id);
+}
+
+function _setPushWanted(wanted) {
+    if (!currentUser?.user_id) return;
+    const accounts = _pushAccounts().filter(id => id !== currentUser.user_id);
+    if (wanted) accounts.push(currentUser.user_id);
+    try {
+        localStorage.setItem(PUSH_ACCOUNTS_KEY, JSON.stringify(accounts.slice(-_PUSH_ACCOUNTS_MAX)));
+    } catch {
+        // storage unavailable: the server still tells which account this browser is registered for
+    }
+}
+
+// Under a sub-path, the service worker of the page's origin belongs to another application
+// (Home Assistant has its own notifications): it must be left alone.
+function _isPushSupported() {
+    return !APP_BASE_PATH && !DEMO_MODE && 'serviceWorker' in navigator && 'PushManager' in window;
+}
+
+/** The push subscription this browser holds, null when it has none. */
+async function _browserSubscription() {
+    if (!_isPushSupported()) return null;
+    const registration = await navigator.serviceWorker.getRegistration();
+    return registration ? registration.pushManager.getSubscription() : null;
+}
+
+/** Whether an entry of GET /api/push/subscriptions is this subscription of the browser. */
+function _isSameDevice(listed, subscription) {
+    return Boolean(listed.endpoint_tail) && subscription.endpoint.endsWith(listed.endpoint_tail);
+}
+
+/** The signed-in member asks for notifications in this browser. */
+async function _turnPushOn() {
+    _setPushWanted(true);
+    await _subscribeToPush();
+}
+
+/** The signed-in member no longer wants notifications in this browser. */
+async function _turnPushOff() {
+    _setPushWanted(false);
+    await _unsubscribeFromPush();
+}
+
 function _urlBase64ToUint8Array(base64String) {
     const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
     const base64  = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -285,14 +345,15 @@ async function _storePushSubscription(subscription) {
         headers:     { 'Content-Type': 'application/json' },
         body:        JSON.stringify({ subscription: subscription.toJSON() }),
     });
-    // 400: a push service the server does not know. Nothing would ever arrive, and an active
-    // subscription turns the in-app alerts off: without it they keep working.
-    if (resp.status === 400) await subscription.unsubscribe();
+    // 400: a push service the server does not know; 409: the session has ended meanwhile. Nothing
+    // would ever arrive, and an active subscription turns the in-app alerts off: without it they
+    // keep working.
+    if (resp.status === 400 || resp.status === 409) await subscription.unsubscribe();
     notificationManager.invalidatePushSubscriptionCache();
 }
 
 async function _subscribeToPush() {
-    if (APP_BASE_PATH || DEMO_MODE || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+    if (!_isPushSupported()) return;
     try {
         const resp = await fetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
         if (!resp.ok) return;
@@ -345,33 +406,64 @@ async function _subscribeToPush() {
 }
 
 /**
- * Register this browser's push subscription with the server again, when the user already allowed
- * notifications. A no-op when the server still holds it. It may not: a dead endpoint is purged, and
- * ending the sessions of the account (new password, second factor...) removes them all.
+ * Register this browser's push subscription with the server again, when the signed-in member turned
+ * notifications on here. A no-op when the server still holds it. It may not: a dead endpoint is
+ * purged, and signing out or ending the sessions of the account (new password, second factor...)
+ * removes it.
+ *
+ * For any other member, a subscription left here by somebody who did not sign out is dropped: this
+ * browser would go on showing the notifications of that account.
  */
-function registerPushIfGranted() {
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        _subscribeToPush();
+async function registerPushIfGranted() {
+    if (!_isPushSupported() || notificationManager.permission !== 'granted') return;
+    try {
+        const existing = await _browserSubscription();
+        if (!_isPushWanted() && existing) {
+            // Turned on with a version that did not keep who asked for it: the server knows
+            const { subscriptions } = await fetchJSON('/api/push/subscriptions');
+            if (subscriptions.some(listed => _isSameDevice(listed, existing))) _setPushWanted(true);
+        }
+        if (_isPushWanted()) {
+            await _subscribeToPush();
+        } else if (existing) {
+            await _unsubscribeFromPush();
+        } else {
+            return;
+        }
+        _refreshPermissionBanner();
+    } catch (e) {
+        console.warn('Push registration failed:', e);
     }
 }
 
 async function _unsubscribeFromPush() {
-    if (!('serviceWorker' in navigator)) return;
     try {
-        const reg = await navigator.serviceWorker.ready;
-        const sub = await reg.pushManager.getSubscription();
+        const sub = await _browserSubscription();
         if (!sub) return;
+        // Without an answer, the server finds out at the next notification it sends there
         await fetch('/api/push/unsubscribe', {
             method:      'DELETE',
             credentials: 'same-origin',
             headers:     { 'Content-Type': 'application/json' },
             body:        JSON.stringify({ endpoint: sub.endpoint }),
-        });
+        }).catch(() => {});
         await sub.unsubscribe();
         notificationManager.invalidatePushSubscriptionCache();
     } catch (e) {
         console.warn('Push unsubscription failed:', e);
     }
+}
+
+/**
+ * Once signed out: drop the push subscription of this browser. The server has removed it from the
+ * account with the session, so nobody waits long for a push service that does not answer.
+ */
+async function dropPushAfterSignOut() {
+    const dropped = _browserSubscription().then(sub => sub?.unsubscribe());
+    await Promise.race([
+        dropped.catch(e => console.warn('Push unsubscription failed:', e)),
+        new Promise(resolve => setTimeout(resolve, 2000)),
+    ]);
 }
 
 // ======================
@@ -516,6 +608,9 @@ async function _getPushStatusSuffix() {
     try {
         const reg = await navigator.serviceWorker.ready;
         const sub = await reg.pushManager.getSubscription();
+        if (!_isPushWanted()) {
+            return t('settings.notifications_push_off', 'Background push is off for your account in this browser - alerts only while a tab is open');
+        }
         return sub
             ? t('settings.notifications_push_active',     ' - Background push active')
             : t('settings.notifications_push_inapp_only', ' - In-app only (tab must be open)');
@@ -566,7 +661,11 @@ async function _refreshPermissionBanner() {
     banner.style.display = '';
 
     if (enableBtn) {
-        enableBtn.style.display = notificationManager.permission === 'default' ? '' : 'none';
+        // Also when the browser gave its permission while another member was signed in
+        const permission = notificationManager.permission;
+        const canTurnOn = permission === 'default'
+            || (permission === 'granted' && _isPushSupported() && !_isPushWanted());
+        enableBtn.style.display = canTurnOn ? '' : 'none';
     }
 }
 
@@ -759,13 +858,17 @@ async function _loadSubscriptionList() {
             btn.addEventListener('click', async (e) => {
                 const clickedBtn = e.currentTarget;
                 clickedBtn.disabled = true;
+                const own = await _browserSubscription();
                 await fetch('/api/push/subscriptions', {
                     method: 'DELETE',
                     credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ index: Number(clickedBtn.dataset.index) }),
                 });
-                await _subscribeToPush();
+                // This browser: turned off, or the next page load would register it again
+                if (own && _isSameDevice(sub, own)) await _turnPushOff();
+                else await registerPushIfGranted();
+                _refreshPermissionBanner();
                 _loadSubscriptionList();
             });
             list.appendChild(item);
@@ -851,7 +954,7 @@ function initNotificationSettingsUI() {
                 // Remove all from server
                 await fetch('/api/push/subscriptions', { method: 'DELETE', credentials: 'same-origin' });
                 // Also unsubscribe the browser subscription on this device
-                await _unsubscribeFromPush();
+                await _turnPushOff();
                 _loadSubscriptionList();
                 _refreshPermissionBanner();
                 _showNotifMessage(i18n.t('settings.notif_unsubscribed_all'));

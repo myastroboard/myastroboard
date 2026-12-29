@@ -1078,6 +1078,7 @@
     "notifications_lead_days": "{count} Tage",
     "notifications_push_active": "Hintergrund-Push aktiv",
     "notifications_push_inapp_only": "Nur In-App - Tab muss geöffnet sein",
+    "notifications_push_off": "Hintergrund-Push ist für dieses Konto in diesem Browser aus - Meldungen nur bei geöffnetem Tab",
     "notifications_vapid_not_configured": "Hintergrund-Push-Benachrichtigungen funktionieren möglicherweise nicht: Die Kontakt-E-Mail ist nicht konfiguriert. Administratoren können sie unter App-Einstellungen -> Konfiguration -> Benachrichtigungen festlegen.",
     "app_settings_notifications_title": "Benachrichtigungen",
     "app_settings_notifications_desc": "Konfigurieren Sie die Kontakt-E-Mail für VAPID-Push-Benachrichtigungen. Diese E-Mail wird an Push-Dienste übermittelt und ist nicht für Benutzer sichtbar.",

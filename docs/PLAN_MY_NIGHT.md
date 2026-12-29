@@ -88,7 +88,7 @@ See [OBSERVATION_LOG.md](OBSERVATION_LOG.md#import-from-plan) for the full contr
 
 ## Exports
 
-- CSV export: `GET /api/plan-my-night/export.csv`
+- CSV export: `GET /api/plan-my-night/export.csv` (names are always [text for a spreadsheet](EXPORTS.md#csv))
 - PDF export: `GET /api/plan-my-night/export.pdf`
 - Other tools (v1.10): the **Export** menu sends the plan to N.I.N.A. or Stellarium,
   `GET /api/plan-my-night/export/<format>` - see [EXPORTS.md](EXPORTS.md)

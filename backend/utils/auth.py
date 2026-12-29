@@ -34,7 +34,7 @@ from utils import account_sessions, demo_mode, user_identity
 from utils.i18n_utils import SUPPORTED_LANGUAGES
 from utils.logging_config import get_logger
 from utils.lru_cache import LruCache
-from utils.push_subscriptions import stored_subscriptions
+from utils.push_subscriptions import stored_subscriptions, with_subscription, without_endpoint, without_session
 from utils.user_data import purge_user_files
 
 logger = get_logger(__name__)
@@ -531,7 +531,9 @@ class User:
         self.push_subscriptions = []
 
     def end_session(self, session_id: str) -> None:
-        """End one session: its cookie, or a copy of it, is no longer accepted."""
+        """End one session: its cookie, or a copy of it, is no longer accepted, and the browser it was
+        opened in no longer gets the notifications of the account."""
+        self.push_subscriptions = without_session(self.push_subscriptions, session_id)
         ended = account_sessions.with_ended_session(self.ended_sessions, session_id)
         if ended is None:
             logger.warning(f"Too many signed-out sessions kept for {self.username}: ending all its sessions")
@@ -1156,6 +1158,45 @@ class UserManager:
     def end_session(self, user_id: str, session_id: str) -> None:
         """Sign one session out for good (nothing to do when the account no longer exists)."""
         self.modify_user(user_id, lambda user: user.end_session(session_id))
+
+    @_serialized_users_write
+    def register_push_subscription(self, user_id: str, subscription: dict[str, Any], renewal: bool = False) -> bool:
+        """Send the notifications of an account to the browser the current session is open in.
+
+        That browser may have had the ones of another account, when its member did not sign out:
+        they stop. ``renewal`` is for a subscription the browser replaced on its own, with nobody
+        there to ask: it only takes the place of the one this session had. Returns False when nothing was
+        registered, the sessions of the account having ended while this request waited for example.
+        """
+        self._reload_users_if_changed()
+        user = self.users.get(user_id)
+        session_id = account_sessions.session_id()
+        if user is None or session_id is None or not account_sessions.is_open_for(user):
+            return False
+        if renewal and not any(known.get('session_id') == session_id for known in user.push_subscriptions):
+            return False
+        self._remove_push_endpoint(subscription['endpoint'], but_from=user)
+        user.push_subscriptions = with_subscription(user.push_subscriptions, subscription, session_id)
+        self.save_users()
+        return True
+
+    @_serialized_users_write
+    def forget_push_endpoint(self, endpoint: str) -> bool:
+        """Stop sending notifications to a browser, whichever account they were from. False when there were none."""
+        self._reload_users_if_changed()
+        found = self._remove_push_endpoint(endpoint)
+        if found:
+            self.save_users()
+        return found
+
+    def _remove_push_endpoint(self, endpoint: str, but_from: User | None = None) -> bool:
+        found = False
+        for user in self.users.values():
+            kept = without_endpoint(user.push_subscriptions, endpoint)
+            if user is not but_from and len(kept) != len(user.push_subscriptions):
+                user.push_subscriptions = kept
+                found = True
+        return found
 
     @_serialized_users_write
     def tighten_sign_in(self, concerns: Callable[[User], bool], save_policy: Callable[[], None]) -> dict[str, User]:

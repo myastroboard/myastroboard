@@ -18,6 +18,7 @@ import io
 
 from exports.coordinates import dec_dms, ra_hms
 from exports.models import KIND_TARGETS, ExportContext, ExportFormat, ExportTarget
+from utils.csv_cells import csv_text
 
 COLUMNS = (
     'Catalogue Entry',
@@ -37,8 +38,8 @@ def render(targets: list[ExportTarget], context: ExportContext) -> str:
             continue
         writer.writerow(
             [
-                target.designation,
-                target.common_name,
+                csv_text(target.designation),
+                csv_text(target.common_name),
                 ra_hms(target.ra_deg, 'spaced'),
                 dec_dms(target.dec_deg, 'spaced'),
                 '',

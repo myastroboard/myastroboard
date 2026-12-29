@@ -5,6 +5,8 @@ they were checked against the target tool's own definition of the format (the so
 named in each format module). A change to a format shows here as a diff to review.
 """
 
+import csv
+import io
 import json
 from pathlib import Path
 
@@ -126,6 +128,26 @@ class TestRegistry:
         assert not any(item['paste'] for item in described[KIND_TARGETS])
 
 
+class TestSpreadsheets:
+    """The CSV target lists, which people also open in a spreadsheet."""
+
+    @pytest.mark.parametrize(('key', 'columns'), [('csv', 4), ('nina', 2)])
+    def test_a_name_is_never_a_formula(self, key, columns):
+        target = ExportTarget(
+            designation='=1+1',
+            common_name='+A1',
+            object_type='-A1',
+            constellation='@A1',
+            ra_deg=83.82,
+            dec_deg=-5.3897,
+        )
+        export = registry.get_format(KIND_TARGETS, key)
+        _header, row = csv.reader(io.StringIO(export.render([target], ExportContext())))
+        assert row[:columns] == ["'=1+1", "'+A1", "'-A1", "'@A1"][:columns]
+        # The coordinates are the ones computed here: they keep their sign
+        assert any(cell.startswith('-05') for cell in row)
+
+
 class TestNina:
     """What N.I.N.A.'s Telescopius importer needs."""
 
@@ -168,6 +190,12 @@ class TestAstrobin:
     def test_no_sqm_column_without_any_sqm(self):
         acquisition = Acquisition('M 31', rows=(AcquisitionRow('2026-12-14', 10, 120.5),))
         assert _format('astrobin', acquisition) == 'date,filter,number,duration\n2026-12-14,,10,120.5\n'
+
+    @pytest.mark.parametrize('date', ['', '14/12/2026', '=1+1', '1,2', '2026-12-1' + chr(10)])
+    def test_a_text_that_is_no_date_is_left_out(self, date):
+        """The frames are still imported, on a line that has every column."""
+        acquisition = Acquisition('M 31', rows=(AcquisitionRow(date, 10, 120),))
+        assert _format('astrobin', acquisition) == 'date,filter,number,duration\n,,10,120\n'
 
 
 class TestCaption:

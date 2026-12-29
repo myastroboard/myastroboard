@@ -270,7 +270,11 @@ right away, without a restart (with several gunicorn workers, the others follow 
 `CONSOLE_LOG_LEVEL` environment variables still work and, when set, take precedence: the matching setting is
 then shown disabled in the UI.
 
-Log lines are JSONL-formatted (one JSON object per line): `{"level": "INFO", "time": "...", "msg": "...", "module": "..."}`.
+In `myastroboard.log`, each event is one line: time, module, level, function and line number, message. A line break
+or a control character inside a message is written as an escape (`\n`), and a message over 2,000 characters is cut, with
+its full length. A traceback follows its event; its lines start with `| `, and the middle of one over 20,000 characters
+is left out. The SkyTonight calculation log (`last_calculation.log`) has one JSON object per line:
+`{"level": "INFO", "time": "...", "msg": "...", "module": "..."}`.
 
 ### Export logs
 

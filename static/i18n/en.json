@@ -1078,6 +1078,7 @@
     "notifications_lead_days": "{count} days",
     "notifications_push_active": "Background push active",
     "notifications_push_inapp_only": "In-app only - tab must be open",
+    "notifications_push_off": "Background push is off for your account in this browser - alerts only while a tab is open",
     "notifications_vapid_not_configured": "Background push notifications may not work: the contact email is not configured. Administrators can set it in App settings -> Configuration -> Notifications.",
     "app_settings_notifications_title": "Notifications",
     "app_settings_notifications_desc": "Configure the contact email used for VAPID push notification delivery. This email is sent to push services and is not shown to users.",

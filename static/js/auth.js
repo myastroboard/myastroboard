@@ -702,6 +702,7 @@ async function completeSignOut() {
         }
     }
     setSignOutPending(false);
+    await dropPushAfterSignOut();
     return true;
 }
 

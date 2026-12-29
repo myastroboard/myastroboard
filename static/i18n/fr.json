@@ -1078,6 +1078,7 @@
     "notifications_lead_days": "{count} jours",
     "notifications_push_active": "Push en arrière-plan actif",
     "notifications_push_inapp_only": "Dans l'application uniquement - l'onglet doit être ouvert",
+    "notifications_push_off": "Push en arrière-plan désactivé pour votre compte dans ce navigateur - alertes uniquement avec un onglet ouvert",
     "notifications_vapid_not_configured": "Les notifications push en arrière-plan peuvent ne pas fonctionner : l'e-mail de contact n'est pas configuré. Les administrateurs peuvent le définir dans Paramètres app -> Configuration -> Notifications.",
     "app_settings_notifications_title": "Notifications",
     "app_settings_notifications_desc": "Configurez l'adresse e-mail de contact utilisée pour la livraison des notifications push VAPID. Cet e-mail est transmis aux services push et n'est pas affiché aux utilisateurs.",

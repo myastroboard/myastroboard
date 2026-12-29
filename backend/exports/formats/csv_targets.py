@@ -10,6 +10,7 @@ import io
 
 from exports.coordinates import dec_dms, ra_hms
 from exports.models import KIND_TARGETS, ExportContext, ExportFormat, ExportTarget
+from utils.csv_cells import csv_text
 
 COLUMNS = (
     'designation',
@@ -41,18 +42,18 @@ def render(targets: list[ExportTarget], context: ExportContext) -> str:
     for target in targets:
         writer.writerow(
             [
-                target.designation,
-                target.common_name,
-                target.object_type,
-                target.constellation,
+                csv_text(target.designation),
+                csv_text(target.common_name),
+                csv_text(target.object_type),
+                csv_text(target.constellation),
                 ra_hms(target.ra_deg) if target.ra_deg is not None else '',
                 dec_dms(target.dec_deg) if target.dec_deg is not None else '',
                 _number(target.ra_deg, 5),
                 _number(target.dec_deg, 5),
                 _number(target.magnitude, 2),
                 _number(target.size_arcmin, 2),
-                target.planned_start or '',
-                target.planned_end or '',
+                csv_text(target.planned_start),
+                csv_text(target.planned_end),
                 _number(target.planned_minutes, 0),
             ]
         )

@@ -3,6 +3,8 @@ Comprehensive unit tests for plan_my_night module.
 Tests date parsing, validation, matching logic, and file I/O.
 """
 
+import csv
+import io
 import json
 import os
 import tempfile
@@ -579,6 +581,42 @@ class TestPlanMutationsAndTimeline:
         )
         assert "M45" in populated_csv
         assert "oui" in populated_csv
+
+    def test_serialize_plan_csv_writes_names_as_text(self):
+        """A name, or a value that could not be read, is never a formula in a spreadsheet; numbers stay numbers."""
+        entry = {
+            'name': '=1+1',
+            'catalogue': 'Comets',
+            'target_name': '@SUM(A1)',
+            'type': '+type',
+            'constellation': '-Ori',
+            'ra': '=ra',
+            'dec': '-05:23:28',
+            'mag': '-4.2',
+            'size': '=size',
+            'foto': '=foto',
+            'planned_minutes': 20,
+            'timeline_start': '=start',
+            'timeline_end': '2026-12-30T21:00:00',
+        }
+        _header, row = csv.reader(io.StringIO(serialize_plan_csv({'plan': {'entries': [entry]}})))
+        assert row == [
+            '1',
+            "'=1+1",
+            'Comets',
+            "'@SUM(A1)",
+            "'+type",
+            "'-Ori",
+            "'=ra",
+            '-05:23:28',
+            '-4.2',
+            "'=size",
+            "'=foto",
+            '20',
+            "'=start",
+            '21:00',
+            'no',
+        ]
 
 
 class _DummyI18n:

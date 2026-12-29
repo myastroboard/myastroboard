@@ -1078,6 +1078,7 @@
     "notifications_lead_days": "{count} giorni",
     "notifications_push_active": "Push in background attivo",
     "notifications_push_inapp_only": "Solo in-app - la scheda deve essere aperta",
+    "notifications_push_off": "Push in background disattivato per il tuo account in questo browser - avvisi solo con una scheda aperta",
     "notifications_vapid_not_configured": "Le notifiche push in background potrebbero non funzionare: l'email di contatto non è configurata. Gli amministratori possono impostarla in Impostazioni dell'app -> Configurazione -> Notifiche.",
     "app_settings_notifications_title": "Notifiche",
     "app_settings_notifications_desc": "Configura l'indirizzo email di contatto per la consegna delle notifiche push VAPID. Questa email viene inviata ai servizi push e non è visibile agli utenti.",

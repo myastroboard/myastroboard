@@ -4,9 +4,13 @@ A subscription is what the browser's ``PushSubscription.toJSON()`` gives: an htt
 and two base64url keys. The endpoint is chosen by the browser among the servers of its vendor,
 the push services listed here. ``parse_subscription`` checks one sent by a browser before it is
 stored; ``stored_subscriptions`` reads back a stored list, whatever an older version left in it.
+
+A browser shows what is sent to its subscription without knowing who is signed in there. Each one is
+therefore kept with the session it was registered from (``session_id``), and goes away with it.
 """
 
 import re
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -83,6 +87,33 @@ def parse_subscription(value: Any) -> dict[str, Any] | None:
     return {'endpoint': value['endpoint'], 'keys': keys}
 
 
+def with_subscription(
+    subscriptions: list[dict[str, Any]], added: dict[str, Any], session_id: str
+) -> list[dict[str, Any]]:
+    """``subscriptions`` plus the one of the browser signed in with ``session_id``, as the most recent.
+
+    A browser has one session and one subscription: an earlier one of the same session is replaced.
+    """
+    others: list[dict[str, Any]] = []
+    created_at = datetime.now().isoformat()
+    for known in subscriptions:
+        if known.get('endpoint') == added['endpoint']:
+            created_at = known.get('created_at', created_at)
+        elif known.get('session_id') != session_id:
+            others.append(known)
+    return [*others, {**added, 'created_at': created_at, 'session_id': session_id}][-MAX_SUBSCRIPTIONS:]
+
+
+def without_session(subscriptions: list[dict[str, Any]], session_id: str) -> list[dict[str, Any]]:
+    """``subscriptions`` less the one registered from a session."""
+    return [known for known in subscriptions if known.get('session_id') != session_id]
+
+
+def without_endpoint(subscriptions: list[dict[str, Any]], endpoint: str) -> list[dict[str, Any]]:
+    """``subscriptions`` less the one of an endpoint."""
+    return [known for known in subscriptions if known.get('endpoint') != endpoint]
+
+
 def stored_subscriptions(value: Any) -> list[dict[str, Any]]:
     """The usable subscriptions of a stored list; an entry without a valid endpoint is left out."""
     if not isinstance(value, list):
@@ -92,7 +123,8 @@ def stored_subscriptions(value: Any) -> list[dict[str, Any]]:
         if not isinstance(entry, dict) or not _is_endpoint(entry.get('endpoint')):
             continue
         subscription: dict[str, Any] = {'endpoint': entry['endpoint'], 'keys': _valid_keys(entry.get('keys'))}
-        if isinstance(entry.get('created_at'), str):
-            subscription['created_at'] = entry['created_at']
+        for name in ('created_at', 'session_id'):
+            if isinstance(entry.get(name), str):
+                subscription[name] = entry[name]
         subscriptions.append(subscription)
     return subscriptions

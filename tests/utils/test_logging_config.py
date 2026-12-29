@@ -758,6 +758,91 @@ def test_log_lines_and_tracebacks_carry_no_coordinates(monkeypatch, tmp_path):
     assert "48.8566" not in content and "2.3522" not in content
 
 
+def _formatter():
+    return module._ConfiguredTzFormatter('%(levelname)s - %(message)s')
+
+
+@pytest.mark.parametrize('line_break', [chr(10), chr(13), chr(13) + chr(10), chr(0x85), chr(0x2028), chr(0x2029)])
+def test_a_message_is_one_line(line_break):
+    """Text quoted in a message cannot write a line that reads as another record."""
+    line = _formatter().format(_make_record(f'Unknown name: x{line_break}2099-01-01 00:00:00,000 +0000 - auth - INFO'))
+    assert len(line.splitlines()) == 1
+    assert line.endswith('2099-01-01 00:00:00,000 +0000 - auth - INFO')
+
+
+def test_control_and_invisible_characters_are_written_as_escapes():
+    """Terminal sequences, text direction marks and lone surrogates: the last ones cannot even be saved."""
+    text = ''.join(chr(code) for code in (0x1B, 0x07, 0x202E, 0xD800))
+    line = _formatter().format(_make_record(f'a{text}b'))
+    backslash = chr(92)
+    assert line == f'WARNING - a{backslash}x1b{backslash}x07{backslash}u202e{backslash}ud800b'
+
+
+def test_ordinary_text_is_written_as_it_is():
+    text = f'Astrodex of {chr(0xC9)}meric: 12 items {chr(0x2605)} {chr(0x1F52D)} [C:{chr(92)}data]'
+    assert _formatter().format(_make_record(text)) == f'WARNING - {text}'
+
+
+@pytest.mark.parametrize('character', ['x', chr(10), chr(0xE0001)])
+def test_a_long_message_is_cut(character):
+    """A record stays small whatever was sent to the server, and tells how long the text was."""
+    line = _formatter().format(_make_record(character * 500_000))
+    assert len(line) < module.MAX_MESSAGE_LENGTH + 100
+    assert line.endswith('[cut, 500000 characters in all]')
+
+
+def test_a_coordinate_is_masked_when_the_message_is_cut_or_escaped():
+    message = f"'latitude'{chr(10)}: 48.8566 " + 'x' * module.MAX_MESSAGE_LENGTH
+    line = _formatter().format(_make_record(message))
+    assert '48.8566' not in line and '***' in line
+
+
+def _failed_record(message):
+    try:
+        raise ValueError(message)
+    except ValueError:
+        return logging.LogRecord('test', logging.ERROR, __file__, 1, 'Failed', (), sys.exc_info())
+
+
+def test_the_lines_of_a_traceback_do_not_read_as_records():
+    forged = '2099-01-01 00:00:00,000 +0000 - auth - INFO - forged'
+    first, *details = _formatter().format(_failed_record(f'x{chr(10)}{forged}{chr(13)}{forged}')).split(chr(10))
+    assert first == 'ERROR - Failed'
+    assert details[0] == '| Traceback (most recent call last):'
+    assert all(line.startswith('| ') for line in details)
+    assert not any(chr(13) in line for line in details)
+    assert f'| {forged}' in details[-1]
+
+
+def test_the_stack_of_a_record_is_marked_too():
+    record = _make_record('Here')
+    record.stack_info = f'Stack (most recent call last):{chr(10)}  File "x.py"'
+    assert _formatter().format(record).split(chr(10))[1:] == ['| Stack (most recent call last):', '|   File "x.py"']
+
+
+def test_a_long_traceback_keeps_its_start_and_its_end():
+    text = _formatter().format(_failed_record('x' * 500_000 + 'the end'))
+    assert len(text) < 2 * module.MAX_TRACEBACK_LENGTH
+    assert '| Traceback (most recent call last):' in text
+    assert 'characters left out]' in text
+    assert text.endswith('the end')
+
+
+def test_large_values_do_not_push_the_earlier_records_out(monkeypatch, tmp_path):
+    """The log and its backups still hold the first record after many refused values."""
+    monkeypatch.setattr(module, 'LOG_FILE', str(tmp_path / 'app.log'))
+    monkeypatch.setattr(module, 'LOG_MAX_BYTES', 100_000)
+    logger = module.setup_logger('test.large_values', include_console=False)
+    logger.warning('Failed sign-in')
+    for _ in range(100):
+        logger.warning('Refused: %s', 'x' * 200_000)
+    logger.handlers[0].close()
+
+    kept = ''.join(path.read_text(encoding='utf-8') for path in tmp_path.glob('app.log*'))
+    assert 'Failed sign-in' in kept
+    assert kept.count('Refused: ') == 100
+
+
 def test_console_uses_the_same_masking(monkeypatch, tmp_path):
     """The console (``docker logs``) masks coordinates too."""
     monkeypatch.setattr(module, "LOG_FILE", str(tmp_path / "app.log"))

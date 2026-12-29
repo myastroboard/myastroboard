@@ -1078,6 +1078,7 @@
     "notifications_lead_days": "{count} dies",
     "notifications_push_active": "Notificació push en segon pla activa",
     "notifications_push_inapp_only": "Només a l'aplicació - cal tenir la pestanya oberta",
+    "notifications_push_off": "Notificacions push en segon pla desactivades per al teu compte en aquest navegador - avisos només amb una pestanya oberta",
     "notifications_vapid_not_configured": "Les notificacions push en segon pla poden no funcionar: el correu de contacte no està configurat. Els administradors poden establir-lo a Configuració de l'aplicació -> Configuració -> Notificacions.",
     "app_settings_notifications_title": "Notificacions",
     "app_settings_notifications_desc": "Configura el correu de contacte utilitzat per al lliurament de notificacions push VAPID. Aquest correu s'envia als serveis push i no es mostra als usuaris.",

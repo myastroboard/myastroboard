@@ -1,6 +1,5 @@
 """Tests for push notification API routes and User model push_subscriptions round-trip."""
 
-import copy
 import sys
 import threading
 import types
@@ -53,6 +52,9 @@ def push_user():
         user_manager.delete_user(u.user_id, current_user_id=admin.user_id)
     except Exception:
         pass  # best-effort teardown; non-fatal if user was already removed
+
+
+_FCM = 'https://fcm.googleapis.com/fcm/send'
 
 
 @pytest.fixture
@@ -211,15 +213,17 @@ def test_subscribe_refuses_a_body_of_the_wrong_shape(client_push_user, body):
 
 
 def test_subscribe_stores_only_the_known_fields(client_push_user):
-    """The other fields of a browser subscription are not kept."""
+    """The other fields of a browser subscription are not kept. The session it came from is."""
     client, user = client_push_user
     sent = {**_SAMPLE_SUB, 'expirationTime': None, 'extra': 'x', 'keys': {**_SAMPLE_SUB['keys'], 'extra': 'x'}}
 
     assert client.post('/api/push/subscribe', json={'subscription': sent}).status_code == 200
 
     (stored,) = _get_push_user(user).push_subscriptions
-    assert set(stored) == {'endpoint', 'keys', 'created_at'}
+    assert set(stored) == {'endpoint', 'keys', 'created_at', 'session_id'}
     assert stored['keys'] == _SAMPLE_SUB['keys']
+    with client.session_transaction() as sess:
+        assert stored['session_id'] == sess['session_id']
 
 
 @pytest.mark.parametrize(
@@ -257,15 +261,15 @@ def test_reset_to_defaults_keeps_the_notifications_usable(client_push_user):
     assert resp.get_json()['preferences']['notifications'] == auth.DEFAULT_USER_PREFERENCES['notifications']
 
 
-def test_subscribe_skips_logging_when_stored_user_already_has_endpoint(client_push_user, monkeypatch):
-    """The session-held user object can be stale: modify_user re-applies the add to the
-    freshest copy under the lock, whose own duplicate check may then find the endpoint
-    already present (a concurrent add finishing first). That must not log a fresh add."""
-    client, user = client_push_user
-    stored = copy.copy(user)
-    stored.push_subscriptions = [{'endpoint': _SAMPLE_SUB['endpoint']}]
+def test_subscribe_again_from_the_same_session_writes_nothing(client_push_user, monkeypatch):
+    """The browser sends its subscription at each page load."""
+    client, _ = client_push_user
+    client.post('/api/push/subscribe', json={'subscription': _SAMPLE_SUB})
 
-    monkeypatch.setattr(user_manager, 'modify_user', lambda user_id, fn: fn(stored))
+    def _not_needed(*_args, **_kwargs):
+        raise AssertionError('already registered')
+
+    monkeypatch.setattr(user_manager, 'register_push_subscription', _not_needed)
 
     resp = client.post('/api/push/subscribe', json={'subscription': _SAMPLE_SUB})
 
@@ -277,17 +281,135 @@ def test_subscribe_stores_nothing_once_the_session_has_ended(client_push_user, m
     """A password change removes the subscriptions of the account: a request sent just before it, and
     written just after, must not bring one back."""
     client, user = client_push_user
-    modify_user = user_manager.modify_user
+    register = user_manager.register_push_subscription
 
-    def _password_changed_first(user_id, change):
+    def _password_changed_first(user_id, *args, **kwargs):
         user_manager.update_user(user_id, password='a-new-password')
-        return modify_user(user_id, change)
+        return register(user_id, *args, **kwargs)
 
-    monkeypatch.setattr(user_manager, 'modify_user', _password_changed_first)
+    monkeypatch.setattr(user_manager, 'register_push_subscription', _password_changed_first)
 
-    client.post('/api/push/subscribe', json={'subscription': _SAMPLE_SUB})
+    resp = client.post('/api/push/subscribe', json={'subscription': _SAMPLE_SUB})
 
+    assert resp.status_code == 409
     assert _get_push_user(user).push_subscriptions == []
+
+
+# ---------------------------------------------------------------------------
+# A browser shows the notifications of the member signed in there
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sign_in(push_user):
+    """Opens a new session for an account: ``sign_in()`` for the test account, ``sign_in(user)`` for another."""
+    app.config['TESTING'] = True
+    clients = []
+
+    def _sign_in(user=push_user):
+        client = app.test_client()
+        with client.session_transaction() as sess:
+            fill_session(sess, _get_push_user(user))
+        clients.append(client)
+        return client
+
+    return _sign_in
+
+
+@pytest.fixture
+def other_user():
+    user = user_manager.create_user('_push_api_other', 'pw123', 'user')
+    yield user
+    user_manager.delete_user(user.user_id, current_user_id=user_manager.get_user_by_username('admin').user_id)
+
+
+def test_signing_out_stops_the_notifications_in_that_browser_only(sign_in, push_user):
+    """The other devices of the account go on."""
+    phone, computer = sign_in(), sign_in()
+    _subscribe(phone, f'{_FCM}/phone')
+    _subscribe(computer, f'{_FCM}/computer')
+
+    assert computer.post('/api/auth/logout').status_code == 200
+
+    assert _endpoints(push_user) == [f'{_FCM}/phone']
+
+
+def test_a_browser_belongs_to_the_last_member_who_asked_for_notifications_there(sign_in, push_user, other_user):
+    """The first one may not have signed out: their session simply expired."""
+    _subscribe(sign_in(), f'{_FCM}/shared')
+    _subscribe(sign_in(), f'{_FCM}/phone')
+
+    _subscribe(sign_in(other_user), f'{_FCM}/shared')
+
+    assert _endpoints(push_user) == [f'{_FCM}/phone']
+    assert _endpoints(other_user) == [f'{_FCM}/shared']
+
+
+def test_a_browser_can_drop_the_subscription_another_member_left_there(sign_in, push_user, other_user):
+    """The next member does not want notifications: those of the previous one stop as well."""
+    _subscribe(sign_in(), f'{_FCM}/shared')
+
+    resp = sign_in(other_user).delete('/api/push/unsubscribe', json={'endpoint': f'{_FCM}/shared'})
+
+    assert resp.status_code == 200
+    assert _endpoints(push_user) == []
+    assert _endpoints(other_user) == []
+
+
+def test_signing_in_again_keeps_the_device(sign_in, push_user):
+    """Same browser, new session: one entry, with the date it was first registered."""
+    _subscribe(sign_in(), f'{_FCM}/computer')
+    (first,) = _get_push_user(push_user).push_subscriptions
+
+    again = sign_in()
+    _subscribe(again, f'{_FCM}/computer')
+
+    (second,) = _get_push_user(push_user).push_subscriptions
+    assert second['created_at'] == first['created_at']
+    assert second['session_id'] != first['session_id']
+    again.post('/api/auth/logout')
+    assert _endpoints(push_user) == []
+
+
+def test_a_subscription_of_an_older_version_is_tied_to_the_session_that_sends_it(sign_in, push_user):
+    """It was stored without a session: the next page load tells which one it belongs to."""
+    old = {'endpoint': f'{_FCM}/computer', 'keys': _SAMPLE_SUB['keys'], 'created_at': '2026-01-01T00:00:00'}
+    user_manager.modify_user(push_user.user_id, lambda user: setattr(user, 'push_subscriptions', [old]))
+    client = sign_in()
+    _subscribe(client, f'{_FCM}/computer')
+    (stored,) = _get_push_user(push_user).push_subscriptions
+    assert stored['created_at'] == old['created_at']
+
+    client.post('/api/auth/logout')
+
+    assert _endpoints(push_user) == []
+
+
+def _renew(client, endpoint):
+    subscription = {'endpoint': endpoint, 'keys': _SAMPLE_SUB['keys']}
+    return client.post('/api/push/subscribe', json={'subscription': subscription, 'renewal': True}).status_code
+
+
+def test_a_subscription_renewed_by_the_browser_takes_the_place_of_the_expired_one(sign_in, push_user):
+    phone, computer = sign_in(), sign_in()
+    _subscribe(phone, f'{_FCM}/phone')
+    _subscribe(computer, f'{_FCM}/computer')
+
+    assert _renew(computer, f'{_FCM}/renewed') == 200
+
+    assert _endpoints(push_user) == [f'{_FCM}/phone', f'{_FCM}/renewed']
+
+
+def test_a_renewal_gives_no_notifications_to_a_member_who_did_not_ask(sign_in, push_user, other_user):
+    """The browser renews on its own, whoever is signed in by then."""
+    _subscribe(sign_in(), f'{_FCM}/shared')
+
+    assert _renew(sign_in(other_user), f'{_FCM}/renewed') == 409
+    # Nor from another device of the same account
+    assert _renew(sign_in(), f'{_FCM}/renewed') == 409
+
+    assert _endpoints(other_user) == []
+    assert _endpoints(push_user) == [f'{_FCM}/shared']
 
 
 # ---------------------------------------------------------------------------
@@ -316,11 +438,11 @@ def test_unsubscribe_is_idempotent_for_missing_endpoint(client_push_user):
     assert resp.get_json()['status'] == 'unsubscribed'
 
 
-def test_unsubscribe_only_removes_matching_endpoint(client_push_user):
+def test_unsubscribe_only_removes_matching_endpoint(client_push_user, sign_in):
     client, user = client_push_user
     other_sub = dict(_SAMPLE_SUB, endpoint='https://fcm.googleapis.com/fcm/send/keeper')
     client.post('/api/push/subscribe', json={'subscription': _SAMPLE_SUB})
-    client.post('/api/push/subscribe', json={'subscription': other_sub})
+    sign_in().post('/api/push/subscribe', json={'subscription': other_sub})
 
     client.delete('/api/push/unsubscribe', json={'endpoint': _SAMPLE_SUB['endpoint']})
 
@@ -337,9 +459,10 @@ def test_unsubscribe_requires_authentication():
     assert resp.status_code in (401, 302)
 
 
-def test_unsubscribe_rejects_missing_endpoint_field(client_push_user):
+@pytest.mark.parametrize('body', [{}, {'endpoint': ''}, {'endpoint': 7}, {'endpoint': ['a']}, ['a'], 'a'])
+def test_unsubscribe_rejects_a_body_without_an_endpoint(client_push_user, body):
     client, _ = client_push_user
-    resp = client.delete('/api/push/unsubscribe', json={})
+    resp = client.delete('/api/push/unsubscribe', json=body)
     assert resp.status_code == 400
 
 
@@ -467,18 +590,17 @@ def _endpoints(user):
     return [s['endpoint'] for s in _get_push_user(user).push_subscriptions]
 
 
-def test_an_account_keeps_its_most_recent_devices(client_push_user):
+def test_an_account_keeps_its_most_recent_devices(sign_in, push_user):
     """One more device than allowed replaces the oldest one."""
-    client, user = client_push_user
-    endpoints = [f'https://fcm.googleapis.com/fcm/send/{number}' for number in range(MAX_SUBSCRIPTIONS + 3)]
+    endpoints = [f'{_FCM}/{number}' for number in range(MAX_SUBSCRIPTIONS + 3)]
     for endpoint in endpoints:
-        _subscribe(client, endpoint)
+        _subscribe(sign_in(), endpoint)
 
-    assert _endpoints(user) == endpoints[3:]
+    assert _endpoints(push_user) == endpoints[3:]
 
 
-def test_a_device_beyond_the_limit_of_an_older_list_registers_again(client_push_user):
-    """A longer list from an older version is cut at the next change, and a device in use keeps its place."""
+def test_a_device_beyond_the_limit_of_an_older_list_registers_again(client_push_user, sign_in):
+    """A longer list from an older version is cut at the next change; the device in use comes last."""
     client, user = client_push_user
     endpoints = [f'https://fcm.googleapis.com/fcm/send/{number}' for number in range(MAX_SUBSCRIPTIONS + 3)]
 
@@ -487,9 +609,9 @@ def test_a_device_beyond_the_limit_of_an_older_list_registers_again(client_push_
 
     user_manager.modify_user(user.user_id, _fill)
     _subscribe(client, endpoints[-1])
-    assert _endpoints(user) == endpoints
+    assert _endpoints(user) == endpoints[3:]
 
-    _subscribe(client, endpoints[0])
+    _subscribe(sign_in(), endpoints[0])
     assert _endpoints(user) == [*endpoints[4:], endpoints[0]]
 
 

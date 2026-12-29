@@ -255,10 +255,12 @@ class TestUpdateAndDelete:
         assert updated['priority'] == 'high'
         assert updated['notes'] == 'wide field'
 
-    def test_invalid_priority_is_refused(self, isolated_wishlist, stub_resolver):
+    def test_invalid_priority_is_refused(self, isolated_wishlist, stub_resolver, caplog):
+        """The log tells that the priority was refused, not what was sent."""
         item_id = _add()['added'][0]['id']
         assert wishlist.update_item('user-1', item_id, {'priority': 'urgent'}) is None
         assert wishlist.load_user_wishlist('user-1')['items'][0]['priority'] == 'normal'
+        assert 'unknown priority' in caplog.text and 'urgent' not in caplog.text
 
     def test_frozen_fields_cannot_be_changed(self, isolated_wishlist, stub_resolver):
         item_id = _add()['added'][0]['id']

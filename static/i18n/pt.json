@@ -1078,6 +1078,7 @@
     "notifications_lead_days": "{count} dias",
     "notifications_push_active": "Push em segundo plano ativo",
     "notifications_push_inapp_only": "Apenas no aplicativo - a aba deve estar aberta",
+    "notifications_push_off": "Push em segundo plano desativado para a sua conta neste navegador - alertas apenas com uma aba aberta",
     "notifications_vapid_not_configured": "As notificações push em segundo plano podem não funcionar: o e-mail de contato não está configurado. Os administradores podem configurá-lo em Configurações do aplicativo -> Configuração -> Notificações.",
     "app_settings_notifications_title": "Notificações",
     "app_settings_notifications_desc": "Configure o endereço de e-mail de contato usado para entrega de notificações push VAPID. Este e-mail é enviado aos serviços push e não é exibido aos usuários.",

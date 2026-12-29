@@ -999,6 +999,14 @@ class TestCoordinateConversion:
         resp = client.post('/api/convert-coordinates', json={'latitude': '48', 'longitude': '2'})
         assert resp.status_code == 401
 
+    @pytest.mark.parametrize('dms', ['48d38m36.16s' + ' ' * 60, 4838])
+    def test_a_refused_value_is_not_logged(self, client_admin, caplog, dms):
+        """It can be the position of an observing site."""
+        caplog.clear()
+        assert client_admin.post('/api/convert-coordinates', json={'dms': dms}).status_code == 400
+        assert 'conversion refused' in caplog.text
+        assert '48d38m' not in caplog.text and '4838' not in caplog.text
+
 
 # ---------------------------------------------------------------------------
 # Sky quality endpoint
@@ -3048,6 +3056,13 @@ class TestUserCrudErrors:
 
 
 class TestPreferencesErrors:
+    @pytest.mark.parametrize('preferences', [{'startup_main_tab': 'typed-value'}, {'notifications': 'typed-value'}])
+    def test_the_log_names_the_refused_preference_without_its_value(self, client_admin, caplog, preferences):
+        resp = client_admin.put('/api/auth/preferences', json={'preferences': preferences})
+        assert resp.status_code == 400
+        assert f"Preference update rejected for user admin: {resp.get_json()['error_key']}" in caplog.text
+        assert 'typed-value' not in caplog.text
+
     def test_update_preferences_missing_key_returns_400(self, client_admin):
         resp = client_admin.put('/api/auth/preferences', json={})
         assert resp.status_code == 400

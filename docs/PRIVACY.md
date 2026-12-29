@@ -39,7 +39,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Preferences (language, time format, default/active location...) | database, `users` table | Includes the badges already seen and the dismissed year in review (v1.9), and the saved SkyTonight filter views; badges and the year in review themselves are computed on read, never stored ([details](MY_PROGRESS.md)). |
 | Profile: display name, bio, Community choices | database, `users` table | Chosen by the user. The display name and picture replace the login name where other members already saw it; the rest is shown only to signed-in members, only once the user joins the Community and only for the blocks they turn on ([details](COMMUNITY.md)). |
 | Profile picture | `avatars/` | Optional; re-encoded as a 256 px WebP with no metadata. |
-| Web Push subscriptions | database, `users` table | Browser push endpoint + keys, only if the user enabled notifications. |
+| Web Push subscriptions | database, `users` table | Browser push endpoint + keys and the id of the session it was registered from, only if the user enabled notifications. Removed at sign-out, and when another account enables notifications in the same browser ([details](NOTIFICATIONS.md#push-subscription-flow)). |
 | Observing locations: name, latitude, longitude, timezone | database, configuration | A location is often the user's home: treat coordinates as personal data. |
 | Astrodex: observed objects, notes, optional picture coordinates | database, `astrodex_items` / `astrodex_pictures` | See [Photo metadata](#photo-metadata) below. |
 | Astrodex pictures | `astrodex/images/` | |
@@ -50,12 +50,13 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | FITS import: camera id (`TELESCOP`, a per-device serial on smart telescopes) -> combination, its `FILTER` values -> equipment filter, file object name -> target | database, `user_documents` kind `fits_mappings` | Private; the equipment links are deletable one by one from the FITS badge in Equipment. The pictures are never uploaded; the browser reads their headers locally and never sends the observing site written in them ([details](OBSERVATION_LOG.md#import-from-fits-files)). |
 | MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting, with a digest of the network address the screen uses, and are never backed up ([details](MYASTRODISPLAY.md)). |
 | Pictures sent to MyAstroShine: ids of the account, object and picture | database, `myastroshine_issued_handoffs` setting | 12 hours at most; never backed up ([details](MYASTROSHINE.md#handoff-token)). |
-| Application log | `myastroboard.log*` | Contains usernames, client IP addresses (sign-ins, refused access) and location names. Exact coordinates are masked. See [Retention](#retention). |
+| Application log | `myastroboard.log*` | Contains usernames, client IP addresses (sign-ins, refused access) and location names. Exact coordinates are masked, and long values are cut. See [Retention](#retention). |
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |
 
 The browser keeps only two cookies and a few display settings in `localStorage`
 (language, theme, time format, map style, a photo filter, a dismissed orbital-station notice, the
-last seen app version). None of them is used for tracking. See [Cookies](#cookies).
+last seen app version), the ids of the accounts that enabled notifications in this browser, and a mark while a
+sign-out waits for the server. None of them is used for tracking. See [Cookies](#cookies).
 
 ### Photo metadata
 

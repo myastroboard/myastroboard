@@ -24,6 +24,7 @@ from skytonight.skytonight_calculator import (
     _meridian_transit_from_lst,
     _meridian_transit_time,
 )
+from utils.csv_cells import csv_text
 from utils.json_values import text_or_empty
 from utils.logging_config import get_logger
 
@@ -1522,25 +1523,25 @@ def serialize_plan_csv(plan_payload: dict[str, Any], labels: dict[str, str] | No
         return output.getvalue()
 
     for index, entry in enumerate(plan.get('entries', []), start=1):
-        writer.writerow(
-            [
-                index,
-                str(entry.get('name', '')),
-                str(entry.get('catalogue', '')),
-                str(entry.get('target_name', '')),
-                str(entry.get('type', '')),
-                str(entry.get('constellation', '')),
-                _csv_normalize_ra(entry.get('ra')),
-                _csv_normalize_dec(entry.get('dec')),
-                str(entry.get('mag', '')),
-                str(entry.get('size', '')),
-                _csv_fmt_observable_pct(entry.get('foto')),
-                str(entry.get('planned_minutes', '')),
-                _csv_fmt_local_hm(entry.get('timeline_start')),
-                _csv_fmt_local_hm(entry.get('timeline_end')),
-                _label('done_yes', 'yes') if entry.get('done') else _label('done_no', 'no'),
-            ]
-        )
+        cells = [
+            index,
+            str(entry.get('name', '')),
+            str(entry.get('catalogue', '')),
+            str(entry.get('target_name', '')),
+            str(entry.get('type', '')),
+            str(entry.get('constellation', '')),
+            _csv_normalize_ra(entry.get('ra')),
+            _csv_normalize_dec(entry.get('dec')),
+            str(entry.get('mag', '')),
+            str(entry.get('size', '')),
+            _csv_fmt_observable_pct(entry.get('foto')),
+            str(entry.get('planned_minutes', '')),
+            _csv_fmt_local_hm(entry.get('timeline_start')),
+            _csv_fmt_local_hm(entry.get('timeline_end')),
+            _label('done_yes', 'yes') if entry.get('done') else _label('done_no', 'no'),
+        ]
+        # Every cell: a coordinate or a time that could not be read is written as it was stored
+        writer.writerow([csv_text(cell) for cell in cells])
 
     return output.getvalue()
 

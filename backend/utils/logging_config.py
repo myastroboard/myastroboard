@@ -63,9 +63,47 @@ _COORDINATE_PATTERN = re.compile(
 )
 
 
+# Longest message, and longest traceback, kept in a record. Both can quote a value sent to the server:
+# kept whole, a few of them would make the log rotate and take the place of the records before.
+MAX_MESSAGE_LENGTH = 2000
+MAX_TRACEBACK_LENGTH = 20_000
+
+# In front of each line that belongs to the record above it
+_DETAIL_PREFIX = '| '
+
+
 def mask_coordinates(text: str) -> str:
     """``text`` with every decimal latitude and longitude replaced by ``***``."""
     return _COORDINATE_PATTERN.sub(r'\g<name>\g<separator>***', text)
+
+
+def _escape_unprintable(text: str) -> str:
+    """``text`` with line breaks, control and invisible characters written as escapes."""
+    if text.isprintable():
+        return text
+    return ''.join(
+        character if character.isprintable() else character.encode('unicode_escape').decode('ascii')
+        for character in text
+    )
+
+
+def _message_line(message: str) -> str:
+    """A log message as it is written: on one line, without coordinates, cut when it is very long."""
+    # Cut first: the rest of the work does not depend on the length of what was sent
+    line = _escape_unprintable(mask_coordinates(message[:MAX_MESSAGE_LENGTH]))
+    if len(message) > MAX_MESSAGE_LENGTH or len(line) > MAX_MESSAGE_LENGTH:
+        return f'{line[:MAX_MESSAGE_LENGTH]} [cut, {len(message)} characters in all]'
+    return line
+
+
+def _detail_lines(text: str) -> str:
+    """A traceback as it is written below its record: each line marked, so that none reads as a record."""
+    if len(text) > MAX_TRACEBACK_LENGTH:
+        # The start tells where the error comes from, the end what it is
+        half = MAX_TRACEBACK_LENGTH // 2
+        left_out = len(text) - 2 * half
+        text = f'{text[:half]}\n[{left_out} characters left out]\n{text[-half:]}'
+    return '\n'.join(_DETAIL_PREFIX + _escape_unprintable(line) for line in mask_coordinates(text).split('\n'))
 
 
 class _ConfiguredTzFormatter(logging.Formatter):
@@ -76,9 +114,12 @@ class _ConfiguredTzFormatter(logging.Formatter):
     The UTC offset is always appended to the timestamp so records are
     unambiguous without cross-referencing the container configuration.
 
-    The finished text, traceback included, never carries the exact position of an
-    observing site: a failed request quotes its URL in the exception, and logs are
-    meant to be attached to issue reports.
+    A record is one line, then its traceback if any, whose lines start with ``| ``: a
+    message can quote text sent to the server, which must not be able to write a line
+    that reads as another record, nor to fill the log.
+
+    Neither ever carries the exact position of an observing site: a failed request
+    quotes its URL in the exception, and logs are meant to be attached to issue reports.
     """
 
     _cached_tz = None
@@ -104,8 +145,15 @@ class _ConfiguredTzFormatter(logging.Formatter):
             return dt.strftime(datefmt)
         return dt.strftime('%Y-%m-%d %H:%M:%S') + f',{int(record.msecs):03d}' + dt.strftime(' %z')
 
-    def format(self, record: logging.LogRecord) -> str:
-        return mask_coordinates(super().format(record))
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        record.message = _message_line(record.message)
+        return super().formatMessage(record)
+
+    def formatException(self, ei: Any) -> str:
+        return _detail_lines(super().formatException(ei))
+
+    def formatStack(self, stack_info: str) -> str:
+        return _detail_lines(super().formatStack(stack_info))
 
 
 class MultiProcessRotatingFileHandler(RotatingFileHandler):

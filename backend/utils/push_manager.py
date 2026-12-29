@@ -177,7 +177,8 @@ def send_push(
         from pywebpush import webpush
 
         endpoint = subscription_info.get('endpoint', '')
-        if push_service(endpoint) is None:
+        service = push_service(endpoint)
+        if service is None:
             logger.warning("Push not sent: the endpoint of the subscription is not one of a known push service")
             return False
 
@@ -185,9 +186,7 @@ def send_push(
         parsed = urlparse(endpoint)
         aud = f"{parsed.scheme}://{parsed.netloc}"
 
-        logger.debug(
-            f"Sending push to {endpoint[:60]} | trigger={payload.get('tag', '?')} ttl={ttl}s urgency={urgency}"
-        )
+        logger.debug(f"Sending push to {service} | trigger={payload.get('tag', '?')} ttl={ttl}s urgency={urgency}")
 
         with outbound.BriefSession(seconds=_EXCHANGE_SECONDS, max_bytes=_ANSWER_MAX_BYTES) as session:
             webpush(
@@ -203,12 +202,12 @@ def send_push(
                 headers={'urgency': urgency},
                 requests_session=session,
             )
-        logger.debug(f"Push delivered OK to {endpoint[:60]}")
+        logger.debug(f"Push delivered OK to {service}")
         return True
 
     except Exception as e:
-        err = str(e).replace('\n', ' ').replace('\r', '').strip()
-        logger.warning(f"Push delivery failed [{str(subscription_info.get('endpoint', '?'))[:60]}]: {err}")
+        # The service and not the endpoint, which is the private address of a browser
+        logger.warning(f"Push delivery failed [{push_service(subscription_info.get('endpoint'))}]: {e}")
         return None if _may_work_later(e) else False
 
 

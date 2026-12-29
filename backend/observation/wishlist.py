@@ -345,7 +345,7 @@ def update_item(user_id: str, item_id: str, updates: dict[str, Any]) -> dict[str
             if field == 'priority':
                 priority = str(updates[field] or '').strip().lower()
                 if priority not in PRIORITIES:
-                    logger.warning(f'Rejected invalid wishlist priority: {updates[field]!r}')
+                    logger.warning('Wishlist update refused: unknown priority')
                     return None
                 item['priority'] = priority
             else:

@@ -80,7 +80,11 @@ def get_vapid_config_status():
 @push_bp.route('/api/push/subscribe', methods=['POST'])
 @login_required
 def push_subscribe():
-    """Store a push subscription for the current user."""
+    """Send the notifications of the current user to this browser, which has given its subscription.
+
+    ``renewal`` tells that the browser replaced its subscription on its own: it is refused when the
+    current session had none.
+    """
     try:
         current_user = get_current_user()
         if not current_user:  # pragma: no cover
@@ -91,28 +95,18 @@ def push_subscribe():
         if subscription is None:
             return jsonify({'error': 'Invalid subscription object'}), 400
 
-        endpoint = subscription['endpoint']
+        # Sent again at each page load: nothing to write when this session registered it already
+        registered = (subscription['endpoint'], account_sessions.session_id())
+        if any(
+            (known.get('endpoint'), known.get('session_id')) == registered
+            for known in current_user.push_subscriptions[-MAX_SUBSCRIPTIONS:]
+        ):
+            return jsonify({'status': 'subscribed'})
 
-        def is_registered(user: User) -> bool:
-            return any(s.get('endpoint') == endpoint for s in user.push_subscriptions[-MAX_SUBSCRIPTIONS:])
-
-        def _add(user: User):
-            # The sessions of the account may have been ended while this request waited to write
-            if not account_sessions.is_open_for(user):
-                return False
-            if is_registered(user):
-                return False
-            from datetime import datetime as _dt
-
-            added = {**subscription, 'created_at': _dt.now().isoformat()}
-            others = [s for s in user.push_subscriptions if s.get('endpoint') != endpoint]
-            user.push_subscriptions = [*others, added][-MAX_SUBSCRIPTIONS:]
-            return True
-
-        if not is_registered(current_user):
-            if user_manager.modify_user(current_user.user_id, _add):
-                logger.info(f"Push subscription added for user {current_user.username}")
-
+        renewal = data.get('renewal') is True
+        if not user_manager.register_push_subscription(current_user.user_id, subscription, renewal=renewal):
+            return jsonify({'error': 'This session has no subscription to replace, or has ended'}), 409
+        logger.info(f"Push subscription registered for user {current_user.username}")
         return jsonify({'status': 'subscribed'})
     except Exception as e:
         logger.error(f"Error storing push subscription: {e}")
@@ -312,20 +306,23 @@ def push_test():
 @push_bp.route('/api/push/unsubscribe', methods=['DELETE'])
 @login_required
 def push_unsubscribe():
-    """Remove a push subscription for the current user."""
+    """Stop sending notifications to a browser, which gives its endpoint.
+
+    Whichever account they were from: the member who used this browser before may not have signed out.
+    Only that browser and the server know its endpoint.
+    """
     try:
         current_user = get_current_user()
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required'}), 401
 
-        data = request.json or {}
-        endpoint = data.get('endpoint')
-        if not endpoint:
+        data = request.json
+        endpoint = data.get('endpoint') if isinstance(data, dict) else None
+        if not isinstance(endpoint, str) or not endpoint:
             return jsonify({'error': 'endpoint is required'}), 400
 
-        if any(s.get('endpoint') == endpoint for s in current_user.push_subscriptions):
-            _remove_endpoints(current_user, [endpoint])
-            logger.info(f"Push subscription removed for user {current_user.username}")
+        if user_manager.forget_push_endpoint(endpoint):
+            logger.info(f"Push subscription removed by user {current_user.username}")
 
         return jsonify({'status': 'unsubscribed'})
     except Exception as e:

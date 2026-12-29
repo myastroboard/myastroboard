@@ -628,6 +628,12 @@ class TestPasswordLoginThrottle:
         assert login(client, user.username, password, remote_addr='2001:db8:1:2:ffff::1').status_code == 429
         assert login(client, user.username, password, remote_addr='2001:db8:1:3::1').status_code == 200
 
+    def test_a_long_name_takes_little_room_in_the_counts(self, client, security_settings):
+        """What was typed is kept as long as its failures count, whether an account has that name or not."""
+        self._fail(client, 'n' * 10_000, auth_bp_mod.LOGIN_MAX_FAILURES_PER_ACCOUNT)
+        assert login(client, 'n' * 10_000, 'wrong-password', remote_addr=UNTRUSTED_IP).status_code == 429
+        assert max(map(len, auth_bp_mod._login_failures_by_account._events)) < 300
+
     def test_every_spelling_of_a_name_is_one_account(self, client, security_settings):
         """Accounts are found without regard to case: attempts are counted the same way."""
         user = user_manager.create_user('sirius-lab', 'test-password', auth_mod.ROLE_USER)

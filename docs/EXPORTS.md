@@ -29,6 +29,10 @@ size_arcmin, planned_start, planned_end, planned_minutes`
 
 Planets and comets are listed without coordinates: their position changes through the night.
 
+A name that starts with `=`, `+`, `-` or `@` gets an apostrophe in front, here, in the plan's own CSV and in the
+N.I.N.A. list: a spreadsheet then shows it as text instead of computing it as a formula. Numbers and coordinates are
+written as they are.
+
 ### N.I.N.A.
 
 N.I.N.A. imports a target list in its **legacy sequencer**: *Sequencer -> Import targets*, then
@@ -54,7 +58,7 @@ On AstroBin, in your image's acquisition details, choose the import from CSV and
 One line per night and filter: date, filter, number of frames, sub-exposure in seconds, and the
 night's SQM when you logged one. The frames come from the target's
 [per-filter breakdown](OBSERVATION_LOG.md#entry-object-one-per-target) when you filled it, else
-from its frame count and sub-exposure.
+from its frame count and sub-exposure. A night whose date is not a real one is exported with an empty date.
 
 AstroBin identifies a filter by its own number, not by its name. Enter it once on your filter in
 **Equipment -> Filters -> AstroBin ID**: the number in the address of the filter's page on

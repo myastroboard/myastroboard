@@ -243,6 +243,15 @@ def test_send_push_keeps_the_subscription_when_nothing_answers(monkeypatch, erro
     assert push_manager.send_push({'endpoint': f'{FCM}/a', 'keys': {}}, {'title': 'Test'}) is None
 
 
+def test_send_push_logs_the_push_service_and_not_the_address_of_the_browser(monkeypatch, caplog):
+    from utils import push_manager
+
+    _answering(monkeypatch, RuntimeError('Push failed'))
+    push_manager.send_push({'endpoint': f'{FCM}/private-address', 'keys': {}}, {'title': 'Test'})
+    assert 'Push delivery failed [google]: Push failed' in caplog.text
+    assert 'private-address' not in caplog.text
+
+
 class TestDeliveryRound:
     """One slow push service, or one account, does not hold the notifications of the others."""
 

@@ -114,8 +114,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   password is reported whatever the account is called ([AUTHENTICATION.md](docs/AUTHENTICATION.md#security-notes)).
 - Home Assistant panel: remote access through a proxy, a tunnel or Home Assistant Cloud no longer counts as a trusted
   network, so it asks for the code ([AUTHENTICATION.md](docs/AUTHENTICATION.md#trusted-networks)).
-- Reverse proxy: the compose files and the guide show how to keep the port for the proxy
+- Reverse proxy: the guide shows how to keep the port for the proxy
   ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#step-3-keep-the-port-for-the-proxy)).
+- Notifications: signing out stops them in that browser until you sign in there again, and a browser used by several
+  members only shows those of the one signed in ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-subscription-flow)).
+- Logs: each event is one line, tracebacks are marked with `| `, and very long messages are cut
+  ([CONFIGURATION.md](docs/CONFIGURATION.md#log-levels)).
+- Exports: a spreadsheet always shows the names of a CSV target list or plan as text
+  ([EXPORTS.md](docs/EXPORTS.md#csv)).
 - CI: the changelog is archived only after a release of this repository
   ([4.RELEASE.md](docs/4.RELEASE.md#step-3-automated-build-and-release)).
 

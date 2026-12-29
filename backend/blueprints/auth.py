@@ -49,6 +49,7 @@ PENDING_2FA_MAX_ATTEMPTS = 5
 LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
 LOGIN_MAX_FAILURES_PER_ACCOUNT = 5
 LOGIN_MAX_FAILURES_PER_IP = 20
+LOGIN_MAX_COUNTED_NAME_LENGTH = 200
 _login_failures_by_account = SlidingWindowCounter(LOGIN_MAX_FAILURES_PER_ACCOUNT, LOGIN_FAILURE_WINDOW_SECONDS)
 _login_failures_by_ip = SlidingWindowCounter(LOGIN_MAX_FAILURES_PER_IP, LOGIN_FAILURE_WINDOW_SECONDS)
 
@@ -74,7 +75,8 @@ type _FailureCounts = list[tuple[SlidingWindowCounter, str]]
 
 
 def _password_failure_counts(username: str) -> _FailureCounts:
-    account = username_key(username)
+    # Cut: the name typed is kept in memory as long as its failures count
+    account = username_key(username)[:LOGIN_MAX_COUNTED_NAME_LENGTH]
     # request.remote_addr already resolves the real client IP behind a trusted
     # reverse proxy (ProxyFix, wired in app.py from trust_proxy_headers).
     network = client_network(request.remote_addr)
@@ -749,7 +751,8 @@ def update_own_preferences():
         elif error_text.startswith('Invalid wizard'):
             error_key = 'settings.pref_invalid_wizard'
 
-        logger.warning(f"Preference update rejected for user {session.get('username')}: {e}")
+        # Not the message of the error, which quotes the refused value
+        logger.warning(f"Preference update rejected for user {session.get('username')}: {error_key}")
         return jsonify({'error': 'Invalid request', 'error_key': error_key}), 400
     except Exception as e:
         logger.error(f"Error updating preferences for user {session.get('username')}: {e}")
