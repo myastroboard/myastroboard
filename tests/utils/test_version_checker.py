@@ -221,7 +221,7 @@ def test_check_for_updates_unexpected_exception(monkeypatch):
     monkeypatch.setattr(module.cache_store, "update_shared_cache_entry", lambda *_args, **_kwargs: None)
 
     def _raise_unexpected(*_args, **_kwargs):
-        raise ValueError("unexpected internal error")
+        raise RuntimeError("unexpected internal error")
 
     monkeypatch.setattr(module.requests, "get", _raise_unexpected)
 

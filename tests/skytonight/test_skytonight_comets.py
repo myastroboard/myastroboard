@@ -18,7 +18,6 @@ build_comet_targets = _mod.build_comet_targets
 enrich_with_jpl_fallback = _mod.enrich_with_jpl_fallback
 fetch_mpc_comets = _mod.fetch_mpc_comets
 _comet_ra_dec = _mod._comet_ra_dec
-_response_preview = _mod._response_preview
 _get_earth_heliocentric = _mod._get_earth_heliocentric
 _fetch_jpl_comet_snapshot = _mod._fetch_jpl_comet_snapshot
 
@@ -459,29 +458,6 @@ def test_fetch_mpc_comets_parses_valid_response(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# _response_preview
-# ---------------------------------------------------------------------------
-
-
-def test_response_preview_short_text_returned_as_is():
-    assert _response_preview('hello world') == 'hello world'
-
-
-def test_response_preview_long_text_truncated():
-    long_text = 'x ' * 200
-    result = _response_preview(long_text, limit=180)
-    assert result.endswith('...')
-    assert len(result) <= 183  # 180 + '...'
-
-
-def test_response_preview_none_input():
-    # None should not crash; str(None or '') -> ''
-    # the test passes a deliberately invalid value
-    result = _response_preview(None)  # pyright: ignore[reportArgumentType]
-    assert result == ''
-
-
-# ---------------------------------------------------------------------------
 # _solve_kepler_hyperbolic - near-zero denominator branch
 # ---------------------------------------------------------------------------
 
@@ -672,18 +648,24 @@ def test_fetch_mpc_comets_returns_empty_on_generic_exception(monkeypatch):
 
 
 def test_fetch_mpc_comets_returns_empty_when_no_parseable_lines(monkeypatch):
-    """A response with no valid MPC lines must log a warning and return []."""
+    """A response with no valid MPC lines logs a warning, without its text, and returns []."""
 
     class _EmptyResponse:
         status_code = 200
+        headers = {'Content-Type': 'text/html'}
         text = 'this line is too short\n'
 
         def raise_for_status(self):
             pass
 
+    warnings = []
+    monkeypatch.setattr(_mod.logger, 'warning', lambda message, *args: warnings.append(str(message) % args))
     monkeypatch.setattr('skytonight.skytonight_comets.requests.get', lambda *a, **kw: _EmptyResponse())
     result = fetch_mpc_comets()
     assert result == []
+    assert len(warnings) == 1
+    assert 'text/html' in warnings[0]
+    assert 'too short' not in warnings[0]
 
 
 def test_fetch_mpc_comets_position_computed_none_still_appended(monkeypatch):
@@ -728,6 +710,8 @@ def test_fetch_jpl_comet_snapshot_returns_empty_on_request_error(monkeypatch):
 
 def test_fetch_jpl_comet_snapshot_returns_empty_when_payload_not_dict(monkeypatch):
     class _FakeResp:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 
@@ -741,6 +725,8 @@ def test_fetch_jpl_comet_snapshot_returns_empty_when_payload_not_dict(monkeypatc
 
 def test_fetch_jpl_comet_snapshot_returns_data_from_full_payload(monkeypatch):
     class _FakeResp:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 
@@ -763,6 +749,8 @@ def test_fetch_jpl_comet_snapshot_handles_non_dict_orbit_and_phys(monkeypatch):
     """orbit/phys_par that are not dicts must be coerced to empty dicts."""
 
     class _FakeResp:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 

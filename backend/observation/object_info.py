@@ -19,7 +19,7 @@ from typing import Any
 
 import requests
 
-from utils import fix_astropy_constellation_name
+from utils import fix_astropy_constellation_name, outbound
 from utils.constants import DATA_DIR_CACHE
 from utils.file_cache import WritePruner, prune_oldest_files
 from utils.logging_config import get_logger
@@ -301,7 +301,7 @@ def _simbad_query(adql: str) -> dict[str, Any] | None:
         if _is_backed_off(service):
             continue
         try:
-            resp = requests.get(
+            resp = outbound.get(
                 url,
                 params={
                     'REQUEST': 'doQuery',
@@ -727,7 +727,7 @@ def download_hips2fits_image(
 
     try:
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
-        resp = requests.get(url, timeout=timeout, stream=True)
+        resp = outbound.get(url, timeout=timeout, stream=True)
         resp.raise_for_status()
         tmp_path = f'{local_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
         with open(tmp_path, 'wb') as f:
@@ -784,7 +784,7 @@ def _get_wikipedia_summary(search_term: str, lang: str = 'en') -> dict[str, str]
     base = _WIKIPEDIA_BASES[lang]  # lang is guaranteed in _ALLOWED_LANGS after _sanitize_lang
     url = base + safe_term
     try:
-        resp = requests.get(
+        resp = outbound.get(
             url,
             timeout=REQUEST_TIMEOUT,
             headers={

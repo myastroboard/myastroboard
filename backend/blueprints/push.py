@@ -7,7 +7,7 @@ from flask import Blueprint, jsonify, request
 from utils import account_sessions
 from utils.auth import get_current_user, login_required, user_manager
 from utils.logging_config import get_logger
-from utils.push_subscriptions import parse_subscription
+from utils.push_subscriptions import parse_subscription, push_service
 
 if TYPE_CHECKING:
     from utils.auth import User
@@ -102,25 +102,10 @@ def push_list_subscriptions():
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required'}), 401
 
-        def _provider(endpoint: str):
-            from urllib.parse import urlparse
-
-            try:
-                host = urlparse(endpoint).hostname or ''
-            except Exception:
-                host = ''
-            if host == 'web.push.apple.com' or host.endswith('.push.apple.com'):
-                return 'apple'
-            if host == 'fcm.googleapis.com' or host.endswith('.googleapis.com'):
-                return 'google'
-            if host == 'push.services.mozilla.com' or host.endswith('.mozilla.com'):
-                return 'mozilla'
-            return 'other'
-
         subs = [
             {
                 'index': i,
-                'provider': _provider(s.get('endpoint', '')),
+                'provider': push_service(s.get('endpoint')) or 'other',
                 'created_at': s.get('created_at', ''),
                 'endpoint_tail': s.get('endpoint', '')[-20:],
             }

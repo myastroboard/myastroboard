@@ -15,6 +15,7 @@ The Astrodex <-> MyAstroShine image round-trip (see docs/MYASTROSHINE.md):
 
 import time
 from collections import deque
+from collections.abc import Callable
 from threading import Lock
 from typing import Any
 
@@ -23,7 +24,7 @@ from flask import Blueprint, jsonify, request, send_file
 from connectors.myastroshine_connector import MyAstroShineConnector
 from observation import astrodex
 from observation import myastroshine_integration as integration
-from utils.auth import get_current_user, login_required, user_required
+from utils.auth import admin_required, get_current_user, login_required, user_required
 from utils.ingress import external_base_url
 from utils.json_values import loads_strict
 from utils.logging_config import get_logger
@@ -86,25 +87,32 @@ def integration_status():
         return jsonify({'error': 'Internal server error'}), 500
 
 
-@connectors_myastroshine_bp.route('/api/connectors/myastroshine/health', methods=['GET', 'POST'])
+@connectors_myastroshine_bp.route('/api/connectors/myastroshine/health', methods=['POST'])
+@admin_required
+def myastroshine_test_api():
+    """Reachability probe of ``{"url": "..."}``, for the test button before saving.
+
+    For administrators, who are the only ones to save a connector.
+    """
+    data = request.get_json(silent=True)
+    return _probe_response(lambda: data.get('url') if isinstance(data, dict) else None)
+
+
+@connectors_myastroshine_bp.route('/api/connectors/myastroshine/health', methods=['GET'])
 @login_required
 def myastroshine_health_api():
-    """Reachability probe against ``<url>/api/health``, in the shape every connector uses.
+    """Reachability probe of the saved URL."""
+    return _probe_response(lambda: integration.get_integration_config().get('url'))
 
-    POST {"url": "..."} - probe an arbitrary URL, for the test button before saving.
-    GET - probe the saved URL.
+
+def _probe_response(read_url: Callable[[], Any]):
+    """Answer of a probe against ``<url>/api/health``, in the shape every connector uses.
 
     MyAstroShine is LAN-only, so "unreachable" is expected and normal when the board runs on
-    a different network. The probe itself (host resolution, SSRF guards) lives on the
-    connector class.
+    a different network.
     """
     try:
-        if request.method == 'POST':
-            data = request.get_json(silent=True) or {}
-            url = str(data.get('url') or '').strip().rstrip('/')
-        else:
-            url = str(integration.get_integration_config().get('url') or '').strip().rstrip('/')
-
+        url = str(read_url() or '').strip().rstrip('/')
         if not url:
             return jsonify({'reachable': False, 'modules': {}, 'error': 'url required'}), 400
 

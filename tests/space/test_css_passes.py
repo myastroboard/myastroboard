@@ -171,6 +171,7 @@ class TestCSSPassServiceTleFallback:
                 return None
 
         class _MirrorResponse:
+            status_code = 200
             text = "CSS (TIANHE)\n" + _CSS_TLE_L1 + "\n" + _CSS_TLE_L2 + "\n"
 
             def raise_for_status(self):
@@ -203,8 +204,10 @@ class TestCSSPassServiceTleFallback:
         monkeypatch.setattr("space.css_passes._set_css_tle_error_timestamp", lambda: None)
 
         class _Response:
+            status_code = 200
+
             def raise_for_status(self):
-                raise HTTPError("503 Service Unavailable")
+                raise HTTPError("unusable answer")
 
         monkeypatch.setattr("space.css_passes.requests.get", lambda *args, **kwargs: _Response())
 
@@ -316,6 +319,7 @@ class TestCSSPassServiceTleFallback:
                 (),
                 {
                     "text": _json.dumps({"line1": _CSS_TLE_L1, "line2": _CSS_TLE_L2}),
+                    "status_code": 200,
                     "raise_for_status": lambda self: None,
                 },
             )()

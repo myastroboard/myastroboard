@@ -310,8 +310,8 @@ def test_config_post_save_failure_is_500(client_admin, env, monkeypatch):
 
 
 _PROBE = "/api/connectors/myastroshine/health"
-_RESOLVE = "connectors.myastroshine_connector.socket.getaddrinfo"
-_REQUESTS_GET = "connectors.myastroshine_connector.requests.get"
+_RESOLVE = "socket.getaddrinfo"
+_REQUESTS_GET = "requests.get"
 
 
 def test_probe_blocks_loopback(client_admin, env):
@@ -323,6 +323,9 @@ def test_probe_blocks_loopback(client_admin, env):
 def test_probe_reports_reachable(client_admin, env, monkeypatch):
     class _Resp:
         status_code = 200
+
+        def close(self):
+            pass
 
     monkeypatch.setattr(_RESOLVE, lambda *a, **k: [(2, 1, 6, "", ("93.184.216.34", 443))])
     monkeypatch.setattr(_REQUESTS_GET, lambda *a, **k: _Resp())
@@ -376,8 +379,36 @@ def test_probe_explicit_port_and_connection_error(client_admin, env, monkeypatch
 
 
 def test_probe_internal_error(client_admin, env, monkeypatch):
-    monkeypatch.setattr("connectors.myastroshine_connector.urlparse", _raise)
+    monkeypatch.setattr("connectors.myastroshine_connector.outbound.probe", _raise)
     assert client_admin.post(_PROBE, json={"url": "http://x:1"}).status_code == 500
+
+
+def test_probe_get_reports_an_unreadable_configuration(client_admin, env, monkeypatch):
+    """A failure to read the saved address is a JSON 500, like any other error of this route."""
+    monkeypatch.setattr(integration, "get_integration_config", _raise)
+    resp = client_admin.get(_PROBE)
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Internal server error"}
+
+
+@pytest.mark.parametrize("role", ["user", "read-only"])
+def test_probe_of_a_typed_address_is_for_administrators(client, env, monkeypatch, role):
+    """The test button belongs to who can save the connector; everyone may see the saved one's state."""
+    sent = []
+    monkeypatch.setattr(_REQUESTS_GET, lambda *a, **k: sent.append(a))
+    with client.session_transaction() as session:
+        fill_session(session, user_manager.create_user(f"shine-{role}", "a-long-password", role))
+    assert client.post(_PROBE, json={"url": "http://192.168.1.42:8002"}).status_code == 403
+    assert sent == []
+    monkeypatch.setattr(integration, "get_integration_config", lambda config=None: _cfg(url=""))
+    assert client.get(_PROBE).get_json()["error"] == "url required"
+
+
+@pytest.mark.parametrize("body", [[], "http://192.168.1.42:8002", 3])
+def test_probe_body_that_is_not_an_object(client_admin, env, body):
+    resp = client_admin.post(_PROBE, json=body)
+    assert resp.status_code == 400
+    assert resp.get_json()["error"] == "url required"
 
 
 def test_connector_health_check_requires_a_url():

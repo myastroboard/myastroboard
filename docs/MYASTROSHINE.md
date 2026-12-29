@@ -57,8 +57,8 @@ field. That URL - the public one **and** the override if you use one - must be i
 
 The <i class="bi bi-wifi"></i> button probes `<url>/api/health` **from the backend**, best effort.
 "Unreachable" is normal when the board is not on the same network as MyAstroShine - the button is
-only a convenience for the all-in-one-LAN case. Loopback / link-local / unspecified / multicast
-targets are refused (SSRF hardening).
+only a convenience for the all-in-one-LAN case. It is for administrators; loopback / link-local /
+unspecified / multicast targets are refused, and a redirect is not followed.
 
 ---
 

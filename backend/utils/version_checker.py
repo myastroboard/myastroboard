@@ -17,6 +17,7 @@ from packaging.version import InvalidVersion
 from packaging.version import parse as parse_version
 
 from cache import cache_store
+from utils import outbound
 from utils.constants import VERSION_UPDATE_CACHE_TTL
 from utils.logging_config import get_logger
 from utils.txtconf_loader import get_repo_version
@@ -147,7 +148,7 @@ def fetch_release_changes(
         logger.warning(f"Refusing to fetch CHANGELOG.md for unexpected tag name {tag!r}")
         return None
     try:
-        response = requests.get(GITHUB_RAW_CHANGELOG_URL.format(tag=tag), timeout=REQUEST_TIMEOUT)
+        response = outbound.get(GITHUB_RAW_CHANGELOG_URL.format(tag=tag), timeout=REQUEST_TIMEOUT)
         if response.status_code != 200:
             logger.warning(f"Could not fetch CHANGELOG.md for {tag} (HTTP {response.status_code})")
             return None
@@ -203,7 +204,7 @@ def check_for_updates() -> dict[str, Any]:
     try:
         logger.info("Checking for updates from GitHub...")
 
-        response = requests.get(
+        response = outbound.get(
             GITHUB_API_RELEASES_URL,
             timeout=REQUEST_TIMEOUT,
             headers={'Accept': 'application/vnd.github.v3+json'},

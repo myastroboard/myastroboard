@@ -4,8 +4,8 @@ Backed by connectors/mqtt_connector.py (declaration + probe) and
 connectors/mqtt_publisher.py (the background publisher). The registry listing and the
 config save are the shared routes in blueprints/connectors.py.
 
-Every route here is admin-only, unlike the AllSky / MyAstroShine probes: a broker probe
-carries credentials, and only an admin can save the connector anyway.
+The routes that reach the broker are admin-only: a broker probe carries credentials, and only an
+admin can save the connector anyway.
 """
 
 from flask import Blueprint, jsonify

@@ -26,8 +26,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-import requests
-
+from utils import outbound
 from utils.constants import DATA_DIR_CACHE
 from utils.logging_config import get_logger
 from utils.rate_limit import SlidingWindowCounter
@@ -171,7 +170,7 @@ def _fetch_upstream(kind: MapResourceKind, url: str) -> bytes:
     if not _UPSTREAM_SLOTS.acquire(timeout=REQUEST_TIMEOUT):
         raise TileUnavailable('No free upstream slot')
     try:
-        resp = requests.get(
+        resp = outbound.get(
             url,
             headers={'User-Agent': _user_agent(), 'Accept-Encoding': 'gzip'},
             timeout=REQUEST_TIMEOUT,

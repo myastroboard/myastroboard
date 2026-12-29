@@ -90,8 +90,9 @@ self-contained connector that feeds no existing tab.
 Full recipe: [CONNECTORS.md - Adding a new connector](CONNECTORS.md#adding-a-new-connector).
 
 A connector is the safest kind of third-party contribution because its contract is narrow: talk
-to an external system, return data. It does **not** own UI, user storage, or an i18n namespace
-of its own beyond its settings labels.
+to an external system (through [`utils/outbound.py`](#the-other-hard-rule-one-way-out-to-the-network)),
+return data. It does **not** own UI, user storage, or an i18n namespace of its own beyond its
+settings labels.
 
 There is no public SDK or external plugin repository planned - that idea was dropped (see
 [ROADMAP.md - Architecture direction](../ROADMAP.md#on-the-former-connector-sdk-and-mab-plugins-was-v16)).
@@ -169,3 +170,19 @@ these already exist and are being unwound one at a time. **Do not add new ones.*
 
 This keeps every feature reviewable and testable on its own, which is the whole point of the
 extension-point model above.
+
+## The other hard rule: one way out to the network
+
+Every HTTP request of the server goes through `backend/utils/outbound.py`, which decides where it may
+lead. Pick the function after where the address comes from:
+
+| Address | Function | Redirects |
+|---|---|---|
+| Written in the code, or saved by an administrator | `outbound.get()`, `outbound.head()` | Followed on the same server only |
+| Found in the data of an external service | `outbound.get_public()` | https on the public Internet only, at each step |
+| Typed by an administrator, before it is saved | `outbound.probe()` | Never followed |
+| Used by a library that sends the requests itself | a session given to `outbound.refuse_redirects()` | Never followed |
+
+A refused address raises `outbound.AddressRefused`, a `requests.RequestException` like any other
+failed request. `tests/utils/test_outbound.py` fails when another module calls `requests` directly.
+The one exception is Skyfield, whose own loader downloads the `de421.bsp` ephemeris from JPL when the file is missing.

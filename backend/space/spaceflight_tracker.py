@@ -12,11 +12,14 @@ import json
 import os
 import time
 import urllib.parse
+import uuid
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
 import requests
 
+from utils import outbound
 from utils.constants import DATA_DIR_CACHE
 from utils.logging_config import get_logger
 
@@ -33,11 +36,58 @@ _SPACEFLIGHT_BACKOFF_FILE = os.path.join(DATA_DIR_CACHE, 'spaceflight_backoff.js
 # prune - without the grace it would be deleted as an orphan and immediately re-fetched.
 _PRUNE_GRACE_SECONDS = 600
 
+# Keys of the normalised data holding an image the pages display
+_IMAGE_KEYS = ("image_url", "profile_image")
+
 _STATION_ABBREV_MAP: dict[str, str] = {
     "international space station": "ISS",
     "tiangong space station": "CSS",
     "tiangong": "CSS",
 }
+
+
+# The largest Launch Library pictures are around 10 MB.
+_MAX_IMAGE_BYTES = 30 * 1024 * 1024
+
+
+def _is_image(content: bytes | bytearray) -> bool:
+    """True when *content* starts like a picture browsers display (JPEG, PNG, GIF, WebP, AVIF)."""
+    if content.startswith((b'\xff\xd8\xff', b'\x89PNG\r\n\x1a\n', b'GIF87a', b'GIF89a')):
+        return True
+    return (content[:4], content[8:12]) == (b'RIFF', b'WEBP') or content[4:12] in (b'ftypavif', b'ftypavis')
+
+
+def download_image(url: str, local_path: str) -> None:
+    """Store the picture found at *url*, an address given by Launch Library, as *local_path*.
+
+    Raises when the address is not a public https one, or when the answer is not a picture of a
+    sensible size; nothing is written then.
+    """
+    response = outbound.get_public(url, timeout=_REQUEST_TIMEOUT, stream=True)
+    try:
+        response.raise_for_status()
+        content = bytearray()
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            content.extend(chunk)
+            if len(content) > _MAX_IMAGE_BYTES:
+                raise ValueError(f'image larger than {_MAX_IMAGE_BYTES} bytes')
+    finally:
+        response.close()
+    if not _is_image(content):
+        raise ValueError('the answer is not an image')
+
+    os.makedirs(os.path.dirname(local_path), exist_ok=True)
+    tmp_path = f'{local_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
+    try:
+        with open(tmp_path, 'wb') as fh:
+            fh.write(content)
+        os.replace(tmp_path, local_path)
+    except OSError:
+        with suppress(OSError):
+            os.remove(tmp_path)
+        # Windows refuses to replace a file that another download is writing: it is stored all the same
+        if not os.path.exists(local_path):
+            raise
 
 
 def _cache_image(url: str | None) -> str | None:
@@ -46,32 +96,27 @@ def _cache_image(url: str | None) -> str | None:
     serving path ``/api/spaceflight/img/<hash>.<ext>``.
     Also writes a ``<filename>.url`` sidecar so the serve endpoint can
     re-download the image if the file is later deleted.
-    Falls back to the original URL on any error so nothing breaks.
+    Returns None when the image cannot be stored: the card is then shown without it, and the
+    next refresh tries again. The browser is never sent to the original address.
     """
     if not url:
         return url
     try:
-        os.makedirs(_SPACEFLIGHT_IMAGES_DIR, exist_ok=True)
         url_hash = hashlib.md5(url.encode()).hexdigest()
         ext = os.path.splitext(url.split('?')[0])[1].lower()
         if ext not in ('.jpg', '.jpeg', '.png', '.webp', '.gif'):
             ext = '.jpg'
         filename = f"{url_hash}{ext}"
         local_path = os.path.join(_SPACEFLIGHT_IMAGES_DIR, filename)
-        sidecar_path = local_path + '.url'
-        # Always (re)write the sidecar so we can recover later
-        with open(sidecar_path, 'w', encoding='utf-8') as sf:
-            sf.write(url)
         if not os.path.exists(local_path):
-            resp = requests.get(url, timeout=_REQUEST_TIMEOUT, stream=True)
-            resp.raise_for_status()
-            with open(local_path, 'wb') as fh:
-                for chunk in resp.iter_content(chunk_size=8192):
-                    fh.write(chunk)
+            download_image(url, local_path)
+        # Always (re)write the sidecar so we can recover later
+        with open(local_path + '.url', 'w', encoding='utf-8') as sf:
+            sf.write(url)
         return f"/api/spaceflight/img/{filename}"
     except Exception as exc:
         logger.debug("Failed to cache spaceflight image %s: %s", url, exc)
-        return url  # graceful fallback to the original CDN URL
+        return None
 
 
 # Per-path 429 backoff - after a rate-limit error, suppress calls to the same
@@ -136,7 +181,7 @@ def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any] | No
 
     url = f"{_LL2_BASE}{path}"
     try:
-        resp = requests.get(url, params=params, timeout=_REQUEST_TIMEOUT)
+        resp = outbound.get(url, params=params, timeout=_REQUEST_TIMEOUT)
         resp.raise_for_status()
         _backoff_until.pop(path, None)  # clear any stale backoff on success
         _save_backoff_state()
@@ -282,7 +327,7 @@ def _normalise_event(raw: dict[str, Any]) -> dict[str, Any]:
         "webcast_live": raw.get("webcast_live", False),
         "news_url": raw.get("news_url"),
         "programs": programs,
-        "image_url": (
+        "image_url": _cache_image(
             raw.get("feature_image")
             if isinstance(raw.get("feature_image"), str)
             else (raw.get("feature_image") or {}).get("image_url")
@@ -478,12 +523,13 @@ def prune_image_cache(active_data: list[Any]) -> None:
 
 def spaceflight_cache_images_intact(cache_data: dict[str, Any]) -> bool:
     """
-    Return True if every ``/api/spaceflight/img/`` path referenced in
-    *cache_data* has a corresponding file on disk.
+    Return True if every image of *cache_data* is stored on this server: a
+    ``/api/spaceflight/img/`` path with a corresponding file on disk.
 
     Returns True when *cache_data* is None/empty (no images to check).
-    Returns False as soon as the first missing image is detected, so the
-    caller can immediately invalidate the cache and schedule a re-fetch.
+    Returns False as soon as the first missing image is detected, or an image left
+    at its original address by an older version, so the caller can immediately
+    invalidate the cache and schedule a re-fetch.
     """
     if not cache_data:
         return True
@@ -497,7 +543,9 @@ def spaceflight_cache_images_intact(cache_data: dict[str, Any]) -> bool:
                     logger.debug("Spaceflight image missing from disk: %s", fpath)
                     return False
         elif isinstance(obj, dict):
-            for v in obj.values():
+            for key, v in obj.items():
+                if key in _IMAGE_KEYS and isinstance(v, str) and v.startswith(("http://", "https://")):
+                    return False
                 if not _walk(v):
                     return False
         elif isinstance(obj, (list, tuple)):

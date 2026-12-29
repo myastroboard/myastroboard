@@ -12,8 +12,7 @@ import re
 import time
 from typing import Any
 
-import requests
-
+from utils import outbound
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -53,7 +52,7 @@ def _translate_with_mymemory(text: str, source_lang: str, target_lang: str) -> s
         "langpair": f"{source_lang}|{target_lang}",
     }
     try:
-        response = requests.get(url, params=params, timeout=8)
+        response = outbound.get(url, params=params, timeout=8)
         if not response.ok:
             return None
         payload = response.json()

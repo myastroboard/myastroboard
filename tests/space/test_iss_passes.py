@@ -167,6 +167,7 @@ class TestISSPassServiceTleFallback:
                 return None
 
         class _MirrorResponse:
+            status_code = 200
             text = (
                 "ISS (ZARYA)\n"
                 "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991\n"
@@ -203,8 +204,10 @@ class TestISSPassServiceTleFallback:
         monkeypatch.setattr("space.iss_passes._set_tle_error_timestamp", lambda: None)
 
         class _Response:
+            status_code = 200
+
             def raise_for_status(self):
-                raise HTTPError("503 Service Unavailable")
+                raise HTTPError("unusable answer")
 
         monkeypatch.setattr("space.iss_passes.requests.get", lambda *args, **kwargs: _Response())
 
@@ -333,6 +336,7 @@ class TestISSPassServiceTleFallback:
                 (),
                 {
                     "text": _json.dumps({"line1": line1_str, "line2": line2_str}),
+                    "status_code": 200,
                     "raise_for_status": lambda self: None,
                 },
             )()

@@ -30,7 +30,7 @@ from skyfield.timelib import Time as SkyfieldTime
 from skyfield.timelib import Timescale
 from skyfield.toposlib import GeographicPosition
 
-from utils import load_json_file, save_json_file
+from utils import load_json_file, outbound, save_json_file
 from utils.constants import CACHE_TTL, DATA_DIR_CACHE
 from utils.logging_config import get_logger
 
@@ -507,7 +507,7 @@ class ISSPassService:
                     logger.info("Celestrak overload pause is over; querying Celestrak again")
 
                 try:
-                    response = requests.get(tle_url, timeout=REQUEST_TIMEOUT_SECONDS)
+                    response = outbound.get(tle_url, timeout=REQUEST_TIMEOUT_SECONDS)
                     status_code = int(getattr(response, "status_code", 200) or 0)
 
                     # Celestrak policy compliance: a non-200 response stops further

@@ -33,7 +33,7 @@ from cache import cache_store
 from connectors.allsky_connector import AllSkyConnector
 from space.css_passes import get_css_passes_report
 from space.iss_passes import get_iss_passes_report
-from utils import _sanitize_for_json
+from utils import _sanitize_for_json, outbound
 from utils.constants import (
     CACHE_TTL_ASTRO_WEATHER,
     CACHE_TTL_AURORA,
@@ -1082,7 +1082,6 @@ def update_iers_cache():
     """
     import os
 
-    import requests
     from astropy.time import Time
     from astropy.utils import iers as _iers
     from astropy.utils.iers import IERS_Auto
@@ -1100,7 +1099,7 @@ def update_iers_cache():
         last_error = None
         for url in urls:
             try:
-                response = requests.get(url, timeout=30)
+                response = outbound.get(url, timeout=30)
                 response.raise_for_status()
                 with open(IERS_CACHE_FILE, 'wb') as f:
                     f.write(response.content)
@@ -1370,6 +1369,7 @@ def fully_initialize_caches():
         _SPACEFLIGHT_IMAGE_JOBS = {
             "spaceflight_launches",
             "spaceflight_astronauts",
+            "spaceflight_events",
         }
 
         for job_name, shared_key, update_fn, ttl, cache_entry in global_jobs:
@@ -1377,13 +1377,13 @@ def fully_initialize_caches():
             if shared_key is not None:
                 cache_store.sync_cache_from_shared(shared_key, cache_entry)
 
-            # For spaceflight jobs: invalidate if any referenced image is gone from disk
+            # For spaceflight jobs: invalidate if any image is gone from disk, or still at its original address
             if job_name in _SPACEFLIGHT_IMAGE_JOBS and cache_entry.get("data"):
                 from space.spaceflight_tracker import spaceflight_cache_images_intact
 
                 if not spaceflight_cache_images_intact(cache_entry["data"]):
                     logger.info(
-                        "Spaceflight cache '%s' has missing image files - forcing re-fetch",
+                        "Spaceflight cache '%s' has images that are not stored here - forcing re-fetch",
                         job_name,
                     )
                     cache_entry["timestamp"] = 0

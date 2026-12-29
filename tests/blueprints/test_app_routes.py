@@ -11,6 +11,7 @@ import sys
 import tempfile
 import types
 import uuid
+from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -4556,7 +4557,7 @@ class TestPushTestWithSubscriptions:
 
         admin_user.push_subscriptions = [
             {
-                'endpoint': 'https://push.test.example.com/test123',
+                'endpoint': 'https://fcm.googleapis.com/fcm/send/test123',
                 'keys': {'auth': 'auth_key', 'p256dh': 'p256dh_key'},
                 'created_at': '2026-01-01T00:00:00',
             }
@@ -4579,7 +4580,7 @@ class TestPushTestWithSubscriptions:
 
         admin_user.push_subscriptions = [
             {
-                'endpoint': 'https://push.test.example.com/trigger456',
+                'endpoint': 'https://fcm.googleapis.com/fcm/send/trigger456',
                 'keys': {'auth': 'a', 'p256dh': 'p'},
                 'created_at': '2026-01-01T00:00:00',
             }
@@ -4602,7 +4603,7 @@ class TestPushTestWithSubscriptions:
 
         admin_user.push_subscriptions = [
             {
-                'endpoint': 'https://push.dead.example.com/dead789',
+                'endpoint': 'https://fcm.googleapis.com/fcm/send/dead789',
                 'keys': {'auth': 'a', 'p256dh': 'p'},
                 'created_at': '2026-01-01T00:00:00',
             }
@@ -4749,7 +4750,7 @@ class TestObjectInfoDeep:
 
 class TestPushSubscribeIdempotent:
     def test_subscribe_same_endpoint_twice_returns_200(self, client_admin, monkeypatch):
-        endpoint = 'https://push.mozilla.com/push/idempotent-test-12345'
+        endpoint = 'https://updates.push.services.mozilla.com/wpush/v2/idempotent-test-12345'
         admin_user = user_manager.get_user_by_username('admin')
         original_subs = list(admin_user.push_subscriptions)
 
@@ -7387,12 +7388,12 @@ class TestWeatherRoutes:
 
 
 # ---------------------------------------------------------------------------
-# _provider returns 'apple' (push subscriptions with apple endpoint)
+# Push subscriptions of an Apple device
 # ---------------------------------------------------------------------------
 
 
 class TestPushSubscriptionsAppleProvider:
-    """Cover _provider returns 'apple' for push.apple.com endpoints."""
+    """An endpoint of push.apple.com is listed as an Apple one."""
 
     def test_apple_endpoint_classified_as_apple(self, client_admin, monkeypatch):
         admin = user_manager.get_user_by_username('admin')
@@ -7674,23 +7675,45 @@ class TestSpaceflightImageSidecar:
         img_dir.mkdir()
         sidecar = img_dir / (self.VALID_HEX + '.url')
         sidecar.write_text('https://example.com/image.jpg', encoding='utf-8')
+        self._answer(monkeypatch, tmp_path, '93.184.216.34', b'\xff\xd8\xff\xe0fake_jpeg')
 
-        mock_response = type(
-            'R',
-            (),
-            {
-                'raise_for_status': lambda self: None,
-                'iter_content': lambda self, chunk_size=8192: [b'\xff\xd8\xff\xe0fake_jpeg'],
-            },
-        )()
-
-        monkeypatch.setattr(_tracking_mod, 'DATA_DIR_CACHE', str(tmp_path))
-        import requests as _reqs
-
-        monkeypatch.setattr(_reqs, 'get', lambda *a, **kw: mock_response)
         resp = client_admin.get(f'/api/spaceflight/img/{self.VALID_HEX}')
-        assert resp.status_code in (200, 404)  # 200 if downloaded file is served
+
+        assert resp.status_code == 200
+        assert resp.data == b'\xff\xd8\xff\xe0fake_jpeg'
         resp.close()
+
+    @pytest.mark.parametrize(
+        ('url', 'address', 'content'),
+        [
+            ('http://example.com/image.jpg', '93.184.216.34', b'\xff\xd8\xff\xe0fake_jpeg'),
+            ('https://example.com/image.jpg', '192.168.1.1', b'\xff\xd8\xff\xe0fake_jpeg'),
+            ('https://example.com/image.jpg', '93.184.216.34', b'<html><body>not a picture</body></html>'),
+        ],
+        ids=['not-https', 'home-network', 'not-a-picture'],
+    )
+    def test_sidecar_that_does_not_lead_to_a_public_picture(
+        self, client_admin, monkeypatch, tmp_path, url, address, content
+    ):
+        """Nothing is stored nor served when the recorded address is not one of a public picture."""
+        img_dir = tmp_path / 'spaceflight_images'
+        img_dir.mkdir()
+        (img_dir / (self.VALID_HEX + '.url')).write_text(url, encoding='utf-8')
+        self._answer(monkeypatch, tmp_path, address, content)
+
+        resp = client_admin.get(f'/api/spaceflight/img/{self.VALID_HEX}')
+
+        assert resp.status_code == 404
+        assert [path.name for path in img_dir.iterdir()] == [self.VALID_HEX + '.url']
+
+    @staticmethod
+    def _answer(monkeypatch, tmp_path, address, content):
+        """Resolve every name to *address* and answer every request with *content*."""
+        response = MagicMock(status_code=200)
+        response.iter_content.return_value = [content]
+        monkeypatch.setattr(_tracking_mod, 'DATA_DIR_CACHE', str(tmp_path))
+        monkeypatch.setattr('socket.getaddrinfo', lambda *a, **kw: [(2, 1, 6, '', (address, 443))])
+        monkeypatch.setattr('requests.get', lambda *a, **kw: response)
 
     def test_safe_cache_path_rejects_traversal(self, tmp_path):
         """_safe_cache_path's own sanitizer contract: an escaping filename raises ValueError.
@@ -7983,29 +8006,29 @@ class TestCreateAccessoryNone:
 
 
 # ---------------------------------------------------------------------------
-# _provider returns 'mozilla' and 'other' for non-apple/google
+# Push subscriptions of the other browsers
 # ---------------------------------------------------------------------------
 
 
-class TestPushSubscriptionsMozillaOtherProvider:
-    """Cover mozilla and 'other' provider branches in _provider."""
+class TestPushSubscriptionsOtherProviders:
+    """Each listed subscription says which push service it belongs to."""
 
-    def test_mozilla_and_other_endpoints_classified(self, client_admin, monkeypatch):
+    def test_providers_of_the_listed_subscriptions(self, client_admin, monkeypatch):
+        """An endpoint kept from an older version on an unknown service is still listed, as 'other'."""
         admin = user_manager.get_user_by_username('admin')
         monkeypatch.setattr(
             admin,
             'push_subscriptions',
             [
-                {'endpoint': 'https://push.services.mozilla.com/notify/abc', 'keys': {}},
+                {'endpoint': 'https://updates.push.services.mozilla.com/wpush/v2/abc', 'keys': {}},
+                {'endpoint': 'https://wns2-par02p.notify.windows.com/w/?token=abc', 'keys': {}},
                 {'endpoint': 'https://unknown-push.example.com/token', 'keys': {}},
             ],
         )
         resp = client_admin.get('/api/push/subscriptions')
         assert resp.status_code == 200
         subs = resp.get_json()['subscriptions']
-        providers = {s['provider'] for s in subs}
-        assert 'mozilla' in providers
-        assert 'other' in providers
+        assert [s['provider'] for s in subs] == ['mozilla', 'microsoft', 'other']
 
 
 # ---------------------------------------------------------------------------
@@ -8409,6 +8432,10 @@ class TestAllSkyStatusApi:
 
 
 class TestAllSkyHealthApi:
+    @pytest.fixture(autouse=True)
+    def _camera_on_the_home_network(self, monkeypatch):
+        monkeypatch.setattr('socket.getaddrinfo', lambda *a, **kw: [(2, 1, 6, '', ('192.168.1.20', 80))])
+
     def test_get_no_url_returns_200_not_reachable(self, client_admin, monkeypatch):
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {}})
         resp = client_admin.get('/api/connectors/allsky/health')
@@ -9165,7 +9192,7 @@ class TestPushExceptionPaths:
                 '/api/push/subscribe',
                 json={
                     'subscription': {
-                        'endpoint': 'https://exception-test.example.com/push/unique-ep',
+                        'endpoint': 'https://fcm.googleapis.com/fcm/send/unique-ep',
                         'keys': {'p256dh': 'abc', 'auth': 'def'},
                     }
                 },

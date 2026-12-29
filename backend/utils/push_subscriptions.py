@@ -1,7 +1,8 @@
 """Shape of the Web Push subscriptions kept on an account (``User.push_subscriptions``).
 
 A subscription is what the browser's ``PushSubscription.toJSON()`` gives: an https endpoint
-and two base64url keys. ``parse_subscription`` checks one sent by a browser before it is
+and two base64url keys. The endpoint is chosen by the browser among the servers of its vendor,
+the push services listed here. ``parse_subscription`` checks one sent by a browser before it is
 stored; ``stored_subscriptions`` reads back a stored list, whatever an older version left in it.
 """
 
@@ -9,17 +10,45 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from utils.outbound import read_address
+
 # Real endpoints are a few hundred characters long and the keys less than a hundred.
 MAX_ENDPOINT_LENGTH = 2048
 MAX_KEY_LENGTH = 256
+
+# The push service of each browser vendor, with the hosts of its endpoints (sub-domains included).
+# Google also serves the other Chromium browsers (Brave, Opera, Samsung Internet, Vivaldi...).
+PUSH_SERVICES: dict[str, tuple[str, ...]] = {
+    'apple': ('push.apple.com',),
+    # jmt17 is the second server built in Chromium, android.googleapis.com the one before FCM
+    'google': ('fcm.googleapis.com', 'android.googleapis.com', 'jmt17.google.com'),
+    'microsoft': ('notify.windows.com',),
+    'mozilla': ('push.services.mozilla.com',),
+}
 
 _KEY_NAMES = ('p256dh', 'auth')
 _PRINTABLE_ASCII_RE = re.compile(r'[\x21-\x7e]+')
 _KEY_RE = re.compile(r'[A-Za-z0-9_+/=-]+')
 
 
+def push_service(endpoint: Any) -> str | None:
+    """The push service (a key of ``PUSH_SERVICES``) an endpoint belongs to, or None.
+
+    Only these endpoints are stored and sent to.
+    """
+    if not _is_endpoint(endpoint):
+        return None
+    address = read_address(endpoint)
+    if address is None or (address.scheme, address.port) != ('https', 443):
+        return None
+    for service, domains in PUSH_SERVICES.items():
+        if any(address.host == domain or address.host.endswith(f'.{domain}') for domain in domains):
+            return service
+    return None
+
+
 def _is_endpoint(value: Any) -> bool:
-    """True for the address of a push service: an https URL in plain ASCII, of a sane length."""
+    """True for the shape of an endpoint: an https URL in plain ASCII, of a sane length."""
     if not isinstance(value, str) or len(value) > MAX_ENDPOINT_LENGTH or not _PRINTABLE_ASCII_RE.fullmatch(value):
         return False
     try:
@@ -42,7 +71,7 @@ def _valid_keys(value: Any) -> dict[str, str]:
 
 def parse_subscription(value: Any) -> dict[str, Any] | None:
     """The ``{endpoint, keys}`` to store for a subscription sent by a browser, or None when it is malformed."""
-    if not isinstance(value, dict) or not _is_endpoint(value.get('endpoint')):
+    if not isinstance(value, dict) or push_service(value.get('endpoint')) is None:
         return None
     keys = _valid_keys(value.get('keys'))
     if len(keys) != len(_KEY_NAMES):

@@ -21,7 +21,7 @@ from utils.auth import user_manager
 PASSWORD = 'a-first-password'
 NEW_PASSWORD = 'another-password'
 LAN = '192.168.1.0/24'
-SUBSCRIPTION = {'endpoint': 'https://push.example.com/one', 'keys': {'p256dh': 'k', 'auth': 'a'}}
+SUBSCRIPTION = {'endpoint': 'https://fcm.googleapis.com/fcm/send/one', 'keys': {'p256dh': 'k', 'auth': 'a'}}
 
 
 @pytest.fixture(autouse=True)

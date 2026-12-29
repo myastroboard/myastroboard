@@ -14,8 +14,12 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
+import requests
+
 from db import settings_store
+from utils import outbound
 from utils.logging_config import get_logger
+from utils.push_subscriptions import push_service
 
 logger = get_logger(__name__)
 
@@ -158,8 +162,12 @@ def send_push(
     try:
         from pywebpush import webpush
 
-        keys = load_or_generate_vapid_keys()
         endpoint = subscription_info.get('endpoint', '')
+        if push_service(endpoint) is None:
+            logger.warning("Push not sent: the endpoint of the subscription is not one of a known push service")
+            return False
+
+        keys = load_or_generate_vapid_keys()
         parsed = urlparse(endpoint)
         aud = f"{parsed.scheme}://{parsed.netloc}"
 
@@ -167,18 +175,20 @@ def send_push(
             f"Sending push to {endpoint[:60]} | trigger={payload.get('tag', '?')} ttl={ttl}s urgency={urgency}"
         )
 
-        webpush(
-            subscription_info=subscription_info,
-            data=json.dumps(payload, ensure_ascii=False),
-            vapid_private_key=keys['private_key'],
-            vapid_claims={
-                'sub': get_vapid_claims_email(),
-                'aud': aud,
-            },
-            ttl=ttl,
-            timeout=30,
-            headers={'urgency': urgency},
-        )
+        with requests.Session() as session:
+            webpush(
+                subscription_info=subscription_info,
+                data=json.dumps(payload, ensure_ascii=False),
+                vapid_private_key=keys['private_key'],
+                vapid_claims={
+                    'sub': get_vapid_claims_email(),
+                    'aud': aud,
+                },
+                ttl=ttl,
+                timeout=30,
+                headers={'urgency': urgency},
+                requests_session=outbound.refuse_redirects(session),
+            )
         logger.debug(f"Push delivered OK to {endpoint[:60]}")
         return True
 

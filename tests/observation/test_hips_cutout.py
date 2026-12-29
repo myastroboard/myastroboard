@@ -141,7 +141,7 @@ def test_render_cutout_matches_hips2fits_on_real_tile():
         tile_bytes = f.read()
     reference = np.asarray(Image.open(os.path.join(FIXTURES, 'hips2fits_m83_ref_0.1deg_80px.jpg')).convert('L'))
 
-    def fake_get(url, timeout=None):
+    def fake_get(url, timeout=None, allow_redirects=True):
         assert url == hc.tile_url(MIRROR, 7, M83_TILE)
         return _tile_response(content=tile_bytes)
 
@@ -174,7 +174,7 @@ def test_render_cutout_leaves_missing_tiles_black():
     )
     assert len(urls) > 1
 
-    def fake_get(url, timeout=None):
+    def fake_get(url, timeout=None, allow_redirects=True):
         return _tile_response((255, 255, 255)) if url == urls[0] else _tile_response(status=404)
 
     with patch.object(hc.requests, 'get', side_effect=fake_get):

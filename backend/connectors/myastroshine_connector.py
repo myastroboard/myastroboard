@@ -15,14 +15,12 @@ Its routes live in ``blueprints/connectors_myastroshine.py``, the same way
 AllSky's live in ``blueprints/connectors_allsky.py``. See docs/MYASTROSHINE.md.
 """
 
-import ipaddress
-import socket
 from typing import Any
-from urllib.parse import urlparse
 
 import requests
 
 from connectors.base_connector import BaseConnector
+from utils import outbound
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -73,38 +71,15 @@ class MyAstroShineConnector(BaseConnector):
         """Probe ``<url>/api/health``.
 
         MyAstroShine is LAN-only: "unreachable" is expected and normal when the board runs on
-        a different network. Resolves the host and refuses loopback / link-local / unspecified
-        / multicast targets, then hits the resolved IP directly rather than the original
-        hostname, to break the user-controlled data flow (SSRF / DNS-rebinding hardening) -
-        same pattern as the AllSky connector.
+        a different network. Which addresses may be probed is decided by ``outbound.probe``.
         """
         if not self.base_url:
             return {"reachable": False, "modules": {}, "error": "url required"}
 
-        parsed = urlparse(self.base_url)
-        if parsed.scheme not in ("http", "https") or not parsed.hostname:
-            return {"reachable": False, "modules": {}, "error": "url must be a valid http(s) URL"}
-
         try:
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
-            addrinfo = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
-            resolved_ip = str(addrinfo[0][4][0])
-            ip_obj = ipaddress.ip_address(resolved_ip)
-            if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast:
-                return {"reachable": False, "modules": {}, "error": "url host is not allowed"}
-        except socket.gaierror, ValueError:
-            return {"reachable": False, "modules": {}, "error": "unable to resolve host"}
-
-        safe_scheme = "https" if parsed.scheme == "https" else "http"
-        netloc = f"[{resolved_ip}]" if ":" in resolved_ip else resolved_ip
-        if parsed.port:
-            netloc = f"{netloc}:{parsed.port}"
-        probe_url = f"{safe_scheme}://{netloc}/api/health"
-        headers = {"Host": parsed.netloc} if parsed.netloc else {}
-
-        try:
-            resp = requests.get(probe_url, timeout=REQUEST_TIMEOUT, headers=headers, allow_redirects=False)
-            reachable = resp.status_code < 500
+            reachable = outbound.probe("GET", self.base_url, "/api/health", timeout=REQUEST_TIMEOUT) < 500
+        except outbound.AddressRefused as refused:
+            return {"reachable": False, "modules": {}, "error": refused.reason}
         except requests.exceptions.RequestException:
             reachable = False
         return {"reachable": reachable, "modules": {}}

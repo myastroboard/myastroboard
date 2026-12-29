@@ -131,7 +131,7 @@ def test_send_push_returns_true_on_success(monkeypatch):
     fake_pywebpush.webpush = lambda **kw: webpush_calls.append(kw)
     monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
 
-    sub = {'endpoint': 'https://push.example.com/v1/abc', 'keys': {'p256dh': 'X', 'auth': 'Y'}}
+    sub = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {'p256dh': 'X', 'auth': 'Y'}}
     result = push_manager.send_push(sub, {'title': 'Hello'})
 
     assert result is True
@@ -169,13 +169,13 @@ def test_send_push_returns_false_on_delivery_error(monkeypatch):
     fake_pywebpush.webpush = _raise_subscription_expired
     monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
 
-    sub = {'endpoint': 'https://push.example.com/v1/dead', 'keys': {}}
+    sub = {'endpoint': 'https://fcm.googleapis.com/fcm/send/dead', 'keys': {}}
     result = push_manager.send_push(sub, {'title': 'Test'})
 
     assert result is False
 
 
-@pytest.mark.parametrize('endpoint', [12, None, ['https://push.example.com/a'], {}])
+@pytest.mark.parametrize('endpoint', [12, None, ['https://fcm.googleapis.com/a'], {}])
 def test_send_push_returns_false_for_an_endpoint_that_is_not_text(monkeypatch, endpoint):
     """A subscription whose endpoint is not text counts as a failed delivery, never as an error."""
     from utils import push_manager
@@ -183,6 +183,35 @@ def test_send_push_returns_false_for_an_endpoint_that_is_not_text(monkeypatch, e
     monkeypatch.setattr(push_manager, 'load_or_generate_vapid_keys', lambda: {'private_key': 'k', 'public_key': 'p'})
 
     assert push_manager.send_push({'endpoint': endpoint, 'keys': {}}, {'title': 'Test'}) is False
+
+
+def test_send_push_contacts_only_a_known_push_service(monkeypatch):
+    """A stored endpoint of any other server is a failed delivery: nothing is sent to it."""
+    from utils import push_manager
+
+    push_manager._vapid_keys = {'private_key': 'PRIV', 'public_key': 'PUB'}
+    calls = []
+    fake_pywebpush = types.ModuleType('pywebpush')
+    fake_pywebpush.webpush = lambda **kw: calls.append(kw)
+    monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
+
+    for endpoint in ('https://push.example.com/a', 'https://192.168.1.1/a', 'http://fcm.googleapis.com/a'):
+        assert push_manager.send_push({'endpoint': endpoint, 'keys': {}}, {'title': 'Hello'}) is False
+    assert calls == []
+
+
+def test_send_push_follows_no_redirect(monkeypatch):
+    """The library sends through a session that fails on a redirect instead of following it."""
+    from utils import push_manager
+
+    push_manager._vapid_keys = {'private_key': 'PRIV', 'public_key': 'PUB'}
+    limits = []
+    fake_pywebpush = types.ModuleType('pywebpush')
+    fake_pywebpush.webpush = lambda **kw: limits.append(kw['requests_session'].max_redirects)
+    monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
+
+    assert push_manager.send_push({'endpoint': 'https://web.push.apple.com/a', 'keys': {}}, {'title': 'Hello'}) is True
+    assert limits == [0]
 
 
 def test_send_push_serializes_payload_as_json(monkeypatch):
@@ -196,7 +225,7 @@ def test_send_push_serializes_payload_as_json(monkeypatch):
     monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
 
     payload = {'title': 'Aurora Alert', 'body': 'Kp 7.0'}
-    sub = {'endpoint': 'https://push.example.com/abc', 'keys': {}}
+    sub = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {}}
     push_manager.send_push(sub, payload)
 
     sent_data = json.loads(calls[0]['data'])

@@ -11,7 +11,7 @@ from typing import Any
 from flask import Blueprint, jsonify, request, send_from_directory
 
 from cache import cache_store
-from space import css_passes, iss_passes
+from space import css_passes, iss_passes, spaceflight_tracker
 from utils.auth import admin_required, login_required
 from utils.constants import (
     CACHE_TTL_CSS_PASSES,
@@ -346,14 +346,7 @@ def spaceflight_image(filename: str):
                 try:
                     with open(_safe_cache_path(img_dir, sidecar_name), encoding='utf-8') as sf:
                         original_url = sf.read().strip()
-                    import requests as _req
-
-                    resp = _req.get(original_url, timeout=15, stream=True)
-                    resp.raise_for_status()
-                    os.makedirs(img_dir, exist_ok=True)
-                    with open(_safe_cache_path(img_dir, filename), 'wb') as fh:
-                        for chunk in resp.iter_content(chunk_size=8192):
-                            fh.write(chunk)
+                    spaceflight_tracker.download_image(original_url, _safe_cache_path(img_dir, filename))
                     logger.info("Re-downloaded missing spaceflight image: %s", filename)
                 except Exception as exc:
                     logger.warning("Could not re-download spaceflight image %s: %s", filename, exc)

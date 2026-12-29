@@ -174,11 +174,13 @@ def test_subscribe_rejects_subscription_without_endpoint(client_push_user):
     'change',
     [
         {'endpoint': 12},
-        {'endpoint': ['https://push.example.com/a']},
-        {'endpoint': 'https://push.example.com/' + chr(0xD800)},
-        {'endpoint': 'https://push.example.com/a' + chr(10) + 'b'},
-        {'endpoint': 'https://push.example.com/' + 'a' * 2048},
-        {'endpoint': 'http://push.example.com/a'},
+        {'endpoint': ['https://fcm.googleapis.com/a']},
+        {'endpoint': 'https://fcm.googleapis.com/' + chr(0xD800)},
+        {'endpoint': 'https://fcm.googleapis.com/a' + chr(10) + 'b'},
+        {'endpoint': 'https://fcm.googleapis.com/' + 'a' * 2048},
+        {'endpoint': 'http://fcm.googleapis.com/a'},
+        {'endpoint': 'https://push.example.com/a'},
+        {'endpoint': 'https://192.168.1.1/a'},
         {'endpoint': 'https://'},
         {'endpoint': 'https://[push/a'},
         {'keys': None},
@@ -190,7 +192,7 @@ def test_subscribe_rejects_subscription_without_endpoint(client_push_user):
     ],
 )
 def test_subscribe_refuses_a_malformed_subscription(client_push_user, change):
-    """Only what a browser can produce is stored: an https endpoint and its two text keys."""
+    """Only what a browser can produce is stored: an endpoint of its push service and two text keys."""
     client, user = client_push_user
 
     resp = client.post('/api/push/subscribe', json={'subscription': {**_SAMPLE_SUB, **change}})
@@ -313,7 +315,7 @@ def test_unsubscribe_is_idempotent_for_missing_endpoint(client_push_user):
 
 def test_unsubscribe_only_removes_matching_endpoint(client_push_user):
     client, user = client_push_user
-    other_sub = dict(_SAMPLE_SUB, endpoint='https://push.example.com/keeper')
+    other_sub = dict(_SAMPLE_SUB, endpoint='https://fcm.googleapis.com/fcm/send/keeper')
     client.post('/api/push/subscribe', json={'subscription': _SAMPLE_SUB})
     client.post('/api/push/subscribe', json={'subscription': other_sub})
 
@@ -321,7 +323,7 @@ def test_unsubscribe_only_removes_matching_endpoint(client_push_user):
 
     refreshed = _get_push_user(user)
     remaining = [s['endpoint'] for s in refreshed.push_subscriptions]
-    assert 'https://push.example.com/keeper' in remaining
+    assert 'https://fcm.googleapis.com/fcm/send/keeper' in remaining
     assert _SAMPLE_SUB['endpoint'] not in remaining
 
 

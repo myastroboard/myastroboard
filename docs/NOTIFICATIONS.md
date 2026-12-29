@@ -143,15 +143,31 @@ The subscriptions of an account are removed when [all its sessions end](AUTHENTI
 password, for example): steps 2 to 5 run again at each page load once permission is granted, so every browser
 registers again after signing in.
 
+### Push services
+
+The browser chooses the address its alerts are sent to, on the push service of its vendor. MyAstroBoard stores and uses
+the addresses of these services only (`PUSH_SERVICES` in `utils/push_subscriptions.py`), and follows no redirect:
+
+| `provider` | Browsers | Hosts (sub-domains included) |
+|---|---|---|
+| `apple` | Safari, and every browser on iOS | `push.apple.com` |
+| `google` | Chrome and the other Chromium browsers | `fcm.googleapis.com`, `android.googleapis.com`, `jmt17.google.com` |
+| `microsoft` | Edge | `notify.windows.com` |
+| `mozilla` | Firefox | `push.services.mozilla.com` |
+
+With any other service (a self-hosted one, for example) `POST /api/push/subscribe` answers `400`; the browser then drops
+the subscription and shows the in-app alerts instead, while a tab is open. A subscription that an older version stored
+for such a service is removed at its next delivery, like any dead one.
+
 ### API routes
 
 | Method | Route | Auth | Description |
 |--------|-------|------|-------------|
 | `GET` | `/api/push/vapid-public-key` | Public | Returns base64url public key for `applicationServerKey` |
 | `GET` | `/api/push/vapid-config-status` | Public | Returns whether the VAPID contact email (set in admin UI) is correctly configured |
-| `POST` | `/api/push/subscribe` | `@login_required` | Stores subscription (deduplicates by endpoint). Needs an `https` endpoint and the `p256dh` and `auth` keys, as `PushSubscription.toJSON()` gives them; `400` otherwise |
+| `POST` | `/api/push/subscribe` | `@login_required` | Stores subscription (deduplicates by endpoint). Needs the endpoint of a [known push service](#push-services) and the `p256dh` and `auth` keys, as `PushSubscription.toJSON()` gives them; `400` otherwise |
 | `DELETE` | `/api/push/unsubscribe` | `@login_required` | Removes subscription by endpoint |
-| `GET`  | `/api/push/subscriptions` | `@login_required` | Lists subscriptions for the current user. Returns `{"subscriptions": [{index, provider, created_at, endpoint_tail}]}`. `provider` is one of `apple`, `google`, `mozilla`, `other`. Full endpoints are not exposed - only the last 20 chars as `endpoint_tail`. |
+| `GET`  | `/api/push/subscriptions` | `@login_required` | Lists subscriptions for the current user. Returns `{"subscriptions": [{index, provider, created_at, endpoint_tail}]}`. `provider` is one of `apple`, `google`, `microsoft`, `mozilla`, or `other` for an older subscription to an unknown service. Full endpoints are not exposed - only the last 20 chars as `endpoint_tail`. |
 | `DELETE` | `/api/push/subscriptions` | `@login_required` | Removes **all** server-side subscriptions for the current user. The UI also calls `pushManager.getSubscription().unsubscribe()` to clean the browser side. Returns `{"removed": N}`. |
 | `POST` | `/api/push/test` | `@login_required` | Sends a generic test push to all subscriptions; removes dead endpoints. Returns `{"delivered": N, "total": N, "cleaned": N}` |
 | `POST` | `/api/push/test/<trigger_id>` | `@login_required` | Fires a realistic test push for a specific trigger (`N1`-`N9`) with hardcoded sample data, bypassing all condition/cooldown checks. Useful for end-to-end validation. Returns `{"trigger", "delivered", "total", "title", "body"}`. Fire all from console: `['N1','N2','N3','N4','N5','N6','N7','N8','N9'].forEach((n,i) => setTimeout(() => fetch('/api/push/test/'+n,{method:'POST'}).then(r=>r.json()).then(d=>console.log(n,d)), i*2000))` |

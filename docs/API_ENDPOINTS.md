@@ -193,7 +193,7 @@ levels deep are not accepted, and a number that cannot be written in JSON is ans
 - `POST /api/connectors/<name>/config` (admin) - Save one connector's config; merged server-side, `int` / `bool` fields coerced to their declared type, and a blank or still-masked secret means "keep current". Secrets are written to the connector secrets store, never to the configuration. A connector on a shared MQTT connection: 400 for an unknown connection id, or for a `client_id` another connector already uses on the same connection
 - `GET /api/connectors/allsky/status` - AllSky sensor data: the variables of the last MQTT message from AllSky's Publish Data module, plus `_received_at` (when the board received it); `{}` while none arrived or the last one is older than 15 min. Requires the `sensor_data` module enabled
 - `GET /api/connectors/allsky/health` - Run a per-module health check against the AllSky instance with the saved configuration (cached 2 minutes); accepts `?fresh=1` to bypass the cache
-- `POST /api/connectors/allsky/health` - Quick reachability probe of `{"url": "..."}` before saving (the card's test button); http(s) only
+- `POST /api/connectors/allsky/health` - Quick reachability probe of `{"url": "..."}` before saving (the card's test button); http(s) only (admin)
 - `GET /api/connectors/allsky/urls` - Return proxy URLs for all enabled AllSky modules; accepts `?date=YYYYMMDD`
 - `GET /api/connectors/allsky/proxy` - Proxy an AllSky resource through the backend; params: `module=<slug>` and optional `date=YYYYMMDD`
 - `GET /api/connectors/mqtt/health` (admin) - One real MQTT connect against the saved connector's connection, with the module toggles (a connection picked on the card is tested through `POST /api/mqtt-connections/health`). A failed probe is a 200 with `reachable: false` and an `error` string
@@ -268,7 +268,7 @@ Every route answers 404 while the connector is off (its default).
 Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives under `config.connectors.myastroshine` but the routes and UI are Astrodex-side.
 
 - `GET /api/astrodex/integration/status` - `{ enabled: bool }` - drives the per-photo "Send to MyAstroShine" button
-- `GET|POST /api/connectors/myastroshine/health` - Best-effort reachability probe of `<url>/api/health` (loopback / link-local / unspecified / multicast refused). GET probes the saved URL, POST the one in the body. The card's config is served by the shared connector routes above
+- `GET|POST /api/connectors/myastroshine/health` - Best-effort reachability probe of `<url>/api/health` (loopback / link-local / unspecified / multicast refused). GET probes the saved URL, POST the one in the body (admin). The card's config is served by the shared connector routes above
 - `POST /api/astrodex/integration/handoff` - Mint a signed, single-use handoff token for one of the caller's own pictures; returns `{ handoff, myastroshine_url, open_url }`
 - `GET /api/astrodex/integration/source?handoff=<token>` - **No session cookie** (MyAstroShine container calls it). Source picture metadata for a valid handoff: how it was taken, without its location nor its notes
 - `GET /api/astrodex/integration/source/image?handoff=<token>` - **No session cookie.** Source image bytes

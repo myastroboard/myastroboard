@@ -9,12 +9,11 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
-import requests
 from numpy.typing import NDArray
 from openmeteo_sdk.VariablesWithTime import VariablesWithTime
 from openmeteo_sdk.WeatherApiResponse import WeatherApiResponse
 
-from utils import save_json_file
+from utils import outbound, save_json_file
 from utils.constants import CONDITIONS_FILE, SKYTONIGHT_LIVE_CONDITIONS_DEBOUNCE_SECONDS, URL_OPENMETEO
 from utils.logging_config import get_logger
 from utils.repo_config import get_install_default_location, load_config
@@ -295,7 +294,7 @@ def fetch_weather_json(
         "hourly": ",".join(hourly_vars),
         "forecast_hours": forecast_hours,
     }
-    response = requests.get(URL_OPENMETEO, params=params, timeout=15)
+    response = outbound.get(URL_OPENMETEO, params=params, timeout=15)
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict) or not isinstance(payload.get("hourly"), dict):

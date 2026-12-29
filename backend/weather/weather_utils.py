@@ -10,6 +10,7 @@ import requests
 import requests_cache
 from retry_requests import retry
 
+from utils import outbound
 from utils.constants import DATA_DIR_CACHE, OPENMETEO_BACKOFF_FACTOR, OPENMETEO_RETRY_COUNT, WEATHER_CACHE_TTL
 
 # Ensure cache directory exists
@@ -29,6 +30,7 @@ def create_weather_client():
     cache_session = requests_cache.CachedSession(
         os.path.join(DATA_DIR_CACHE, ".weather_cache"), expire_after=WEATHER_CACHE_TTL
     )
+    outbound.refuse_redirects(cache_session)
     retry_session = retry(cache_session, retries=OPENMETEO_RETRY_COUNT, backoff_factor=OPENMETEO_BACKOFF_FACTOR)
     # openmeteo_requests annotates a niquests Session but only calls get() / post() on it, which the requests (-cache)
     # session provides
@@ -46,7 +48,7 @@ def create_fresh_weather_client():
             - NO caching (always fresh data)
             - Retry logic (5 retries with exponential backoff)
     """
-    session = requests.Session()
+    session = outbound.refuse_redirects(requests.Session())
     retry_session = retry(session, retries=OPENMETEO_RETRY_COUNT, backoff_factor=OPENMETEO_BACKOFF_FACTOR)
     # openmeteo_requests annotates a niquests Session but only calls get() / post() on it, which the requests (-cache)
     # session provides

@@ -201,49 +201,49 @@ class TestChunkTextForProvider:
 class TestTranslateWithMymemory:
     """Direct tests for _translate_with_mymemory."""
 
-    @patch("utils.on_demand_translate.requests.get")
+    @patch("requests.get")
     def test_successful_response(self, mock_get):
-        mock_resp = MagicMock()
+        mock_resp = MagicMock(status_code=200)
         mock_resp.ok = True
         mock_resp.json.return_value = {"responseData": {"translatedText": "Bonjour"}}
         mock_get.return_value = mock_resp
         result = _translate_with_mymemory("Hello", "en", "fr")
         assert result == "Bonjour"
 
-    @patch("utils.on_demand_translate.requests.get")
+    @patch("requests.get")
     def test_non_ok_response_returns_none(self, mock_get):
-        mock_resp = MagicMock()
+        mock_resp = MagicMock(status_code=503)
         mock_resp.ok = False
         mock_get.return_value = mock_resp
         result = _translate_with_mymemory("Hello", "en", "fr")
         assert result is None
 
-    @patch("utils.on_demand_translate.requests.get")
+    @patch("requests.get")
     def test_non_string_translated_returns_none(self, mock_get):
-        mock_resp = MagicMock()
+        mock_resp = MagicMock(status_code=200)
         mock_resp.ok = True
         mock_resp.json.return_value = {"responseData": {"translatedText": 123}}
         mock_get.return_value = mock_resp
         result = _translate_with_mymemory("Hello", "en", "fr")
         assert result is None
 
-    @patch("utils.on_demand_translate.requests.get")
+    @patch("requests.get")
     def test_empty_translated_returns_none(self, mock_get):
-        mock_resp = MagicMock()
+        mock_resp = MagicMock(status_code=200)
         mock_resp.ok = True
         mock_resp.json.return_value = {"responseData": {"translatedText": "   "}}
         mock_get.return_value = mock_resp
         result = _translate_with_mymemory("Hello", "en", "fr")
         assert result is None
 
-    @patch("utils.on_demand_translate.requests.get", side_effect=Exception("network error"))
+    @patch("requests.get", side_effect=Exception("network error"))
     def test_exception_returns_none(self, mock_get):
         result = _translate_with_mymemory("Hello", "en", "fr")
         assert result is None
 
-    @patch("utils.on_demand_translate.requests.get")
+    @patch("requests.get")
     def test_html_entities_unescaped(self, mock_get):
-        mock_resp = MagicMock()
+        mock_resp = MagicMock(status_code=200)
         mock_resp.ok = True
         mock_resp.json.return_value = {"responseData": {"translatedText": "Bonjour &amp; monde"}}
         mock_get.return_value = mock_resp

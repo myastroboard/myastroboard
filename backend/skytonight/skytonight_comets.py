@@ -12,6 +12,7 @@ import requests
 from observation.solar_system_events import SolarSystemEventsService
 from skytonight.skytonight_models import SkyTonightCoordinates, SkyTonightTarget
 from skytonight.skytonight_targets import normalize_object_name
+from utils import outbound
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -24,13 +25,6 @@ JPL_SBDB_ENDPOINT = 'https://ssd-api.jpl.nasa.gov/sbdb.api'
 _GAUSS_K = 0.01720209895
 # J2000.0 mean obliquity of the ecliptic (degrees)
 _OBLIQUITY_DEG = 23.439291
-
-
-def _response_preview(text: str, limit: int = 180) -> str:
-    preview = ' '.join(str(text or '').split())
-    if len(preview) > limit:
-        return f"{preview[:limit]}..."
-    return preview
 
 
 # ---------------------------------------------------------------------------
@@ -320,7 +314,7 @@ def fetch_mpc_comets(timeout_seconds: int = 20) -> list[dict[str, Any]]:
     computation fails).
     """
     try:
-        response = requests.get(COMETS_TXT_URL, timeout=timeout_seconds)
+        response = outbound.get(COMETS_TXT_URL, timeout=timeout_seconds)
         response.raise_for_status()
         text = response.text
     except requests.RequestException as error:
@@ -337,7 +331,10 @@ def fetch_mpc_comets(timeout_seconds: int = 20) -> list[dict[str, Any]]:
             raw_rows.append(parsed)
 
     if not raw_rows:
-        logger.warning(f'MPC CometEls.txt returned no parseable comet data; body_preview=\'{_response_preview(text)}\'')
+        content_type = str(response.headers.get('Content-Type'))[:60]
+        logger.warning(
+            f'MPC CometEls.txt returned no parseable comet data ({len(text)} characters, type {content_type})'
+        )
         return []
 
     logger.debug(f'Parsed {len(raw_rows)} comet orbital elements from MPC CometEls.txt')
@@ -382,7 +379,7 @@ def _fetch_jpl_comet_snapshot(name: str, timeout_seconds: int = 8) -> dict[str, 
     if not name:
         return {}
     try:
-        response = requests.get(JPL_SBDB_ENDPOINT, params={'sstr': name}, timeout=timeout_seconds)
+        response = outbound.get(JPL_SBDB_ENDPOINT, params={'sstr': name}, timeout=timeout_seconds)
         response.raise_for_status()
         payload = response.json()
     except Exception:

@@ -32,9 +32,12 @@ Your router's DHCP settings or your device's documentation will show its current
 
 ### Health check
 
-The **test button** (wifi icon, next to the URL field) immediately probes the URL you have typed - no save required - and shows Reachable / Unreachable. Use it to verify the IP address and port before saving.
+The **test button** (wifi icon, next to the URL field) immediately probes the URL you have typed - no save required - and shows Reachable / Unreachable. Use it to verify the IP address and port before saving. It is for administrators, like saving a connector. Any answer
+of the server counts, a redirect included; this machine itself (`localhost`) and link-local addresses are refused.
 
 The **health-check button** (heart icon, after saving) runs a full per-module probe and reports status badges (✓ / ✗) with a detail message (200 OK, 404 + hint, timeout, etc.) for each enabled module.
+A redirect is followed on the same server (same host and port, or its https version): "Redirected to another server"
+means that the URL to enter is the one the camera redirects to.
 
 A module that needs setup on the remote side can declare `moduleSetup` in `_CONNECTOR_UI`: the card
 then shows a collapsible list of steps under that module, each optionally with a value to copy.

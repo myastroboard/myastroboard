@@ -20,6 +20,8 @@ if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
 from cache import cache_store
+from tests.session_helpers import fill_session
+from utils.auth import user_manager
 
 # ---------------------------------------------------------------------------
 # Config helpers
@@ -192,56 +194,82 @@ class TestAllSkyHealth:
         resp = client.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
         assert resp.status_code == 401
 
-    def test_post_400_when_no_url(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={})
+    @pytest.mark.parametrize('role', ['user', 'read-only'])
+    def test_post_is_for_administrators(self, client, role):
+        """Only the account that can save a connector can make the server contact an address."""
+        user = user_manager.create_user(f'allsky-{role}', 'a-long-password', role)
+        with client.session_transaction() as session:
+            fill_session(session, user)
+        with patch('requests.head') as head, patch('requests.get') as get:
+            resp = client.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
+        assert resp.status_code == 403
+        head.assert_not_called()
+        get.assert_not_called()
+
+    @pytest.mark.parametrize('body', [[], ["http://192.168.1.1"], "http://192.168.1.1", 3, {"url": None}])
+    def test_post_400_when_the_body_holds_no_url(self, client_admin, body):
+        resp = client_admin.post('/api/connectors/allsky/health', json=body)
         assert resp.status_code == 400
 
-    def test_post_reachable_true_on_200(self, client_user):
+    def test_post_probes_the_typed_port_and_follows_no_redirect(self, client_admin):
+        """The request goes to the address and port that were checked, and nowhere else."""
+        with patch('requests.head', return_value=MagicMock(status_code=302)) as head:
+            resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1:8080/allsky"})
+        assert resp.get_json() == {"reachable": True}
+        head.assert_called_once()
+        assert head.call_args.args == ('http://192.168.1.1:8080/',)
+        assert head.call_args.kwargs['allow_redirects'] is False
+
+    def test_post_400_when_no_url(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={})
+        assert resp.status_code == 400
+
+    def test_post_reachable_true_on_200(self, client_admin):
         mock_resp = MagicMock(status_code=200)
         with patch('requests.head', return_value=mock_resp):
-            resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
+            resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
         assert resp.status_code == 200
         assert resp.get_json()["reachable"] is True
 
-    def test_post_reachable_false_on_connection_error(self, client_user):
+    def test_post_reachable_false_on_connection_error(self, client_admin):
         with patch('requests.head', side_effect=_requests.exceptions.ConnectionError):
-            resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
+            resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
         assert resp.status_code == 200
         assert resp.get_json()["reachable"] is False
 
-    def test_post_falls_back_to_get_on_405(self, client_user):
+    def test_post_falls_back_to_get_on_405(self, client_admin):
         head_resp = MagicMock(status_code=405)
         get_resp = MagicMock(status_code=200)
         with patch('requests.head', return_value=head_resp):
             with patch('requests.get', return_value=get_resp):
-                resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
+                resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
         assert resp.get_json()["reachable"] is True
 
-    def test_post_400_when_invalid_scheme(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={"url": "ftp://192.168.1.1"})
+    def test_post_400_when_invalid_scheme(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={"url": "ftp://192.168.1.1"})
         assert resp.status_code == 400
         assert "http" in resp.get_json()["error"]
 
-    def test_post_400_when_no_hostname(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://"})
+    def test_post_400_when_no_hostname(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://"})
         assert resp.status_code == 400
         assert "host" in resp.get_json()["error"]
 
-    def test_post_400_when_loopback(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://127.0.0.1"})
+    def test_post_400_when_loopback(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://127.0.0.1"})
         assert resp.status_code == 400
         assert "not allowed" in resp.get_json()["error"]
 
-    def test_post_400_when_link_local(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://169.254.169.254"})
+    def test_post_400_when_link_local(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://169.254.169.254"})
         assert resp.status_code == 400
         assert "not allowed" in resp.get_json()["error"]
 
-    def test_post_400_when_unresolvable_host(self, client_user):
+    def test_post_400_when_unresolvable_host(self, client_admin):
         import socket
 
         with patch('socket.getaddrinfo', side_effect=socket.gaierror):
-            resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://nonexistent.invalid"})
+            resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://nonexistent.invalid"})
         assert resp.status_code == 400
         assert "resolve" in resp.get_json()["error"]
 
@@ -398,7 +426,7 @@ class TestAllSkyProxy:
 
         captured = {}
 
-        def _fake_get(url, timeout, stream, headers):
+        def _fake_get(url, headers, **options):
             captured['headers'] = headers
             return mock_upstream
 

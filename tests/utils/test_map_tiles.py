@@ -44,13 +44,13 @@ def tile_env(tmp_path, monkeypatch):
     calls = []
     state = {'response': _FakeResponse()}
 
-    def fake_get(url, headers=None, timeout=None, stream=False):
+    def fake_get(url, headers=None, timeout=None, stream=False, allow_redirects=True):
         calls.append({'url': url, 'headers': headers, 'timeout': timeout})
         if isinstance(state['response'], Exception):
             raise state['response']
         return state['response']
 
-    monkeypatch.setattr(map_tiles.requests, 'get', fake_get)
+    monkeypatch.setattr('requests.get', fake_get)
     return {'calls': calls, 'state': state, 'dir': tmp_path / 'map_tiles'}
 
 

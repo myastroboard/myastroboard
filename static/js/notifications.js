@@ -277,6 +277,20 @@ function _urlBase64ToUint8Array(base64String) {
     return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
 
+/** Send a browser subscription to the server, or drop it when the server does not take it. */
+async function _storePushSubscription(subscription) {
+    const resp = await fetch('/api/push/subscribe', {
+        method:      'POST',
+        credentials: 'same-origin',
+        headers:     { 'Content-Type': 'application/json' },
+        body:        JSON.stringify({ subscription: subscription.toJSON() }),
+    });
+    // 400: a push service the server does not know. Nothing would ever arrive, and an active
+    // subscription turns the in-app alerts off: without it they keep working.
+    if (resp.status === 400) await subscription.unsubscribe();
+    notificationManager.invalidatePushSubscriptionCache();
+}
+
 async function _subscribeToPush() {
     if (APP_BASE_PATH || DEMO_MODE || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
     try {
@@ -304,13 +318,7 @@ async function _subscribeToPush() {
                 // Re-POST to server: the server may have purged this endpoint as dead (e.g. after
                 // an APNs delivery failure). The subscribe endpoint deduplicates by endpoint, so
                 // this is a no-op when the subscription is already stored server-side.
-                await fetch('/api/push/subscribe', {
-                    method:      'POST',
-                    credentials: 'same-origin',
-                    headers:     { 'Content-Type': 'application/json' },
-                    body:        JSON.stringify({ subscription: existing.toJSON() }),
-                });
-                notificationManager.invalidatePushSubscriptionCache();
+                await _storePushSubscription(existing);
                 return;
             }
 
@@ -330,13 +338,7 @@ async function _subscribeToPush() {
             applicationServerKey: _urlBase64ToUint8Array(publicKey),
         });
 
-        await fetch('/api/push/subscribe', {
-            method:      'POST',
-            credentials: 'same-origin',
-            headers:     { 'Content-Type': 'application/json' },
-            body:        JSON.stringify({ subscription: sub.toJSON() }),
-        });
-        notificationManager.invalidatePushSubscriptionCache();
+        await _storePushSubscription(sub);
     } catch (e) {
         console.warn('Push subscription failed:', e);
     }
@@ -680,10 +682,11 @@ function _showNotifMessage(text, type = 'success') {
 }
 
 const _PROVIDER_ICONS = {
-    apple:   'bi-apple',
-    google:  'bi-google',
-    mozilla: 'bi-firefox',
-    other:   'bi-browser-chrome',
+    apple:     'bi-apple',
+    google:    'bi-google',
+    microsoft: 'bi-microsoft',
+    mozilla:   'bi-firefox',
+    other:     'bi-browser-chrome',
 };
 
 async function _loadSubscriptionList() {

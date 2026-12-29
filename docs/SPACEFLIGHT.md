@@ -42,7 +42,9 @@ Launch Library 2 is the de-facto standard for launch data. The free tier allows 
 
 ### Image caching
 
-Launch images from the LL2 CDN are downloaded and served locally via `GET /api/spaceflight/img/<filename>`. This avoids CORS issues and makes the UI work without external CDN access. A `.url` sidecar file is written alongside each image so it can be re-fetched if deleted.
+The pictures of launches, astronauts and events are downloaded from the LL2 CDN and served locally via `GET /api/spaceflight/img/<filename>`: the browser never contacts the CDN. A `.url` sidecar file is written alongside each image so it can be re-fetched if deleted.
+
+Only a real picture (JPEG, PNG, GIF, WebP or AVIF, 30 MB at most) at a public `https` address is stored. When a download fails, the card is shown without its picture until the next refresh.
 
 ### Rate limiting
 

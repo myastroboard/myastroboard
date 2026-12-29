@@ -11,6 +11,7 @@ from typing import Any
 
 import requests
 
+from utils import outbound
 from utils.constants import CACHE_TTL, CACHE_TTL_AURORA
 from utils.logging_config import get_logger
 
@@ -75,7 +76,7 @@ class AuroraService:
             if _kp_index_cache['value'] is not None and (now - _kp_index_cache['timestamp']) < CACHE_TTL_AURORA:
                 return _kp_index_cache['value']
             try:
-                response = requests.get(NOAA_KP_API, timeout=REQUEST_TIMEOUT)
+                response = outbound.get(NOAA_KP_API, timeout=REQUEST_TIMEOUT)
                 response.raise_for_status()
                 data = response.json()
 
@@ -124,7 +125,7 @@ class AuroraService:
             if _kp_forecast_cache['value'] is not None and (now - _kp_forecast_cache['timestamp']) < CACHE_TTL_AURORA:
                 return _kp_forecast_cache['value']
             try:
-                response = requests.get(NOAA_3DAY_FORECAST, timeout=REQUEST_TIMEOUT)
+                response = outbound.get(NOAA_3DAY_FORECAST, timeout=REQUEST_TIMEOUT)
                 response.raise_for_status()
                 data = response.json()
 

@@ -45,6 +45,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([PLAN_MY_NIGHT.md](docs/PLAN_MY_NIGHT.md#exports)).
 - Object cards: a name that SIMBAD, Wikipedia or the sky image service refuses no longer pauses these lookups for everyone
   ([SKYTONIGHT.md](docs/SKYTONIGHT.md#sky-image)).
+- External services: the server follows a redirect on the same server only
+  ([EXTENDING.md](docs/EXTENDING.md#the-other-hard-rule-one-way-out-to-the-network)).
+- Connectors: the test button of AllSky and MyAstroShine is for administrators and uses the port you typed; an AllSky
+  that redirects to another server is reported by its health check ([CONNECTORS.md](docs/CONNECTORS.md#health-check)).
+- Notifications: background alerts are sent through the push services of Apple, Google, Microsoft and Mozilla only
+  ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-services)).
+- Spaceflight: every picture, those of the events included, is stored and served by the server
+  ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#image-caching)).
 
 ### Breaking changes
 

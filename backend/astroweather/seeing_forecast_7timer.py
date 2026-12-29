@@ -9,6 +9,7 @@ from typing import Any
 
 import requests
 
+from utils import outbound
 from utils.logging_config import get_logger
 from utils.request_errors import describe_request_error
 
@@ -217,7 +218,7 @@ class SeeingForecastService:
                 "init": init_str,
             }
 
-            response = requests.get(SEEING_API_ENDPOINT, params=params, timeout=REQUEST_TIMEOUT)
+            response = outbound.get(SEEING_API_ENDPOINT, params=params, timeout=REQUEST_TIMEOUT)
             response.raise_for_status()
             data = response.json()
 

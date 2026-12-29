@@ -1438,6 +1438,8 @@ class TestConcurrentImageDownload:
         start = threading.Barrier(2)
 
         class SlowResponse:
+            status_code = 200
+
             def raise_for_status(self):
                 return None
 
@@ -1446,7 +1448,7 @@ class TestConcurrentImageDownload:
                 for _ in range(50):
                     yield b'x' * 100
 
-        monkeypatch.setattr(oi.requests, 'get', lambda url, timeout, stream: SlowResponse())
+        monkeypatch.setattr(oi.requests, 'get', lambda url, **options: SlowResponse())
         # Windows tolerates the shared temporary file that Linux rejects, so also check the names.
         real_replace = os.replace
         sources = []
@@ -1482,13 +1484,15 @@ class TestConcurrentImageDownload:
         monkeypatch.setattr(oi, '_trigger_backoff', backoffs.append)
 
         class Response:
+            status_code = 200
+
             def raise_for_status(self):
                 return None
 
             def iter_content(self, chunk_size):
                 yield b'new'
 
-        monkeypatch.setattr(oi.requests, 'get', lambda url, timeout, stream: Response())
+        monkeypatch.setattr(oi.requests, 'get', lambda url, **options: Response())
         target = tmp_path / 'm31.jpg'
         target.write_bytes(b'placed by the other thread')
 
@@ -1509,13 +1513,15 @@ class TestConcurrentImageDownload:
         monkeypatch.setattr(oi, '_trigger_backoff', backoffs.append)
 
         class Response:
+            status_code = 200
+
             def raise_for_status(self):
                 return None
 
             def iter_content(self, chunk_size):
                 yield b'new'
 
-        monkeypatch.setattr(oi.requests, 'get', lambda url, timeout, stream: Response())
+        monkeypatch.setattr(oi.requests, 'get', lambda url, **options: Response())
 
         def refused(src, dst):
             raise PermissionError(5, 'Access is denied')

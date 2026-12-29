@@ -4,11 +4,23 @@ import json
 import os
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from space import spaceflight_tracker
+
+_JPEG = bytes.fromhex("ffd8ffe0") + b" jpeg"
+_PNG = bytes.fromhex("89504e470d0a1a0a") + b" png"
+
+
+def _picture(content):
+    """An answer holding *content*."""
+    response = MagicMock(status_code=200)
+    response.iter_content.return_value = [content]
+    return response
 
 
 def _age_file(path, seconds_old=3600):
@@ -284,8 +296,18 @@ class TestNormaliseEvent:
     def test_feature_image_as_dict(self):
         raw = self._raw()
         raw["feature_image"] = {"image_url": "https://example.com/dict_event.jpg"}
-        result = _normalise_event(raw)
+        with _no_cache():
+            result = _normalise_event(raw)
         assert result["image_url"] == "https://example.com/dict_event.jpg"
+
+    def test_image_is_served_by_this_server(self):
+        """An event picture goes through the image cache, like those of launches and astronauts."""
+        raw = self._raw()
+        raw["feature_image"] = "https://example.com/event.jpg"
+        with patch("space.spaceflight_tracker._cache_image", return_value="/api/spaceflight/img/a.jpg") as cache:
+            result = _normalise_event(raw)
+        assert result["image_url"] == "/api/spaceflight/img/a.jpg"
+        cache.assert_called_once_with("https://example.com/event.jpg")
 
     def test_empty_raw(self):
         result = _normalise_event({})
@@ -409,8 +431,14 @@ class TestSpaceflightCacheImagesIntact:
             assert spaceflight_cache_images_intact(data) is False
 
     def test_non_spaceflight_url_ignored(self):
-        data = {"image": "https://cdn.example.com/some.jpg"}
+        data = {"image": "https://cdn.example.com/some.jpg", "news_url": "https://example.com/"}
         assert spaceflight_cache_images_intact(data) is True
+
+    def test_picture_left_at_its_original_address_returns_false(self):
+        """Data saved by an older version is refreshed, so that browsers stop loading it from there."""
+        for key in ("image_url", "profile_image"):
+            assert spaceflight_cache_images_intact({"results": [{key: "https://cdn.example.com/a.jpg"}]}) is False
+            assert spaceflight_cache_images_intact({"results": [{key: None}]}) is True
 
 
 # ---------------------------------------------------------------------------
@@ -427,61 +455,123 @@ class TestCacheImage:
         result = _cache_image("")
         assert result == ""
 
-    def test_successful_download(self, tmp_path):
-        """Cache a new image: downloads and writes file, returns local path."""
-        mock_resp = MagicMock()
-        mock_resp.iter_content.return_value = [b"fakebytes"]
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get", return_value=mock_resp):
-                result = _cache_image("https://example.com/test.jpg")
-        assert result.startswith("/api/spaceflight/img/")
-        assert result.endswith(".jpg")
+    @pytest.fixture
+    def images(self, tmp_path, monkeypatch):
+        """An image cache in a temporary directory, next to a picture host on the public Internet."""
+        folder = tmp_path / "images"
+        host = SimpleNamespace(folder=folder, address="93.184.216.34", requested=[], response=_picture(_JPEG))
 
-    def test_already_cached_file_not_redownloaded(self, tmp_path):
+        def answer(url, **options):
+            host.requested.append(url)
+            if isinstance(host.response, Exception):
+                raise host.response
+            return host.response
+
+        monkeypatch.setattr(spaceflight_tracker, "_SPACEFLIGHT_IMAGES_DIR", str(folder))
+        monkeypatch.setattr("socket.getaddrinfo", lambda *a, **kw: [(2, 1, 6, "", (host.address, 443))])
+        monkeypatch.setattr("requests.get", answer)
+        return host
+
+    def _files(self, images):
+        return sorted(path.name for path in images.folder.iterdir()) if images.folder.exists() else []
+
+    def test_successful_download(self, images):
+        """A new image is stored with its address next to it, and its local path returned."""
+        result = _cache_image("https://example.com/test.jpg")
+        name = result.removeprefix("/api/spaceflight/img/")
+        assert name.endswith(".jpg")
+        assert self._files(images) == [name, name + ".url"]
+        assert (images.folder / name).read_bytes() == _JPEG
+        assert (images.folder / (name + ".url")).read_text(encoding="utf-8") == "https://example.com/test.jpg"
+
+    def test_already_cached_file_not_redownloaded(self, images):
         """If file already exists, no request is made."""
-        url = "https://example.com/cached.jpg"
-        import hashlib
+        first = _cache_image("https://example.com/cached.jpg")
+        assert _cache_image("https://example.com/cached.jpg") == first
+        assert images.requested == ["https://example.com/cached.jpg"]
 
-        url_hash = hashlib.md5(url.encode()).hexdigest()
-        cached_file = tmp_path / f"{url_hash}.jpg"
-        cached_file.write_bytes(b"existing")
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get") as mock_get:
-                result = _cache_image(url)
-        mock_get.assert_not_called()
-        assert result.startswith("/api/spaceflight/img/")
-
-    def test_unknown_extension_defaults_to_jpg(self, tmp_path):
+    def test_unknown_extension_defaults_to_jpg(self, images):
         """Non-standard extension falls back to .jpg."""
-        mock_resp = MagicMock()
-        mock_resp.iter_content.return_value = [b"data"]
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get", return_value=mock_resp):
-                result = _cache_image("https://example.com/image.bmp")
-        assert result.endswith(".jpg")
+        assert _cache_image("https://example.com/image.bmp").endswith(".jpg")
 
-    def test_request_error_returns_original_url(self, tmp_path):
-        """On download failure, graceful fallback to original URL."""
-        url = "https://example.com/fail.jpg"
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get", side_effect=requests.RequestException("timeout")):
-                result = _cache_image(url)
-        assert result == url
+    def test_png_extension_preserved(self, images):
+        images.response = _picture(_PNG)
+        assert _cache_image("https://example.com/image.png").endswith(".png")
 
-    def test_makedirs_error_returns_original_url(self):
-        """If makedirs fails, fallback to original URL."""
-        url = "https://example.com/img.png"
+    @pytest.mark.parametrize(
+        "content",
+        [_JPEG, _PNG, b"GIF89a...", b"RIFF" + bytes(4) + b"WEBPVP8 ", bytes(4) + b"ftypavif" + bytes(8)],
+        ids=["jpeg", "png", "gif", "webp", "avif"],
+    )
+    def test_picture_formats(self, images, content):
+        """The formats Launch Library serves are stored, whatever the extension says."""
+        images.response = _picture(content)
+        assert _cache_image("https://example.com/image.jpg") is not None
+
+    @pytest.mark.parametrize(
+        "content", [b"", b"<html></html>", b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"RIFF" + bytes(4) + b"WAVE"]
+    )
+    def test_answer_that_is_not_a_picture_is_not_stored(self, images, content):
+        images.response = _picture(content)
+        assert _cache_image("https://example.com/image.jpg") is None
+        assert self._files(images) == []
+
+    def test_picture_that_is_too_large_is_not_stored(self, images, monkeypatch):
+        """The download stops as soon as the limit is passed."""
+        monkeypatch.setattr(spaceflight_tracker, "_MAX_IMAGE_BYTES", 100)
+        read = []
+
+        def chunks(chunk_size):
+            for index in range(10):
+                read.append(index)
+                yield _JPEG.ljust(60, b"x")
+
+        images.response.iter_content = chunks
+        assert _cache_image("https://example.com/image.jpg") is None
+        assert read == [0, 1]
+        assert self._files(images) == []
+        images.response.close.assert_called()
+
+    def test_failed_download_returns_none(self, images):
+        """Without its picture the card is shown without one: the browser never goes and gets it."""
+        images.response = requests.RequestException("timeout")
+        assert _cache_image("https://example.com/fail.jpg") is None
+        assert self._files(images) == []
+
+    @pytest.mark.parametrize("address", ["192.168.1.1", "127.0.0.1", "169.254.169.254", "fd00::1"])
+    def test_address_of_the_local_network_is_not_contacted(self, images, address):
+        images.address = address
+        assert _cache_image("https://example.com/image.jpg") is None
+        assert images.requested == []
+
+    @pytest.mark.parametrize(
+        "url", ["http://example.com/a.jpg", "https://example.com:8443/a.jpg", "file:///etc/passwd", "a.jpg"]
+    )
+    def test_address_that_is_not_plain_https_is_not_contacted(self, images, url):
+        assert _cache_image(url) is None
+        assert images.requested == []
+
+    def test_folder_that_cannot_be_created_returns_none(self, images):
         with patch("os.makedirs", side_effect=OSError("permission denied")):
-            result = _cache_image(url)
-        assert result == url
+            assert _cache_image("https://example.com/img.png") is None
 
-    def test_png_extension_preserved(self, tmp_path):
-        mock_resp = MagicMock()
-        mock_resp.iter_content.return_value = [b"pngdata"]
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get", return_value=mock_resp):
-                result = _cache_image("https://example.com/image.png")
-        assert result.endswith(".png")
+    def test_failed_write_leaves_no_file(self, images, monkeypatch):
+        """The picture appears complete or not at all."""
+        monkeypatch.setattr(spaceflight_tracker.os, "replace", MagicMock(side_effect=OSError("disk full")))
+        assert _cache_image("https://example.com/img.png") is None
+        assert self._files(images) == []
+
+    def test_picture_stored_meanwhile_by_another_download(self, images, monkeypatch):
+        """Windows refuses to replace a file in use: the picture is there, so it is used."""
+
+        def refused(source, target):
+            with open(target, "wb") as handle:
+                handle.write(_JPEG)
+            raise PermissionError(5, "Access is denied")
+
+        monkeypatch.setattr(spaceflight_tracker.os, "replace", refused)
+        name = _cache_image("https://example.com/img.jpg").removeprefix("/api/spaceflight/img/")
+        assert self._files(images) == [name, name + ".url"]
 
 
 # ---------------------------------------------------------------------------
