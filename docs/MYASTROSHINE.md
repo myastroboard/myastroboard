@@ -102,7 +102,8 @@ MyAstroShine's `app/services/astrodex_integration.py:canonical_json`. The image 
 the signature instead of the (large) blob itself.
 
 The handoff signature is verified **first**, in constant time, before any disk access. The three
-cookieless endpoints are rate-limited per client IP.
+cookieless endpoints are rate-limited per client IP. The payload is a JSON object of at most 256 KB
+(`413` above that), without `NaN` or infinite numbers.
 
 ---
 

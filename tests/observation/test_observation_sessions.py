@@ -1905,3 +1905,51 @@ class TestGenerateSessionsPdf:
 
         result = observation_sessions.generate_sessions_pdf(sessions, {}, _DummyI18n())
         assert result.getvalue().startswith(b'%PDF')
+
+
+class TestImpossibleFigures:
+    """Figures no night can reach are dropped: they are summed over a log, and over all members."""
+
+    @pytest.mark.parametrize('value', ['nan', 'inf', float('inf'), 10**400, 1e300, -5])
+    def test_entry_figures(self, temp_data_dir, user_id, value):
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {
+                'name': 'M31',
+                'integration_minutes': value,
+                'frame_count': value,
+                'sub_exposure_seconds': value,
+                'planned_minutes': value,
+                'rating': value,
+            },
+        )
+        for field in ('integration_minutes', 'frame_count', 'sub_exposure_seconds', 'planned_minutes', 'rating'):
+            assert entry[field] is None, field
+
+        updated = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'integration_minutes': value, 'frame_count': value}
+        )
+        assert updated['integration_minutes'] is None
+        assert updated['frame_count'] is None
+
+    def test_target_identity_is_plain_data(self, temp_data_dir, user_id):
+        """Coordinates are a number or a short text, other names a flat list of texts."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {
+                'name': 'M31',
+                'ra': ['00h42m'],
+                'dec': float('nan'),
+                'mag': 3.4,
+                'size': "190' x 60'",
+                'catalogue_aliases': {'Messier': 'M 31', 'OpenNGC': ['NGC 224'], 'Odd': {'a': 1}},
+                'combination_used_components': {'telescope': True, 'camera': 'yes', 'filter_ids': ['f1', 3]},
+            },
+        )
+        assert (entry['ra'], entry['dec'], entry['mag'], entry['size']) == (None, None, 3.4, "190' x 60'")
+        assert entry['catalogue_aliases'] == {'Messier': 'M 31'}
+        assert entry['combination_used_components'] == {'telescope': True, 'filter_ids': ['f1']}

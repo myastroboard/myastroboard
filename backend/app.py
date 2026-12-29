@@ -84,6 +84,7 @@ from utils import account_sessions, demo_mode, request_origin
 # same reason as the re-exports below (monkeypatch.setattr(app.user_manager, ...)).
 from utils.auth import get_current_user, user_manager  # noqa: F401
 from utils.constants import DATA_DIR_CACHE
+from utils.json_provider import PlainJSONProvider
 from utils.logging_config import get_logger
 from utils.txtconf_loader import get_repo_version
 
@@ -111,6 +112,7 @@ STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'stat
 TEMPLATE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'templates'))
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
+app.json = PlainJSONProvider(app)
 
 # Count the requests in flight so background calculations pause for them (one process serves
 # everything; see utils/request_activity.py).

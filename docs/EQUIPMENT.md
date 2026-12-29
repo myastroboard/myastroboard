@@ -132,6 +132,11 @@ Shared equipment flows through the whole app:
 | Plan My Night | Shared combinations appear in the combination selector |
 | Exposure Calculator | Shared cameras appear in the camera selector |
 
+Because an item can end up on everyone's pages, its fields are checked on save: names, brands and
+notes are texts of a bounded length, figures are finite numbers within the range of the form, and a
+combination lists at most 100 filters and 100 accessories (`400` otherwise). A stored field that does
+not have its type reads as empty until the owner edits the item.
+
 ---
 
 ## Disabling equipment

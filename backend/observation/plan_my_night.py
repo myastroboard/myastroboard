@@ -15,6 +15,8 @@ import numpy as np
 from matplotlib.axes import Axes
 
 from db import documents, queries
+from observation.observation_sessions import _pdf_text
+from observation.record_fields import number_or_label
 from skytonight import skytonight_targets
 from skytonight.skytonight_calculator import (
     _horizon_floor_array,
@@ -22,6 +24,7 @@ from skytonight.skytonight_calculator import (
     _meridian_transit_from_lst,
     _meridian_transit_time,
 )
+from utils.json_values import text_or_empty
 from utils.logging_config import get_logger
 
 if TYPE_CHECKING:
@@ -797,19 +800,19 @@ def _build_target_payload(item_data: dict[str, Any], catalogue: str) -> dict[str
 
     return {
         'id': str(uuid.uuid4()),
-        'name': item_name,
+        'name': item_name[:200],
         'catalogue': catalogue,
-        'source_type': str(item_data.get('source_type') or '').strip() or 'report',
-        'target_name': str(item_data.get('target name') or '').strip(),
-        'type': str(item_data.get('type') or '').strip(),
-        'constellation': str(item_data.get('constellation') or '').strip(),
-        'ra': item_data.get('ra') or item_data.get('right ascension'),
-        'dec': item_data.get('dec') or item_data.get('declination'),
-        'mag': item_data.get('mag') or item_data.get('visual magnitude'),
-        'size': item_data.get('size'),
-        'foto': item_data.get('foto') or item_data.get('fraction of time observable'),
-        'difficulty': str(item_data.get('difficulty') or '').strip() or None,
-        'alttime_file': str(item_data.get('alttime_file') or '').strip() or group_id,
+        'source_type': str(item_data.get('source_type') or '').strip()[:80] or 'report',
+        'target_name': str(item_data.get('target name') or '').strip()[:200],
+        'type': str(item_data.get('type') or '').strip()[:80],
+        'constellation': str(item_data.get('constellation') or '').strip()[:80],
+        'ra': number_or_label(item_data.get('ra') or item_data.get('right ascension')),
+        'dec': number_or_label(item_data.get('dec') or item_data.get('declination')),
+        'mag': number_or_label(item_data.get('mag') or item_data.get('visual magnitude')),
+        'size': number_or_label(item_data.get('size')),
+        'foto': number_or_label(item_data.get('foto') or item_data.get('fraction of time observable')),
+        'difficulty': str(item_data.get('difficulty') or '').strip()[:80] or None,
+        'alttime_file': str(item_data.get('alttime_file') or '').strip()[:200] or group_id,
         'catalogue_group_id': group_id,
         'catalogue_aliases': aliases,
         'planned_minutes': max(0, min(planned_minutes, 24 * 60)),
@@ -855,7 +858,7 @@ def create_or_add_target(
             'created_at': _to_iso(now_dt),
             'updated_at': _to_iso(now_dt),
             'combination_id': combination_id or None,
-            'combination_name': combination_name or None,
+            'combination_name': text_or_empty(combination_name, 200) or None,
             # Pinned at creation (v1.2): the plan's altitude/timeline math stays
             # reproducible - it is never silently recomputed against a different
             # location. location_name is a frozen snapshot for display; the UI
@@ -1046,7 +1049,7 @@ def update_plan_meta(
     if 'start_delay_minutes' in updates:
         try:
             delay = max(0, min(int(updates['start_delay_minutes']), 23 * 60 + 59))
-        except TypeError, ValueError:
+        except TypeError, ValueError, OverflowError:
             delay = 0
         plan['start_delay_minutes'] = delay
 
@@ -1723,7 +1726,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
     def _render_header(ax: Axes, subtitle: str = '') -> None:
         ax.axis('off')
         ax.set_facecolor(C_HDR_BG)
-        ax.text(
+        _pdf_text(
+            ax,
             0.015,
             0.5,
             'myastroboard',
@@ -1737,7 +1741,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
         title = t('plan_my_night.export_pdf_title') or 'My Observation Plan'
         if subtitle:
             title += f'  -  {subtitle}'
-        ax.text(
+        _pdf_text(
+            ax,
             0.5,
             0.5,
             title,
@@ -1748,14 +1753,23 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
             fontweight='bold',
             transform=ax.transAxes,
         )
-        ax.text(
-            0.985, 0.5, 'myastroboard.org', va='center', ha='right', fontsize=8, color='#8898cc', transform=ax.transAxes
+        _pdf_text(
+            ax,
+            0.985,
+            0.5,
+            'myastroboard.org',
+            va='center',
+            ha='right',
+            fontsize=8,
+            color='#8898cc',
+            transform=ax.transAxes,
         )
 
     def _render_footer(ax: Axes) -> None:
         ax.axis('off')
         ax.set_facecolor(C_HDR_BG)
-        ax.text(
+        _pdf_text(
+            ax,
             0.5,
             0.5,
             f"myastroboard.org  -  {t('common.title_html') or 'MyAstroBoard'}",
@@ -1778,8 +1792,17 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
 
     def _render_col_headers(ax: Axes, y: float) -> float:
         for cx, cl in zip(COL_X, COL_H, strict=False):
-            ax.text(
-                cx, y, cl, va='top', ha='left', fontsize=7, color=C_TXT_MID, fontweight='bold', transform=ax.transAxes
+            _pdf_text(
+                ax,
+                cx,
+                y,
+                cl,
+                va='top',
+                ha='left',
+                fontsize=7,
+                color=C_TXT_MID,
+                fontweight='bold',
+                transform=ax.transAxes,
             )
         y -= 0.013
         ax.plot([0.0, 1.0], [y + 0.005, y + 0.005], color=C_GRID, lw=0.7, transform=ax.transAxes)
@@ -1809,7 +1832,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
         name_txt = f"{abs_idx + 1}. {check}  {name}"
         if cat:
             name_txt += f' ({cat})'
-        ax.text(
+        _pdf_text(
+            ax,
             0.018,
             mid_y,
             name_txt,
@@ -1820,12 +1844,24 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
             fontstyle='italic' if done else 'normal',
             transform=ax.transAxes,
         )
-        ax.text(
-            COL_X[1], mid_y, f"{ts}→{te}", va='center', ha='left', fontsize=7.5, color=C_TXT_DRK, transform=ax.transAxes
+        _pdf_text(
+            ax,
+            COL_X[1],
+            mid_y,
+            f"{ts}→{te}",
+            va='center',
+            ha='left',
+            fontsize=7.5,
+            color=C_TXT_DRK,
+            transform=ax.transAxes,
         )
-        ax.text(COL_X[2], mid_y, dur, va='center', ha='left', fontsize=7.5, color=C_TXT_DRK, transform=ax.transAxes)
-        ax.text(COL_X[3], mid_y, typ, va='center', ha='left', fontsize=7, color=C_TXT_DRK, transform=ax.transAxes)
-        ax.text(COL_X[4], mid_y, const, va='center', ha='left', fontsize=7, color=C_TXT_DRK, transform=ax.transAxes)
+        _pdf_text(
+            ax, COL_X[2], mid_y, dur, va='center', ha='left', fontsize=7.5, color=C_TXT_DRK, transform=ax.transAxes
+        )
+        _pdf_text(ax, COL_X[3], mid_y, typ, va='center', ha='left', fontsize=7, color=C_TXT_DRK, transform=ax.transAxes)
+        _pdf_text(
+            ax, COL_X[4], mid_y, const, va='center', ha='left', fontsize=7, color=C_TXT_DRK, transform=ax.transAxes
+        )
 
         # v1.4 meridian-flip marker: only drawn when the flip lands within (early/mid) or
         # right after this entry's slot, so an unattended session can spot it at a glance.
@@ -1833,7 +1869,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
         flip_state = flip.get('state')
         if flip_state in ('early', 'mid', 'after'):
             flip_color = {'early': '#c0392b', 'mid': '#e67e22'}.get(flip_state, C_TXT_MID)
-            ax.text(
+            _pdf_text(
+                ax,
                 0.995,
                 mid_y,
                 f"⚑ {_fmt_hm(flip.get('flip_time'))}",
@@ -1883,7 +1920,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
         ax_info.set_ylim(0, 1)
 
         if not plan:
-            ax_info.text(
+            _pdf_text(
+                ax_info,
                 0.5,
                 0.55,
                 t('plan_my_night.export_pdf_no_plan') or 'No plan available.',
@@ -1897,7 +1935,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
             date_str = _fmt_date(plan.get('night_start'))
             ns_str = _fmt_hm(plan.get('night_start'))
             ne_str = _fmt_hm(plan.get('night_end'))
-            combo_label = (plan.get('combination_name') or '').strip()
+            combo_label = text_or_empty(plan.get('combination_name'), 60).strip()
             n_tgts = len(entries)
             fill_pct = metrics.get('fill_percent', 0.0)
             planned = _fmt_min(metrics.get('planned_minutes', 0))
@@ -1905,7 +1943,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
             delay = int(plan.get('start_delay_minutes') or 0)
             delay_s = f'  (+{delay} min)' if delay else ''
 
-            ax_info.text(
+            _pdf_text(
+                ax_info,
                 0.01,
                 0.88,
                 f"{t('plan_my_night.export_pdf_date') or 'Date'}:  {date_str}",
@@ -1916,7 +1955,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                 transform=ax_info.transAxes,
             )
             if combo_label:
-                ax_info.text(
+                _pdf_text(
+                    ax_info,
                     0.50,
                     0.88,
                     f"{t('plan_my_night.export_pdf_combination') or 'Equipment'}:  {combo_label}",
@@ -1926,7 +1966,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                     color=C_TXT_DRK,
                     transform=ax_info.transAxes,
                 )
-            ax_info.text(
+            _pdf_text(
+                ax_info,
                 0.01,
                 0.58,
                 f"{t('plan_my_night.export_pdf_night_window') or 'Night window'}:  {ns_str} → {ne_str}{delay_s}",
@@ -1936,7 +1977,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                 color=C_TXT_DRK,
                 transform=ax_info.transAxes,
             )
-            ax_info.text(
+            _pdf_text(
+                ax_info,
                 0.50,
                 0.58,
                 f"{t('plan_my_night.export_pdf_targets') or 'Targets'}:  {n_tgts}",
@@ -1964,7 +2006,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
             )
             if overflow > 0:
                 cov_lbl += f"   {t('plan_my_night.export_pdf_overflow') or 'Overflow'}: +{_fmt_min(overflow)}"
-            ax_info.text(
+            _pdf_text(
+                ax_info,
                 bx + bw / 2,
                 by + bh / 2,
                 cov_lbl,
@@ -2032,6 +2075,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                     label_below = peak_alt > 78.0
                     ax_chart.annotate(
                         label,
+                        parse_math=False,
                         xy=(xs[peak_idx], peak_alt),
                         xytext=(0, -7 if label_below else 5),
                         textcoords='offset points',
@@ -2072,7 +2116,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                 ax_chart.xaxis.label.set_color(C_CHT_TXT)
                 ax_chart.grid(True, color=C_CHT_GRID, lw=0.5)
                 # title inside axes area - no risk of overlapping adjacent panels
-                ax_chart.text(
+                _pdf_text(
+                    ax_chart,
                     0.01,
                     0.97,
                     t('skytonight.altitude_time_title') or 'Altitude vs Time',
@@ -2087,7 +2132,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
 
         if not chart_ok:
             ax_chart.axis('off')
-            ax_chart.text(
+            _pdf_text(
+                ax_chart,
                 0.5,
                 0.5,
                 (t('skytonight.altitude_time_title') or 'Altitude vs Time')
@@ -2109,7 +2155,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
         _setup_list_ax(ax_list)
 
         if not entries:
-            ax_list.text(
+            _pdf_text(
+                ax_list,
                 0.5,
                 0.55,
                 t('plan_my_night.export_pdf_no_plan') or 'No targets.',
@@ -2121,7 +2168,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
             )
         else:
             y = 0.975
-            ax_list.text(
+            _pdf_text(
+                ax_list,
                 0.0,
                 y,
                 t('plan_my_night.export_pdf_section_targets') or 'Planned targets',
@@ -2140,7 +2188,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                 y -= ROW_H
 
             if len(entries) > MAX_P1:
-                ax_list.text(
+                _pdf_text(
+                    ax_list,
                     0.5,
                     0.005,
                     f'+ {len(entries) - MAX_P1} targets continued on next page',

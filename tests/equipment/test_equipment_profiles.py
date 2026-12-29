@@ -2772,3 +2772,40 @@ class TestFilterAstrobinId:
     def test_absent_id_is_empty(self, temp_data_dir, test_user_id):
         created = equipment_profiles.create_filter(test_user_id, {'name': 'L', 'filter_type': 'Luminance'})
         assert created['astrobin_id'] == ''
+
+
+class TestFieldTypes:
+    """Each field of a record has the type its data model declares."""
+
+    def test_every_field_of_every_model_has_a_cleaner(self):
+        """A new field of a type nobody cleans fails here (and at import), not on a member's page."""
+        for equipment_type, model in equipment_profiles._MODELS.items():
+            names = {field.name for field in equipment_profiles.fields(model)}
+            assert set(equipment_profiles._CLEANERS_BY_TYPE[equipment_type]) == names
+
+    @pytest.mark.parametrize('value', ['nan', 'inf', float('nan'), 10**400, 'wide', [1]])
+    def test_a_figure_that_is_no_number_is_refused(self, value):
+        with pytest.raises(ValueError, match='finite'):
+            equipment_profiles._get_float_or_none(value)
+
+    def test_usual_records_are_unchanged(self, temp_data_dir, test_user_id):
+        """Cleaning a well-formed record gives it back as it is, optional fields included."""
+        created = equipment_profiles.create_camera(
+            test_user_id,
+            {
+                'name': 'ASI2600MM',
+                'manufacturer': 'ZWO',
+                'sensor_type': 'CMOS Mono',
+                'sensor_width_mm': 23.5,
+                'sensor_height_mm': 15.7,
+                'pixel_size_um': 3.76,
+                'resolution_width_px': 6248,
+                'resolution_height_px': 4176,
+                'cooling_supported': True,
+            },
+        )
+        assert equipment_profiles._clean_record('cameras', created) == created
+        assert equipment_profiles.load_user_cameras(test_user_id)['items'] == [created]
+
+    def test_absent_fields_stay_absent(self):
+        assert equipment_profiles._clean_record('mounts', {'id': 'm', 'name': 'EQ6'}) == {'id': 'm', 'name': 'EQ6'}

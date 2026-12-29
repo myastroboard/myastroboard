@@ -1924,3 +1924,32 @@ class TestEquipmentSnapshot:
         session = client.post('/api/observation-sessions/from-plan', json={}).get_json()['data']
         assert session['equipment_snapshot']['combination_name'] == 'Plan rig'
         assert session['equipment_snapshot']['camera']['name'] == 'Test Cam'
+
+
+class TestImpossibleFigures:
+    def test_an_entry_does_not_keep_them(self, client):
+        session = _create_session(client)
+        response = _add_entry(client, session['id'], integration_minutes=1e300, frame_count=1e300, ra=['x'])
+        assert response.status_code == 201
+        entry = response.get_json()['data']
+        assert (entry['integration_minutes'], entry['frame_count'], entry['ra']) == (None, None, None)
+
+    @pytest.mark.parametrize('body', ['{"name": "M31", "ra": NaN}', '{"name": "M31", "ra": 1e999}', '["M31"]', '{'])
+    def test_a_body_that_is_no_plain_json_object_is_refused(self, client, body):
+        """Numbers a browser cannot read are not JSON: nothing is stored."""
+        session = _create_session(client)
+        for path in ('', f"/{session['id']}/entries"):
+            url = f'/api/observation-sessions{path}'
+            assert client.post(url, data=body, content_type='application/json').status_code == 400
+        stored = client.get(f"/api/observation-sessions/{session['id']}").get_json()
+        assert stored['entries'] == []
+
+    @pytest.mark.parametrize('field, value', [('frames', 10**12), ('integration_minutes', 1e300)])
+    def test_an_attached_picture_with_such_figures_is_refused(self, client, field, value):
+        session = _create_session(client)
+        entry = _add_entry(client, session['id'], frame_count=10).get_json()['data']
+        response = client.post(
+            f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
+            json={'filename': _uploaded_picture(), field: value},
+        )
+        assert response.status_code == 400

@@ -262,6 +262,12 @@ record that names the file of another account never deletes or exports it, and d
 private mode. A file from before this naming (no account id) belongs to the account whose Astrodex
 lists it.
 
+Items and pictures of all members are listed, sorted and added up together, so their fields are
+checked when they are saved: text fields are texts of a bounded length (200 characters for a name,
+50,000 for notes), and an exposure stays within 1,000,000 frames, 86,400 seconds per frame and
+1,000,000 minutes in total (`400` otherwise). A stored field that does not have its type reads as
+empty; the item stays, and the stored value is only replaced when its owner saves the item.
+
 ### Equipment on a picture
 
 The Add/Edit Picture modal's Equipment section is a single select: your enabled combinations (own +

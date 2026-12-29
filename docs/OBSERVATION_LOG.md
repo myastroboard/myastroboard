@@ -473,6 +473,10 @@ when adding an entry and afterwards (unlike the frozen identity fields), so a ta
 wrong night can be moved. The target identity snapshot is frozen, and the two `astrodex_*` pointers are
 set through `link_entry_to_astrodex()` rather than by a client payload.
 
+A figure outside what a night allows (above 1,000,000 frames, 86,400 seconds per frame or 1,000,000
+minutes) is dropped on save and counts for nothing when it is already stored: these minutes are added
+up in Your Sky, My Progress and the Community.
+
 ### Attachment object
 
 | Field | Type | Notes |

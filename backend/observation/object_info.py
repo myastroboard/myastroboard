@@ -251,6 +251,20 @@ def _trigger_backoff(service: str) -> None:
     _save_backoff_state()
 
 
+# Statuses that answer one request ("this address or this query is wrong"), not the state of the service
+_REQUEST_REFUSED_STATUSES = frozenset({400, 404, 406, 410, 413, 414, 422})
+
+
+def _is_outage(error: Exception) -> bool:
+    """Whether a failed request says that the service is down, busy or closed to us.
+
+    A backoff stops the lookups of every user, so a name the service cannot answer for must not
+    start one.
+    """
+    response = getattr(error, 'response', None)
+    return getattr(response, 'status_code', None) not in _REQUEST_REFUSED_STATUSES
+
+
 def _clear_backoff(service: str) -> None:
     if _backoff_until.pop(service, None) is not None:
         _save_backoff_state()
@@ -263,7 +277,7 @@ def _clear_backoff(service: str) -> None:
 
 def is_safe_identifier(identifier: str) -> bool:
     """Return True only if *identifier* contains safe characters for an object name."""
-    return bool(identifier) and len(identifier) <= 64 and bool(_IDENT_RE.match(identifier))
+    return bool(identifier) and len(identifier) <= 64 and '..' not in identifier and bool(_IDENT_RE.match(identifier))
 
 
 def _sanitize_lang(lang: str) -> str:
@@ -302,7 +316,8 @@ def _simbad_query(adql: str) -> dict[str, Any] | None:
             payload = resp.json()
         except (requests.RequestException, ValueError) as exc:
             logger.warning(f'SIMBAD TAP request to {service} failed: {exc}')
-            _trigger_backoff(service)
+            if _is_outage(exc):
+                _trigger_backoff(service)
             continue
         _clear_backoff(service)
         return payload
@@ -688,7 +703,8 @@ def _render_from_hips_mirrors(
             _install_download(tmp_path, local_path)
         except (requests.RequestException, OSError, ValueError) as exc:
             logger.warning(f'DSS2 HiPS mirror {mirror_id} failed for {label}: {exc}')
-            _trigger_backoff(service)
+            if _is_outage(exc):
+                _trigger_backoff(service)
             continue
         _clear_backoff(service)
         logger.info(f'DSS2 image for {label} rendered from HiPS mirror {mirror_id} (hips2fits unavailable)')
@@ -722,7 +738,8 @@ def download_hips2fits_image(
         return True
     except (requests.RequestException, OSError) as exc:
         logger.warning(f'Failed to cache hips2fits image for {label}: {exc}')
-        _trigger_backoff('hips2fits')
+        if _is_outage(exc):
+            _trigger_backoff('hips2fits')
         return False
 
 
@@ -794,7 +811,8 @@ def _get_wikipedia_summary(search_term: str, lang: str = 'en') -> dict[str, str]
         }
     except requests.RequestException as exc:
         logger.warning(f'Wikipedia request failed ({lang}/{search_term}): {exc}')
-        _trigger_backoff('wikipedia')
+        if _is_outage(exc):
+            _trigger_backoff('wikipedia')
         return None
 
 

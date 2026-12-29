@@ -22,12 +22,13 @@ from werkzeug.utils import secure_filename
 from astroweather.moon_planner import moon_illumination_percent
 from blueprints.plan_my_night import _resolve_requested_language
 from equipment import equipment_profiles, equipment_snapshot
-from observation import astrodex, fits_import, imaging_projects, observation_sessions, plan_my_night
+from observation import astrodex, fits_import, imaging_projects, observation_sessions, plan_my_night, record_fields
 from utils.auth import get_current_user, login_required, user_required
 from utils.i18n_utils import I18nManager
 from utils.image_privacy import strip_image_metadata
 from utils.logging_config import get_logger
 from utils.repo_config import get_location_by_id, get_locations_for_user, load_config
+from utils.route_helpers import json_object_body
 
 if TYPE_CHECKING:
     from utils.auth import User
@@ -58,82 +59,6 @@ def _safe_session_coordinate(value: float | str | None, min_value: int, max_valu
     if not (min_value <= parsed <= max_value):
         return None
     return parsed
-
-
-def _validate_and_coerce_rating(entry_data: dict[str, Any]) -> Any:
-    """Validate entry_data['rating'] in place (0.0-5.0 in 0.5 steps) and coerce it to a
-    clean float, or None if left blank. Returns an error message string on failure, else
-    None.
-
-    Identical contract to Astrodex's picture rating validator: a bad rating is rejected
-    (400) rather than silently dropped, because it is a value the user explicitly set via
-    the star widget - not a loosely-typed free-text field.
-    """
-    value = entry_data.get('rating')
-    if value is None or value == '':
-        entry_data['rating'] = None
-        return None
-    try:
-        rating = float(value)
-    except TypeError, ValueError:
-        return 'rating must be a number between 0 and 5'
-    if not (0 <= rating <= 5) or (rating * 2) != int(round(rating * 2)):
-        return 'rating must be between 0 and 5 in 0.5 steps'
-    entry_data['rating'] = rating
-    return None
-
-
-def _validate_and_coerce_picture_capture(picture_data: dict[str, Any]) -> Any:
-    """Validate/coerce picture_data['exposition_time'], ['frames'] and
-    ['integration_minutes'] in place, mirroring Astrodex's own picture capture validator
-    (``blueprints/astrodex.py``'s ``_validate_and_coerce_picture_capture``, duplicated
-    rather than imported to avoid a cross-blueprint import - see
-    ``_resolve_session_location_snapshot`` above for the same rationale).
-
-    Only touches keys actually present. In practice the values reaching here already came
-    from the entry's own validated frame_count/sub_exposure_seconds/integration_minutes,
-    so this mostly guards a hypothetical direct API call that overrides them.
-    """
-    if 'exposition_time' in picture_data:  # pragma: no branch - caller always sets this key
-        value = picture_data['exposition_time']
-        if value is None or value == '':
-            picture_data['exposition_time'] = None
-        else:
-            try:
-                seconds = int(value)
-            except TypeError, ValueError:
-                return 'exposition_time must be a whole number of seconds'
-            if seconds < 0:
-                return 'exposition_time must be a whole number of seconds'
-            picture_data['exposition_time'] = seconds
-
-    if 'frames' in picture_data:  # pragma: no branch - caller always sets this key
-        value = picture_data['frames']
-        if value is None or value == '':
-            picture_data['frames'] = None
-        else:
-            try:
-                frames = int(value)
-            except TypeError, ValueError:
-                return 'frames must be a whole number'
-            if frames < 0:
-                return 'frames must be a whole number'
-            picture_data['frames'] = frames
-
-    if 'integration_minutes' in picture_data:  # pragma: no branch - caller always sets this key
-        value = picture_data['integration_minutes']
-        if value is None or value == '':
-            picture_data['integration_minutes'] = None
-        else:
-            try:
-                integration = float(value)
-            except TypeError, ValueError:
-                return 'integration_minutes must be a number'
-            if integration < 0:
-                return 'integration_minutes must be a number'
-            picture_data['integration_minutes'] = integration
-
-    return None
 
 
 def _resolve_session_combination_reference(combination_id: str | None, user_id: str) -> str | None:
@@ -514,7 +439,9 @@ def create_observation_session():
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if not str(payload.get('date') or '').strip():
             return jsonify({'error': 'Session date is required'}), 400
 
@@ -546,7 +473,9 @@ def update_observation_session(session_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         _apply_resolved_session_fields(payload, user)
 
         session = observation_sessions.update_session(user.user_id, session_id, payload)
@@ -586,7 +515,9 @@ def add_observation_session_night(session_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if not str(payload.get('date') or '').strip():
             return jsonify({'error': 'Night date is required'}), 400
 
@@ -619,7 +550,9 @@ def update_observation_session_night(session_id: str, night_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if payload.get('date'):
             payload['moon_illumination_percent'] = _compute_moon_illumination_for_date(payload.get('date'))
 
@@ -679,7 +612,9 @@ def create_observation_session_from_plan():
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        data = request.json or {}
+        data = json_object_body()
+        if data is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         combination_id = data.get('combination_id') or None
         session_id = data.get('session_id') or None
 
@@ -778,7 +713,9 @@ def preview_fits_import():
         user = get_current_user()
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
-        payload = request.json or {}
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         frames = payload.get('frames')
         if not isinstance(frames, list) or not frames:
             return jsonify({'error': 'No file to import'}), 400
@@ -828,7 +765,9 @@ def apply_fits_import():
         user = get_current_user()
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
-        payload = request.json or {}
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         raw_nights = payload.get('nights')
         if not isinstance(raw_nights, list) or not raw_nights:
             return jsonify({'error': 'nothing_to_import'}), 400
@@ -977,11 +916,13 @@ def add_observation_session_entry(session_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if not str(payload.get('name') or '').strip():
             return jsonify({'error': 'Target name is required'}), 400
 
-        rating_error = _validate_and_coerce_rating(payload)
+        rating_error = record_fields.coerce_rating(payload)
         if rating_error:
             return jsonify({'error': rating_error}), 400
 
@@ -1027,9 +968,11 @@ def update_observation_session_entry(session_id: str, entry_id: str) -> Response
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if 'rating' in payload:
-            rating_error = _validate_and_coerce_rating(payload)
+            rating_error = record_fields.coerce_rating(payload)
             if rating_error:
                 return jsonify({'error': rating_error}), 400
 
@@ -1107,7 +1050,9 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
         if not entry:
             return jsonify({'error': 'Entry not found'}), 404
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         filename = str(payload.get('filename') or '').strip()
         if not filename:
             return jsonify({'error': 'filename is required'}), 400
@@ -1153,11 +1098,11 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
             'rating': payload.get('rating') if 'rating' in payload else entry.get('rating'),
         }
 
-        rating_error = _validate_and_coerce_rating(picture_data)
+        rating_error = record_fields.coerce_rating(picture_data)
         if rating_error:
             return jsonify({'error': rating_error}), 400
 
-        capture_error = _validate_and_coerce_picture_capture(picture_data)
+        capture_error = record_fields.coerce_picture_capture(picture_data)
         if capture_error:
             return jsonify({'error': capture_error}), 400
 
@@ -1319,7 +1264,7 @@ def rename_observation_session_attachment(session_id: str, attachment_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = request.get_json(silent=True) or {}
+        payload = json_object_body() or {}
         attachment = observation_sessions.rename_attachment(
             user.user_id, session_id, attachment_id, payload.get('name')
         )

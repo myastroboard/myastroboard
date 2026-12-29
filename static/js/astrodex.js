@@ -63,7 +63,7 @@ function populateObjectTypeSelect(selectEl, selectedType = '') {
  * options. Shared by Astrodex's and the Observation Log's "add item" catalogue search. */
 function mapCatalogueObjectType(rawType) {
     if (!rawType) return '';
-    const t = rawType.toLowerCase();
+    const t = String(rawType).toLowerCase();
     if (t.includes('open cluster')) return 'Open Cluster';
     if (t.includes('globular')) return 'Globular Cluster';
     if (t.includes('galaxy')) return 'Galaxy';
@@ -272,7 +272,7 @@ function _buildPictureCombinationOptions(forceIncludeId, selectedId) {
     const all = [...astrodexEquipmentCache.combinations, ...astrodexEquipmentCache.sharedCombinations];
     const visible = all
         .filter(combo => !combo.is_disabled || combo.id === forceIncludeId)
-        .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     return visible.map(combo => {
         const label = combo.owner_username
             ? `${escapeHtml(combo.name)} ${i18n.t('equipment.shared_fov_suffix', { username: escapeHtml(combo.owner_username) })}`
@@ -934,9 +934,7 @@ function filterAndSortAstrodexItems() {
     if (astrodexFilters.search) {
         const searchLower = astrodexFilters.search.toLowerCase();
         items = items.filter(item =>
-            item.name.toLowerCase().includes(searchLower) ||
-            (item.type && item.type.toLowerCase().includes(searchLower)) ||
-            (item.constellation && item.constellation.toLowerCase().includes(searchLower))
+            [item.name, item.type, item.constellation].some(text => String(text || '').toLowerCase().includes(searchLower))
         );
     }
 

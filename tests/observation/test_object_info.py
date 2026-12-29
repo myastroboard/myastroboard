@@ -1524,3 +1524,35 @@ class TestConcurrentImageDownload:
 
         assert oi.download_hips2fits_image('u', str(tmp_path / 'm31.jpg'), 'M 31') is False
         assert backoffs == ['hips2fits']
+
+
+def _http_error(status):
+    error = _req_module.HTTPError(f'{status}')
+    error.response = MagicMock(status_code=status)
+    return error
+
+
+class TestWhatStartsABackoff:
+    """A backoff stops the lookups of every user: only a service in trouble starts one."""
+
+    @pytest.mark.parametrize('status', [400, 404, 414])
+    def test_a_refused_query_does_not(self, status):
+        with patch("observation.object_info.requests.get", side_effect=_http_error(status)):
+            assert oi._simbad_query("SELECT * FROM basic") is None
+        assert oi._backoff_until == {}
+
+    @pytest.mark.parametrize('status', [403, 429, 500, 503])
+    def test_a_service_that_is_down_or_closed_does(self, status):
+        with patch("observation.object_info.requests.get", side_effect=_http_error(status)):
+            assert oi._simbad_query("SELECT * FROM basic") is None
+        assert 'simbad' in oi._backoff_until
+
+    def test_wikipedia_follows_the_same_rule(self):
+        with patch("observation.object_info.requests.get", side_effect=_http_error(400)):
+            assert oi._get_wikipedia_summary("M31") is None
+        assert 'wikipedia' not in oi._backoff_until
+
+
+@pytest.mark.parametrize('identifier', ['..', 'M31..', '../M31', 'a/../b'])
+def test_identifiers_with_a_parent_folder_are_refused(identifier):
+    assert oi.is_safe_identifier(identifier) is False

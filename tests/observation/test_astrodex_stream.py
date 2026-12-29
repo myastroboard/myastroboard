@@ -377,3 +377,22 @@ def test_banner_font_falls_back_to_the_default_when_dejavu_cannot_load(monkeypat
 
     assert font is not None
     assert astrodex_stream._font(31) is font
+
+
+class TestPicturesThatCannotBeDrawn:
+    """The feed is a loop shown on a screen: it goes on whatever one picture holds."""
+
+    def test_a_failing_banner_gives_the_placeholder(self, temp_data_dir, monkeypatch):
+        _seed_picture('user-a')
+        pictures = astrodex_stream._eligible_pictures_personal('user-a')
+
+        def fail(*_args):
+            raise ValueError('cannot draw')
+
+        monkeypatch.setattr(astrodex_stream, '_draw_banner', fail)
+        frame = astrodex_stream.render_current_frame(pictures, _cfg(), 'token')
+        assert Image.open(io.BytesIO(frame)).format == 'JPEG'
+
+    def test_banner_texts_are_cut(self):
+        lines = astrodex_stream._banner_lines({'item_name': 'M' * 5000, 'owner_username': 'o' * 5000})
+        assert lines and all(len(line) <= 80 for line in lines)

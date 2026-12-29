@@ -7,6 +7,7 @@ import copy
 import os
 import re
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,8 +15,10 @@ from constellation import Constellation
 
 from db import documents, queries
 from observation import catalogue_aliases
+from observation.record_fields import clean_used_components
 from skytonight import skytonight_targets
 from utils.constants import DATA_DIR
+from utils.json_values import finite_number, text_error, text_or_empty
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -40,6 +43,118 @@ _ACCOUNT_PREFIX = re.compile(rf'{_UUID_PATTERN}_', re.IGNORECASE)
 
 MAX_EXTERNAL_ALIASES = 20
 MAX_EXTERNAL_ALIAS_STRING_LENGTH = 80
+
+# Longest name read for catalogue identifiers ("M 31 (Andromeda)"), and longest name stored
+MAX_NAME_LENGTH = 200
+MAX_NOTES_LENGTH = 50_000
+# Text fields and their longest value, checked on write (item_text_error, picture_text_error)
+_ITEM_TEXT_LIMITS = {
+    'name': MAX_NAME_LENGTH,
+    'type': 80,
+    'catalogue': 80,
+    'constellation': 80,
+    'notes': MAX_NOTES_LENGTH,
+}
+_PICTURE_TEXT_LIMITS = {
+    'date': 64,
+    'device': 1000,
+    'filters': 1000,
+    'iso': 100,
+    'notes': MAX_NOTES_LENGTH,
+    'location_id': 80,
+    'location_name': 200,
+    'combination_id': 80,
+}
+# Set by the server; read back as texts like the fields above
+_ITEM_SERVER_TEXTS = ('id', 'created_at', 'updated_at')
+_PICTURE_SERVER_TEXTS = (
+    'id',
+    'filename',
+    'created_at',
+    'enhanced_by',
+    'enhanced_at',
+    'enhanced_from_picture_id',
+    'enhanced_source_version',
+)
+_PICTURE_COORDINATES = {'latitude': (-90, 90), 'longitude': (-180, 180), 'elevation': (-20_000, 20_000)}
+_PICTURE_FIGURES = ('exposition_time', 'frames', 'integration_minutes', 'rating')
+_PICTURE_OBJECTS = ('combination_used_components', 'enhanced_parameters')
+
+
+def item_text_error(data: dict[str, Any]) -> str | None:
+    """Why the text fields a client sent for an item cannot be stored, or None."""
+    return text_error(data, _ITEM_TEXT_LIMITS)
+
+
+def picture_text_error(data: dict[str, Any]) -> str | None:
+    """Why the text fields a client sent for a picture cannot be stored, or None."""
+    limits = _PICTURE_TEXT_LIMITS
+    if _is_iso_number(data):
+        limits = {field: length for field, length in limits.items() if field != 'iso'}
+    return text_error(data, limits)
+
+
+def _is_iso_number(picture: dict[str, Any]) -> bool:
+    """Whether the ISO is given as a number: a client may send 800 where the form sends "800"."""
+    return not isinstance(picture.get('iso'), str) and finite_number(picture.get('iso')) is not None
+
+
+def _texts_as_text(record: dict[str, Any], fields: Iterable[str]) -> None:
+    """Make the present, non-null ``fields`` strings (a stored list or object reads as empty)."""
+    for field in fields:
+        value = record.get(field)
+        if value is not None and not isinstance(value, str):
+            record[field] = text_or_empty(value)
+
+
+def _shorten_texts(record: dict[str, Any], limits: dict[str, int]) -> None:
+    for field, max_length in limits.items():
+        value = record.get(field)
+        if isinstance(value, str) and len(value) > max_length:
+            record[field] = value[:max_length]
+
+
+def _clean_picture(picture: dict[str, Any]) -> dict[str, Any]:
+    """Give each field of a picture its type, in place: pictures of all members are shown, sorted
+    and grouped together, so one odd value must cost its own field only."""
+    texts = [field for field in _PICTURE_TEXT_LIMITS if field != 'iso' or not _is_iso_number(picture)]
+    _texts_as_text(picture, texts)
+    _texts_as_text(picture, _PICTURE_SERVER_TEXTS)
+    for field, (minimum, maximum) in _PICTURE_COORDINATES.items():
+        if picture.get(field) is not None:
+            picture[field] = finite_number(picture[field], minimum, maximum)
+    for field in _PICTURE_FIGURES:
+        # A text stays: pictures from before 1.3 carry a free-text exposure
+        if picture.get(field) is not None and not isinstance(picture[field], (int, float, str)):
+            picture[field] = None
+    for field in _PICTURE_OBJECTS:
+        if picture.get(field) is not None and not isinstance(picture[field], dict):
+            picture[field] = None
+    return picture
+
+
+def _clean_item(item: dict[str, Any]) -> dict[str, Any]:
+    """Give each field of an item its type, in place (see :func:`_clean_picture`)."""
+    item.setdefault('id', '')
+    item.setdefault('name', '')
+    for field in ('id', 'name'):
+        item[field] = text_or_empty(item[field])
+    _texts_as_text(item, _ITEM_TEXT_LIMITS)
+    _texts_as_text(item, _ITEM_SERVER_TEXTS)
+    if 'external_aliases' in item:
+        item['external_aliases'] = _sanitize_external_aliases(item['external_aliases'])
+    pictures = item.get('pictures')
+    item['pictures'] = (
+        [_clean_picture(picture) for picture in pictures if isinstance(picture, dict)]
+        if isinstance(pictures, list)
+        else []
+    )
+    return item
+
+
+def _clean_items(items: Any) -> list[dict[str, Any]]:
+    """The stored items, each one usable (see :func:`_clean_item`)."""
+    return [_clean_item(item) for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
 
 def _sanitize_external_aliases(value: str | dict[str, Any] | None) -> dict[str, str]:
@@ -95,7 +210,7 @@ def _normalize_whitespace(value: str) -> str:
 
 def _extract_name_candidates(name: str) -> list[str]:
     """Extract likely catalogue identifier candidates from a raw target label."""
-    raw = str(name or '').strip()
+    raw = str(name or '')[:MAX_NAME_LENGTH].strip()
     if not raw:
         return []
 
@@ -252,7 +367,7 @@ def _build_stats_from_items(items: list[dict[str, Any]]) -> dict[str, Any]:
 
     types_count: dict[str, int] = {}
     for item in items:
-        item_type = item.get('type', 'Unknown')
+        item_type = str(item.get('type') or 'Unknown')
         types_count[item_type] = types_count.get(item_type, 0) + 1
 
     return {
@@ -279,7 +394,7 @@ def load_all_users_astrodex(usernames_by_id: dict[str, str] | None = None) -> li
                 'username': username or data.get('username') or 'unknown',
                 'created_at': data.get('created_at'),
                 'updated_at': data.get('updated_at'),
-                'items': data.get('items', []) if isinstance(data.get('items'), list) else [],
+                'items': _clean_items(data.get('items')),
             }
         )
 
@@ -332,14 +447,20 @@ def get_visible_astrodex(
         owner_user_id = collection.get('user_id', '')
         owner_username = collection.get('username', 'unknown')
         for raw_item in collection.get('items', []):
-            item = copy.deepcopy(raw_item)
-            enrich_item_with_catalogue_aliases(item)
-            item['owner_user_id'] = owner_user_id
-            item['owner_username'] = owner_username
-            item['is_owned_by_current_user'] = owner_user_id == current_user_id
-            _attach_picture_owner_metadata(item, owner_user_id, owner_username, current_user_id)
-
-            merge_key = _get_item_merge_key(item)
+            try:
+                item = copy.deepcopy(raw_item)
+                enrich_item_with_catalogue_aliases(item)
+                item['owner_user_id'] = owner_user_id
+                item['owner_username'] = owner_username
+                item['is_owned_by_current_user'] = owner_user_id == current_user_id
+                _attach_picture_owner_metadata(item, owner_user_id, owner_username, current_user_id)
+                merge_key = _get_item_merge_key(item)
+            except Exception as error:
+                # Everyone opens this view: an item that cannot be read is left out, not the page
+                logger.error(
+                    f'Astrodex item of user {owner_user_id} left out of the shared view ({type(error).__name__})'
+                )
+                continue
             grouped.setdefault(merge_key, []).append(item)
 
     merged_items: list[dict[str, Any]] = []
@@ -503,6 +624,7 @@ def load_user_astrodex(user_id: str, username: str | None = None) -> dict[str, A
         if data is not None:
             logger.error(f"Stored astrodex of user {user_id} is malformed; starting from an empty one")
         return _empty_astrodex(user_id, username)
+    data['items'] = _clean_items(data['items'])
 
     if username and data.get('username') != username:
         data['username'] = username
@@ -590,12 +712,12 @@ def create_astrodex_item(user_id: str, item_data: dict[str, Any], username: str 
     astrodex = load_user_astrodex(user_id, username)
 
     # Check if item already exists (by name)
-    item_name = item_data.get('name', '').strip()
+    item_name = text_or_empty(item_data.get('name'), MAX_NAME_LENGTH).strip()
     if not item_name:
         logger.error("Item name is required")
         return None
 
-    source_catalogue = item_data.get('catalogue', '')
+    source_catalogue = text_or_empty(item_data.get('catalogue'))
 
     # Check for duplicate (same exact name OR same cross-catalogue object)
     if is_item_in_astrodex(user_id, item_name, source_catalogue):
@@ -612,14 +734,15 @@ def create_astrodex_item(user_id: str, item_data: dict[str, Any], username: str 
     new_item = {
         'id': str(uuid.uuid4()),
         'name': item_name,
-        'type': item_data.get('type', 'Unknown'),
-        'catalogue': item_data.get('catalogue', ''),
-        'constellation': item_data.get('constellation', ''),
-        'notes': item_data.get('notes', ''),
+        'type': text_or_empty(item_data.get('type', 'Unknown')),
+        'catalogue': source_catalogue,
+        'constellation': text_or_empty(item_data.get('constellation')),
+        'notes': text_or_empty(item_data.get('notes')),
         'pictures': [],
         'created_at': datetime.now(UTC).isoformat(),
         'updated_at': datetime.now(UTC).isoformat(),
     }
+    _shorten_texts(new_item, _ITEM_TEXT_LIMITS)
 
     external_aliases = _sanitize_external_aliases(item_data.get('external_aliases'))
     if external_aliases:
@@ -734,14 +857,15 @@ def summarize_combination_pictures(pictures: list[dict[str, Any]]) -> dict[str, 
         value = picture.get('rating')
         if value is None:
             continue
-        try:
-            ratings.append(float(value))
-        except TypeError, ValueError:
+        rating = finite_number(value)
+        if rating is None:
             logger.warning(
                 "Ignoring non-numeric rating %r on picture %s - counting it as unrated",
                 value,
                 picture.get('id'),
             )
+            continue
+        ratings.append(rating)
     return {
         'photo_count': len(pictures),
         'average_rating': round(sum(ratings) / len(ratings), 2) if ratings else None,
@@ -759,7 +883,7 @@ def update_astrodex_item(user_id: str, item_id: str, updates: dict[str, Any]) ->
             allowed_fields = ['type', 'constellation', 'notes']
             for field in allowed_fields:
                 if field in updates:
-                    item[field] = updates[field]
+                    item[field] = text_or_empty(updates[field], _ITEM_TEXT_LIMITS[field])
 
             item['updated_at'] = datetime.now(UTC).isoformat()
 
@@ -937,7 +1061,8 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
                 'longitude': picture_data.get('longitude'),
                 'elevation': picture_data.get('elevation'),
                 'combination_id': picture_data.get('combination_id') or None,
-                'combination_used_components': picture_data.get('combination_used_components') or None,
+                'combination_used_components': clean_used_components(picture_data.get('combination_used_components'))
+                or None,
                 'rating': picture_data.get('rating'),
                 'is_main': False,  # New pictures are not main by default
                 'created_at': datetime.now(UTC).isoformat(),
@@ -954,6 +1079,8 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
             ):
                 if picture_data.get(enhanced_field) is not None:
                     new_picture[enhanced_field] = picture_data[enhanced_field]
+            _clean_picture(new_picture)
+            _shorten_texts(new_picture, _PICTURE_TEXT_LIMITS)
 
             # If this is the first picture, make it main
             if not item['pictures']:
@@ -1004,6 +1131,11 @@ def update_picture(user_id: str, item_id: str, picture_id: str, updates: dict[st
                     for field in allowed_fields:
                         if field in updates:
                             picture[field] = updates[field]
+                    if 'combination_used_components' in updates:
+                        picture['combination_used_components'] = clean_used_components(
+                            updates['combination_used_components']
+                        )
+                    _clean_picture(picture)
 
                     item['updated_at'] = datetime.now(UTC).isoformat()
 

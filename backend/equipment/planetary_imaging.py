@@ -80,7 +80,7 @@ def resolve_optics(
     def positive(value: Any) -> float | None:
         try:
             number = float(value)
-        except TypeError, ValueError:
+        except TypeError, ValueError, OverflowError:
             return None
         return number if number > 0 and math.isfinite(number) else None
 

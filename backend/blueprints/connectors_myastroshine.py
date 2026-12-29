@@ -13,7 +13,6 @@ The Astrodex <-> MyAstroShine image round-trip (see docs/MYASTROSHINE.md):
   handoff signature is checked first, in constant time, before any disk access.
 """
 
-import json
 import time
 from collections import deque
 from threading import Lock
@@ -26,11 +25,15 @@ from observation import astrodex
 from observation import myastroshine_integration as integration
 from utils.auth import get_current_user, login_required, user_required
 from utils.ingress import external_base_url
+from utils.json_values import loads_strict
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
 
 connectors_myastroshine_bp = Blueprint('connectors_myastroshine', __name__)
+
+# The return payload holds the edit settings, the MyAstroShine version and a note: a few KB
+MAX_PAYLOAD_CHARACTERS = 256 * 1024
 
 # In-process sliding-window rate limit for the three cookieless endpoints.
 _rate_lock = Lock()
@@ -231,11 +234,14 @@ def integration_enhanced_api():
     if len(image_bytes) > MyAstroShineConnector.MAX_IMAGE_BYTES:
         return jsonify({'error': 'Image too large'}), 413
 
+    payload_text = request.form.get('payload', '') or '{}'
+    if len(payload_text) > MAX_PAYLOAD_CHARACTERS:
+        return jsonify({'error': 'Payload too large'}), 413
     try:
-        payload_obj = json.loads(request.form.get('payload', '') or '{}')
+        payload_obj = loads_strict(payload_text)
         if not isinstance(payload_obj, dict):
             raise ValueError('payload must be a JSON object')
-    except ValueError, json.JSONDecodeError:
+    except ValueError:
         return jsonify({'error': 'payload must be valid JSON'}), 400
 
     signature = request.headers.get('X-Webhook-Signature', '')

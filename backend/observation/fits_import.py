@@ -106,7 +106,7 @@ def _number(value: Any, maximum: float) -> float | None:
         return None
     try:
         number = float(value)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return None
     if number != number or number < 0 or number > maximum:  # NaN or out of range
         return None

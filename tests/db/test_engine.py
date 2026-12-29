@@ -80,3 +80,21 @@ def test_default_engine_lives_in_the_data_directory(tmp_path, monkeypatch):
         assert engine.get_engine() is default
     finally:
         default.dispose()
+
+
+class TestStoredNumbers:
+    """Stored JSON only ever holds numbers a browser can read."""
+
+    def test_numbers_that_are_not_finite_are_stored_as_null(self):
+        assert engine._json_serializer({'ra': float('nan'), 'mag': float('inf')}) == '{"ra": null, "mag": null}'
+
+    def test_older_rows_holding_such_numbers_read_as_null(self):
+        assert engine._json_deserializer('{"ra": NaN, "mag": -Infinity, "size": 3}') == {
+            'ra': None,
+            'mag': None,
+            'size': 3,
+        }
+
+    def test_a_row_nested_too_deeply_reads_as_nothing(self):
+        """One unreadable row must not fail the query that lists the others."""
+        assert engine._json_deserializer('[' * 200_000 + ']' * 200_000) is None

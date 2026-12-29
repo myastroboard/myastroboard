@@ -237,3 +237,25 @@ def test_imaging_projects_survive_a_backup_round_trip(populated):
     documents.delete_document(BOB, 'imaging_projects')
     _restore(blob)
     assert documents.get_document(BOB, 'imaging_projects') == projects
+
+
+@pytest.mark.parametrize('nested', ['[' * 500 + ']' * 500, 'NaN', '1e999'])
+def test_values_stored_before_the_checks_do_not_stop_the_backup(populated, nested):
+    """A row of an earlier version may hold a value JSON does not have, or one nested without end:
+    the archive is still made, valid, and restores the rest of the record."""
+    with engine.transaction() as conn:
+        conn.exec_driver_sql(
+            'UPDATE astrodex_items SET data = ?', ('{"id": "i", "name": "M 31", "notes": ' + nested + '}',)
+        )
+
+    blob = _backup_bytes()
+
+    def refuse(name):
+        raise AssertionError(f'{name} in the archive')
+
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        for name in archive.namelist():
+            if name.endswith('.json'):
+                json.loads(archive.read(name), parse_constant=refuse)
+    _restore(blob)
+    assert documents.get_document(ALICE, 'astrodex')['items'][0]['name'] == 'M 31'

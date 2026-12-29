@@ -201,3 +201,30 @@ def test_foreign_key_cascade_from_parent_rows(enforce_foreign_keys):
     with engine.transaction() as conn:
         conn.execute(schema.astrodex_items.delete().where(schema.astrodex_items.c.id == 'i1'))
     assert _count(schema.astrodex_pictures) == 0
+
+
+def test_numbers_that_are_not_finite_do_not_reach_the_rows():
+    """The columns and the JSON of a row both drop such a number, and the row stays readable."""
+    documents.put_document(
+        UID,
+        'astrodex',
+        {
+            'user_id': UID,
+            'items': [
+                {
+                    'id': 'i1',
+                    'name': 'M 31',
+                    'mag': float('nan'),
+                    'pictures': [{'id': 'p1', 'filename': 'a.jpg', 'latitude': float('inf'), 'longitude': 10**400}],
+                }
+            ],
+        },
+    )
+
+    item = documents.get_document(UID, 'astrodex')['items'][0]
+    assert item['name'] == 'M 31'
+    assert item['mag'] is None
+    assert item['pictures'][0]['latitude'] is None
+    with engine.read() as conn:
+        row = conn.execute(select(schema.astrodex_pictures.c.latitude, schema.astrodex_pictures.c.longitude)).one()
+    assert tuple(row) == (None, None)

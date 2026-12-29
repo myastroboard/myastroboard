@@ -7,6 +7,9 @@ the archive downloads (backup, logs, personal data), is answered `403`
 `{"error": "request_from_another_page", "error_key": ...}`, and no answer can be read from another
 origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#requests-from-other-pages)).
 
+Request and response bodies are plain JSON: `NaN`, infinite numbers and values nested more than 32
+levels deep are not accepted, and a number that cannot be written in JSON is answered as `null`.
+
 ## Web & PWA Routes
 
 - `GET /`
@@ -221,7 +224,7 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 
 - `GET /api/astrodex`
 - `GET /api/astrodex/map` - Flat list of geotagged pictures for the Photo Map sub-tab, gated by its own `map_private` config flag (independent from the general `private` sharing flag)
-- `POST /api/astrodex/items`
+- `POST /api/astrodex/items` - 400 for a field of the wrong type or too long, here and on the routes below that write an item or a picture ([ASTRODEX.md](ASTRODEX.md#picture-data-model))
 - `POST /api/astrodex/items/<item_id>/catalogue-name`
 - `GET /api/astrodex/items/<item_id>`
 - `PUT /api/astrodex/items/<item_id>`

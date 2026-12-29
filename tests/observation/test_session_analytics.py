@@ -981,3 +981,22 @@ class TestBuildSkyCoverage:
         assert coverage['points'] == []
         assert coverage['unplaced_count'] == 1
         assert 'Some Unknown Nebula' in coverage['unplaced_names']
+
+
+class TestImpossibleDurations:
+    """A duration no log can hold counts for nothing instead of drowning the totals."""
+
+    @pytest.mark.parametrize(
+        'fields',
+        [
+            {'integration_minutes': 1e300},
+            {'integration_minutes': 'inf'},
+            {'integration_minutes': 10**400},
+            {'frame_count': 1e200, 'sub_exposure_seconds': 1e200},
+        ],
+    )
+    def test_entry_counts_for_nothing(self, fields):
+        assert entry_integration_minutes(make_entry('M 31', **fields)) == 0.0
+
+    def test_long_but_possible_projects_count(self):
+        assert entry_integration_minutes(make_entry('M 31', integration_minutes=6000)) == 6000.0

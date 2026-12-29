@@ -37,6 +37,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([CONFIGURATION.md](docs/CONFIGURATION.md#export-logs)).
 - MyAstroShine: a picture is sent without its location and notes, which the enhanced copy still gets from the original.
   Consumer: `myastroshine`, no change needed there ([MYASTROSHINE.md](docs/MYASTROSHINE.md#the-duplicated-picture)).
+- Astrodex, Equipment, Community and Astrodex Stream: one member's incomplete or odd record no longer empties the page of
+  the others; the record stays, with the unusable field empty ([DATABASE.md](docs/DATABASE.md#writing-data)).
+- Astrodex, Observation Log and Equipment: texts that are too long and figures no night can reach are refused or left out
+  of the totals ([ASTRODEX.md](docs/ASTRODEX.md#picture-data-model), [EQUIPMENT.md](docs/EQUIPMENT.md#equipment-sharing)).
+- Plan My Night: the PDF export accepts any target or equipment name, `$` included
+  ([PLAN_MY_NIGHT.md](docs/PLAN_MY_NIGHT.md#exports)).
+- Object cards: a name that SIMBAD, Wikipedia or the sky image service refuses no longer pauses these lookups for everyone
+  ([SKYTONIGHT.md](docs/SKYTONIGHT.md#sky-image)).
 
 ### Breaking changes
 

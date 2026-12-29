@@ -789,3 +789,47 @@ def test_enhanced_internal_error(client, env, admin_id, monkeypatch):
         content_type="multipart/form-data",
     )
     assert resp.status_code == 500
+
+
+# ---------------------------------------------------------------------------
+# What the return payload may hold
+# ---------------------------------------------------------------------------
+
+
+def _post_enhanced(client, handoff, payload_text, signature="sha256=wrong", image=b"\xff\xd8\xff result"):
+    return client.post(
+        "/api/astrodex/integration/enhanced",
+        data={"handoff": handoff, "payload": payload_text, "image": (io.BytesIO(image), "enhanced.jpg")},
+        headers={"X-Webhook-Signature": signature},
+        content_type="multipart/form-data",
+    )
+
+
+@pytest.mark.parametrize("text", ['{"parameters": NaN}', '{"parameters": 1e999}', "[]", "[" * 5000, '{"a": 1'])
+def test_enhanced_payload_must_be_a_plain_json_object(client, env, admin_id, text):
+    """Numbers JSON does not have, and values nested without end, are refused before any use."""
+    item, picture = _seed(admin_id)
+    assert _post_enhanced(client, _handoff_for(item, picture, admin_id), text).status_code == 400
+
+
+def test_enhanced_payload_is_bounded(client, env, admin_id):
+    item, picture = _seed(admin_id)
+    text = json.dumps({"parameters": {"note": "x" * 300_000}})
+    assert _post_enhanced(client, _handoff_for(item, picture, admin_id), text).status_code == 413
+
+
+def test_enhanced_version_is_kept_as_a_short_text(client, env, admin_id):
+    item, picture = _seed(admin_id)
+    payload = {"parameters": {"denoise": 0.3}, "myastroshine_version": ["0.3.0"]}
+    image = b"\xff\xd8\xff result"
+    response = _post_enhanced(
+        client,
+        _handoff_for(item, picture, admin_id),
+        json.dumps(payload),
+        signature=_sign_enhanced(payload, image),
+        image=image,
+    )
+    assert response.status_code == 201
+    enhanced = astrodex.get_astrodex_item(admin_id, item["id"])["pictures"][1]
+    assert enhanced["enhanced_parameters"] == {"denoise": 0.3}
+    assert enhanced.get("enhanced_source_version") is None

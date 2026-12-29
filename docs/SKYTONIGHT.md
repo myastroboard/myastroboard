@@ -333,7 +333,9 @@ so the credit stays "DSS2 Color / CDS HiPS". The same fallback serves the object
 (`/api/object-image/<filename>`).
 
 Each server (hips2fits and every mirror) is backed off for a few minutes after a failure, so an
-unreachable one costs a single timeout. When none answers, the frame is still drawn to scale on a
+unreachable one costs a single timeout. An answer that only refuses one request (400, 404...) is not
+such a failure, here and for the SIMBAD and Wikipedia lookups: it never pauses them for the other
+users. When none answers, the frame is still drawn to scale on a
 dark background, and image cards show a neutral placeholder.
 
 ### API

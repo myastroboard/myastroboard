@@ -683,3 +683,67 @@ def test_collection_page_api_internal_error_returns_500(client, monkeypatch):
     response = client.get('/api/astrodex/collection?catalogue=Messier')
     assert response.status_code == 500
     assert response.get_json()['error'] == 'Internal server error'
+
+
+class TestFieldChecks:
+    """What the write routes accept: plain texts and plausible figures, 400 otherwise."""
+
+    @pytest.fixture
+    def item(self, client, monkeypatch, tmp_path):
+        monkeypatch.setattr(astrodex, 'ASTRODEX_DIR', str(tmp_path / 'astrodex'))
+        monkeypatch.setattr(astrodex, 'ASTRODEX_IMAGES_DIR', str(tmp_path / 'astrodex' / 'images'))
+        user = user_manager.get_user_by_username('admin')
+        created = astrodex.create_astrodex_item(user.user_id, {'name': f'Target {uuid.uuid4().hex[:6]}'})
+        filename = f'{user.user_id}_{uuid.uuid4()}.jpg'
+        picture = astrodex.add_picture_to_item(user.user_id, created['id'], {'filename': filename})
+        yield {'user_id': user.user_id, 'item_id': created['id'], 'picture_id': picture['id']}
+        astrodex.delete_astrodex_item(user.user_id, created['id'])
+
+    @pytest.mark.parametrize('body', [['M 31'], 'M 31', 5, None])
+    def test_a_body_that_is_no_object_is_refused(self, client, item, body):
+        base = f"/api/astrodex/items/{item['item_id']}"
+        assert client.post('/api/astrodex/items', json=body).status_code == 400
+        assert client.put(base, json=body).status_code == 400
+        assert client.post(f'{base}/pictures', json=body).status_code == 400
+        assert client.put(f"{base}/pictures/{item['picture_id']}", json=body).status_code == 400
+
+    @pytest.mark.parametrize('field', ['name', 'type', 'catalogue', 'constellation', 'notes'])
+    def test_item_texts_are_texts(self, client, item, field):
+        body = {'name': 'M 31', field: ['x']}
+        response = client.post('/api/astrodex/items', json=body)
+        assert response.status_code == 400
+        assert field in response.get_json()['error']
+
+    @pytest.mark.parametrize(
+        'updates',
+        [
+            {'date': ['2026-01-01']},
+            {'filters': {'Ha': 1}},
+            {'location_name': 'x' * 5000},
+            {'rating': 1e300},
+            {'frames': 10**12},
+            {'exposition_time': 10**12},
+            {'integration_minutes': 1e300},
+            {'integration_minutes': 'nan'},
+        ],
+    )
+    def test_picture_updates_that_are_refused(self, client, item, updates):
+        url = f"/api/astrodex/items/{item['item_id']}/pictures/{item['picture_id']}"
+        before = astrodex.get_astrodex_item(item['user_id'], item['item_id'])
+        assert client.put(url, json=updates).status_code == 400
+        assert astrodex.get_astrodex_item(item['user_id'], item['item_id']) == before
+
+    def test_usual_picture_updates_are_stored(self, client, item):
+        url = f"/api/astrodex/items/{item['item_id']}/pictures/{item['picture_id']}"
+        updates = {
+            'date': '2026-01-01',
+            'filters': 'Ha, OIII',
+            'iso': 800,
+            'rating': 4.5,
+            'frames': 120,
+            'exposition_time': 300,
+            'integration_minutes': 600,
+        }
+        assert client.put(url, json=updates).status_code == 200
+        picture = astrodex.get_astrodex_item(item['user_id'], item['item_id'])['pictures'][0]
+        assert {field: picture[field] for field in updates} == updates

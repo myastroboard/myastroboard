@@ -24,6 +24,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.sql.schema import Table
 
 from db import schema
+from utils.json_values import finite_number
 
 SPLIT_MARKER = '__split__'
 _MISSING = object()
@@ -184,7 +185,7 @@ def _column_value(table: Table, column: str, value: Any) -> Any:
     if isinstance(column_type, Boolean):
         return value if isinstance(value, bool) else None
     if isinstance(column_type, Float):
-        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+        return finite_number(value) if isinstance(value, (int, float)) else None
     if isinstance(column_type, String):
         if isinstance(value, str) and (column_type.length is None or len(value) <= column_type.length):
             return value

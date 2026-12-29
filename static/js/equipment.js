@@ -438,7 +438,14 @@ function createReadOnlyFooter(ownerUsername) {
 
 // --- Combinations Tab (Position 1) ---
 
+/** A combination's linked ids of one kind, always a list: a shared record may hold anything. */
+function _combinationIds(combo, field) {
+    return Array.isArray(combo?.[field]) ? combo[field] : [];
+}
+
 function renderCombinationCard(combo, isReadOnly) {
+    const filterIds = _combinationIds(combo, 'filter_ids');
+    const accessoryIds = _combinationIds(combo, 'accessory_ids');
     const telescope = combo.telescope_id ? findEquipmentById('telescopes', combo.telescope_id) : null;
     const camera = combo.camera_id ? findEquipmentById('cameras', combo.camera_id) : null;
     const guideCamera = combo.guide_camera_id ? findEquipmentById('cameras', combo.guide_camera_id) : null;
@@ -447,9 +454,9 @@ function renderCombinationCard(combo, isReadOnly) {
     const telescopeWeight = telescope?.weight_kg || 0;
     const cameraWeight = camera?.weight_kg || 0;
     const allAccessories = [...(equipmentData.accessories || []), ...(equipmentData.sharedAccessories || [])];
-    const accessoriesWeight = combo.accessory_ids
-        ? allAccessories.filter(a => combo.accessory_ids.includes(a.id)).reduce((sum, a) => sum + (a.weight_kg || 0), 0)
-        : 0;
+    const accessoriesWeight = allAccessories
+        .filter(a => accessoryIds.includes(a.id))
+        .reduce((sum, a) => sum + (a.weight_kg || 0), 0);
     const totalWeight = telescopeWeight + cameraWeight + accessoriesWeight;
     const mountCapacity = mount?.payload_capacity_kg || 0;
     const mountRecommended = mount?.recommended_payload_kg || 0;
@@ -537,13 +544,13 @@ function renderCombinationCard(combo, isReadOnly) {
     }
     if (guideCamera) appendInfoLine(p, i18n.t('equipment.form_guide_camera'), guideCamera.name);
     if (mount) appendInfoLine(p, i18n.t('equipment.mount'), mount.name);
-    if (combo.filter_ids && combo.filter_ids.length > 0) {
+    if (filterIds.length > 0) {
         const allFilters = [...(equipmentData.filters || []), ...(equipmentData.sharedFilters || [])];
-        const filterNames = allFilters.filter(f => combo.filter_ids.includes(f.id)).map(f => f.name).join(', ');
+        const filterNames = allFilters.filter(f => filterIds.includes(f.id)).map(f => f.name).join(', ');
         appendInfoLine(p, i18n.t('equipment.filters'), filterNames);
     }
-    if (combo.accessory_ids && combo.accessory_ids.length > 0) {
-        const accessoryNames = allAccessories.filter(a => combo.accessory_ids.includes(a.id)).map(a => a.name).join(', ');
+    if (accessoryIds.length > 0) {
+        const accessoryNames = allAccessories.filter(a => accessoryIds.includes(a.id)).map(a => a.name).join(', ');
         appendInfoLine(p, i18n.t('equipment.accessories'), `${accessoryNames}${accessoriesWeight > 0 ? ` (${accessoriesWeight}${i18n.t('units.kg')})` : ''}`);
     }
     body.appendChild(p);
@@ -842,7 +849,14 @@ function renderEquipmentSection(container, items, isReadOnly, renderCard) {
 
     const row = document.createElement('div');
     row.className = 'row row-cols-1 row-cols-md-2 row-cols-lg-3';
-    items.forEach(item => row.appendChild(renderCard(item, isReadOnly)));
+    items.forEach(item => {
+        try {
+            row.appendChild(renderCard(item, isReadOnly));
+        } catch (error) {
+            // One card that cannot be drawn must not take the others, and the next tabs, with it
+            console.error('Error rendering an equipment card:', error);
+        }
+    });
     container.appendChild(row);
 }
 
@@ -1801,9 +1815,9 @@ async function showCombinationModal(id = null) {
     const mounts = [...equipmentData.mounts, ...equipmentData.sharedMounts]
         .filter(m => !m.is_disabled || m.id === combination?.mount_id);
     const filters = [...equipmentData.filters, ...equipmentData.sharedFilters]
-        .filter(f => !f.is_disabled || (combination?.filter_ids || []).includes(f.id));
+        .filter(f => !f.is_disabled || _combinationIds(combination, 'filter_ids').includes(f.id));
     const accessories = [...equipmentData.accessories, ...equipmentData.sharedAccessories]
-        .filter(a => !a.is_disabled || (combination?.accessory_ids || []).includes(a.id));
+        .filter(a => !a.is_disabled || _combinationIds(combination, 'accessory_ids').includes(a.id));
 
     const sharedSuffix = (item) => {
         let suffix = '';
@@ -1870,7 +1884,7 @@ async function showCombinationModal(id = null) {
                     ${filters.map(f => `
                         <div class="form-check">
                             <input class="form-check-input filter-checkbox" type="checkbox" value="${f.id}"
-                                ${combination?.filter_ids?.includes(f.id) ? 'checked' : ''}>
+                                ${_combinationIds(combination, 'filter_ids').includes(f.id) ? 'checked' : ''}>
                             <label class="form-check-label">${escapeHtml(f.name)}${escapeHtml(sharedSuffix(f))}</label>
                         </div>
                     `).join('')}
@@ -1883,7 +1897,7 @@ async function showCombinationModal(id = null) {
                     ${accessories.map(a => `
                         <div class="form-check">
                             <input class="form-check-input accessory-checkbox" type="checkbox" value="${a.id}"
-                                ${combination?.accessory_ids?.includes(a.id) ? 'checked' : ''}>
+                                ${_combinationIds(combination, 'accessory_ids').includes(a.id) ? 'checked' : ''}>
                             <label class="form-check-label">${escapeHtml(a.name)}${escapeHtml(sharedSuffix(a))}</label>
                         </div>
                     `).join('')}

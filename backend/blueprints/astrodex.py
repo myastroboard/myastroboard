@@ -10,7 +10,7 @@ from werkzeug.utils import secure_filename
 from blueprints.plan_my_night import _resolve_requested_language
 from blueprints.skytonight_api import _preload_all_current_plan_entries
 from equipment import equipment_profiles
-from observation import astrodex, beginner_catalog, catalogue_collection, wishlist
+from observation import astrodex, beginner_catalog, catalogue_collection, record_fields, wishlist
 from skytonight import skytonight_targets
 from skytonight.skytonight_storage import get_dso_results_file, has_dso_results
 from utils import load_json_file
@@ -21,7 +21,7 @@ from utils.image_privacy import strip_image_metadata
 from utils.image_thumbnails import PREVIEW_SIZES, THUMBNAIL_MIMETYPE, thumbnail_bytes
 from utils.logging_config import get_logger
 from utils.repo_config import get_location_by_id, get_locations_for_user, load_config
-from utils.route_helpers import _resolve_active_location
+from utils.route_helpers import _resolve_active_location, json_object_body
 
 if TYPE_CHECKING:
     from utils.auth import User
@@ -52,80 +52,6 @@ def _safe_picture_coordinate(value: float | str | None, min_value: int, max_valu
     if not (min_value <= parsed <= max_value):
         return None
     return parsed
-
-
-def _validate_and_coerce_picture_rating(picture_data: dict[str, Any]) -> Any:
-    """Validate picture_data['rating'] in place (0.0-5.0 in 0.5 steps) and coerce it to a clean
-    float, or None if left blank. Returns an error message string on failure, else None.
-
-    Unlike coordinates/notes, a bad rating is rejected (400) rather than silently dropped - it's a
-    value the user explicitly set via a star-rating widget, not a loosely-typed free-text field.
-    """
-    value = picture_data.get('rating')
-    if value is None or value == '':
-        picture_data['rating'] = None
-        return None
-    try:
-        rating = float(value)
-    except TypeError, ValueError:
-        return 'rating must be a number between 0 and 5'
-    if not (0 <= rating <= 5) or (rating * 2) != int(round(rating * 2)):
-        return 'rating must be between 0 and 5 in 0.5 steps'
-    picture_data['rating'] = rating
-    return None
-
-
-def _validate_and_coerce_picture_capture(picture_data: dict[str, Any]) -> Any:
-    """Validate/coerce picture_data['exposition_time'], ['frames'] and
-    ['integration_minutes'] in place. Only touches keys actually present, so a PUT that
-    edits unrelated fields (notes, iso, ...) never disturbs these.
-
-    Unlike coordinates/notes, these are structured numeric fields entered through
-    dedicated number inputs (v1.3+, tightened from free text) so a bad value is rejected
-    (400) rather than silently dropped - same trust level as rating. A pre-v1.3 picture's
-    legacy free-text exposition_time is left untouched by whatever created it and is
-    never sent back by the edit form (it shows a notice instead), so it can't reach here.
-    """
-    if 'exposition_time' in picture_data:
-        value = picture_data['exposition_time']
-        if value is None or value == '':
-            picture_data['exposition_time'] = None
-        else:
-            try:
-                seconds = int(value)
-            except TypeError, ValueError:
-                return 'exposition_time must be a whole number of seconds'
-            if seconds < 0:
-                return 'exposition_time must be a whole number of seconds'
-            picture_data['exposition_time'] = seconds
-
-    if 'frames' in picture_data:
-        value = picture_data['frames']
-        if value is None or value == '':
-            picture_data['frames'] = None
-        else:
-            try:
-                frames = int(value)
-            except TypeError, ValueError:
-                return 'frames must be a whole number'
-            if frames < 0:
-                return 'frames must be a whole number'
-            picture_data['frames'] = frames
-
-    if 'integration_minutes' in picture_data:
-        value = picture_data['integration_minutes']
-        if value is None or value == '':
-            picture_data['integration_minutes'] = None
-        else:
-            try:
-                integration = float(value)
-            except TypeError, ValueError:
-                return 'integration_minutes must be a number'
-            if integration < 0:
-                return 'integration_minutes must be a number'
-            picture_data['integration_minutes'] = integration
-
-    return None
 
 
 def _resolve_picture_combination_reference(combination_id: str | None, user_id: str) -> str | None:
@@ -386,13 +312,18 @@ def add_astrodex_item():
         if not user_id or not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        item_data = request.json
+        item_data = json_object_body()
+        if item_data is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
 
         if not item_data.get('name'):
             return jsonify({'error': 'Item name is required'}), 400
+        text_error = astrodex.item_text_error(item_data)
+        if text_error:
+            return jsonify({'error': text_error}), 400
 
         # Check if item already exists (exact name or catalogue aliases)
-        existing = astrodex.find_item_in_astrodex(user_id, item_data['name'], item_data.get('catalogue', ''))
+        existing = astrodex.find_item_in_astrodex(user_id, item_data['name'], item_data.get('catalogue') or '')
         if existing:
             return (
                 jsonify(
@@ -508,7 +439,12 @@ def update_astrodex_item_api(item_id: str):
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        updates = request.json
+        updates = json_object_body()
+        if updates is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
+        text_error = astrodex.item_text_error(updates)
+        if text_error:
+            return jsonify({'error': text_error}), 400
 
         updated_item = astrodex.update_astrodex_item(user_id, item_id, updates)
 
@@ -550,18 +486,23 @@ def add_picture_to_astrodex_item(item_id: str):
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        picture_data = request.json
+        picture_data = json_object_body()
+        if picture_data is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
+        text_error = astrodex.picture_text_error(picture_data)
+        if text_error:
+            return jsonify({'error': text_error}), 400
 
         # The file must be one this account uploaded; a picture without a file has no name.
         filename = picture_data.get('filename')
         if filename and not astrodex.is_own_upload(user_id, filename):
             return jsonify({'error': 'Invalid filename'}), 400
 
-        rating_error = _validate_and_coerce_picture_rating(picture_data)
+        rating_error = record_fields.coerce_rating(picture_data)
         if rating_error:
             return jsonify({'error': rating_error}), 400
 
-        capture_error = _validate_and_coerce_picture_capture(picture_data)
+        capture_error = record_fields.coerce_picture_capture(picture_data)
         if capture_error:
             return jsonify({'error': capture_error}), 400
 
@@ -571,8 +512,6 @@ def add_picture_to_astrodex_item(item_id: str):
         picture_data['combination_id'] = _resolve_picture_combination_reference(
             picture_data.get('combination_id'), user_id
         )
-        used_components = picture_data.get('combination_used_components')
-        picture_data['combination_used_components'] = used_components if isinstance(used_components, dict) else None
 
         # Location is resolved server-side (v1.2) - never trust client-supplied
         # preset coordinates. Uses the uploader's explicit choice (a preset id
@@ -615,14 +554,19 @@ def update_picture_api(item_id: str, picture_id: str) -> Response | tuple[Respon
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        updates = request.json
+        updates = json_object_body()
+        if updates is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
+        text_error = astrodex.picture_text_error(updates)
+        if text_error:
+            return jsonify({'error': text_error}), 400
 
         if 'rating' in updates:
-            rating_error = _validate_and_coerce_picture_rating(updates)
+            rating_error = record_fields.coerce_rating(updates)
             if rating_error:
                 return jsonify({'error': rating_error}), 400
 
-        capture_error = _validate_and_coerce_picture_capture(updates)
+        capture_error = record_fields.coerce_picture_capture(updates)
         if capture_error:
             return jsonify({'error': capture_error}), 400
 
@@ -631,9 +575,6 @@ def update_picture_api(item_id: str, picture_id: str) -> Response | tuple[Respon
         # existing combination link.
         if 'combination_id' in updates:
             updates['combination_id'] = _resolve_picture_combination_reference(updates.get('combination_id'), user_id)
-        if 'combination_used_components' in updates:
-            used_components = updates.get('combination_used_components')
-            updates['combination_used_components'] = used_components if isinstance(used_components, dict) else None
 
         # Location is resolved server-side (v1.2) and only touched if this
         # edit explicitly included location_id and/or location_name - editing
@@ -651,6 +592,10 @@ def update_picture_api(item_id: str, picture_id: str) -> Response | tuple[Respon
                     custom_longitude=updates.get('longitude'),
                 )
             )
+        else:
+            # Coordinates only ever come with the place they belong to
+            for field in ('latitude', 'longitude', 'elevation'):
+                updates.pop(field, None)
 
         updated_picture = astrodex.update_picture(user_id, item_id, picture_id, updates)
 

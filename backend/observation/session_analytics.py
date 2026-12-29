@@ -29,15 +29,16 @@ Every bucket this module emits is ordered best-first and carries its own numeric
 so a consumer never has to re-derive which way a scale runs.
 """
 
-import math
 from collections import OrderedDict
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import date
 from typing import Any
 
 from observation import target_coordinates
+from observation.record_fields import MAX_INTEGRATION_MINUTES
 from utils import normalize_catalogue_key as _normalize_key
 from utils.constellation_names import full_constellation_name
+from utils.json_values import finite_number
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -80,13 +81,7 @@ NO_COMBINATION_KEY = ''
 
 def _as_float(value: Any) -> float | None:
     """Coerce a stored numeric field, returning None for absent/unparseable values."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except TypeError, ValueError:
-        return None
-    return number if math.isfinite(number) else None
+    return finite_number(value)
 
 
 def _as_text(value: Any) -> str:
@@ -154,16 +149,18 @@ def entry_integration_minutes(entry: dict[str, Any]) -> float:
 
     ``integration_minutes`` is the one guaranteed-summable field (see
     ``docs/OBSERVATION_LOG.md``); ``frame_count`` x ``sub_exposure_seconds`` is used only
-    when it is absent but both of those were recorded.
+    when it is absent but both of those were recorded. An impossible duration (above
+    ``MAX_INTEGRATION_MINUTES``) counts for nothing: these minutes are summed over a whole
+    log and, in the Community, over every member.
     """
     minutes = _as_float(entry.get('integration_minutes'))
-    if minutes is not None and minutes > 0:
-        return minutes
-    frames = _as_float(entry.get('frame_count'))
-    sub_exposure = _as_float(entry.get('sub_exposure_seconds'))
-    if frames and sub_exposure and frames > 0 and sub_exposure > 0:
-        return frames * sub_exposure / 60.0
-    return 0.0
+    if minutes is None or minutes <= 0:
+        frames = _as_float(entry.get('frame_count'))
+        sub_exposure = _as_float(entry.get('sub_exposure_seconds'))
+        if not (frames and sub_exposure and frames > 0 and sub_exposure > 0):
+            return 0.0
+        minutes = frames * sub_exposure / 60.0
+    return minutes if minutes <= MAX_INTEGRATION_MINUTES else 0.0
 
 
 def entry_is_captured(entry: dict[str, Any]) -> bool:

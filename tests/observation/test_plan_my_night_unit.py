@@ -3110,3 +3110,46 @@ class TestPlanAtALocationNoLongerAvailable:
         """A plan older than the location presets has nothing to check."""
         assert plan_my_night._plan_site_available(member.user_id, None) is True
         assert plan_my_night._plan_site_available(member.user_id, 'deleted-site') is False
+
+
+class TestPlanPdfTexts:
+    """Names are drawn as they are typed: a dollar sign never starts a formula."""
+
+    def test_dollar_signs_in_names(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(
+            "skytonight.skytonight_storage.get_alttime_dir", lambda *_a, **_k: str(tmp_path), raising=True
+        )
+        name = 'M31 $' + chr(92) + 'nosuchcommand{$'
+        (tmp_path / 'm31_alttime.json').write_text(
+            json.dumps(
+                {
+                    "timezone": "UTC",
+                    "times_utc": ["2026-08-12T21:00:00Z", "2026-08-12T22:00:00Z", "2026-08-12T23:00:00Z"],
+                    "altitudes": [20.0, 45.0, 25.0],
+                }
+            ),
+            encoding='utf-8',
+        )
+        entry = {
+            "id": "e1",
+            "name": name,
+            "target_name": name,
+            "catalogue": name,
+            "type": name,
+            "constellation": name,
+            "timeline_start": "2026-08-12T21:05:00Z",
+            "timeline_end": "2026-08-12T22:35:00Z",
+            "alttime_file": "m31",
+        }
+        plan = {
+            "night_start": "2026-08-12T21:00:00Z",
+            "night_end": "2026-08-12T23:00:00Z",
+            "combination_name": name,
+            "entries": [entry],
+        }
+        metrics = {"fill_percent": 55.0, "planned_minutes": 90, "night_minutes": 120, "overflow_minutes": 0}
+        assert generate_plan_pdf({"plan": plan}, metrics, _DummyI18n()).getvalue().startswith(b"%PDF")
+
+    def test_a_combination_name_of_another_type(self):
+        plan = {"combination_name": ["Newton"], "entries": []}
+        assert generate_plan_pdf({"plan": plan}, {"fill_percent": 0.0}, _DummyI18n()).getvalue().startswith(b"%PDF")

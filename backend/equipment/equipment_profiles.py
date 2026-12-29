@@ -5,12 +5,14 @@ Manages user equipment profiles: telescopes, cameras, mounts, filters, and combi
 
 import re
 import uuid
-from dataclasses import asdict, dataclass, fields
+from collections.abc import Callable, Iterator
+from dataclasses import MISSING, asdict, dataclass, fields
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any, overload
 
 from db import documents, queries
+from utils.json_values import finite_number, text_or_empty
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -24,11 +26,15 @@ def _get_float_or_none(value: float | str | None, default: float | None = None) 
     """Convert an optional numeric form field to a float, treating '' and None as unset.
 
     Checks explicitly for None/'' rather than falsiness so a legitimate 0 (e.g. a lens focal
-    ratio) is stored as 0.0 instead of being silently discarded as "not provided".
+    ratio) is stored as 0.0 instead of being silently discarded as "not provided". Raises
+    ``ValueError`` for a value that is not a finite number.
     """
     if value is None or value == '':
         return default
-    return float(value)
+    number = finite_number(value)
+    if number is None:
+        raise ValueError('not a finite number')
+    return number
 
 
 def _stored_float(item: dict[str, Any], key: str, default: float) -> float:
@@ -36,7 +42,7 @@ def _stored_float(item: dict[str, Any], key: str, default: float) -> float:
     return item.get(key, default)
 
 
-def _parse_optional_bool(value: bool | str | None):
+def _parse_optional_bool(value: bool | float | str | None) -> bool | None:
     """Parse an optional tri-state boolean form field. '' and None mean "not set" (-> None)."""
     if value is None or value == '':
         return None
@@ -308,6 +314,84 @@ class CombinationAnalysis:
 
 
 # ============================================================
+# Record cleaning
+#
+# Shared equipment is listed next to everyone else's, and combinations of all members are scanned
+# together: a field of the wrong type must cost that field only. Each field takes the type its
+# data model above declares.
+# ============================================================
+
+
+def _clean_number(value: Any) -> float | None:
+    number = finite_number(value)
+    return value if number is not None and not isinstance(value, str) else number
+
+
+def _clean_optional_text(value: Any) -> str | None:
+    return text_or_empty(value) if isinstance(value, (str, int, float)) and not isinstance(value, bool) else None
+
+
+def _clean_optional_bool(value: Any) -> bool | None:
+    return _parse_optional_bool(value) if isinstance(value, (bool, int, float, str)) else None
+
+
+def _clean_ids(value: Any) -> list[str]:
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
+_FIELD_CLEANERS: dict[Any, Callable[[Any], Any]] = {
+    str: text_or_empty,
+    float: _clean_number,
+    int: _clean_number,
+    bool: lambda value: bool(_clean_optional_bool(value)),
+    str | None: _clean_optional_text,
+    float | None: _clean_number,
+    bool | None: _clean_optional_bool,
+    list[str] | None: _clean_ids,
+}
+_MODELS: dict[str, Any] = {
+    'telescopes': Telescope,
+    'cameras': Camera,
+    'mounts': Mount,
+    'filters': Filter,
+    'accessories': Accessory,
+    'combinations': EquipmentCombination,
+}
+
+
+def _field_cleaners(model: Any) -> dict[str, tuple[Callable[[Any], Any], Any]]:
+    """``{field: (cleaner, value used for an unusable number)}`` of one data model."""
+    cleaners: dict[str, tuple[Callable[[Any], Any], Any]] = {}
+    for field in fields(model):
+        fallback = field.default if field.default is not MISSING else 0.0
+        cleaners[field.name] = (_FIELD_CLEANERS[field.type], fallback if field.type in (float, int) else None)
+    return cleaners
+
+
+_CLEANERS_BY_TYPE = {equipment_type: _field_cleaners(model) for equipment_type, model in _MODELS.items()}
+
+
+def _clean_record(equipment_type: str, item: dict[str, Any]) -> dict[str, Any]:
+    """A copy of ``item`` whose fields have the type of their data model.
+
+    Absent fields stay absent (older records), except the id and the name every page relies on.
+    """
+    record = {'id': '', 'name': '', **item}
+    for name, (cleaner, fallback) in _CLEANERS_BY_TYPE[equipment_type].items():
+        if name in record:
+            value = cleaner(record[name])
+            record[name] = fallback if value is None else value
+    return record
+
+
+def _clean_records(equipment_type: str, items: Any) -> list[dict[str, Any]]:
+    """The usable records of a stored list, each one cleaned (see :func:`_clean_record`)."""
+    if not isinstance(items, list):
+        return []
+    return [_clean_record(equipment_type, item) for item in items if isinstance(item, dict)]
+
+
+# ============================================================
 # Storage (user_documents kind "equipment.<type>", one document per user and type)
 # ============================================================
 
@@ -343,6 +427,8 @@ def _load_equipment_document(user_id: str, equipment_type: str) -> dict[str, Any
     if data is not None and not validate_equipment_data(data)[0]:
         logger.error(f"Stored {equipment_type} of {user_id} are malformed; starting from empty")
         return None
+    if data is not None:
+        data['items'] = _clean_records(equipment_type, data['items'])
     return data
 
 
@@ -365,11 +451,11 @@ def safe_save_equipment(user_id: str, equipment_type: str, data: dict[str, Any])
         return False
 
 
-def _iter_equipment_documents(equipment_type: str):
+def _iter_equipment_documents(equipment_type: str) -> Iterator[tuple[str, dict[str, Any]]]:
     """``(owner_id, data)`` for every user's document of *equipment_type* (malformed ones skipped)."""
     for owner_id, _doc_key, data in documents.list_documents(equipment_kind(equipment_type)):
         if isinstance(data, dict) and isinstance(data.get('items'), list):
-            yield owner_id, data
+            yield owner_id, {**data, 'items': _clean_records(equipment_type, data['items'])}
 
 
 # ============================================================
@@ -388,9 +474,10 @@ def load_all_shared_equipment(equipment_type: str, exclude_user_id: str) -> list
 
     shared_items: list[dict[str, Any]] = []
     try:
-        # Only object rows carry is_shared, so every item here is a dict
         for owner_id, item in queries.shared_equipment(equipment_type, exclude_user_id):
-            annotated = dict(item)
+            if not isinstance(item, dict):  # a row that could not be read
+                continue
+            annotated = _clean_record(equipment_type, item)
             annotated['owner_id'] = owner_id
             annotated['owner_username'] = user_map.get(owner_id, owner_id)
             shared_items.append(annotated)
@@ -589,14 +676,20 @@ def load_all_shared_combinations(exclude_user_id: str) -> list[dict[str, Any]]:
             if owner_id == exclude_user_id:
                 continue
             for combo in data.get('items', []):
-                # Compute from the owner's perspective
-                status = compute_combination_share_status(combo, owner_id)
-                if status['is_shared']:
+                try:
+                    # Compute from the owner's perspective
+                    status = compute_combination_share_status(combo, owner_id)
+                    if not status['is_shared']:
+                        continue
                     validity = compute_combination_validity_status(combo, owner_id)
-                    annotated = {**combo, **status, **validity}
-                    annotated['owner_id'] = owner_id
-                    annotated['owner_username'] = user_map.get(owner_id, owner_id)
-                    result.append(annotated)
+                except Exception as e:
+                    # The combinations of the other owners stay available
+                    logger.error(f"Combination of user {owner_id} left out of the shared ones: {type(e).__name__}")
+                    continue
+                annotated = {**combo, **status, **validity}
+                annotated['owner_id'] = owner_id
+                annotated['owner_username'] = user_map.get(owner_id, owner_id)
+                result.append(annotated)
     except Exception as e:
         logger.error(f"Error scanning shared combinations: {e}")
 
@@ -671,11 +764,12 @@ def create_telescope(user_id: str, telescope_data: dict[str, Any]) -> dict[str, 
         data = load_user_telescopes(user_id)
 
         # Add new telescope
-        data['items'].append(asdict(telescope))
+        record = _clean_record('telescopes', asdict(telescope))
+        data['items'].append(record)
 
         # Save
         if save_user_telescopes(user_id, data):
-            return asdict(telescope)
+            return record
         return None
 
     except Exception as e:
@@ -721,10 +815,11 @@ def update_telescope(user_id: str, telescope_id: str, telescope_data: dict[str, 
                     is_disabled=bool(telescope_data.get('is_disabled', item.get('is_disabled', False))),
                 )
 
-                data['items'][i] = asdict(telescope)
+                record = _clean_record('telescopes', asdict(telescope))
+                data['items'][i] = record
 
                 if save_user_telescopes(user_id, data):
-                    return asdict(telescope)
+                    return record
                 return None
 
         return None
@@ -800,10 +895,11 @@ def create_camera(user_id: str, camera_data: dict[str, Any]) -> dict[str, Any] |
         )
 
         data = load_user_cameras(user_id)
-        data['items'].append(asdict(camera))
+        record = _clean_record('cameras', asdict(camera))
+        data['items'].append(record)
 
         if save_user_cameras(user_id, data):
-            return asdict(camera)
+            return record
         return None
 
     except Exception as e:
@@ -850,10 +946,11 @@ def update_camera(user_id: str, camera_id: str, camera_data: dict[str, Any]) -> 
                     is_disabled=bool(camera_data.get('is_disabled', item.get('is_disabled', False))),
                 )
 
-                data['items'][i] = asdict(camera)
+                record = _clean_record('cameras', asdict(camera))
+                data['items'][i] = record
 
                 if save_user_cameras(user_id, data):
-                    return asdict(camera)
+                    return record
                 return None
 
         return None
@@ -925,10 +1022,11 @@ def create_mount(user_id: str, mount_data: dict[str, Any]) -> dict[str, Any] | N
         )
 
         data = load_user_mounts(user_id)
-        data['items'].append(asdict(mount))
+        record = _clean_record('mounts', asdict(mount))
+        data['items'].append(record)
 
         if save_user_mounts(user_id, data):
-            return asdict(mount)
+            return record
         return None
 
     except Exception as e:
@@ -988,10 +1086,11 @@ def update_mount(user_id: str, mount_id: str, mount_data: dict[str, Any]) -> dic
                     updated_at=datetime.now(UTC).isoformat(),
                 )
 
-                data['items'][i] = asdict(mount)
+                record = _clean_record('mounts', asdict(mount))
+                data['items'][i] = record
 
                 if save_user_mounts(user_id, data):
-                    return asdict(mount)
+                    return record
                 return None
 
         return None
@@ -1072,10 +1171,11 @@ def create_filter(user_id: str, filter_data: dict[str, Any]) -> dict[str, Any] |
         )
 
         data = load_user_filters(user_id)
-        data['items'].append(asdict(filter_obj))
+        record = _clean_record('filters', asdict(filter_obj))
+        data['items'].append(record)
 
         if save_user_filters(user_id, data):
-            return asdict(filter_obj)
+            return record
         return None
 
     except Exception as e:
@@ -1120,10 +1220,11 @@ def update_filter(user_id: str, filter_id: str, filter_data: dict[str, Any]) -> 
                     is_disabled=bool(filter_data.get('is_disabled', item.get('is_disabled', False))),
                 )
 
-                data['items'][i] = asdict(filter_obj)
+                record = _clean_record('filters', asdict(filter_obj))
+                data['items'][i] = record
 
                 if save_user_filters(user_id, data):
-                    return asdict(filter_obj)
+                    return record
                 return None
 
         return None
@@ -1186,10 +1287,11 @@ def create_accessory(user_id: str, accessory_data: dict[str, Any]) -> dict[str, 
         )
 
         data = load_user_accessories(user_id)
-        data['items'].append(asdict(accessory))
+        record = _clean_record('accessories', asdict(accessory))
+        data['items'].append(record)
 
         if save_user_accessories(user_id, data):
-            return asdict(accessory)
+            return record
         return None
     except Exception as e:
         logger.error(f"Error creating accessory: {e}")
@@ -1227,10 +1329,11 @@ def update_accessory(user_id: str, accessory_id: str, accessory_data: dict[str, 
                     is_disabled=bool(accessory_data.get('is_disabled', item.get('is_disabled', False))),
                 )
 
-                data['items'][i] = asdict(accessory)
+                record = _clean_record('accessories', asdict(accessory))
+                data['items'][i] = record
 
                 if save_user_accessories(user_id, data):
-                    return asdict(accessory)
+                    return record
                 return None
 
         return None
@@ -1365,10 +1468,11 @@ def create_combination(user_id: str, combination_data: dict[str, Any]) -> dict[s
         )
 
         data = load_user_combinations(user_id)
-        data['items'].append(asdict(combination))
+        record = _clean_record('combinations', asdict(combination))
+        data['items'].append(record)
 
         if save_user_combinations(user_id, data):
-            return asdict(combination)
+            return record
         return None
 
     except Exception as e:
@@ -1422,10 +1526,11 @@ def update_combination(user_id: str, combination_id: str, combination_data: dict
                     ),
                 )
 
-                data['items'][i] = asdict(combination)
+                record = _clean_record('combinations', asdict(combination))
+                data['items'][i] = record
 
                 if save_user_combinations(user_id, data):
-                    return asdict(combination)
+                    return record
                 return None
 
         return None

@@ -120,7 +120,8 @@ To label a member anywhere in the UI, use `buildUserChip({user_id, display_name}
 name to show. Never show `username` to other members directly.
 
 The feed and totals read every listed member's log and Astrodex; they are cached for one minute per
-process, and dropped on any profile change.
+process, and dropped on any profile change. A member whose records cannot be read is left out of the
+page, and the log names the account and the kind of error; the other members are not affected.
 
 The feed and the profile gallery load pictures as previews: `GET /api/astrodex/images/<filename>?size=thumb`
 returns a WebP no larger than 400 px (`backend/utils/image_thumbnails.py`), with the same access check

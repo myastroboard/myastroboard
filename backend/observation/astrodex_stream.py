@@ -316,6 +316,10 @@ def _format_date(value: Any) -> str:
     return str(value).split("T", 1)[0]
 
 
+# Longest text of the banner, per part: beyond that it would not fit the frame
+_BANNER_PART_LENGTH = 80
+
+
 def _banner_lines(picture: dict[str, Any]) -> list[str]:
     lines = []
     name = picture.get("item_name")
@@ -327,7 +331,7 @@ def _banner_lines(picture: dict[str, Any]) -> list[str]:
     owner = picture.get("owner_username")
     if owner:
         lines.append(str(owner))
-    return lines
+    return [line[:_BANNER_PART_LENGTH] for line in lines]
 
 
 def _draw_banner(image: Image.Image, lines: list[str]) -> Image.Image:
@@ -390,9 +394,13 @@ def render_current_frame(pictures: list[dict[str, Any]], config: dict[str, Any],
     base_img = _load_source_image(current["filename"])
     if base_img is None:
         return _encode_jpeg(_placeholder_image(target_w, target_h))
-    frame = _center_crop_resize(base_img, target_w, target_h)
-    frame = _draw_banner(frame, _banner_lines(current))
-    return _encode_jpeg(frame)
+    try:
+        frame = _center_crop_resize(base_img, target_w, target_h)
+        return _encode_jpeg(_draw_banner(frame, _banner_lines(current)))
+    except Exception as exc:
+        # The feed goes on: one picture that cannot be drawn costs its own turn only
+        logger.warning("Astrodex Stream: could not draw picture %r: %s", current["filename"], type(exc).__name__)
+        return _encode_jpeg(_placeholder_image(target_w, target_h))
 
 
 def _config_fingerprint(config: dict[str, Any]) -> str:

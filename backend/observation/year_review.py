@@ -14,11 +14,11 @@ There is no comparison with other users - no such base exists, and the review ne
 invents one. The only comparison is with the user's own previous year, when it exists.
 """
 
-import math
 from collections.abc import Sequence
 from typing import Any
 
 from observation import session_analytics
+from utils.json_values import finite_number
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -36,13 +36,7 @@ def _as_text(value: Any) -> str:
 
 
 def _as_float(value: Any) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except TypeError, ValueError:
-        return None
-    return number if math.isfinite(number) else None
+    return finite_number(value)
 
 
 def _round(value: float, digits: int = 1) -> float:

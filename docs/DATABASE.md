@@ -127,6 +127,11 @@ local disk (the Home Assistant app always does).
   twice in one list is refused (unique constraint), and the whole save rolls back.
 - A new search across users belongs in `db/queries.py` (SQL on the indexed columns), never in a
   loop over every user's data.
+- Stored JSON holds finite numbers only: `NaN` and infinity are written, and read from older rows, as
+  `null` (`utils/json_values.py`).
+- A record that other members can see is cleaned when it is read, field by field, and each member or
+  item is handled on its own: one odd record must never cost the others their page
+  (`astrodex._clean_item`, `equipment_profiles._clean_record`, `observation/record_fields.py`).
 
 ### Changing the schema
 

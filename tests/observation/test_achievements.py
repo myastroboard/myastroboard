@@ -530,3 +530,20 @@ class TestIncompleteRecords:
         assert achievements.catalogue_totals() == {'OpenNGC': 1}
         assert achievements.catalogue_members('Messier') == []
         assert [member['identifier'] for member in achievements.catalogue_members('OpenNGC')] == ['NGC 7000']
+
+
+class TestOddStoredValues:
+    """Dates and durations that cannot be real are ignored; the capture itself still counts."""
+
+    def test_a_date_that_does_not_exist_is_no_day(self):
+        item = {'name': 'M 31', 'pictures': [{'id': 'p', 'filename': 'a.jpg', 'date': '2026-99-99'}]}
+        facts = collect_progress([], [item], resolve=fake_resolve)
+        assert list(facts['captures']) == ['dso-m31']
+        assert '2026-99-99' not in str(facts)
+
+    @pytest.mark.parametrize('minutes', [1e300, float('inf'), 'nan', 10**400])
+    def test_an_impossible_duration_is_not_added(self, minutes):
+        picture = {'id': 'p', 'filename': 'a.jpg', 'date': '2026-01-10', 'integration_minutes': minutes}
+        facts = collect_progress([], [{'name': 'M 31', 'pictures': [picture]}], resolve=fake_resolve)
+        assert facts['integration'] == []
+        assert list(facts['captures']) == ['dso-m31']

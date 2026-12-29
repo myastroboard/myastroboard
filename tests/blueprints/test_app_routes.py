@@ -4298,7 +4298,7 @@ class TestAstrodexPictureLocation:
 
 class TestAstrodexPictureEquipment:
     """Picture combination_id/combination_used_components/rating - validated/resolved
-    server-side, see _validate_and_coerce_picture_rating / _resolve_picture_combination_reference."""
+    server-side, see record_fields.coerce_rating / _resolve_picture_combination_reference."""
 
     def _create_item(self, client_admin):
         import uuid as _uuid
@@ -10727,3 +10727,33 @@ class TestGenericServerErrors:
 
         assert resp.status_code == 500
         assert resp.get_json() == {'error': 'Internal server error'}
+
+
+class TestEquipmentFieldTypes:
+    """Shared equipment is listed on everyone's pages: a field of the wrong type is refused on save."""
+
+    KINDS = ('telescopes', 'cameras', 'mounts', 'filters', 'accessories', 'combinations')
+
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('body', [['x'], 'x', 5, None])
+    def test_a_body_that_is_no_object_is_refused(self, client_admin, kind, body):
+        assert client_admin.post(f'/api/equipment/{kind}', json=body).status_code == 400
+        assert client_admin.put(f'/api/equipment/{kind}/some-id', json=body).status_code == 400
+
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('name', [['x'], {'a': 1}, 'x' * 5000])
+    def test_the_name_is_a_short_text(self, client_admin, kind, name):
+        response = client_admin.post(f'/api/equipment/{kind}', json={'name': name})
+        assert response.status_code == 400
+        assert 'name' in response.get_json()['error']
+
+    @pytest.mark.parametrize('aperture', ['nan', 'inf', 10**400, [80], {'mm': 80}])
+    def test_figures_are_finite_numbers(self, client_admin, aperture):
+        body = {**TestEquipmentNumericValidation.VALID_TELESCOPE, 'aperture_mm': aperture}
+        assert client_admin.post('/api/equipment/telescopes', json=body).status_code == 400
+
+    @pytest.mark.parametrize('ids', ['f1', 5, [1, 2], [{'id': 'f1'}], ['f'] * 101])
+    def test_combination_ids_are_a_list_of_texts(self, client_admin, ids):
+        for field in ('filter_ids', 'accessory_ids'):
+            response = client_admin.post('/api/equipment/combinations', json={'name': 'Combo', field: ids})
+            assert response.status_code == 400

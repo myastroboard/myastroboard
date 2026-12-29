@@ -35,6 +35,7 @@ from observation import astrodex
 from utils.auth import user_manager
 from utils.connector_secrets import merge_secrets
 from utils.image_privacy import strip_image_metadata
+from utils.json_values import text_or_empty
 from utils.logging_config import get_logger
 from utils.repo_config import load_config
 
@@ -509,7 +510,7 @@ def _create_enhanced_duplicate_claimed(
     new_picture_data['enhanced_at'] = _now_iso()
     new_picture_data['enhanced_from_picture_id'] = source_picture_id
     new_picture_data['enhanced_parameters'] = parameters
-    new_picture_data['enhanced_source_version'] = payload.get('myastroshine_version')
+    new_picture_data['enhanced_source_version'] = text_or_empty(payload.get('myastroshine_version'), 40) or None
 
     note = payload.get('note')
     if isinstance(note, str) and note.strip():
