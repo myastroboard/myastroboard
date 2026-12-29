@@ -9,6 +9,7 @@ from blueprints import connectors_myastrodisplay as bp
 from connectors import myastrodisplay_devices as devices
 from connectors.myastrodisplay_summary import SETUP_LABEL_KEYS
 from db import settings_store
+from tests.session_helpers import fill_session
 
 HOME = {
     'id': 'home',
@@ -51,9 +52,7 @@ def _signed_in(user):
     flask_app.config['TESTING'] = True
     client = flask_app.test_client()
     with client.session_transaction() as sess:
-        sess['user_id'] = user.user_id
-        sess['username'] = user.username
-        sess['role'] = user.role
+        fill_session(sess, user)
     return client
 
 

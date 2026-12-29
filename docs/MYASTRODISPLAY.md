@@ -122,7 +122,7 @@ unused. A screen moved to another server pairs again with that server.
 3. The screen finishes on its own within a few seconds and shows *Now*.
 
 Each account can pair up to the number of screens the administrator allows. A screen only ever shows
-its own user's data.
+its own user's data. Changing the password of the account revokes its screens: pair them again.
 
 ---
 
@@ -264,7 +264,7 @@ and on the screen's card in *My screens*.
 | "Code expired, getting a new one..." | The code was not typed within 10 minutes | Type the new code. |
 | "This code is unknown or expired" (*My screens*) | Typo, or the code changed meanwhile | Type the code the screen shows now. |
 | "Too many attempts" (*My screens*) | More than 5 tries in a minute | Wait a minute. Behind a reverse proxy, see [Trust proxy headers](#for-the-administrator-enable-the-connector). |
-| The screen is back on a pairing code | It was revoked, or the server lost its record (restored from an older backup) | Pair it again. |
+| The screen is back on a pairing code | It was revoked, your password was changed, or the server lost its record (restored from an older backup) | Pair it again. |
 | The data does not change for a while after the server restarts | The server is recomputing; the screen keeps the last data quietly | Nothing: it refreshes on its own. |
 | The version did not change after a release | The update waits for a quiet moment, or it failed and rolled back | Unplug and plug the screen back in. |
 

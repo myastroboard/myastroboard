@@ -189,6 +189,8 @@ authentication in front, or visitors would hit a sign-in page again).
   mode is on. Set `DEMO_MODE=false`, restart, sign in as the demo account from your local network
   (set its password in *App settings -> Users* first), make the changes, then switch it back on.
   Renaming or removing the generated combinations stops the nightly plans for them.
+- **Sessions**: a visitor's session is worth nothing once demo mode is off, and an account still on
+  the default password is signed out when it is turned on.
 - **Admin tasks** (logs, metrics, users): sign in at `/login?signin` from your local network
   while demo mode stays on.
 

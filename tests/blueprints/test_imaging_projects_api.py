@@ -19,6 +19,7 @@ from app import app
 from blueprints import imaging_projects as imaging_projects_bp_module
 from equipment import equipment_profiles
 from observation import imaging_projects, observation_sessions
+from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
 LOCATION = {'id': 'loc-test', 'name': 'Test Site', 'latitude': 48.0, 'longitude': 2.0, 'timezone': 'Europe/Paris'}
@@ -46,9 +47,7 @@ def _client_for(user):
     app.config['TESTING'] = True
     test_client = app.test_client()
     with test_client.session_transaction() as session:
-        session['user_id'] = user.user_id
-        session['username'] = user.username
-        session['role'] = user.role
+        fill_session(session, user)
     return test_client
 
 

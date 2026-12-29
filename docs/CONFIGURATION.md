@@ -229,7 +229,7 @@ also [docs/AUTHENTICATION.md](AUTHENTICATION.md).
 
 `POST /api/backup/restore` (multipart form, field `file`) accepts a backup ZIP (from 1.7 or 1.6) and restores its contents. Every entry is validated before anything is written, then the database is updated in one transaction: each folder present in the archive replaces that kind of data, and `users.json` replaces the account list (accounts absent from it are deleted with their data). Documents of accounts that are not in the database are skipped.
 
-> **After a restore**: the application picks the restored data up on its next request. A page reload is required to reflect restored user accounts.
+> **After a restore**: the application picks the restored data up on its next request. When the archive holds the accounts, everyone signs in again, except the administrator restoring it if their account is in the archive; notifications resume in each browser at its next visit. A page reload is required to reflect restored user accounts.
 
 ---
 

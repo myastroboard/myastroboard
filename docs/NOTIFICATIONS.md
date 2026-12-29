@@ -139,6 +139,10 @@ The private key is stored as a raw base64url-encoded 32-byte EC scalar (the form
 4. Subscription POSTed to `POST /api/push/subscribe`
 5. Stored under the user's `push_subscriptions[]` on their account
 
+The subscriptions of an account are removed when [all its sessions end](AUTHENTICATION.md#when-sessions-end) (new
+password, for example): steps 2 to 5 run again at each page load once permission is granted, so every browser
+registers again after signing in.
+
 ### API routes
 
 | Method | Route | Auth | Description |

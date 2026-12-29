@@ -21,6 +21,7 @@ from app import app
 from blueprints import observation_sessions as sessions_bp_module
 from equipment import equipment_profiles
 from observation import astrodex, fits_import, observation_sessions
+from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
 DATASET = {
@@ -47,9 +48,7 @@ def _client_for(user):
     app.config['TESTING'] = True
     test_client = app.test_client()
     with test_client.session_transaction() as session:
-        session['user_id'] = user.user_id
-        session['username'] = user.username
-        session['role'] = user.role
+        fill_session(session, user)
     return test_client
 
 

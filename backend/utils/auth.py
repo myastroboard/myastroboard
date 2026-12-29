@@ -27,7 +27,7 @@ from db import users_store
 from db.engine import data_dir as db_data_dir
 from db.engine import transaction as db_transaction
 from db.legacy_sources import legacy_users_file_pending
-from utils import user_identity
+from utils import account_sessions, demo_mode, user_identity
 from utils.i18n_utils import SUPPORTED_LANGUAGES
 from utils.logging_config import get_logger
 from utils.push_subscriptions import stored_subscriptions
@@ -425,6 +425,8 @@ class User:
         totp_enabled: bool = False,
         totp_confirmed_at: str | None = None,
         profile: dict[str, Any] | None = None,
+        session_version: str | None = None,
+        ended_sessions: dict[str, int] | None = None,
     ):
         self.user_id = user_id or str(uuid.uuid4())
         self.username = username
@@ -448,6 +450,11 @@ class User:
         # How the other members see this user (display name, bio, avatar, Community
         # choices) - see utils/user_identity.py. Normalized on load, never invalid.
         self.profile = user_identity.sanitize_profile(profile)
+        # What the sessions of the account are compared with (see utils/account_sessions.py)
+        self.session_version = account_sessions.stored_session_version(session_version)
+        self.ended_sessions = account_sessions.stored_ended_sessions(ended_sessions)
+        # Only set on the copy a change returns, never stored: the version that change found
+        self.previous_session_version: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert user to dictionary"""
@@ -465,6 +472,8 @@ class User:
             'totp_enabled': self.totp_enabled,
             'totp_confirmed_at': self.totp_confirmed_at,
             'profile': self.profile,
+            'session_version': self.session_version,
+            'ended_sessions': self.ended_sessions,
         }
 
     @staticmethod
@@ -488,12 +497,42 @@ class User:
             totp_enabled=data.get('totp_enabled', False),
             totp_confirmed_at=data.get('totp_confirmed_at'),
             profile=data.get('profile'),
+            session_version=data.get('session_version'),
+            ended_sessions=data.get('ended_sessions'),
         )
 
     @property
     def display_name(self):
         """The name other members see: the profile display name, else the login name."""
         return user_identity.display_name_of(self)
+
+    def renew_sessions(self) -> None:
+        """End every session of the account, wherever it is open.
+
+        The push subscriptions go with them, as they belong to the browsers just signed out: each
+        one registers again when somebody signs in there.
+        """
+        self.session_version = account_sessions.new_session_version()
+        self.ended_sessions = {}
+        self.push_subscriptions = []
+
+    def end_session(self, session_id: str) -> None:
+        """End one session: its cookie, or a copy of it, is no longer accepted."""
+        ended = account_sessions.with_ended_session(self.ended_sessions, session_id)
+        if ended is None:
+            logger.warning(f"Too many signed-out sessions kept for {self.username}: ending all its sessions")
+            self.renew_sessions()
+        else:
+            self.ended_sessions = ended
+
+    def changed_from(self, session_version: str) -> User:
+        """A copy of the account as the change being made leaves it, for ``account_sessions.keep_open``.
+
+        Taken under the write lock: the account itself may already carry the next change.
+        """
+        changed = copy.copy(self)
+        changed.previous_session_version = session_version
+        return changed
 
     def check_password(self, password: str):
         """Check if password matches"""
@@ -526,6 +565,10 @@ class User:
     def is_user(self) -> bool:
         """Check if user is a regular user"""
         return self.role == ROLE_USER
+
+    def can_write(self) -> bool:
+        """Check if this account may change its own records (every role but read-only)"""
+        return self.is_admin() or self.is_user()
 
     def is_using_default_password(self):
         """Check if user is still using default password"""
@@ -566,6 +609,13 @@ def _astrodex_picture_filenames(user_id: str) -> set[Any]:
     except Exception as read_error:
         logger.warning(f"Failed to read astrodex for cleanup: {read_error}")
     return filenames
+
+
+def _disconnect_screens(user_id: str) -> None:
+    """Remove the MyAstroDisplay screens of an account: their tokens work without a session."""
+    from connectors import myastrodisplay_devices  # lazy: utils must import without the connectors
+
+    myastrodisplay_devices.revoke_all_devices(user_id)
 
 
 def _canonical_user(user: User):
@@ -1007,11 +1057,17 @@ class UserManager:
         role: str | None = None,
         account_scope: str | None = None,
     ):
-        """Update user username, password, role and/or account scope"""
+        """Update user username, password, role and/or account scope.
+
+        A new password, a new name and a limit to the trusted networks end the sessions of the
+        account; a new role applies to them at once. Returns a copy of the account.
+        """
         self._reload_users_if_changed()
         user = self.get_user_by_id(user_id)
         if not user:
             raise ValueError(f"User with ID {user_id} not found")
+        previous_session_version = user.session_version
+        end_sessions = False
 
         # If changing username, check for conflicts
         if username and username != user.username:
@@ -1019,9 +1075,12 @@ class UserManager:
                 raise ValueError(f"Username {username} already taken")
             logger.info(f"Changing username from {user.username} to {username}")
             user.username = username
+            end_sessions = True
 
         if password:
             user.password_hash = generate_password_hash(password)
+            _disconnect_screens(user_id)
+            end_sessions = True
 
         if role:
             if role not in [ROLE_ADMIN, ROLE_USER, ROLE_READ_ONLY]:
@@ -1031,19 +1090,50 @@ class UserManager:
         if account_scope:
             if account_scope not in ALLOWED_ACCOUNT_SCOPES:
                 raise ValueError(f"Invalid account scope: {account_scope}")
+            if account_scope == ACCOUNT_SCOPE_LOCAL and not user.is_local_account():
+                end_sessions = True  # they may have been opened from anywhere
             user.account_scope = account_scope
 
+        if end_sessions:
+            user.renew_sessions()
         self.save_users()
-        logger.info(f"Updated user {user.username} (ID: {user_id})")
-        return user
+        logger.info(f"Updated user {user.username} (ID: {user_id}){', sessions ended' if end_sessions else ''}")
+        return user.changed_from(previous_session_version)
+
+    def end_session(self, user_id: str, session_id: str) -> None:
+        """Sign one session out for good (nothing to do when the account no longer exists)."""
+        self.modify_user(user_id, lambda user: user.end_session(session_id))
+
+    @_serialized_users_write
+    def tighten_sign_in(self, concerns: Callable[[User], bool], save_policy: Callable[[], None]) -> dict[str, User]:
+        """Save a stricter sign-in policy and end the sessions of the accounts it ``concerns``.
+
+        In one transaction, so that no sign-in accepted under the previous policy outlives it.
+        Returns a copy of these accounts, by id.
+        """
+        self._reload_users_if_changed()
+        changed: dict[str, User] = {}
+        for user_id, user in self.users.items():
+            if concerns(user):
+                previous_session_version = user.session_version
+                user.renew_sessions()
+                changed[user_id] = user.changed_from(previous_session_version)
+        self.save_users()
+        save_policy()
+        if changed:
+            logger.info(f"Stricter sign-in policy: sessions ended for {len(changed)} account(s)")
+        return changed
 
     # ------------------------------------------------------------------
     # Two-factor authentication (TOTP) - per-user secret lifecycle
     # ------------------------------------------------------------------
 
     @_serialized_users_write
-    def start_totp_setup(self, user_id: str):
+    def start_totp_setup(self, user_id: str, password: str):
         """Generate and persist a fresh, unconfirmed TOTP secret for a user.
+
+        *password* re-authenticates: a second factor bound from a session left open would lock the
+        owner out of the account.
 
         Restarting setup always regenerates the secret, so an abandoned enrollment
         never leaves a usable secret behind. The user stays without 2FA until
@@ -1061,6 +1151,9 @@ class UserManager:
         if user.totp_enabled:
             raise ValueError("Two-factor authentication is already enabled")
 
+        if not user.check_password(password):
+            raise ValueError("Current password is incorrect")
+
         user.totp_secret = pyotp.random_base32()
         user.totp_enabled = False
         user.totp_confirmed_at = None
@@ -1070,7 +1163,11 @@ class UserManager:
 
     @_serialized_users_write
     def confirm_totp_setup(self, user_id: str, code: str):
-        """Activate 2FA for a user once they prove they can generate a valid code."""
+        """Activate 2FA for a user once they prove they can generate a valid code.
+
+        Ends the sessions of the account, which were opened with the password alone. Returns a copy
+        of the account.
+        """
         self._reload_users_if_changed()
         user = self.get_user_by_id(user_id)
         if not user:
@@ -1082,11 +1179,13 @@ class UserManager:
         if not user.verify_totp(code):
             raise ValueError("Invalid two-factor code")
 
+        previous_session_version = user.session_version
         user.totp_enabled = True
         user.totp_confirmed_at = datetime.now(UTC).isoformat()
+        user.renew_sessions()
         self.save_users()
         logger.info(f"2FA confirmed and enabled for user {user.username} (ID: {user_id})")
-        return user
+        return user.changed_from(previous_session_version)
 
     @_serialized_users_write
     def disable_totp(self, user_id: str, password: str | None = None):
@@ -1112,7 +1211,10 @@ class UserManager:
 
     @_serialized_users_write
     def change_own_password(self, user_id: str, current_password: str, new_password: str):
-        """Change password for the authenticated user after verifying current password."""
+        """Change password for the authenticated user after verifying current password.
+
+        Ends the sessions of the account and disconnects its screens. Returns a copy of the account.
+        """
         self._reload_users_if_changed()
 
         user = self.get_user_by_id(user_id)
@@ -1128,10 +1230,13 @@ class UserManager:
         if user.check_password(new_password):
             raise ValueError("New password must be different from current password")
 
+        previous_session_version = user.session_version
         user.password_hash = generate_password_hash(new_password)
+        user.renew_sessions()
+        _disconnect_screens(user_id)
         self.save_users()
         logger.info(f"Password changed for user {user.username} (ID: {user_id})")
-        return user
+        return user.changed_from(previous_session_version)
 
     @_serialized_users_write
     def get_user_preferences(self, user_id: str) -> dict[str, Any]:
@@ -1445,20 +1550,28 @@ class UserManager:
         logger.info(f"Profile of user {user.username} (ID: {user_id}) reset by an admin")
         return previous
 
-    @staticmethod
-    def _stamp_last_login(user: User) -> User:
-        user.last_login = datetime.now(UTC).isoformat()
-        return user
-
     def authenticate(self, username: str, password: str) -> User | None:
-        """Authenticate user"""
+        """The account these credentials open, None when they open none.
+
+        A copy, taken once the password is confirmed: the session is opened with the version the
+        account had then, so whatever ends its sessions before the sign-in completes ends that one too.
+        """
         self._reload_users_if_changed()
         user = self.get_user_by_username(username)
-        if user and user.check_password(password):
-            # Update last login on the freshest copy; password hashing above stays outside the write lock
-            user = self.modify_user(user.user_id, self._stamp_last_login) or user
-            logger.info(f"Successful authentication for user {username}")
-            return user
+        checked_hash = user.password_hash if user else ''
+        if user and check_password_hash(checked_hash, password):
+
+            def _sign_in(stored: User) -> User | None:
+                # Password hashing above stays outside the write lock: it may have been changed since
+                if stored.password_hash != checked_hash:
+                    return None
+                stored.last_login = datetime.now(UTC).isoformat()
+                return copy.copy(stored)
+
+            signed_in = self.modify_user(user.user_id, _sign_in)
+            if signed_in:
+                logger.info(f"Successful authentication for user {username}")
+                return signed_in
         # Log failure without revealing if username exists
         logger.warning(f"Failed authentication attempt for username: {username}")
         return None
@@ -1468,26 +1581,40 @@ class UserManager:
 user_manager = UserManager()
 
 
+def get_current_user() -> User | None:
+    """The account the current session is signed in as, None when it is not (or no longer) accepted."""
+    user_id = session.get('user_id')
+    if not isinstance(user_id, str) or 'username' not in session:
+        return None
+    # By id, never by name: a name can go to another account after a deletion or a renaming
+    user = user_manager.get_user_by_id(user_id)
+    if user is None or not account_sessions.is_open_for(user) or demo_mode.refuses_session(user):
+        return None
+    account_sessions.extend_remembered_session()
+    return user
+
+
 # Authentication decorators
 def _session_account() -> User | tuple[Response, int]:
     """The account the session is signed in as, or the 401 response to return instead.
 
-    A session can outlive its account: deleted by an admin, or replaced by a backup restore,
-    while the browser kept its cookie. Such a session is cleared and refused like a missing one,
-    so it never reads install data nor reaches a route that expects a user.
+    A session can outlive what it was opened with: the account was deleted, its password changed,
+    or it was signed out from here while a copy of its cookie remained. It is refused like a missing
+    one, so it never reads install data nor reaches a route that expects a user. Its cookie is left
+    alone: this answer may belong to a request sent just before the browser received its new cookie,
+    which clearing it would delete. The sign-in page clears it (app.py).
     """
+    user = get_current_user()
+    if user is not None:
+        return user
     client_ip = request.remote_addr
-    if 'username' not in session:
-        logger.warning(f"Unauthorized access attempt to {request.path} from {client_ip} (no valid session cookie)")
-        return jsonify({'error': 'Authentication required'}), 401
-    user = user_manager.get_user(session['username'])
-    if user is None:
+    if 'username' in session:
         logger.warning(
-            f"Session for missing account {session.get('username')} from {client_ip} on {request.path}: signed out"
+            f"Session of {session.get('username')} from {client_ip} refused on {request.path}: no longer valid"
         )
-        session.clear()
-        return jsonify({'error': 'Authentication required'}), 401
-    return user
+    else:
+        logger.warning(f"Unauthorized access attempt to {request.path} from {client_ip} (no valid session cookie)")
+    return jsonify({'error': 'Authentication required'}), 401
 
 
 # Is read-only role, can only access GET endpoints (enforced in route handlers)
@@ -1514,7 +1641,7 @@ def user_required[**P, R](f: Callable[P, R]) -> Callable[P, R | tuple[Response, 
         if not isinstance(user, User):
             return user
 
-        if not (user.is_admin() or user.is_user()):
+        if not user.can_write():
             client_ip = request.remote_addr
             logger.warning(
                 f"User {session.get('username')} from {client_ip} attempted to access"
@@ -1547,10 +1674,3 @@ def admin_required[**P, R](f: Callable[P, R]) -> Callable[P, R | tuple[Response,
         return f(*args, **kwargs)
 
     return decorated_function
-
-
-def get_current_user() -> User | None:
-    """Get current logged-in user"""
-    if 'username' in session:
-        return user_manager.get_user(session['username'])
-    return None

@@ -20,8 +20,12 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   one account no longer stops the alerts of the others ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-scheduler-utilspush_schedulerpy)).
 - Sessions: changes and archive downloads are accepted from MyAstroBoard's own pages only, not from another page open in
   the same browser; scripts and devices are unaffected ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#requests-from-other-pages)).
-- Reverse proxy: only a plain path is used as a sub-path, and the session cookie is then limited to it: sign in once
-  again after the update if you serve MyAstroBoard under one ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#serving-under-a-sub-path)).
+- Sessions: a new password, 2FA turned on or a restored backup signs the account out everywhere else, screens included for
+  a password. Everyone signs in once again after the update ([AUTHENTICATION.md](docs/AUTHENTICATION.md#when-sessions-end)).
+- Two-factor authentication: turning it on asks for the current password
+  ([AUTHENTICATION.md](docs/AUTHENTICATION.md#setup-flow-my-settings---security)).
+- Reverse proxy: only a plain path is used as a sub-path, and the session cookie is then limited to it
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#serving-under-a-sub-path)).
 - App settings: the HTTPS-only session cookie applies at once whatever the number of workers, also behind a proxy whose
   headers are not trusted ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#settings-reference)).
 - Backup: one archive is prepared at a time ([CONFIGURATION.md](docs/CONFIGURATION.md#download-backup)).

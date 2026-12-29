@@ -26,6 +26,12 @@
     function applyTranslations() {
         setTextByI18nKey('pwa.offline_title');
         setTextByI18nKey('pwa.offline_message');
+        setTextByI18nKey('auth.sign_out_pending');
+        // Signing out needs the server: say so instead of leaving the browser signed in silently
+        const signOutNotice = document.getElementById('sign-out-pending');
+        if (signOutNotice) {
+            signOutNotice.hidden = !isSignOutPending();
+        }
         setTextByI18nKey('pwa.retry_connection');
         document.title = t('pwa.offline_page_title');
         updateCountdownText();

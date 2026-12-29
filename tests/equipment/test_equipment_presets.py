@@ -16,6 +16,8 @@ from typing import Any
 
 import pytest
 
+from tests.session_helpers import fill_session
+
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
@@ -152,9 +154,7 @@ def preset_client():
     assert user is not None
     with app.test_client() as client:
         with client.session_transaction() as session:
-            session['user_id'] = user.user_id
-            session['username'] = user.username
-            session['role'] = user.role
+            fill_session(session, user)
         yield client
 
 

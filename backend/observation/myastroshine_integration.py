@@ -15,7 +15,7 @@ under ``config["connectors"]["myastroshine"]`` so it rides along in the backup
 ZIP and stays consistent with the rest of the connector config.
 
 Module boundaries: this imports :mod:`observation.astrodex` (same package) and
-:mod:`utils.repo_config` only - no new cross-feature import cycle.
+shared ``utils`` modules only - no new cross-feature import cycle.
 """
 
 import base64
@@ -32,6 +32,7 @@ from typing import Any
 from connectors.myastroshine_connector import MyAstroShineConnector
 from db import settings_store
 from observation import astrodex
+from utils.auth import user_manager
 from utils.connector_secrets import merge_secrets
 from utils.image_privacy import strip_image_metadata
 from utils.logging_config import get_logger
@@ -493,6 +494,11 @@ def _create_enhanced_duplicate_claimed(
     # verify_handoff() - see _HANDOFF_ID_RE.
     if not (_is_handoff_id(user_id) and _is_handoff_id(item_id) and _is_handoff_id(source_picture_id)):
         raise EnhancedDuplicateError(401, 'malformed handoff identifiers')
+
+    # The handoff outlives the request that made it: the account decides again whether it may write
+    account = user_manager.get_user_by_id(user_id)
+    if account is None or not account.can_write():
+        raise EnhancedDuplicateError(403, 'this account cannot add pictures')
 
     item, source = _find_item_and_picture(user_id, item_id, source_picture_id)
     if not item or not source:

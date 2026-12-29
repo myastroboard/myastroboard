@@ -13,7 +13,8 @@ if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
 from app import app
-from utils.auth import user_manager
+from tests.session_helpers import fill_session
+from utils.auth import ROLE_ADMIN, user_manager
 
 
 @pytest.fixture
@@ -32,6 +33,18 @@ def demo_visitor(demo_client):
     response = demo_client.get('/')
     assert response.status_code == 200
     return demo_client
+
+
+@pytest.fixture
+def owner_client(monkeypatch):
+    """The maintainer, signed in with their own password on an instance running with DEMO_MODE on."""
+    monkeypatch.setenv('DEMO_MODE', 'true')
+    app.config['TESTING'] = True
+    owner = user_manager.create_user('owner', 'their-own-password', ROLE_ADMIN)
+    with app.test_client() as c:
+        with c.session_transaction() as sess:
+            fill_session(sess, owner)
+        yield c
 
 
 def test_index_signs_a_visitor_in_on_the_demo_account(demo_client):
@@ -85,18 +98,52 @@ def test_login_page_with_signin_shows_the_form_to_a_demo_visitor(demo_client):
     assert demo_client.get('/login').status_code == 302
 
 
-def test_login_page_with_signin_redirects_another_signed_in_account(client_admin, monkeypatch):
+def test_login_page_with_signin_redirects_another_signed_in_account(owner_client):
     """Someone signed in on their own account has nothing to sign in to: back to the app."""
-    monkeypatch.setenv('DEMO_MODE', 'true')
-    response = client_admin.get('/login?signin=1')
+    response = owner_client.get('/login?signin=1')
     assert response.status_code == 302
 
 
-def test_status_flag_is_false_for_another_account(client_admin, monkeypatch):
+def test_status_flag_is_false_for_another_account(owner_client):
     """The maintainer signed in on the demo instance is not treated as a demo visitor."""
-    monkeypatch.setenv('DEMO_MODE', 'true')
-    status = client_admin.get('/api/auth/status').get_json()
+    status = owner_client.get('/api/auth/status').get_json()
+    assert status['authenticated'] is True
     assert status['demo_mode'] is False
+
+
+def test_a_visitor_session_ends_with_the_demo(demo_visitor, monkeypatch):
+    """Opened without a password, a visitor's session opens nothing once demo mode is off."""
+    assert demo_visitor.get('/api/auth/preferences').status_code == 200
+    monkeypatch.setenv('DEMO_MODE', 'false')
+    assert demo_visitor.get('/api/auth/preferences').status_code == 401
+    assert demo_visitor.get('/').headers['Location'].endswith('/login')
+
+
+def test_a_visitor_session_ends_when_another_account_becomes_the_demo_one(demo_visitor, monkeypatch):
+    """The account visitors shared is then somebody's again."""
+    monkeypatch.setenv('DEMO_USERNAME', 'showcase')
+    assert demo_visitor.get('/api/auth/preferences').status_code == 401
+
+
+def test_a_renamed_demo_account_stays_read_only_for_its_visitors(demo_visitor, monkeypatch):
+    """A visitor is recognized by how the session was opened, not by the name it holds."""
+    user_manager.update_user(user_manager.get_user_by_username('demo').user_id, username='showcase')
+    monkeypatch.setenv('DEMO_USERNAME', 'showcase')
+    assert demo_visitor.post('/api/astrodex/items', json={'name': 'M31'}).status_code == 403
+    assert demo_visitor.get('/api/auth/preferences').status_code == 401
+
+
+def test_a_session_on_the_default_password_is_refused_on_a_demo(client_admin, monkeypatch):
+    """As at sign-in: anyone could have opened it before the demo was turned on."""
+    assert client_admin.get('/api/config').status_code == 200
+    monkeypatch.setenv('DEMO_MODE', 'true')
+    assert client_admin.get('/api/config').status_code == 401
+
+
+def test_signing_a_visitor_out_stores_nothing_on_the_shared_account(demo_visitor):
+    """Visitors come and go: their sign-outs would fill the list kept on the account."""
+    assert demo_visitor.post('/api/auth/logout').status_code == 200
+    assert user_manager.get_user_by_username('demo').ended_sessions == {}
 
 
 @pytest.mark.parametrize(
@@ -219,21 +266,20 @@ def test_an_allowed_demo_write_has_a_body_size_cap(demo_visitor, monkeypatch):
     assert small.status_code == 200
 
 
-def test_the_body_cap_is_only_for_the_demo_session(client_admin, monkeypatch):
+def test_the_body_cap_is_only_for_the_demo_session(owner_client, monkeypatch):
     """Another account on a demo instance keeps the normal limits."""
     from utils import demo_mode
 
-    monkeypatch.setenv('DEMO_MODE', 'true')
     monkeypatch.setattr(demo_mode, 'DEMO_MAX_WRITE_BODY_BYTES', 2000)
     frames = [_fits_record() for _ in range(40)]
-    response = client_admin.post('/api/observation-sessions/import/preview', json={'frames': frames})
+    response = owner_client.post('/api/observation-sessions/import/preview', json={'frames': frames})
     assert response.status_code == 200
 
 
-def test_writes_from_another_account_are_not_blocked(client_admin, monkeypatch):
+def test_writes_from_another_account_are_not_blocked(owner_client):
     """The maintainer's account keeps full write access on a demo instance."""
-    monkeypatch.setenv('DEMO_MODE', 'true')
-    response = client_admin.post('/api/astrodex/items', json={})
+    response = owner_client.post('/api/astrodex/items', json={})
+    assert response.status_code != 401
     assert (response.get_json() or {}).get('error') != 'demo_read_only'
 
 

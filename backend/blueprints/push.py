@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from flask import Blueprint, jsonify, request
 
+from utils import account_sessions
 from utils.auth import get_current_user, login_required, user_manager
 from utils.logging_config import get_logger
 from utils.push_subscriptions import parse_subscription
@@ -72,6 +73,9 @@ def push_subscribe():
         endpoint = subscription['endpoint']
 
         def _add(user: User):
+            # The sessions of the account may have been ended while this request waited to write
+            if not account_sessions.is_open_for(user):
+                return False
             if any(s.get('endpoint') == endpoint for s in user.push_subscriptions):
                 return False
             from datetime import datetime as _dt

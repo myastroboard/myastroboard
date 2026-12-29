@@ -20,6 +20,7 @@ if 'psutil' not in sys.modules:
 
 from app import app
 from blueprints import auth as auth_bp_mod
+from tests.session_helpers import fill_session
 from utils import auth as auth_mod
 from utils import security_settings as security_settings_mod
 from utils.auth import user_manager
@@ -52,9 +53,7 @@ def client_admin():
         admin = user_manager.get_user_by_username('admin')
         assert admin is not None
         with c.session_transaction() as sess:
-            sess['user_id'] = admin.user_id
-            sess['username'] = admin.username
-            sess['role'] = admin.role
+            fill_session(sess, admin)
         yield c
 
 
@@ -88,7 +87,7 @@ def make_user():
         user = user_manager.create_user(username, password, role, account_scope)
         secret = None
         if with_totp:
-            secret = user_manager.start_totp_setup(user.user_id).totp_secret
+            secret = user_manager.start_totp_setup(user.user_id, password).totp_secret
             user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
             user = user_manager.get_user_by_id(user.user_id)
         created.append(user.user_id)
@@ -592,7 +591,8 @@ class TestAccountScopeAtLogin:
         with client.session_transaction() as sess:
             assert 'pending_2fa_user_id' not in sess
 
-    def test_scope_change_mid_pending_2fa_blocks_the_verify_step(self, client, security_settings, make_user):
+    @pytest.mark.parametrize('address', [UNTRUSTED_IP, TRUSTED_IP])
+    def test_scope_change_mid_pending_2fa_means_starting_over(self, client, security_settings, make_user, address):
         """TOCTOU: an admin switching the account to 'local' while a 2FA challenge is
         pending must take effect immediately, not only on the user's next full login."""
         security_settings([TRUSTED_LAN], two_factor_enabled=True)
@@ -602,35 +602,36 @@ class TestAccountScopeAtLogin:
         user_manager.update_user(user.user_id, account_scope=auth_mod.ACCOUNT_SCOPE_LOCAL)
 
         # The Flask test client defaults REMOTE_ADDR to 127.0.0.1 (always trusted) when
-        # not given one explicitly - use the same untrusted address login() used above.
+        # not given one explicitly.
         resp = client.post(
             '/api/auth/login/verify-2fa',
             json={'code': pyotp.TOTP(secret).now()},
-            environ_base={'REMOTE_ADDR': UNTRUSTED_IP},
+            environ_base={'REMOTE_ADDR': address},
         )
 
-        assert resp.status_code == 403
-        assert resp.get_json()['error_key'] == 'auth.local_account_network_restricted'
+        assert resp.status_code == 400
+        assert resp.get_json()['error_key'] == 'auth.otp_session_expired'
         assert client.get('/api/auth/status').get_json()['authenticated'] is False
 
-    def test_scope_change_to_local_but_now_trusted_still_completes(self, client, security_settings, make_user):
-        """The re-check uses the same trusted-network logic as login() - from a
-        trusted network the now-local account still completes normally."""
+    @pytest.mark.parametrize(('address', 'status'), [(UNTRUSTED_IP, 403), (TRUSTED_IP, 200)])
+    def test_the_verify_step_checks_the_network_itself(self, client, security_settings, make_user, address, status):
+        """The second step applies the same trusted-network logic as login(), to the address it
+        comes from, even for a scope changed without ending the pending sign-in."""
         security_settings([TRUSTED_LAN], two_factor_enabled=True)
         user, password, secret = make_user(account_scope=auth_mod.ACCOUNT_SCOPE_GLOBAL, with_totp=True)
         assert login(client, user.username, password).get_json()['status'] == '2fa_required'
 
-        user_manager.update_user(user.user_id, account_scope=auth_mod.ACCOUNT_SCOPE_LOCAL)
-
-        # verify-2fa reads request.remote_addr fresh on this call, independent of
-        # what the original login() request's address was.
+        user_manager.modify_user(
+            user.user_id, lambda stored: setattr(stored, 'account_scope', auth_mod.ACCOUNT_SCOPE_LOCAL)
+        )
         resp = client.post(
             '/api/auth/login/verify-2fa',
             json={'code': pyotp.TOTP(secret).now()},
-            environ_base={'REMOTE_ADDR': TRUSTED_IP},
+            environ_base={'REMOTE_ADDR': address},
         )
 
-        assert resp.get_json()['status'] == 'success'
+        assert resp.status_code == status
+        assert client.get('/api/auth/status').get_json()['authenticated'] is (status == 200)
 
 
 # ---------------------------------------------------------------------------
@@ -650,7 +651,7 @@ class TestSelfServiceTwoFactor:
     def test_setup_confirm_disable_round_trip(self, enrolled_client):
         client, user, password = enrolled_client
 
-        setup = client.post('/api/auth/2fa/setup')
+        setup = client.post('/api/auth/2fa/setup', json={'password': password})
         assert setup.status_code == 200
         body = setup.get_json()
         assert body['secret']
@@ -673,11 +674,11 @@ class TestSelfServiceTwoFactor:
         """Regenerating the secret on an active account would silently turn 2FA off
         with no re-authentication - it must go through /2fa/disable (password-gated)
         first, not be callable again while already active."""
-        client, user, _ = enrolled_client
-        secret = client.post('/api/auth/2fa/setup').get_json()['secret']
+        client, user, password = enrolled_client
+        secret = client.post('/api/auth/2fa/setup', json={'password': password}).get_json()['secret']
         client.post('/api/auth/2fa/confirm', json={'code': pyotp.TOTP(secret).now()})
 
-        resp = client.post('/api/auth/2fa/setup')
+        resp = client.post('/api/auth/2fa/setup', json={'password': password})
 
         assert resp.status_code == 400
         assert resp.get_json()['error_key'] == 'settings.2fa_already_enabled'
@@ -686,13 +687,13 @@ class TestSelfServiceTwoFactor:
         assert still_active.totp_secret == secret
 
     def test_status_reports_availability_and_own_state(self, enrolled_client):
-        client, user, _ = enrolled_client
+        client, user, password = enrolled_client
 
         before = client.get('/api/auth/status').get_json()
         assert before['two_factor_available'] is True
         assert before['totp_enabled'] is False
 
-        secret = client.post('/api/auth/2fa/setup').get_json()['secret']
+        secret = client.post('/api/auth/2fa/setup', json={'password': password}).get_json()['secret']
         client.post('/api/auth/2fa/confirm', json={'code': pyotp.TOTP(secret).now()})
 
         after = client.get('/api/auth/status').get_json()
@@ -700,8 +701,8 @@ class TestSelfServiceTwoFactor:
         assert after['totp_confirmed_at'] is not None
 
     def test_confirm_with_a_wrong_code_is_rejected(self, enrolled_client):
-        client, user, _ = enrolled_client
-        client.post('/api/auth/2fa/setup')
+        client, user, password = enrolled_client
+        client.post('/api/auth/2fa/setup', json={'password': password})
 
         resp = client.post('/api/auth/2fa/confirm', json={'code': '000000'})
 
@@ -710,8 +711,8 @@ class TestSelfServiceTwoFactor:
         assert user_manager.get_user_by_id(user.user_id).totp_enabled is False
 
     def test_confirm_without_a_code_is_rejected(self, enrolled_client):
-        client, _, _ = enrolled_client
-        client.post('/api/auth/2fa/setup')
+        client, _, password = enrolled_client
+        client.post('/api/auth/2fa/setup', json={'password': password})
 
         resp = client.post('/api/auth/2fa/confirm', json={})
 
@@ -727,8 +728,8 @@ class TestSelfServiceTwoFactor:
         assert resp.get_json()['error_key'] == 'settings.2fa_setup_not_started'
 
     def test_disable_with_a_wrong_password_is_rejected(self, enrolled_client):
-        client, user, _ = enrolled_client
-        secret = client.post('/api/auth/2fa/setup').get_json()['secret']
+        client, user, password = enrolled_client
+        secret = client.post('/api/auth/2fa/setup', json={'password': password}).get_json()['secret']
         client.post('/api/auth/2fa/confirm', json={'code': pyotp.TOTP(secret).now()})
 
         resp = client.post('/api/auth/2fa/disable', json={'password': 'wrong'})
@@ -749,7 +750,7 @@ class TestSelfServiceTwoFactor:
         (which would show a misleading 'could not complete the two-factor setup'
         message for what is actually a disable failure) - review-flagged."""
         client, _, password = enrolled_client
-        secret = client.post('/api/auth/2fa/setup').get_json()['secret']
+        secret = client.post('/api/auth/2fa/setup', json={'password': password}).get_json()['secret']
         client.post('/api/auth/2fa/confirm', json={'code': pyotp.TOTP(secret).now()})
 
         def _boom(*_a, **_k):
@@ -763,18 +764,18 @@ class TestSelfServiceTwoFactor:
         assert resp.get_json()['error_key'] == 'settings.2fa_disable_error'
 
     def test_setup_generic_exception_returns_500(self, enrolled_client, monkeypatch):
-        client, _, _ = enrolled_client
+        client, _, password = enrolled_client
         monkeypatch.setattr(
             user_manager, 'start_totp_setup', lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError('boom'))
         )
 
-        resp = client.post('/api/auth/2fa/setup')
+        resp = client.post('/api/auth/2fa/setup', json={'password': password})
 
         assert resp.status_code == 500
 
     def test_confirm_generic_exception_returns_500(self, enrolled_client, monkeypatch):
-        client, _, _ = enrolled_client
-        client.post('/api/auth/2fa/setup')
+        client, _, password = enrolled_client
+        client.post('/api/auth/2fa/setup', json={'password': password})
         monkeypatch.setattr(
             user_manager, 'confirm_totp_setup', lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError('boom'))
         )
@@ -785,7 +786,7 @@ class TestSelfServiceTwoFactor:
 
     def test_disable_generic_exception_returns_500(self, enrolled_client, monkeypatch):
         client, _, password = enrolled_client
-        secret = client.post('/api/auth/2fa/setup').get_json()['secret']
+        secret = client.post('/api/auth/2fa/setup', json={'password': password}).get_json()['secret']
         client.post('/api/auth/2fa/confirm', json={'code': pyotp.TOTP(secret).now()})
         monkeypatch.setattr(user_manager, 'disable_totp', lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError('boom')))
 
@@ -798,10 +799,21 @@ class TestSelfServiceTwoFactor:
         user, password, _ = make_user()
         login(client, user.username, password, remote_addr=TRUSTED_IP)
 
-        resp = client.post('/api/auth/2fa/setup')
+        resp = client.post('/api/auth/2fa/setup', json={'password': password})
 
         assert resp.status_code == 403
         assert resp.get_json()['error_key'] == 'settings.2fa_not_available'
+
+    @pytest.mark.parametrize('body', [None, {}, {'password': ''}, {'password': 'wrong'}, {'password': 123456}, ['x']])
+    def test_setup_asks_for_the_current_password(self, enrolled_client, body):
+        """A second factor bound from a browser left open would lock the owner out of the account."""
+        client, user, _ = enrolled_client
+
+        resp = client.post('/api/auth/2fa/setup', json=body)
+
+        assert resp.status_code == 400
+        assert resp.get_json()['error_key'] == 'users.current_password_incorrect'
+        assert user_manager.get_user_by_id(user.user_id).totp_secret is None
 
     def test_endpoints_require_a_session(self, client, security_settings):
         security_settings([TRUSTED_LAN], two_factor_enabled=True)
@@ -836,9 +848,7 @@ class TestAdminUserTwoFactor:
         # preserved request context. Switch this one's session to the admin instead.
         admin = user_manager.get_user_by_username('admin')
         with client.session_transaction() as sess:
-            sess['user_id'] = admin.user_id
-            sess['username'] = admin.username
-            sess['role'] = admin.role
+            fill_session(sess, admin)
         assert client.delete(f'/api/users/{user.user_id}/2fa').status_code == 200
 
         assert login(client, user.username, password).get_json()['status'] == 'success'

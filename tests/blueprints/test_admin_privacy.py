@@ -17,14 +17,13 @@ if 'psutil' not in sys.modules:
 
 from app import app
 from blueprints import admin as admin_module
+from tests.session_helpers import fill_session
 
 
 def _login(test_client, username):
     user = user_manager.get_user_by_username(username) or user_manager.create_user(username, f'{username}-pw', 'user')
     with test_client.session_transaction() as session:
-        session['user_id'] = user.user_id
-        session['username'] = user.username
-        session['role'] = user.role
+        fill_session(session, user)
 
 
 @pytest.fixture

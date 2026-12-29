@@ -30,6 +30,7 @@ if "psutil" not in sys.modules:
 from connectors.myastroshine_connector import MyAstroShineConnector
 from observation import astrodex
 from observation import myastroshine_integration as integration
+from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
 _TOKEN = "mas_abcdef123456extrachars"
@@ -65,9 +66,7 @@ def client_admin():
     with flask_app.test_client() as c:
         user = user_manager.get_user_by_username("admin")
         with c.session_transaction() as sess:
-            sess["user_id"] = user.user_id
-            sess["username"] = user.username
-            sess["role"] = user.role
+            fill_session(sess, user)
         yield c
 
 

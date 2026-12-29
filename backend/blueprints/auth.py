@@ -3,6 +3,7 @@
 Routes: /api/auth/*, /api/users/*
 """
 
+import copy
 import time
 from collections import deque
 from collections.abc import Callable
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from flask import Blueprint, jsonify, request, send_file, session
 
+from utils import account_sessions as _account_sessions
 from utils import demo_mode as _demo_mode
 from utils import security_settings as _security_settings
 from utils import user_identity as _user_identity
@@ -52,6 +54,7 @@ _PENDING_2FA_KEYS = (
     'pending_2fa_user_id',
     'pending_2fa_remember_me',
     'pending_2fa_expires_at',
+    'pending_2fa_session_version',
 )
 
 # Server-side OTP attempt counter, keyed by user_id and independent of the session
@@ -149,16 +152,11 @@ def _finish_login(user: User, remember_me: bool):
     """Set the authenticated session and build the login response.
 
     Shared tail of the password-only flow and the OTP-verified flow, so both end
-    up with exactly the same session state and response shape.
+    up with exactly the same session state and response shape. ``user`` is a copy of
+    the account as it was when the credentials were checked: a password changed since
+    then ends the session opened here too.
     """
-    # Set session to permanent BEFORE setting session data
-    # This ensures the cookie is created with the correct expiration
-    session.permanent = bool(remember_me)
-
-    session['user_id'] = user.user_id
-    session['username'] = user.username
-    session['role'] = user.role
-    _clear_pending_2fa()
+    _account_sessions.open_session(user, remember_me=bool(remember_me))
 
     # Fresh login: the user's default location becomes the active one
     # (a mid-session switch from a previous session never survives login)
@@ -269,6 +267,8 @@ def login():
             session['pending_2fa_expires_at'] = (
                 datetime.now(UTC) + timedelta(seconds=PENDING_2FA_TTL_SECONDS)
             ).isoformat()
+            # What the password was accepted for: a sign-in left pending ends with the sessions
+            session['pending_2fa_session_version'] = user.session_version
             logger.info(f"Password accepted for user {username!r} from {client_ip!r}, awaiting 2FA code")
             return jsonify({'status': '2fa_required'})
 
@@ -299,8 +299,13 @@ def verify_login_2fa():
             logger.warning("2FA verification rejected: pending session expired")
             return jsonify({'error': 'Verification expired', 'error_key': 'auth.otp_session_expired'}), 400
 
-        user = user_manager.get_user_by_id(pending_user_id)
-        if not user or not user.totp_enabled:
+        user = copy.copy(user_manager.get_user_by_id(pending_user_id))
+        if (
+            not user
+            or not user.totp_enabled
+            or user.session_version != session.get('pending_2fa_session_version')
+            or (_demo_mode.is_demo_mode() and user.is_using_default_password())
+        ):
             _clear_pending_2fa()
             logger.warning("2FA verification rejected: pending user no longer eligible")
             return jsonify({'error': 'No pending verification', 'error_key': 'auth.otp_session_expired'}), 400
@@ -347,9 +352,16 @@ def verify_login_2fa():
 @auth_bp.route('/api/auth/logout', methods=['POST'])
 @login_required
 def logout():
-    """Logout endpoint"""
+    """Logout endpoint: the session is ended on the server too, so a copy of its cookie is refused."""
     username = session.get('username')
     was_permanent = session.permanent
+    session_id = _account_sessions.session_id()
+    # A demo visitor's session opens nothing that a visit would not
+    if session_id and not _demo_mode.is_demo_session():
+        try:
+            user_manager.end_session(session['user_id'], session_id)
+        except Exception as e:  # this browser is signed out in any case
+            logger.error(f"Could not record the sign-out of {username}: {e}")
     session.clear()
 
     logger.info(f"User {username} logged out (was_permanent: {was_permanent})")
@@ -382,7 +394,7 @@ def auth_status():
                     'demo_mode': _demo_mode.is_demo_session(),
                 }
             )
-        session.clear()  # the account no longer exists (deleted, or replaced by a backup restore)
+        session.clear()  # no longer accepted: account deleted, password changed, signed out...
     return jsonify({'authenticated': False})
 
 
@@ -394,8 +406,11 @@ def auth_status():
 @auth_bp.route('/api/auth/2fa/setup', methods=['POST'])
 @login_required
 def start_two_factor_setup():
-    """Generate a fresh, unconfirmed TOTP secret for the current user."""
+    """Generate a fresh, unconfirmed TOTP secret for the current user, re-authenticated by password."""
     try:
+        data = request.get_json(silent=True)
+        password = data.get('password') if isinstance(data, dict) else None
+
         if not _security_settings.get_security_settings().get('two_factor_enabled'):
             return (
                 jsonify({'error': 'Two-factor authentication is disabled', 'error_key': 'settings.2fa_not_available'}),
@@ -406,12 +421,21 @@ def start_two_factor_setup():
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required', 'error_key': 'auth.authentication_required'}), 401
 
-        user = user_manager.start_totp_setup(current_user.user_id)
+        if not isinstance(password, str) or not password:
+            return (
+                jsonify({'error': 'Password is required', 'error_key': 'users.current_password_incorrect'}),
+                400,
+            )
+
+        user = user_manager.start_totp_setup(current_user.user_id, password)
         return jsonify({'status': 'success', 'secret': user.totp_secret, 'otpauth_uri': user.get_totp_uri()})
     except ValueError as e:
         error_key = _resolve_error_key(
             e,
-            [(_eq('Two-factor authentication is already enabled'), 'settings.2fa_already_enabled')],
+            [
+                (_eq('Two-factor authentication is already enabled'), 'settings.2fa_already_enabled'),
+                (_eq('Current password is incorrect'), 'users.current_password_incorrect'),
+            ],
             'settings.2fa_setup_error',
         )
         logger.warning(f"2FA setup rejected for user {session.get('username')!r}: {e}")
@@ -436,7 +460,7 @@ def confirm_two_factor_setup():
         if not code:
             return jsonify({'error': 'Code is required', 'error_key': 'auth.invalid_otp_code'}), 400
 
-        user_manager.confirm_totp_setup(current_user.user_id, code)
+        _account_sessions.keep_open(user_manager.confirm_totp_setup(current_user.user_id, code))
         return jsonify({'status': 'success'})
     except ValueError as e:
         error_key = _resolve_error_key(
@@ -506,6 +530,20 @@ def get_security_settings_api():
     )
 
 
+def _concerned_by_stricter_policy(old: dict[str, Any], new: dict[str, Any]) -> Callable[[User], bool]:
+    """Predicate: does an account have sessions that the ``new`` settings may no longer allow to open?
+
+    That is an account with a second factor, when it was not asked for (instance switch off) or was
+    skipped from a network no longer trusted; and a local account, signed in from such a network or
+    while no network was configured, which let it sign in from anywhere.
+    """
+    old_networks, networks = old.get('trusted_networks') or [], new['trusted_networks']
+    network_removed = any(network not in networks for network in old_networks)
+    asks_for_codes = new['two_factor_enabled'] and (network_removed or not old.get('two_factor_enabled'))
+    limits_local_accounts = bool(networks) and (network_removed or not old_networks)
+    return lambda user: (asks_for_codes and user.totp_enabled) or (limits_local_accounts and user.is_local_account())
+
+
 @auth_bp.route('/api/auth/security-settings', methods=['POST'])
 @admin_required
 def update_security_settings_api():
@@ -562,9 +600,14 @@ def update_security_settings_api():
             two_factor_enabled = False
             logger.warning("Last trusted network removed: two-factor authentication disabled instance-wide")
 
-        _security_settings.save_security_settings(
-            {'trusted_networks': networks, 'two_factor_enabled': two_factor_enabled}
+        new_settings = {'trusted_networks': networks, 'two_factor_enabled': two_factor_enabled}
+        changed = user_manager.tighten_sign_in(
+            _concerned_by_stricter_policy(old_settings, new_settings),
+            lambda: _security_settings.save_security_settings(new_settings),
         )
+        own_account = changed.get(session['user_id'])
+        if own_account:
+            _account_sessions.keep_open(own_account)
         logger.info(
             f"Security settings updated by {session.get('username', '?')}: "
             f"{len(networks)} trusted network(s), two_factor_enabled={two_factor_enabled}"
@@ -577,6 +620,7 @@ def update_security_settings_api():
             }
         )
     except Exception as e:
+        _security_settings.forget_cached_security_settings()
         logger.error(f"Error saving security settings: {e}")
         return jsonify({'error': 'Internal server error'}), 500
 
@@ -605,7 +649,10 @@ def change_own_password():
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required', 'error_key': 'auth.authentication_required'}), 401
 
-        user_manager.change_own_password(current_user.user_id, current_password, new_password)
+        # The other browsers are signed out, this one stays
+        _account_sessions.keep_open(
+            user_manager.change_own_password(current_user.user_id, current_password, new_password)
+        )
 
         return jsonify({'status': 'success'})
     except ValueError as e:
@@ -805,6 +852,7 @@ def update_user(user_id: str):
 
         logger.info(f"Updating user {user_id}, available users: {list(user_manager.users.keys())}")
         user = user_manager.update_user(user_id, username, password, role, account_scope)
+        _account_sessions.keep_open(user)  # when administrators change their own account
         return jsonify(
             {
                 'status': 'success',

@@ -31,6 +31,7 @@ from connectors.myastrodisplay_summary import (
     labels,
     resolve_locations,
 )
+from utils import account_sessions
 from utils.auth import admin_required, get_current_user, login_required, user_manager
 from utils.i18n_utils import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from utils.ingress import external_base_url
@@ -268,7 +269,11 @@ def claim_pairing_code():
     payload = request.get_json(silent=True) or {}
     try:
         devices.confirm_pairing(
-            user.user_id, payload.get('code'), payload.get('name'), connector.settings()['max_devices_per_user']
+            user.user_id,
+            account_sessions.session_version(),
+            payload.get('code'),
+            payload.get('name'),
+            connector.settings()['max_devices_per_user'],
         )
     except devices.PairingError as exc:
         status = 409 if exc.code == 'too_many_devices' else 400

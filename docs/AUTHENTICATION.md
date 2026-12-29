@@ -50,7 +50,8 @@ The **App settings -> Users** panel (admin only) allows:
 
 - **Create user**: username, password, role, and optionally the account scope (see
   [Local vs. global accounts](#local-vs-global-accounts)).
-- **Edit user**: change username, password, role, or account scope.
+- **Edit user**: change username, password, role, or account scope. A new username, a new password and
+  a limit to the trusted networks sign the account out everywhere (see [When sessions end](#when-sessions-end)).
 - Usernames ignore case: "Emeric" and "emeric" are the same name, so the second cannot be created,
   and either spelling signs in.
 - **Delete user**: removes the account **and every per-user file** (Astrodex and pictures, observation
@@ -104,8 +105,8 @@ from there.
 
 ### Setup flow (My settings -> Security)
 
-1. **Enable 2FA** -> `POST /api/auth/2fa/setup` generates a TOTP secret and persists it
-   immediately with `totp_enabled: false`. It is **not** held in server memory or the Flask
+1. **Enable 2FA** -> `POST /api/auth/2fa/setup` requires the current password (re-authentication),
+   generates a TOTP secret and persists it immediately with `totp_enabled: false`. It is **not** held in server memory or the Flask
    session: the server can run several gunicorn worker processes
    ([Workers and threads](1.INSTALLATION.md#workers-and-threads)), and an in-memory pending
    secret would then randomly fail confirmation depending on which worker handled it.
@@ -119,7 +120,7 @@ from there.
 3. **Confirm** with a 6-digit code -> `POST /api/auth/2fa/confirm` verifies it against the
    just-generated secret (`pyotp.TOTP(secret).verify(code, valid_window=1)`, tolerating +/-30
    seconds of clock drift) and sets `totp_enabled: true`, `totp_confirmed_at` to the current
-   timestamp.
+   timestamp. The user's other browsers are signed out: they were signed in with the password alone.
 4. **Disable** (self-service) -> `POST /api/auth/2fa/disable` requires the current password
    (re-authentication) and clears `totp_secret`, `totp_enabled`, `totp_confirmed_at`.
 
@@ -130,12 +131,13 @@ local/global account check:
 
 1. If the instance switch is on, the user has `totp_enabled: true`, and the client IP is not
    trusted: `POST /api/auth/login` does **not** set the session. It stores a pending state in the
-   session instead (`pending_2fa_user_id`, a 5-minute expiry) and returns `{"status": "2fa_required"}`,
+   session instead (`pending_2fa_user_id`, a 5-minute expiry, the account's session version) and returns `{"status": "2fa_required"}`,
    `200`. The session is never `permanent` in this pending state, regardless of `remember_me` - the
    30-day cookie only applies once fully authenticated.
 2. The login page shows a second step (6-digit code input). `POST /api/auth/login/verify-2fa`
    re-checks the local-account/trusted-network restriction (an admin could have changed it while
-   this login was pending), verifies the code against the pending user's secret and, on success,
+   this login was pending) and the session version (a password changed meanwhile means starting
+   over), verifies the code against the pending user's secret and, on success,
    finishes the login exactly as a normal password-only login would (same session keys, same
    response shape).
 3. **Brute-force guard**: up to 5 incorrect codes per user, and the pending state expires after 5
@@ -144,9 +146,9 @@ local/global account check:
    new login (which an attacker who already has the password can always do) does not reset it. A
    6-digit TOTP code is a much smaller search space than a password, so this endpoint has a tighter
    limit than password sign-in (see [Security notes](#security-notes)).
-4. `login_required` needs no special handling for the pending state: it requires
-   `'username' in session` (and that account to exist), and `username` stays unset throughout - every existing authenticated route
-   stays correctly locked out mid-2FA.
+4. `login_required` needs no special handling for the pending state: it requires a session opened by
+   a completed sign-in, and the pending state holds none of its keys - every existing authenticated
+   route stays correctly locked out mid-2FA.
 
 ### Admin: forced disable
 
@@ -166,7 +168,7 @@ docker exec -u appuser myastroboard python backend/db/manage.py disable-2fa <use
 
 Every worker sees the change on its next request (no restart required) - the user can log in with
 just their password on the next attempt. `reset-password <username>` recovers a lost password the
-same way.
+same way, and signs the account out everywhere.
 
 ---
 
@@ -239,6 +241,15 @@ often a typo in the prefix (`/24` losing a digit to become `/2`, for example) ra
 intentional choice, and a too-broad entry silently makes every login on that IP version bypass
 2FA and the local-account restriction alike.
 
+### Effect on open sessions
+
+These rules are checked at sign-in, so a save that makes them stricter signs out the accounts it
+concerns, except the administrator's own browser:
+
+- a trusted network removed, or two-factor authentication switched on: the accounts with 2FA active;
+- a trusted network removed, or the first one added (until then the
+  [fallback rule](#local-vs-global-accounts) applied): the `local` accounts.
+
 ---
 
 ## Local vs. global accounts
@@ -297,15 +308,44 @@ These are managed in **App settings -> Configuration** in the admin UI, or via `
 
 ## Sessions
 
-MyAstroBoard uses Flask's default sessions: the session lives in a cookie signed with a persistent `SECRET_KEY`, nothing is stored server-side.
+**Module**: `backend/utils/account_sessions.py`
+
+MyAstroBoard uses Flask's sessions: the session lives in a cookie signed with a persistent `SECRET_KEY`. The server
+stores on each account what the cookie is compared with on every request, so that it can end a session:
+
+- `session_version`, a random value copied into the session at sign-in. A new one ends every session of the account;
+- `ended_sessions`, the ids of the sessions signed out one by one, kept 31 days (a cookie lasts at most 30). Past 500
+  of them, every session of the account ends instead.
+
+The account is found by its id: a session never moves to another account that takes the same name.
 
 The `SECRET_KEY` is generated once on first startup and stored in the database. It persists across container restarts so existing sessions remain valid; deleting the database invalidates all active sessions.
 
-The session cookie name is `session`. Under a sub-path (the Home Assistant sidebar panel, or a reverse proxy serving `/myastroboard/`) it is `myastroboard_session`, limited to that path, because other applications share the host. Without *Remember me* it is a browser session (gone when the browser closes); with it the session is permanent and lasts 30 days (`PERMANENT_SESSION_LIFETIME`). `SESSION_COOKIE_SECURE` (App settings) only restricts the cookie to HTTPS, it does not change its lifetime.
+The session cookie name is `session`. Under a sub-path (the Home Assistant sidebar panel, or a reverse proxy serving `/myastroboard/`) it is `myastroboard_session`, limited to that path, because other applications share the host. Without *Remember me* it is a browser session (gone when the browser closes); with it the session is permanent and lasts 30 days from the last visit (`PERMANENT_SESSION_LIFETIME`; the cookie is sent again once a day). `SESSION_COOKIE_SECURE` (App settings) only restricts the cookie to HTTPS, it does not change its lifetime.
 
-A session is only valid while its account exists. When an admin deletes an account, or a backup restore
-replaces it, the next request from that browser is answered `401` and its session is cleared: the user is
-back on the sign-in page and reads nothing more, install-wide data included.
+### When sessions end
+
+A request whose session has ended is answered `401`: the browser goes back to the sign-in page and reads nothing
+more, install-wide data included.
+
+| Event | Sessions that end |
+|-------|-------------------|
+| Sign-out | That one. A sign-out that cannot reach the server is reported, and completed at the next page load |
+| Password changed by the user | The account's, except the browser making the change |
+| Password reset by an admin or from the [command line](DATABASE.md#recovery-from-the-command-line), account renamed, or limited to the trusted networks | All of the account's |
+| Two-factor authentication turned on by the user | The account's, except the browser making the change |
+| Stricter [security settings](#effect-on-open-sessions) | Those of the accounts concerned |
+| Backup restore with accounts | Everyone's, except the administrator restoring it when the backup holds the same account |
+| Account deleted | All of the account's |
+
+A role change needs no new sign-in: it applies to the next request.
+
+What was opened from these sessions goes with them:
+
+- the [push subscriptions](NOTIFICATIONS.md#push-subscription-flow) of the account are removed; a browser registers
+  again by itself at the next visit;
+- the [MyAstroDisplay screens](MYASTRODISPLAY.md#pair-it-with-your-account) of the account have their own token. They are
+  removed when the password changes or is reset, and have to be paired again.
 
 The session only acts from MyAstroBoard's own pages: a change requested by a page of another service or
 site is refused with a `403` (see
@@ -360,7 +400,9 @@ All user accounts are stored in the database (`data/myastroboard.db`, `users` ta
     "account_scope": "global",
     "totp_secret": null,
     "totp_enabled": false,
-    "totp_confirmed_at": null
+    "totp_confirmed_at": null,
+    "session_version": "<random>",
+    "ended_sessions": { "<session id>": 1798761600 }
   }
 ]
 ```
@@ -371,7 +413,7 @@ Passwords are hashed using **Werkzeug's `generate_password_hash`** (PBKDF2-SHA25
 [Two-factor authentication](#two-factor-authentication) and
 [Local vs. global accounts](#local-vs-global-accounts) above. Entries written before these fields
 existed load with `account_scope: "global"` and the three 2FA fields falsy - no migration script
-is needed.
+is needed. `session_version` and `ended_sessions` are described under [Sessions](#sessions).
 
 ---
 
@@ -381,14 +423,14 @@ is needed.
 |--------|------|------|-------------|
 | `POST` | `/api/auth/login` | Public | Submit `{"username": ..., "password": ...}` -> sets session cookie, or returns `{"status": "2fa_required"}` when a second step is needed (see [Two-factor authentication](#two-factor-authentication)), `403` when a local-scoped account signs in from an untrusted network or, on a [demo instance](DEMO_MODE.md), for the demo account and any account on the default password, or `429` after too many failures (see [Security notes](#security-notes)) |
 | `POST` | `/api/auth/login/verify-2fa` | pending session | Second login step: submit `{"code": "123456"}` to complete a login that returned `2fa_required` |
-| `POST` | `/api/auth/logout` | login | Clears session |
+| `POST` | `/api/auth/logout` | login | Ends the session, in this browser and on the server |
 | `GET` | `/api/auth/status` | Public | Returns `{"authenticated": bool, "role": ..., "username": ..., "two_factor_available": bool, "totp_enabled": bool, "account_scope": ..., "demo_mode": bool}` (`demo_mode` is true for a visitor of a [demo instance](DEMO_MODE.md)) |
-| `POST` | `/api/auth/change-password` | login | Change own password |
+| `POST` | `/api/auth/change-password` | login | Change own password; [ends the other sessions](#when-sessions-end) |
 | `GET` | `/api/users/me/export` | login | ZIP of everything stored about the signed-in user (any role) |
 | `GET` | `/api/auth/preferences` | login | Get current user's preferences |
 | `PUT` | `/api/auth/preferences` | login | Update preferences (partial update supported). On a [demo instance](DEMO_MODE.md) the demo account's changes go to the visitor's session, not the account |
-| `POST` | `/api/auth/2fa/setup` | login | Generate this user's TOTP secret, returns `{"secret": ..., "otpauth_uri": ...}`; `400` if 2FA is already active for this user (disable it first) |
-| `POST` | `/api/auth/2fa/confirm` | login | Submit `{"code": "123456"}` to activate 2FA after setup |
+| `POST` | `/api/auth/2fa/setup` | login | Submit `{"password": ...}` (re-authenticates) to generate this user's TOTP secret, returns `{"secret": ..., "otpauth_uri": ...}`; `400` if the password is wrong or 2FA is already active for this user (disable it first) |
+| `POST` | `/api/auth/2fa/confirm` | login | Submit `{"code": "123456"}` to activate 2FA after setup; [ends the other sessions](#when-sessions-end) |
 | `POST` | `/api/auth/2fa/disable` | login | Submit `{"password": ...}` to turn 2FA off (self-service, re-authenticates) |
 | `GET` | `/api/auth/security-settings` | admin | Read the trusted-network list and the instance-wide 2FA switch |
 | `POST` | `/api/auth/security-settings` | admin | Save the trusted-network list and the instance-wide 2FA switch (validation rules under [Trusted networks](#trusted-networks)) |

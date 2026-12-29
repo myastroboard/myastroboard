@@ -19,6 +19,7 @@ if 'psutil' not in sys.modules:
 
 from app import app
 from blueprints import observation_sessions as observation_sessions_bp_module
+from tests.session_helpers import fill_session
 
 
 def _jpeg_bytes():
@@ -58,9 +59,7 @@ def client(isolated_storage):
         user = user_manager.get_user_by_username('admin')
         assert user is not None
         with test_client.session_transaction() as session:
-            session['user_id'] = user.user_id
-            session['username'] = user.username
-            session['role'] = user.role
+            fill_session(session, user)
         yield test_client
 
 
@@ -117,8 +116,7 @@ class TestAuth:
 
         with app.test_client() as read_only:
             with read_only.session_transaction() as session:
-                session['username'] = username
-                session['role'] = 'read-only'
+                fill_session(session, user_manager.get_user_by_username(username))
 
             assert read_only.get('/api/observation-sessions').status_code == 200
             assert read_only.post('/api/observation-sessions', json={'date': '2026-01-01'}).status_code == 403

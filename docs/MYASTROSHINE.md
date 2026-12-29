@@ -144,6 +144,8 @@ These are **not** editable - they are absent from `update_picture()`'s allowed f
 - The handoff pins `user_id` + `item_id` + `picture_id`, so a return can only ever write into that
   user's Astrodex, on that item. All three are re-checked to a strict uuid shape at every entry
   point (defence in depth on top of the signature) before the user's Astrodex is read.
+- `enhanced` checks the account again when the picture arrives: `403` if it was deleted or became
+  read-only since the handoff.
 - Enhanced image is confined to `data/astrodex/images/` with the same realpath barrier as the
   normal upload path.
 - `token` / `signing_secret` live in the connector secrets store (outside the configuration and

@@ -34,6 +34,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Data | Location in `data/` | Notes |
 |---|---|---|
 | Account: username, password hash, role, creation date, last login | database, `users` table | Passwords are hashed (werkzeug); never stored in clear. |
+| Signed-out sessions: a random id and an expiry date each | database, `users` table | So that a cookie is refused after sign-out. No address, browser or date of use. See [Retention](#retention). |
 | Two-factor secret (if enabled) | database, `users` table | TOTP seed, needed to verify codes. |
 | Preferences (language, time format, default/active location...) | database, `users` table | Includes the badges already seen and the dismissed year in review (v1.9), and the saved SkyTonight filter views; badges and the year in review themselves are computed on read, never stored ([details](MY_PROGRESS.md)). |
 | Profile: display name, bio, Community choices | database, `users` table | Chosen by the user. The display name and picture replace the login name where other members already saw it; the rest is shown only to signed-in members, only once the user joins the Community and only for the blocks they turn on ([details](COMMUNITY.md)). |
@@ -158,6 +159,7 @@ receives the IP of a user who opens a launch whose webcast is live. Mention them
 | Data | Kept until |
 |---|---|
 | Account and all per-user files | The account is deleted (see below). |
+| Signed-out sessions | 31 days after the sign-out, at the account's next one; all at once when its password changes. |
 | Locations | An administrator deletes them. |
 | Application log | 90 days by default: older lines are removed once a day (*App settings -> Logs*, 0 to 3650 days; 0 keeps only the size limit of 10 MB x 6 files). |
 | Backups downloaded from *Configuration* | Under your control, outside the application: they contain everything listed above. |

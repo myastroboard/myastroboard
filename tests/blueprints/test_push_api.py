@@ -1,5 +1,6 @@
 """Tests for push notification API routes and User model push_subscriptions round-trip."""
 
+import copy
 import sys
 import types
 
@@ -9,6 +10,7 @@ if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
 from app import app
+from tests.session_helpers import fill_session
 from utils import auth
 
 User = auth.User
@@ -27,9 +29,7 @@ def client_admin():
         admin = user_manager.get_user_by_username('admin')
         assert admin is not None
         with c.session_transaction() as sess:
-            sess['user_id'] = admin.user_id
-            sess['username'] = admin.username
-            sess['role'] = admin.role
+            fill_session(sess, admin)
         yield c
 
 
@@ -57,9 +57,7 @@ def client_push_user(push_user):
     app.config['TESTING'] = True
     with app.test_client() as c:
         with c.session_transaction() as sess:
-            sess['user_id'] = push_user.user_id
-            sess['username'] = push_user.username
-            sess['role'] = push_user.role
+            fill_session(sess, push_user)
         yield c, push_user
 
 
@@ -258,17 +256,33 @@ def test_subscribe_skips_logging_when_stored_user_already_has_endpoint(client_pu
     """The session-held user object can be stale: modify_user re-applies the add to the
     freshest copy under the lock, whose own duplicate check may then find the endpoint
     already present (a concurrent add finishing first). That must not log a fresh add."""
-    client, _ = client_push_user
+    client, user = client_push_user
+    stored = copy.copy(user)
+    stored.push_subscriptions = [{'endpoint': _SAMPLE_SUB['endpoint']}]
 
-    class _StoredUser:
-        push_subscriptions = [{'endpoint': _SAMPLE_SUB['endpoint']}]
-
-    monkeypatch.setattr(user_manager, 'modify_user', lambda user_id, fn: fn(_StoredUser()))
+    monkeypatch.setattr(user_manager, 'modify_user', lambda user_id, fn: fn(stored))
 
     resp = client.post('/api/push/subscribe', json={'subscription': _SAMPLE_SUB})
 
     assert resp.status_code == 200
     assert resp.get_json()['status'] == 'subscribed'
+
+
+def test_subscribe_stores_nothing_once_the_session_has_ended(client_push_user, monkeypatch):
+    """A password change removes the subscriptions of the account: a request sent just before it, and
+    written just after, must not bring one back."""
+    client, user = client_push_user
+    modify_user = user_manager.modify_user
+
+    def _password_changed_first(user_id, change):
+        user_manager.update_user(user_id, password='a-new-password')
+        return modify_user(user_id, change)
+
+    monkeypatch.setattr(user_manager, 'modify_user', _password_changed_first)
+
+    client.post('/api/push/subscribe', json={'subscription': _SAMPLE_SUB})
+
+    assert _get_push_user(user).push_subscriptions == []
 
 
 # ---------------------------------------------------------------------------

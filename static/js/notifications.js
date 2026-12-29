@@ -342,6 +342,17 @@ async function _subscribeToPush() {
     }
 }
 
+/**
+ * Register this browser's push subscription with the server again, when the user already allowed
+ * notifications. A no-op when the server still holds it. It may not: a dead endpoint is purged, and
+ * ending the sessions of the account (new password, second factor...) removes them all.
+ */
+function registerPushIfGranted() {
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        _subscribeToPush();
+    }
+}
+
 async function _unsubscribeFromPush() {
     if (!('serviceWorker' in navigator)) return;
     try {

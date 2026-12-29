@@ -30,7 +30,7 @@ def user():
 def _pair(user_id, name='Desk', max_devices=3):
     """Run the whole pairing; return the poll result of the screen."""
     started = devices.start_pairing('0.1.0', 'ws-s3-lcd-1.54')
-    devices.confirm_pairing(user_id, started['code'], name, max_devices)
+    devices.confirm_pairing(user_id, '', started['code'], name, max_devices)
     return devices.poll_pairing(started['pairing_secret'])
 
 
@@ -68,7 +68,7 @@ class TestPairing:
     def test_full_pairing_hands_the_token_over_once(self, user):
         """After the claim, the first poll gets the token; the next one finds the pairing gone."""
         started = devices.start_pairing('0.1.0', 'board')
-        devices.confirm_pairing(user.user_id, started['code'], 'Office', 3)
+        devices.confirm_pairing(user.user_id, '', started['code'], 'Office', 3)
 
         first = devices.poll_pairing(started['pairing_secret'])
         assert first['status'] == 'paired'
@@ -90,15 +90,15 @@ class TestPairing:
         started = devices.start_pairing()
         wrong = '000000' if started['code'] != '000000' else '111111'
         with pytest.raises(devices.PairingError) as err:
-            devices.confirm_pairing(user.user_id, wrong, 'x', 3)
+            devices.confirm_pairing(user.user_id, '', wrong, 'x', 3)
         assert err.value.code == 'invalid_code'
 
     def test_a_code_cannot_be_claimed_twice(self, user):
         """The second claim of the same code fails: the first user keeps it."""
         started = devices.start_pairing()
-        devices.confirm_pairing(user.user_id, started['code'], 'a', 3)
+        devices.confirm_pairing(user.user_id, '', started['code'], 'a', 3)
         with pytest.raises(devices.PairingError) as err:
-            devices.confirm_pairing(user.user_id, started['code'], 'b', 3)
+            devices.confirm_pairing(user.user_id, '', started['code'], 'b', 3)
         assert err.value.code == 'invalid_code'
 
     def test_an_expired_code_is_refused(self, user):
@@ -106,7 +106,7 @@ class TestPairing:
         started = devices.start_pairing(now=1000.0)
         later = 1000.0 + devices.PAIRING_TTL_S + 1
         with pytest.raises(devices.PairingError):
-            devices.confirm_pairing(user.user_id, started['code'], 'x', 3, now=later)
+            devices.confirm_pairing(user.user_id, '', started['code'], 'x', 3, now=later)
         assert devices.poll_pairing(started['pairing_secret'], now=later) == {'status': 'expired'}
 
     def test_the_user_cap_is_enforced(self, user):
@@ -114,7 +114,7 @@ class TestPairing:
         _pair(user.user_id, max_devices=1)
         started = devices.start_pairing()
         with pytest.raises(devices.PairingError) as err:
-            devices.confirm_pairing(user.user_id, started['code'], 'x', 1)
+            devices.confirm_pairing(user.user_id, '', started['code'], 'x', 1)
         assert err.value.code == 'too_many_devices'
 
     def test_too_many_pending_pairings_are_refused(self):
@@ -141,7 +141,7 @@ class TestPairing:
     def test_a_device_that_cannot_be_stored_expires_the_pairing(self, user, monkeypatch):
         """When the claiming account vanished before the poll, the screen is told the pairing expired."""
         started = devices.start_pairing()
-        devices.confirm_pairing(user.user_id, started['code'], 'Desk', 3)
+        devices.confirm_pairing(user.user_id, '', started['code'], 'Desk', 3)
 
         def refuse(*_args, **_kwargs):
             raise RuntimeError('FOREIGN KEY constraint failed')
@@ -160,7 +160,7 @@ class TestPairing:
     def test_concurrent_polls_hand_the_token_out_once(self, user):
         """Several polls racing on a claimed pairing: exactly one gets the token, one device exists."""
         started = devices.start_pairing()
-        devices.confirm_pairing(user.user_id, started['code'], 'Race', 3)
+        devices.confirm_pairing(user.user_id, '', started['code'], 'Race', 3)
         barrier = threading.Barrier(6)
         results = []
 

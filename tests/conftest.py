@@ -84,6 +84,8 @@ import shutil
 
 import pytest
 
+from tests.session_helpers import fill_session
+
 # Add backend to Python path
 backend_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'backend')
 sys.path.insert(0, backend_path)
@@ -427,9 +429,7 @@ def client_admin():
             user = _um.get_user_by_username('admin')
             assert user is not None
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c
 
 
@@ -446,7 +446,5 @@ def client_user():
             user = _um.get_user_by_username('testuser') or _um.create_user('testuser', 'testuser-pw', 'user')
             assert user is not None
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c

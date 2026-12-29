@@ -12,6 +12,7 @@ from sqlalchemy import select
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from db import documents, engine
+from tests.session_helpers import MISSING_ACCOUNT, fill_session
 from utils import auth, user_data
 from utils.repo_config import get_user_location_prefs
 
@@ -1204,9 +1205,7 @@ class TestAuthDecorators:
         with flask_app.test_client() as c:
             user = auth.user_manager.create_user('reguser', 'pass', auth.ROLE_USER)
             with c.session_transaction() as sess:
-                sess['username'] = 'reguser'
-                sess['user_id'] = user.user_id
-                sess['role'] = auth.ROLE_USER
+                fill_session(sess, user)
             resp = c.post('/api/skytonight/scheduler/trigger')
             assert resp.status_code == 403
 
@@ -1217,33 +1216,29 @@ class TestAuthDecorators:
         with flask_app.test_client() as c:
             admin = auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME)
             with c.session_transaction() as sess:
-                sess['username'] = auth.DEFAULT_ADMIN_USERNAME
-                sess['user_id'] = admin.user_id
-                sess['role'] = auth.ROLE_ADMIN
+                fill_session(sess, admin)
             resp = c.post('/api/skytonight/scheduler/trigger')
             # Should not be 401 or 403
             assert resp.status_code in (200, 500)
 
-    def test_admin_required_signs_out_a_session_without_account(self, flask_app):
-        """A session whose account no longer exists is not a permission problem: it is signed out."""
+    def test_admin_required_refuses_a_session_without_account(self, flask_app):
+        """A session whose account no longer exists is not a permission problem: it is refused."""
         with flask_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'ghost_user_not_in_db'
+                fill_session(sess, MISSING_ACCOUNT)
             resp = c.post('/api/skytonight/scheduler/trigger')
             assert resp.status_code == 401
-            with c.session_transaction() as sess:
-                assert 'username' not in sess
+            assert 'Set-Cookie' not in resp.headers
 
-    def test_login_required_signs_out_a_session_without_account(self, flask_app):
-        """An account deleted (or replaced by a restore) after sign-in: the session is cleared, 401."""
+    def test_login_required_refuses_a_session_without_account(self, flask_app):
+        """An account deleted (or replaced by a restore) after sign-in: 401, and the pages clear the cookie."""
         with flask_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'ghost_user_not_in_db'
+                fill_session(sess, MISSING_ACCOUNT)
             resp = c.get('/api/config')
             assert resp.status_code == 401
             assert resp.get_json() == {'error': 'Authentication required'}
-            with c.session_transaction() as sess:
-                assert 'username' not in sess
+            assert 'Set-Cookie' not in resp.headers
 
     def test_get_current_user_returns_none_when_no_session(self, flask_app):
         with flask_app.test_request_context('/'):
@@ -1254,7 +1249,7 @@ class TestAuthDecorators:
         with flask_app.test_request_context('/'):
             from flask import session
 
-            session['username'] = auth.DEFAULT_ADMIN_USERNAME
+            fill_session(session, auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME))
             user = auth.get_current_user()
             assert user is not None
             assert user.username == auth.DEFAULT_ADMIN_USERNAME
@@ -1473,7 +1468,7 @@ class TestUserRequiredDecorator:
         isolated_user_manager.create_user('viewer', 'pass', auth.ROLE_READ_ONLY)
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'viewer'
+                fill_session(sess, auth.user_manager.get_user_by_username('viewer'))
             resp = c.get('/protected')
             assert resp.status_code == 403
 
@@ -1493,11 +1488,10 @@ class TestUserRequiredDecorator:
 
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'ghost_user_not_in_db'
+                fill_session(sess, MISSING_ACCOUNT)
             resp = c.get('/protected')
             assert resp.status_code == 401
-            with c.session_transaction() as sess:
-                assert 'username' not in sess
+            assert 'Set-Cookie' not in resp.headers
 
     def test_user_required_allows_regular_user(self, isolated_user_manager):
         from flask import Flask
@@ -1516,7 +1510,7 @@ class TestUserRequiredDecorator:
         isolated_user_manager.create_user('regular', 'pass', auth.ROLE_USER)
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'regular'
+                fill_session(sess, auth.user_manager.get_user_by_username('regular'))
             resp = c.get('/protected')
             assert resp.status_code == 200
 
@@ -1536,7 +1530,7 @@ class TestUserRequiredDecorator:
 
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = auth.DEFAULT_ADMIN_USERNAME
+                fill_session(sess, auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME))
             resp = c.get('/protected')
             assert resp.status_code == 200
 
@@ -1601,7 +1595,7 @@ class TestLoginRequiredDecoratorPassThrough:
 
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = auth.DEFAULT_ADMIN_USERNAME
+                fill_session(sess, auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME))
             resp = c.get('/guarded')
             assert resp.status_code == 200
             assert resp.get_json()['reached'] is True
@@ -1645,7 +1639,7 @@ class TestAdminRequiredDecoratorUnauthenticated:
         isolated_user_manager.create_user('reguser', 'pass', auth.ROLE_USER)
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'reguser'
+                fill_session(sess, auth.user_manager.get_user_by_username('reguser'))
             resp = c.post('/admin-only')
             assert resp.status_code == 403
 
@@ -1665,7 +1659,7 @@ class TestAdminRequiredDecoratorUnauthenticated:
 
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = auth.DEFAULT_ADMIN_USERNAME
+                fill_session(sess, auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME))
             resp = c.post('/admin-only')
             assert resp.status_code == 200
 
@@ -2115,7 +2109,7 @@ class TestUserManagerTotpLifecycle:
     def test_setup_persists_an_unconfirmed_secret(self, isolated_user_manager):
         user = isolated_user_manager.create_user("enroller", "secret", auth.ROLE_USER)
 
-        updated = isolated_user_manager.start_totp_setup(user.user_id)
+        updated = isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         assert updated.totp_secret
         assert updated.totp_enabled is False
@@ -2125,7 +2119,7 @@ class TestUserManagerTotpLifecycle:
         """gunicorn runs several workers: a pending secret held in memory would be
         missing from whichever worker handles the confirm request."""
         user = isolated_user_manager.create_user("enroller2", "secret", auth.ROLE_USER)
-        isolated_user_manager.start_totp_setup(user.user_id)
+        isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         reloaded = auth.UserManager()
 
@@ -2134,8 +2128,8 @@ class TestUserManagerTotpLifecycle:
     def test_restarting_setup_regenerates_the_secret(self, isolated_user_manager):
         user = isolated_user_manager.create_user("enroller3", "secret", auth.ROLE_USER)
 
-        first = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
-        second = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        first = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
+        second = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
 
         assert first != second
 
@@ -2144,11 +2138,11 @@ class TestUserManagerTotpLifecycle:
         with no re-authentication, bypassing the password check disable_totp()
         requires - the account must go through disable_totp() first."""
         user = isolated_user_manager.create_user("already-on", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         with pytest.raises(ValueError, match="already enabled"):
-            isolated_user_manager.start_totp_setup(user.user_id)
+            isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         # The active secret must survive the rejected attempt untouched.
         still_active = isolated_user_manager.get_user_by_id(user.user_id)
@@ -2157,7 +2151,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_confirm_with_a_valid_code_enables_2fa(self, isolated_user_manager):
         user = isolated_user_manager.create_user("confirmer", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
 
         updated = isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
@@ -2166,7 +2160,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_confirm_with_a_wrong_code_is_rejected(self, isolated_user_manager):
         user = isolated_user_manager.create_user("confirmer2", "secret", auth.ROLE_USER)
-        isolated_user_manager.start_totp_setup(user.user_id)
+        isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         with pytest.raises(ValueError, match="Invalid two-factor code"):
             isolated_user_manager.confirm_totp_setup(user.user_id, "000000")
@@ -2181,7 +2175,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_disable_with_the_right_password_clears_everything(self, isolated_user_manager):
         user = isolated_user_manager.create_user("disabler", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         updated = isolated_user_manager.disable_totp(user.user_id, "secret")
@@ -2192,7 +2186,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_disable_with_a_wrong_password_is_rejected(self, isolated_user_manager):
         user = isolated_user_manager.create_user("disabler2", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         with pytest.raises(ValueError, match="Current password is incorrect"):
@@ -2203,7 +2197,7 @@ class TestUserManagerTotpLifecycle:
     def test_admin_disable_skips_the_password_check(self, isolated_user_manager):
         """The lost-authenticator recovery path: admin authority is the check."""
         user = isolated_user_manager.create_user("lostphone", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         updated = isolated_user_manager.disable_totp(user.user_id)
@@ -2213,7 +2207,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_lifecycle_methods_reject_an_unknown_user(self, isolated_user_manager):
         for call in (
-            lambda: isolated_user_manager.start_totp_setup("nope"),
+            lambda: isolated_user_manager.start_totp_setup("nope", "secret"),
             lambda: isolated_user_manager.confirm_totp_setup("nope", "123456"),
             lambda: isolated_user_manager.disable_totp("nope"),
         ):
@@ -2222,7 +2216,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_list_users_exposes_totp_enabled(self, isolated_user_manager):
         user = isolated_user_manager.create_user("listed2fa", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         entry = next(u for u in isolated_user_manager.list_users() if u['username'] == 'listed2fa')
@@ -2231,7 +2225,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_list_users_never_exposes_the_secret(self, isolated_user_manager):
         user = isolated_user_manager.create_user("secretive", "secret", auth.ROLE_USER)
-        isolated_user_manager.start_totp_setup(user.user_id)
+        isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         entry = next(u for u in isolated_user_manager.list_users() if u['username'] == 'secretive')
 

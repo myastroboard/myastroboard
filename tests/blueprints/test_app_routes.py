@@ -35,6 +35,7 @@ from blueprints import push as _push_mod
 from blueprints import tracking as _tracking_mod
 from blueprints import weather as _weather_mod
 from cache import cache_store as _cache_store
+from tests.session_helpers import fill_session
 from utils import route_helpers as _route_helpers_mod
 
 
@@ -159,9 +160,7 @@ def client_admin():
             user = user_manager.get_user_by_username('admin')
             assert user is not None
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c
 
 
@@ -176,9 +175,7 @@ def client_user():
                 'testuser', 'testuser-pw', 'user'
             )
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c
 
 
@@ -6394,6 +6391,8 @@ class TestUserManagementEdgeCases:
             username = 'newname'
             role = 'user'
             account_scope = 'global'
+            previous_session_version = ''
+            session_version = 'renewed'
 
         monkeypatch.setattr(_a.user_manager, 'update_user', lambda *_a, **_k: _FakeUser())
         resp = client_admin.put('/api/users/u1', json={'username': 'newname'})
@@ -9122,7 +9121,7 @@ class TestPasswordChangeSuccess:
     def test_password_change_success(self, client_admin, monkeypatch):
         from utils.auth import user_manager as _um
 
-        monkeypatch.setattr(_um, 'change_own_password', lambda *_: None)
+        monkeypatch.setattr(_um, 'change_own_password', lambda *_: _um.get_user_by_username('admin'))
         resp = client_admin.post(
             '/api/auth/change-password',
             json={'current_password': 'anypass', 'new_password': 'NewPass123!'},

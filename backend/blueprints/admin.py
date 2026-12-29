@@ -12,9 +12,9 @@ from datetime import UTC, datetime
 from flask import Blueprint, jsonify, request, send_file, session
 
 from db import legacy_import
+from utils import account_sessions, backup_archive, repo_config
 from utils import app_settings as _app_settings
-from utils import backup_archive, repo_config
-from utils.auth import admin_required
+from utils.auth import admin_required, user_manager
 from utils.constants import DATA_DIR, SKYTONIGHT_LOGS_DIR, SKYTONIGHT_SCHEDULER_STATUS_FILE
 from utils.file_lock import interprocess_lock, try_interprocess_lock
 from utils.image_privacy import strip_stored_pictures
@@ -316,6 +316,12 @@ def backup_restore_api():
                     400,
                 )
             report = backup_archive.apply_restore(archive, plan)
+
+        # Every session ended with the restore; this one goes on if the backup holds the same account
+        account = user_manager.get_user_by_id(session['user_id'])
+        session_version = account_sessions.session_version()
+        if account and session_version is not None:
+            account_sessions.keep_open(account.changed_from(session_version))
 
         if 'app_settings' in plan.settings:
             _app_settings.reload_app_settings()

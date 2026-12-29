@@ -17,6 +17,7 @@ from utils.auth import user_manager
 app = app_module.app
 from observation import visibility_calendar as visibility_calendar_module
 from skytonight.skytonight_models import SkyTonightTarget
+from tests.session_helpers import fill_session
 
 
 @pytest.fixture
@@ -27,9 +28,7 @@ def client_admin():
             user = user_manager.get_user_by_username('admin')
             assert user is not None
             with test_client.session_transaction() as session:
-                session['user_id'] = user.user_id
-                session['username'] = user.username
-                session['role'] = user.role
+                fill_session(session, user)
             yield test_client
 
 

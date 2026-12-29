@@ -294,9 +294,7 @@ async function initializeApp() {
     // granted. This recovers the dead-subscription state where the server purged an expired
     // endpoint but the browser still holds the subscription object - without waiting for the
     // user to open Settings.
-    if (typeof _subscribeToPush === 'function' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        _subscribeToPush();
-    }
+    if (typeof registerPushIfGranted === 'function') registerPushIfGranted();
 }
 
 // Give every tab/sub-tab link a real "#..." href matching its data-tab/data-subtab

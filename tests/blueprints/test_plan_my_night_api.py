@@ -20,6 +20,7 @@ from observation import (
 from skytonight import skytonight_targets
 
 app = app_module.app
+from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
 
@@ -44,9 +45,7 @@ def client_admin(monkeypatch):
             user = user_manager.get_user_by_username('admin')
             assert user is not None
             with test_client.session_transaction() as session:
-                session['user_id'] = user.user_id
-                session['username'] = user.username
-                session['role'] = user.role
+                fill_session(session, user)
             yield test_client
 
 
@@ -60,9 +59,7 @@ def client_read_only(monkeypatch):
 
     with app.test_client() as test_client:
         with test_client.session_transaction() as session:
-            session['user_id'] = read_only.user_id
-            session['username'] = read_only.username
-            session['role'] = read_only.role
+            fill_session(session, read_only)
         yield test_client
 
 

@@ -1937,7 +1937,7 @@
                     </h2>
 
                     <div class="alert alert-info" role="alert" data-i18n="settings.security_password_change_info">
-                        Change your account password. Your current password is required for confirmation.
+                        Change your account password. Your current password is required for confirmation. Your other browsers will be signed out, and your MyAstroDisplay screens will have to be paired again.
                     </div>
 
                     <div id="security-password-message" class="alert" role="alert" style="display: none;"></div>
@@ -1986,17 +1986,29 @@
 
                     <div id="security-2fa-panel" style="display:none;">
                         <div class="alert alert-info" role="alert" data-i18n="settings.security_2fa_desc">
-                            Add a second step to your sign-in: a 6-digit code from an authenticator app on your phone. You are not asked for it when you sign in from a trusted network.
+                            Add a second step to your sign-in: a 6-digit code from an authenticator app on your phone. You are not asked for it when you sign in from a trusted network. Turning it on signs out your other browsers.
                         </div>
 
                         <div id="security-2fa-message" class="alert" role="alert" style="display:none;"></div>
 
                         <!-- 2FA not yet active for this account -->
-                        <div id="security-2fa-inactive" class="button-group" style="display:none;">
-                            <button type="button" id="security-2fa-enable-btn" class="btn btn-primary">
-                                <i class="bi bi-shield-plus icon-inline" aria-hidden="true"></i>
-                                <span data-i18n="settings.security_2fa_enable_btn">Enable two-factor authentication</span>
-                            </button>
+                        <div id="security-2fa-inactive" style="display:none;">
+                            <form id="security-2fa-enable-form" autocomplete="off" novalidate>
+                                <div class="bg-features p-3 rounded">
+                                    <div class="row g-3">
+                                        <div class="col-md-4">
+                                            <label for="security-2fa-enable-password" class="form-label" data-i18n="settings.2fa_disable_confirm_password">Confirm with your current password</label>
+                                            <input type="password" id="security-2fa-enable-password" name="current-password" class="form-control" required minlength="6" autocomplete="current-password" data-i18n-placeholder="users.current_password_placeholder" placeholder="Enter your current password">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="button-group mt-2">
+                                    <button type="submit" id="security-2fa-enable-btn" class="btn btn-primary">
+                                        <i class="bi bi-shield-plus icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.security_2fa_enable_btn">Enable two-factor authentication</span>
+                                    </button>
+                                </div>
+                            </form>
                         </div>
 
                         <!-- 2FA active for this account -->
@@ -2705,7 +2717,7 @@
                         <i class="bi bi-shield-lock text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="settings.trusted_networks_title">Trusted networks and two-factor authentication</span>
                     </h2>
                     <div class="alert alert-info" role="alert" data-i18n="settings.trusted_networks_desc">
-                        A trusted network is where you consider sign-ins safe, typically your home LAN. Accounts limited to trusted networks can only sign in from here, and two-factor authentication is skipped from here.
+                        A trusted network is one you consider safe to sign in from, typically your home LAN. Accounts limited to trusted networks can only sign in from there, and two-factor authentication is skipped from there. Removing a network, or turning on two-factor authentication, signs out the accounts concerned.
                     </div>
 
                     <div id="security-settings-message" class="alert" role="alert" style="display:none;"></div>

@@ -81,7 +81,7 @@ the current display. The ETag ignores `generated_at`.
 
 | Code | Meaning | What the screen does |
 |---|---|---|
-| 401 | Unknown or revoked token | Back to pairing. |
+| 401 | Unknown or revoked token (changing the account's password revokes them all) | Back to pairing. |
 | 404 | Connector off (or not a MyAstroBoard) | Show "server unreachable", retry later. |
 | 410 | Pairing expired or consumed | Start a new pairing. |
 | 429 | Rate limited | Wait `Retry-After` seconds. |

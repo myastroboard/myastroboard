@@ -30,6 +30,7 @@ from sqlalchemy import select
 from db import documents, schema, settings_store, users_store
 from db.engine import read, transaction
 from db.json_layout import EQUIPMENT_TYPES, document_path, parse_document_path
+from utils.account_sessions import account_without_sessions
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -214,7 +215,7 @@ def apply_restore(archive: zipfile.ZipFile, plan: RestorePlan) -> RestoreReport:
             existing = set(conn.execute(select(schema.users.c.user_id)).scalars())
             for user_id in existing - keep:
                 users_store.delete_user(user_id)
-            users_store.upsert_users(plan.users.values())
+            users_store.upsert_users(account_without_sessions(record) for record in plan.users.values())
             report.restored += 1
         known_users = set(conn.execute(select(schema.users.c.user_id)).scalars())
         for folder, entries in plan.documents.items():

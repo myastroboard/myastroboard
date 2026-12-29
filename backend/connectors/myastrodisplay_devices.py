@@ -26,7 +26,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from db import documents, settings_store
+from db import documents, settings_store, users_store
 from db.engine import transaction
 from utils.logging_config import get_logger
 
@@ -134,8 +134,13 @@ def start_pairing(firmware: Any = None, hardware: Any = None, now: float | None 
     return {'code': code, 'pairing_secret': secret, 'expires_in': PAIRING_TTL_S}
 
 
-def confirm_pairing(user_id: str, code: Any, name: Any, max_devices: int, now: float | None = None) -> None:
+def confirm_pairing(
+    user_id: str, session_version: str | None, code: Any, name: Any, max_devices: int, now: float | None = None
+) -> None:
     """Claim the pending pairing showing ``code`` for ``user_id``.
+
+    ``session_version`` is the one of the session claiming it: the claim ends with that session when
+    the sessions of the account do (see utils/account_sessions.py).
 
     Raises PairingError: 'invalid_code' (unknown, expired or already claimed),
     'too_many_devices' (the user is at the admin's cap).
@@ -153,6 +158,7 @@ def confirm_pairing(user_id: str, code: Any, name: Any, max_devices: int, now: f
         for pairing in pairings.values():
             if pairing.get('code') == wanted and not pairing.get('claimed_by'):
                 pairing['claimed_by'] = user_id
+                pairing['claimed_session'] = session_version
                 pairing['name'] = label
                 return pairings, True
         return pairings, False
@@ -162,13 +168,19 @@ def confirm_pairing(user_id: str, code: Any, name: Any, max_devices: int, now: f
     logger.info(f"MyAstroDisplay: pairing code claimed by user {user_id}")
 
 
+def _claim_still_holds(pairing: dict[str, Any]) -> bool:
+    """False once the account that claimed a pairing is gone, or ended the session it was claimed from."""
+    account = users_store.get_user(str(pairing.get('claimed_by')))
+    return account is not None and pairing.get('claimed_session') == (account.get('session_version') or '')
+
+
 def poll_pairing(pairing_secret: Any, now: float | None = None) -> dict[str, Any]:
     """What a screen polling its pairing gets.
 
     ``{"status": "pending"}`` until the code is claimed; then, once,
     ``{"status": "paired", "token", "device": {...}}`` (the pairing is consumed and the device
     created in the same transaction); ``{"status": "expired"}`` for an unknown, expired or
-    consumed pairing, or one claimed by a user who reached their cap or was deleted since.
+    consumed pairing, or one claimed by a user who changed their password or was deleted since.
     """
     now = time.time() if now is None else now
     if not isinstance(pairing_secret, str) or not pairing_secret:
@@ -186,6 +198,9 @@ def poll_pairing(pairing_secret: Any, now: float | None = None) -> dict[str, Any
 
         pairings.pop(key)
         settings_store.put_setting(PAIRINGS_SETTING, pairings)
+        if not _claim_still_holds(pairing):
+            logger.info(f"MyAstroDisplay: pairing claimed by user {user_id} dropped, their sessions ended since")
+            return {'status': 'expired'}
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
         device = {
             'id': uuid.uuid4().hex[:12],
@@ -368,6 +383,17 @@ def revoke_device(user_id: str, device_id: str) -> bool:
     if revoked:
         logger.info(f"MyAstroDisplay: device {device_id} of user {user_id} revoked")
     return revoked
+
+
+def revoke_all_devices(user_id: str) -> int:
+    """Delete every device of a user (their password changed); returns how many there were."""
+    with transaction():
+        count = len(list_devices(user_id))
+        if count:
+            documents.delete_document(user_id, DOCUMENT_KIND)
+    if count:
+        logger.info(f"MyAstroDisplay: {count} device(s) of user {user_id} revoked")
+    return count
 
 
 def touch_device(user_id: str, device: dict[str, Any], firmware: Any = None, now: datetime | None = None) -> None:

@@ -6,7 +6,6 @@ Provides astronomy planning and configuration management
 import atexit
 import os
 import sys
-from datetime import timedelta
 from types import FrameType
 from typing import TYPE_CHECKING, Any
 
@@ -78,7 +77,7 @@ from space import (
     css_passes,  # noqa: F401
     iss_passes,  # noqa: F401
 )
-from utils import demo_mode, request_origin
+from utils import account_sessions, demo_mode, request_origin
 
 # Authentication
 # user_manager is unused directly by this module but kept as a test-patching seam,
@@ -161,7 +160,9 @@ app.secret_key = _app_settings.load_or_generate_secret_key()
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 # The Secure flag follows the saved setting live (IngressAwareSessionInterface.get_cookie_secure)
-app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)  # 30 days for remember-me
+app.config['PERMANENT_SESSION_LIFETIME'] = account_sessions.SESSION_LIFETIME  # remember-me
+# The cookie is only sent when the session changes, see account_sessions.extend_remembered_session()
+app.config['SESSION_REFRESH_EACH_REQUEST'] = False
 
 # Enable gzip/brotli compression for all responses
 Compress(app)
@@ -352,11 +353,10 @@ def set_cache_headers(response: Response) -> Response:
 
 
 def _session_user():
-    """The signed-in user; a session whose account no longer exists is cleared.
+    """The signed-in user; a session that is no longer accepted is cleared.
 
-    Such a session (account deleted, or replaced by a backup restore) would otherwise
-    bounce between / and /login forever: the page redirects on "not authenticated"
-    while /login sees a session and redirects back.
+    The API only refuses it (see ``utils.auth._session_account``): the pages are where its cookie
+    is removed, as the browser asks for them with the newest one it has.
     """
     if 'username' not in session:
         return None

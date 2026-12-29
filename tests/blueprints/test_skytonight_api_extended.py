@@ -23,6 +23,7 @@ _target_catalogue_names = _skytonight_api_mod._target_catalogue_names
 from datetime import UTC
 
 from app import app
+from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
 
@@ -34,9 +35,7 @@ def client_admin():
             user = user_manager.get_user_by_username('admin')
             assert user is not None
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c
 
 

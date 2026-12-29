@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from flask import jsonify, session
 
+from utils import account_sessions
 from utils.logging_config import get_logger
 from utils.request_origin import SAFE_METHODS
 
@@ -33,6 +34,10 @@ DEFAULT_DEMO_USERNAME = 'demo'
 # The demo account is shared by every visitor, so a visitor's choices live in their
 # own session cookie instead of on the account.
 DEMO_PREFERENCES_SESSION_KEY = 'demo_preferences'
+
+# Session key marking a visitor signed in automatically, without a password: such a session is only
+# worth something while the demo runs.
+DEMO_VISITOR_SESSION_KEY = 'demo_visitor'
 
 # Preference keys a visitor may not override, even in their own session: they hold
 # server-side state (location attribution) or would subscribe the shared account.
@@ -85,8 +90,20 @@ def is_demo_username(username: str | None) -> bool:
 
 
 def is_demo_session() -> bool:
-    """True when demo mode is on and the current session is the demo account."""
-    return is_demo_mode() and is_demo_username(session.get('username'))
+    """True when demo mode is on and the current session is a visitor's, or the demo account's."""
+    return is_demo_mode() and (bool(session.get(DEMO_VISITOR_SESSION_KEY)) or is_demo_username(session.get('username')))
+
+
+def refuses_session(user: User) -> bool:
+    """True when the current session, open as ``user``, may not be used in the present mode.
+
+    A visitor's session ends with the demo (or when another account becomes the demo account). And
+    as at sign-in, an account still on the default password cannot be used on a public demo, even
+    by a session opened before the demo was turned on.
+    """
+    if session.get(DEMO_VISITOR_SESSION_KEY):
+        return not (is_demo_mode() and is_demo_username(user.username))
+    return is_demo_mode() and user.is_using_default_password()
 
 
 def get_or_create_demo_user(user_manager: UserManager) -> User | None:
@@ -97,7 +114,7 @@ def get_or_create_demo_user(user_manager: UserManager) -> User | None:
     (it is only ever signed in automatically), and a completed first-run wizard.
     Two workers creating it at once is harmless: the loser reads the winner's row.
     """
-    from utils.auth import ROLE_USER  # lazy: utils.auth imports nothing from here, keep it that way
+    from utils.auth import ROLE_USER  # lazy: utils.auth imports this module
 
     username = demo_username()
     user = user_manager.get_user_by_username(username)
@@ -128,11 +145,8 @@ def sign_in_demo_visitor(user_manager: UserManager) -> User | None:
     if not user:
         logger.error("Demo mode: the demo account is missing and could not be created")
         return None
-    session.clear()
-    session.permanent = False
-    session['user_id'] = user.user_id
-    session['username'] = user.username
-    session['role'] = user.role
+    account_sessions.open_session(user)
+    session[DEMO_VISITOR_SESSION_KEY] = True
     return user
 
 

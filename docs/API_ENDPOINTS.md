@@ -27,7 +27,7 @@ origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#r
 - `POST /api/auth/change-password`
 - `GET /api/auth/preferences`
 - `PUT /api/auth/preferences`
-- `POST /api/auth/2fa/setup`
+- `POST /api/auth/2fa/setup` - Body `{"password": ...}`: the current password
 - `POST /api/auth/2fa/confirm`
 - `POST /api/auth/2fa/disable`
 - `GET /api/auth/security-settings` (admin)
@@ -269,7 +269,7 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `POST /api/astrodex/integration/handoff` - Mint a signed, single-use handoff token for one of the caller's own pictures; returns `{ handoff, myastroshine_url, open_url }`
 - `GET /api/astrodex/integration/source?handoff=<token>` - **No session cookie** (MyAstroShine container calls it). Source picture metadata for a valid handoff
 - `GET /api/astrodex/integration/source/image?handoff=<token>` - **No session cookie.** Source image bytes
-- `POST /api/astrodex/integration/enhanced` - **No session cookie.** `multipart/form-data` (`handoff`, `payload`, `image`) + `X-Webhook-Signature: sha256=<hex>`. Creates a duplicated picture on the same item; `201` / `401` bad signature or handoff / `409` handoff already consumed / `404` item or picture gone / `413` image too large
+- `POST /api/astrodex/integration/enhanced` - **No session cookie.** `multipart/form-data` (`handoff`, `payload`, `image`) + `X-Webhook-Signature: sha256=<hex>`. Creates a duplicated picture on the same item; `201` / `401` bad signature or handoff / `403` account deleted or read-only / `409` handoff already consumed / `404` item or picture gone / `413` image too large
 
 ## Plan My Night
 

@@ -16,9 +16,10 @@ import uuid
 
 import pytest
 
-from db import settings_store
+from db import settings_store, users_store
 from observation import astrodex
 from observation import myastroshine_integration as integration
+from utils import auth
 
 _TOKEN = "mas_abcdef123456extrachars"
 _SECRET = "s" * 64
@@ -42,9 +43,16 @@ def _cfg(**overrides):
     return cfg
 
 
+def _store_account(role=auth.ROLE_USER):
+    """Write the account the handoffs are for."""
+    account = auth.User(username="shine", password_hash="unused", role=role, user_id=_UID)
+    users_store.upsert_users([account.to_dict()])
+
+
 @pytest.fixture
 def temp_data_dir(monkeypatch):
     """Isolated DATA_DIR (the consumed-jti store is in the per-test database)."""
+    _store_account()
     with tempfile.TemporaryDirectory() as tmpdir:
         monkeypatch.setenv("DATA_DIR", tmpdir)
         astrodex.ASTRODEX_DIR = os.path.join(tmpdir, "astrodex")
@@ -304,6 +312,22 @@ def test_create_enhanced_duplicate_unknown_item_is_404(temp_data_dir):
     with pytest.raises(integration.EnhancedDuplicateError) as excinfo:
         integration.create_enhanced_duplicate(bad, b"jpeg", {"parameters": {}})
     assert excinfo.value.status == 404
+
+
+@pytest.mark.parametrize("became", ["read-only", "deleted"])
+def test_create_enhanced_duplicate_needs_an_account_that_may_write(temp_data_dir, became):
+    """The handoff lasts for hours: an account made read-only or deleted meanwhile adds no picture."""
+    item, source = _seed_item_with_picture()
+    if became == "deleted":
+        users_store.delete_user(_UID)
+    else:
+        _store_account(role=auth.ROLE_READ_ONLY)
+
+    with pytest.raises(integration.EnhancedDuplicateError) as exc:
+        integration.create_enhanced_duplicate(_claims_for(item, source), b"jpeg", {"parameters": {}})
+
+    assert exc.value.status == 403
+    assert os.listdir(astrodex.ASTRODEX_IMAGES_DIR) == ["src.jpg"]
 
 
 def test_create_enhanced_duplicate_rejects_bad_ids(temp_data_dir):

@@ -2,8 +2,8 @@
 
 A session can outlive its account: the account was deleted by an admin, or replaced by a backup
 restore, while the browser kept its cookie. The auth decorators (``login_required``,
-``user_required``, ``admin_required``) sign such a session out: every route that needs a sign-in
-answers 401 and clears it, so it never reads install data nor reaches a route that expects a user.
+``user_required``, ``admin_required``) refuse such a session: every route that needs a sign-in
+answers 401, so it never reads install data nor reaches a route that expects a user.
 
 This walks the live URL map, so a route added later is covered without editing this file.
 """
@@ -13,6 +13,7 @@ import re
 import pytest
 
 from app import app as flask_app
+from tests.session_helpers import MISSING_ACCOUNT, fill_session
 
 # Public routes (no sign-in required): they answer the same with or without a session. The
 # Astrodex stream, MyAstroShine integration and MyAstroDisplay screen routes authenticate with a
@@ -57,9 +58,7 @@ def deleted_account_client():
     flask_app.config['TESTING'] = True
     with flask_app.test_client() as c:
         with c.session_transaction() as sess:
-            sess['user_id'] = 'deleted-user-id'
-            sess['username'] = 'deleted-account'
-            sess['role'] = 'user'
+            fill_session(sess, MISSING_ACCOUNT)
         yield c
 
 
@@ -74,13 +73,16 @@ def test_every_public_endpoint_still_exists():
 
 
 @pytest.mark.parametrize('method, url, endpoint', _CALLS, ids=[f'{m} {u}' for m, u, _e in _CALLS])
-def test_a_session_without_its_account_is_signed_out(deleted_account_client, method, url, endpoint):
-    """Every route that needs a sign-in answers 401 and clears the session; public routes still answer."""
+def test_a_session_without_its_account_is_refused(deleted_account_client, method, url, endpoint):
+    """Every route that needs a sign-in answers 401; public routes still answer.
+
+    The cookie is left alone: the pages clear it (this answer may be to a request sent just before
+    the browser received a new one).
+    """
     resp = deleted_account_client.open(url, method=method, json={})
 
     assert resp.status_code < 500, f'{method} {url} crashed for a session without account'
     if endpoint in _PUBLIC_ENDPOINTS:
         return
     assert resp.status_code == 401, f'{method} {url} answered {resp.status_code}'
-    with deleted_account_client.session_transaction() as sess:
-        assert 'username' not in sess, f'{method} {url} kept the session of a missing account'
+    assert 'Set-Cookie' not in resp.headers, f'{method} {url} changed the session cookie'

@@ -29,6 +29,30 @@ function appUrl(path) {
     return `${APP_BASE_PATH}${path}`;
 }
 
+// Set from the moment the user signs out until the server confirms it: a sign-out that could not
+// reach the server is then finished by the next page load instead of being forgotten.
+const SIGN_OUT_PENDING_KEY = 'myastroboard_signout_pending';
+
+function isSignOutPending() {
+    try {
+        return localStorage.getItem(SIGN_OUT_PENDING_KEY) !== null;
+    } catch {
+        return false;  // storage unavailable
+    }
+}
+
+function setSignOutPending(pending) {
+    try {
+        if (pending) {
+            localStorage.setItem(SIGN_OUT_PENDING_KEY, '1');
+        } else {
+            localStorage.removeItem(SIGN_OUT_PENDING_KEY);
+        }
+    } catch {
+        // storage unavailable: the sign-out is only attempted now
+    }
+}
+
 function resolveEndpoint(endpoint) {
     if (/^https?:\/\//i.test(endpoint)) {
         return endpoint;

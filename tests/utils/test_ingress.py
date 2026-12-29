@@ -13,6 +13,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
+from tests.session_helpers import fill_session
 from utils import app_settings, ingress
 
 PREFIX = '/api/hassio_ingress/tok3n-XyZ'
@@ -227,9 +228,7 @@ class TestPagesUnderIngress:
         assert user is not None
         with flask_app.test_client() as c:
             with c.session_transaction(environ_overrides={'myastroboard.ingress': True, 'SCRIPT_NAME': PREFIX}) as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             resp = c.get(PREFIX + '/', headers=INGRESS_HEADERS, environ_base=SUPERVISOR)
         html = resp.get_data(as_text=True)
         assert resp.status_code == 200

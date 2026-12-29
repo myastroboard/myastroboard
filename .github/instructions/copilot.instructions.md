@@ -282,7 +282,10 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
 - **Default User**: `admin:admin` created automatically on first run
 - **Persistence**: Stored in Docker volume (`./data:/app/data`), survives container restarts/rebuilds
 - **Security**: Passwords are hashed using Werkzeug's `generate_password_hash` (scrypt, its default)
-- **Session Management**: Flask session-based authentication with secure cookies
+- **Session Management**: Flask session-based authentication with secure cookies. A session is only valid through
+  `get_current_user()` / the auth decorators, never by reading `session['username']`; a change that must sign the
+  account out calls `User.renew_sessions()` (`utils/account_sessions.py`,
+  [docs/AUTHENTICATION.md](../../docs/AUTHENTICATION.md#sessions))
 - **Why**: Persistent user accounts, secure password storage, survives Docker restarts
 
 ### 1.2. User Customization Preferences
