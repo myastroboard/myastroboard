@@ -29,15 +29,16 @@ branch and opens the pull request (or the issue) as MyAstroBot.
 
 ## Schedule
 
-Weekly, on Monday early morning (Europe/Paris). Times per repository (the workflow's cron is in UTC,
-so it runs one hour later in summer, and GitHub may start it late):
+Weekly, in the night from Friday to Saturday (Europe/Paris), so that the pull requests can be
+reviewed during the weekend. Times per repository (the workflow's cron is in UTC, so it runs one hour
+later in summer, and GitHub often starts it several hours late):
 
 | Repository | Time |
 |---|---|
-| myastrocast | 05:07 |
-| myastroboard | 05:17 |
-| myastroshine | 05:27 |
-| myastroshot | 05:37 |
+| myastrocast | 00:07 |
+| myastroboard | 00:17 |
+| myastroshine | 00:27 |
+| myastroshot | 00:37 |
 
 ## Branch
 
