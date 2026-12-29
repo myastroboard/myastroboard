@@ -198,15 +198,11 @@ def get_user_avatar(user_id: str):
         path = user_identity.avatar_path(avatar.get('filename', '')) if avatar else None
         if path:
             try:
-                response = send_file(path, mimetype='image/webp', max_age=max_age)
-                response.headers['X-Content-Type-Options'] = 'nosniff'
-                return response
+                return send_file(path, mimetype='image/webp', max_age=max_age)
             except FileNotFoundError:
                 logger.warning(f'Avatar file of user {user.username} is missing; serving initials')
         response = Response(user_identity.initials_svg(user), mimetype='image/svg+xml')
         response.headers['Cache-Control'] = f'private, max-age={max_age}'
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'"
         return response
     except Exception as error:
         logger.error(f'Error serving an avatar: {error}')

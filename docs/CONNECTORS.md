@@ -200,12 +200,15 @@ A **last-updated timestamp** is shown below the live image and updates on each r
 
 All resource URLs are served through the MyAstroBoard backend at `/api/connectors/allsky/proxy?module=<slug>`. The browser never contacts the AllSky instance directly - this avoids mixed-content issues when MyAstroBoard is accessed remotely over HTTPS while AllSky runs on a local HTTP server.
 
+Only the pictures (JPEG, PNG, WebP, GIF) and the timelapse (MP4, WebM) are handed over. Anything else AllSky answers, such as a sign-in or an error page, becomes an error of the proxy (`502`, or `404` when AllSky has no such file) and is not shown.
+
 ### Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---------|-------------|-----|
 | Images never load, proxy errors in logs | `.local` hostname used | Replace with static IP address |
 | Images load locally but not remotely | Browser trying to reach AllSky directly | Ensure proxy is not disabled; check MyAstroBoard logs |
+| *The answer ... is not a picture or a video* in the logs | The AllSky web server answers with a web page, for example its sign-in page | Check the **URL** and *Image path* fields, and that the pictures open without signing in |
 | Day/Night badge not shown | `sensor_data` module disabled, or `AS_DAY_OR_NIGHT` not in the Publish Data list | Enable `sensor_data`; add `AS_DAY_OR_NIGHT` to *Extra data to export* |
 | Keogram / startrails show *Not yet generated* | End-of-night processing not run yet | Normal during the night; images appear after AllSky finishes its end-of-night run |
 | Daily timelapse shows empty video player | No timelapse generated yet | Normal; the placeholder appears automatically once AllSky produces the file |

@@ -499,11 +499,11 @@ class TestPrivateHelpersDirect:
 
     def test_attachment_download_name_keeps_display_name_that_already_has_the_extension(self):
         attachment = {'original_name': 'photo.jpg', 'display_name': 'My Photo.jpg'}
-        assert observation_sessions_bp_module._attachment_download_name(attachment) == 'My Photo.jpg'
+        assert observation_sessions_bp_module._attachment_download_name(attachment, 'jpg') == 'My Photo.jpg'
 
     def test_attachment_download_name_keeps_display_name_when_original_has_no_extension(self):
         attachment = {'original_name': 'README', 'display_name': 'Notes'}
-        assert observation_sessions_bp_module._attachment_download_name(attachment) == 'Notes'
+        assert observation_sessions_bp_module._attachment_download_name(attachment, '') == 'Notes'
 
     def test_session_overlaps_date_range_skips_non_dict_nights(self):
         """A corrupt (non-dict) night entry surviving in storage is skipped rather than
@@ -1191,6 +1191,80 @@ class TestAttachments:
 
         after_delete = client.get(f"/api/observation-sessions/attachments/{attachment['filename']}")
         assert after_delete.status_code == 403  # metadata gone -> ownership check fails closed
+
+    @staticmethod
+    def _attach(client, session_id, name, content=b'<html><script>1</script></html>'):
+        response = client.post(
+            f'/api/observation-sessions/{session_id}/attachments',
+            data={'file': (io.BytesIO(content), name, 'text/html')},
+            content_type='multipart/form-data',
+        )
+        assert response.status_code == 201
+        return response.get_json()['data']
+
+    @pytest.mark.parametrize('name', ['log.txt', 'a' * 195 + '.html' + '-log.txt', 'page.html.txt'])
+    def test_a_file_is_served_under_the_type_of_its_own_extension(self, client, name):
+        """Neither the type the browser sent nor a long name changes what a text file is."""
+        attachment = self._attach(client, _create_session(client)['id'], name)
+        assert attachment['original_name'].endswith('.txt')
+        assert len(attachment['original_name']) <= 200
+        assert attachment['content_type'] == 'text/plain'
+
+        served = client.get(f"/api/observation-sessions/attachments/{attachment['filename']}")
+        assert served.mimetype == 'text/plain'
+        assert served.headers['X-Content-Type-Options'] == 'nosniff'
+        assert 'sandbox' in served.headers['Content-Security-Policy']
+        assert attachment['original_name'] in served.headers['Content-Disposition']
+        served.close()
+
+    @pytest.mark.parametrize('names', [{'original_name': 'a.html'}, {'display_name': 'a.html'}, {'original_name': 'a'}])
+    def test_a_name_already_stored_does_not_choose_the_type(self, client, admin_user_id, names):
+        """Records written before names kept their extension, or renamed by the member."""
+        attachment = self._attach(client, _create_session(client)['id'], 'log.txt')
+        data = observation_sessions.load_user_sessions(admin_user_id)
+        for session in data['sessions']:
+            for stored in session.get('attachments') or []:
+                stored.update(names)
+        assert observation_sessions.save_user_sessions(admin_user_id, data)
+
+        served = client.get(f"/api/observation-sessions/attachments/{attachment['filename']}")
+        assert served.mimetype == 'text/plain'
+        assert f'{next(iter(names.values()))}.txt' in served.headers['Content-Disposition']
+        served.close()
+
+    @pytest.mark.parametrize(
+        ('name', 'mimetype', 'downloaded'),
+        [
+            ('plan.pdf', 'application/pdf', False),
+            ('log.TXT', 'text/plain', False),
+            ('notes.doc', 'application/msword', True),
+            ('notes.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', True),
+        ],
+    )
+    def test_a_browser_opens_what_it_can_show_and_downloads_the_rest(self, client, name, mimetype, downloaded):
+        """A text or a PDF opens in its tab, as before; an office document is saved."""
+        attachment = self._attach(client, _create_session(client)['id'], name, b'content')
+        served = client.get(f"/api/observation-sessions/attachments/{attachment['filename']}")
+        assert served.mimetype == mimetype
+        assert served.headers['Content-Disposition'].startswith('attachment' if downloaded else 'inline')
+        served.close()
+
+    def test_a_file_of_another_kind_is_only_downloaded(self, client, admin_user_id):
+        """A record naming a file this route would never have stored is not opened as a page."""
+        attachment = self._attach(client, _create_session(client)['id'], 'log.txt')
+        folder = observation_sessions.attachments_dir()
+        other = attachment['filename'].replace('.txt', '.html')
+        os.rename(os.path.join(folder, attachment['filename']), os.path.join(folder, other))
+        data = observation_sessions.load_user_sessions(admin_user_id)
+        for session in data['sessions']:
+            for stored in session.get('attachments') or []:
+                stored['filename'] = other
+        assert observation_sessions.save_user_sessions(admin_user_id, data)
+
+        served = client.get(f'/api/observation-sessions/attachments/{other}')
+        assert served.mimetype == 'application/octet-stream'
+        assert served.headers['Content-Disposition'].startswith('attachment')
+        served.close()
 
     def test_upload_rejects_image_extension_that_is_not_an_image(self, client):
         session = _create_session(client)

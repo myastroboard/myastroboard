@@ -212,9 +212,11 @@ independent upload paths into two different places, on purpose.
   serving it (sessions are never shared, so this is simpler than Astrodex's own private/shared-mode
   check on `can_user_view_image()`). An unrecognized filename and someone else's real file both get
   the same 403, so the response never confirms whether a given filename exists. The response's
-  `Content-Disposition` filename is `display_name` (with the real extension re-attached if the custom
-  name omits it) or else `original_name` - never the on-disk `{uuid}.{ext}` storage name, which is what
+  `Content-Disposition` filename is `display_name` or else `original_name`, always with the extension of
+  the stored file - never the on-disk `{uuid}.{ext}` storage name, which is what
   a browser would otherwise suggest since it's the last path segment of the URL.
+- **Type**: a file is served under the type of its stored extension, whatever its name or the type the
+  browser sent. Images, PDF and text open in a tab; `doc` and `docx` are downloaded.
 - **Renaming** (`PUT /api/observation-sessions/<session_id>/attachments/<attachment_id>`, `{"name":
   "..."}`) only ever writes `display_name`. It never touches `filename` or `original_name`, so the file
   on disk and its storage key are untouched - purely a cosmetic label plus the download filename above.
@@ -485,8 +487,8 @@ up in Your Sky, My Progress and the Community.
 |---|---|---|
 | `id` | str (uuid4) | |
 | `filename` | str | The regenerated on-disk name (`{user_id}_{uuid4()}.{ext}`) - never the original, mirroring Astrodex's own upload convention |
-| `original_name` | str | The filename as the user's browser sent it |
-| `content_type` | str | Best-effort MIME type from the upload, used only to pick a display icon - never trusted for validation (the extension allow-list is what's actually enforced) |
+| `original_name` | str | The filename as the user's browser sent it, at most 200 characters, extension kept |
+| `content_type` | str | MIME type of the extension, used only to pick a display icon (on older attachments, the type the browser sent) |
 | `display_name` | str or null | Optional user-set custom name, shown in the UI (and used as the download filename) in place of `original_name` when set. `null` by default - upload never sets it, only the rename route does |
 | `uploaded_at` | iso8601 str | |
 

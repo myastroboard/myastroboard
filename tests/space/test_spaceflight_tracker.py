@@ -137,6 +137,15 @@ class TestNormaliseLaunch:
             result = _normalise_launch(raw)
         assert result["video_url"] == "https://youtube.com/v/abc"
 
+    def test_only_web_addresses_become_links(self):
+        """The next video is used when the first address is not one of a web page."""
+        raw = self._raw(vidURL="javascript:1", infoURL="data:text/html,x")
+        raw["vidURLs"] = [{"url": "javascript:2"}, {"url": "https://example.com/live"}]
+        with _no_cache():
+            result = _normalise_launch(raw)
+        assert result["video_url"] == "https://example.com/live"
+        assert result["info_url"] is None
+
 
 # ---------------------------------------------------------------------------
 # _normalise_astronaut
@@ -257,6 +266,20 @@ class TestNormaliseExpedition:
 # ---------------------------------------------------------------------------
 # _normalise_event
 # ---------------------------------------------------------------------------
+
+
+class TestLinksOfOtherRecords:
+    """Astronauts, expeditions and events carry links as well."""
+
+    def test_only_web_addresses_become_links(self):
+        with _no_cache():
+            astronaut = _normalise_astronaut({"name": "A", "wiki": "javascript:1"})
+            expedition = _normalise_expedition({"name": "E", "wiki": "javascript:1"})
+            event = _normalise_event({"name": "V", "video_url": "javascript:1", "news_url": "file:///x"})
+        assert astronaut["wiki_url"] is None
+        assert expedition["wiki_url"] is None
+        assert event["video_url"] is None
+        assert event["news_url"] is None
 
 
 class TestNormaliseEvent:
@@ -1082,6 +1105,7 @@ class TestGetLaunchVidurls:
         raw = {
             "vidURLs": [
                 {"url": None, "title": "No URL"},
+                {"url": "javascript:1", "title": "Not a web page"},
                 {
                     "url": "https://example.com/v",
                     "title": "Valid",

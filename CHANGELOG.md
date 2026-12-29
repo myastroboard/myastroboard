@@ -58,6 +58,12 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Requests: each one has a size limit. Behind NGINX, set `client_max_body_size` to upload pictures above 1 MB
   ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#size-of-the-requests)).
 - Astrodex Stream: phone pictures are shown upright ([ASTRODEX_STREAM.md](docs/ASTRODEX_STREAM.md)).
+- AllSky: only the pictures and the timelapse are shown; a sign-in or error page of the camera is reported in the log
+  ([CONNECTORS.md](docs/CONNECTORS.md#proxy)).
+- Observation Log: an attachment opens under the type of its own file, and a very long name keeps its extension
+  ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#attachments)).
+- Files and data opened in their own tab are never read as a page of the app
+  ([EXTENDING.md](docs/EXTENDING.md#pages-data-and-links)).
 
 ### Breaking changes
 

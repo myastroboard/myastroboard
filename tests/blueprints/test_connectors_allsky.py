@@ -391,6 +391,92 @@ class TestAllSkyProxy:
         assert b"fake-image-data" in resp.data
         resp.close()
 
+    @staticmethod
+    def _ask(client, module, status=200, **headers):
+        """Ask for ``module`` when the AllSky web server answers with ``status`` and ``headers``."""
+        connector = MagicMock()
+        connector.get_module_urls.return_value = {module: 'http://allsky.local/file'}
+        upstream = MagicMock()
+        upstream.status_code = status
+        upstream.headers = {name.replace('_', '-'): value for name, value in headers.items()}
+        upstream.iter_content.return_value = iter([b'from the camera'])
+        with (
+            patch('blueprints.connectors_allsky.load_config', return_value=_config(_CFG_ALLSKY_ENABLED)),
+            patch('blueprints.connectors_allsky.AllSkyConnector', return_value=connector),
+            patch('requests.get', return_value=upstream),
+        ):
+            response = client.get(f'/api/connectors/allsky/proxy?module={module}')
+            body = response.data
+            response.close()
+        return response, body, upstream
+
+    @pytest.mark.parametrize(
+        ('module', 'declared', 'served'),
+        [
+            ('live_image', 'image/jpeg', 'image/jpeg'),
+            ('live_image', 'IMAGE/PNG; charset=binary', 'image/png'),
+            ('live_image', 'image/jpg', 'image/jpeg'),
+            ('keogram', 'application/octet-stream', 'image/jpeg'),
+            ('startrails', '', 'image/jpeg'),
+            ('daily_timelapse', 'video/mp4', 'video/mp4'),
+            ('daily_timelapse', 'application/octet-stream', 'video/mp4'),
+        ],
+    )
+    def test_a_picture_or_a_video_is_handed_over(self, client_user, module, declared, served):
+        """The type is one of the module's own, also when the web server names none."""
+        response, body, _ = self._ask(client_user, module, Content_Type=declared)
+        assert response.status_code == 200
+        assert response.headers['Content-Type'] == served
+        assert response.headers['X-Content-Type-Options'] == 'nosniff'
+        assert 'sandbox' in response.headers['Content-Security-Policy']
+        assert body == b'from the camera'
+
+    @pytest.mark.parametrize(
+        ('module', 'declared'),
+        [
+            ('live_image', 'text/html'),
+            ('live_image', 'image/svg+xml'),
+            ('keogram', 'application/xhtml+xml; charset=utf-8'),
+            ('startrails', 'text/javascript'),
+            ('live_image', 'video/mp4'),
+            ('daily_timelapse', 'text/html'),
+            ('daily_timelapse', 'application/pdf'),
+        ],
+    )
+    def test_any_other_content_is_not_handed_over(self, client_user, module, declared):
+        """A sign-in page of the camera, for example: an error, and none of its content."""
+        response, body, upstream = self._ask(client_user, module, Content_Type=declared)
+        assert response.status_code == 502
+        assert response.mimetype == 'application/json'
+        assert b'from the camera' not in body
+        upstream.close.assert_called_once()
+
+    @pytest.mark.parametrize(
+        ('upstream_status', 'status'), [(404, 404), (416, 416), (401, 502), (403, 502), (500, 502), (204, 502)]
+    )
+    def test_an_error_of_the_camera_stays_an_error(self, client_user, upstream_status, status):
+        """Its error page is not handed over; a refusal by the camera is not one by the app."""
+        response, body, upstream = self._ask(client_user, 'keogram', upstream_status, Content_Type='image/jpeg')
+        assert response.status_code == status
+        assert b'from the camera' not in body
+        upstream.close.assert_called_once()
+
+    def test_only_well_formed_headers_are_handed_over(self, client_user):
+        """The size and the range of a video pass; anything unexpected in them does not."""
+        response, _, _ = self._ask(
+            client_user,
+            'daily_timelapse',
+            206,
+            Content_Type='video/mp4',
+            Content_Range='bytes 0-14/500',
+            Accept_Ranges='bytes\r\n folded',
+            Set_Cookie='a=b',
+        )
+        assert response.status_code == 206
+        assert response.headers['Content-Range'] == 'bytes 0-14/500'
+        assert 'Accept-Ranges' not in response.headers
+        assert 'a=b' not in str(response.headers)
+
     def test_504_on_timeout(self, client_user):
         mock_connector = MagicMock()
         mock_connector.get_module_urls.return_value = {"live_image": "http://allsky.local/current/tmp/image.jpg"}

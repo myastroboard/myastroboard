@@ -32,6 +32,25 @@ _HEALTH_CACHE_TTL = AllSkyConnector.HEALTH_CACHE_TTL
 # caller inject path segments (e.g. "..") into a request made on the server's behalf.
 _ALLSKY_DATE_PATTERN = re.compile(r'^\d{8}$')
 
+# What the proxy hands over for each module. The first type is AllSky's own, declared when its web
+# server names none.
+_IMAGE_TYPES = ('image/jpeg', 'image/png', 'image/webp', 'image/gif')
+_VIDEO_TYPES = ('video/mp4', 'video/webm')
+_MODULE_TYPES = {
+    'live_image': _IMAGE_TYPES,
+    'keogram': _IMAGE_TYPES,
+    'startrails': _IMAGE_TYPES,
+    'daily_timelapse': _VIDEO_TYPES,
+}
+_UNNAMED_TYPES = frozenset({'', 'application/octet-stream', 'binary/octet-stream'})
+_OTHER_NAMES = {'image/jpg': 'image/jpeg', 'application/mp4': 'video/mp4'}
+# The other headers handed over, and what each may hold
+_RELAYED_HEADERS = {
+    'Content-Length': re.compile(r'\d+'),
+    'Content-Range': re.compile(r'bytes [\d*/-]+'),
+    'Accept-Ranges': re.compile(r'bytes|none'),
+}
+
 
 @connectors_allsky_bp.route('/api/connectors/allsky/status', methods=['GET'])
 @login_required
@@ -121,6 +140,19 @@ def allsky_urls_api():
     return jsonify(proxy_urls)
 
 
+def _media_type(module: str, declared: str) -> str | None:
+    """The type to serve a file of ``module`` under, or None when it is not a picture (or a video).
+
+    ``declared`` is what the AllSky web server says; the answer is always one of ``_MODULE_TYPES``.
+    """
+    accepted = _MODULE_TYPES[module]
+    name = declared.split(';')[0].strip().lower()
+    if name in _UNNAMED_TYPES:
+        return accepted[0]
+    name = _OTHER_NAMES.get(name, name)
+    return name if name in accepted else None
+
+
 @connectors_allsky_bp.route('/api/connectors/allsky/proxy', methods=['GET'])
 @login_required
 def allsky_proxy_api():
@@ -130,6 +162,9 @@ def allsky_proxy_api():
     The backend fetches the real AllSky URL and streams it back, so the browser
     only ever talks to MyAstroBoard, no mixed-content or local-network issues.
     Range requests (video seeking) are forwarded transparently.
+
+    Only the picture or the video asked for is handed over: an error page of the AllSky web server,
+    or any other kind of content, becomes an error of this route.
     """
     module = request.args.get("module")
     if not module:
@@ -146,7 +181,7 @@ def allsky_proxy_api():
 
     direct_urls = AllSkyConnector(allsky_cfg).get_module_urls(date_str=date_str)
     target_url = direct_urls.get(module)
-    if not target_url:
+    if not target_url or module not in _MODULE_TYPES:
         return abort(404)
 
     upstream_headers = {}
@@ -163,13 +198,22 @@ def allsky_proxy_api():
         logger.debug("AllSky proxy error for module %s: %s", module, exc)
         return abort(502)
 
-    if r.status_code != 200:
-        logger.debug("AllSky proxy: %s → HTTP %s for %s", module, r.status_code, target_url)
+    if r.status_code not in (200, 206):
+        r.close()
+        logger.debug("AllSky proxy: HTTP %s for module %s", r.status_code, module)
+        return jsonify({"error": "Not available from AllSky"}), r.status_code if r.status_code in (404, 416) else 502
 
-    proxy_headers = {"Content-Type": r.headers.get("Content-Type", "application/octet-stream")}
-    for hdr in ("Content-Length", "Content-Range", "Accept-Ranges"):
-        if hdr in r.headers:
-            proxy_headers[hdr] = r.headers[hdr]
+    media_type = _media_type(module, r.headers.get("Content-Type", ""))
+    if media_type is None:
+        r.close()
+        logger.warning("AllSky proxy: the answer for module %s is not a picture or a video", module)
+        return jsonify({"error": "Unexpected content from AllSky"}), 502
+
+    proxy_headers = {"Content-Type": media_type}
+    for name, expected in _RELAYED_HEADERS.items():
+        value = r.headers.get(name, "")
+        if expected.fullmatch(value):
+            proxy_headers[name] = value
 
     return Response(
         stream_with_context(r.iter_content(chunk_size=16384)),

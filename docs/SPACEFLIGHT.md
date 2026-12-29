@@ -54,6 +54,8 @@ If the LL2 API returns HTTP 429 (rate limit), all further calls to the same endp
 
 `GET /api/spaceflight/launch/<launch_id>/vidurls` returns available video stream URLs for a given launch, fetched on demand (not cached) to ensure the latest live-stream link is returned.
 
+Links received from Launch Library (videos, news, Wikipedia) are kept only when they are `http(s)://` addresses (`backend/utils/web_links.py`).
+
 ---
 
 ## Astronauts

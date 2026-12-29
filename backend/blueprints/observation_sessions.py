@@ -1132,8 +1132,22 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
 # realpath+startswith containment check.
 # ---------------------------------------------------------------------------
 
-ATTACHMENT_ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp', 'pdf', 'txt', 'doc', 'docx'}
 ATTACHMENT_IMAGE_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
+# The accepted extensions, and the type each file is served under: it comes from the stored file,
+# never from what a browser sent or from a name a member can choose.
+_ATTACHMENT_TYPES = {
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'png': 'image/png',
+    'webp': 'image/webp',
+    'pdf': 'application/pdf',
+    'txt': 'text/plain',
+    'doc': 'application/msword',
+    'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+ATTACHMENT_ALLOWED_EXTENSIONS = frozenset(_ATTACHMENT_TYPES)
+# What a browser shows by itself; anything else is downloaded
+_ATTACHMENT_SHOWN_EXTENSIONS = ATTACHMENT_IMAGE_EXTENSIONS | {'pdf', 'txt'}
 
 
 @observation_sessions_bp.route('/api/observation-sessions/<session_id>/attachments', methods=['POST'])
@@ -1181,7 +1195,7 @@ def upload_observation_session_attachment(session_id: str):
             return jsonify(body), status
 
         attachment = observation_sessions.add_attachment(
-            user.user_id, session_id, unique_filename, original_filename, file.mimetype or ''
+            user.user_id, session_id, unique_filename, original_filename, _ATTACHMENT_TYPES[file_ext]
         )
         if not attachment:
             # Session vanished between the check above and the save (race) or the
@@ -1195,19 +1209,14 @@ def upload_observation_session_attachment(session_id: str):
         return jsonify({'error': 'Internal server error'}), 500
 
 
-def _attachment_download_name(attachment: dict[str, Any]) -> str:
+def _attachment_download_name(attachment: dict[str, Any], extension: str) -> str:
     """The filename a browser should save this attachment as: the custom display name
-    (if the user set one) with the real extension re-attached when missing, else the
-    original upload filename - never the regenerated on-disk `{uuid}.{ext}` name."""
-    original_name = attachment.get('original_name') or attachment.get('filename') or 'attachment'
-    display_name = (attachment.get('display_name') or '').strip()
-    if not display_name:
-        return original_name
-
-    extension = original_name.rsplit('.', 1)[1] if '.' in original_name else None
-    if extension and not display_name.lower().endswith(f'.{extension.lower()}'):
-        return f'{display_name}.{extension}'
-    return display_name
+    (if the user set one), else the original upload filename - never the regenerated on-disk
+    `{uuid}.{ext}` name. It always ends with the ``extension`` of the stored file."""
+    name = (attachment.get('display_name') or '').strip() or attachment.get('original_name') or 'attachment'
+    if extension and not name.lower().endswith(f'.{extension}'):
+        return f'{name}.{extension}'
+    return name
 
 
 @observation_sessions_bp.route('/api/observation-sessions/attachments/<filename>', methods=['GET'])
@@ -1233,10 +1242,13 @@ def get_observation_session_attachment(filename: str):
         if not owned_attachment:
             return jsonify({'error': 'File not accessible'}), 403
 
+        extension = os.path.splitext(filename)[1].removeprefix('.').lower()
         return send_from_directory(
             observation_sessions.attachments_dir(),
             filename,
-            download_name=_attachment_download_name(owned_attachment),
+            mimetype=_ATTACHMENT_TYPES.get(extension, 'application/octet-stream'),
+            as_attachment=extension not in _ATTACHMENT_SHOWN_EXTENSIONS,
+            download_name=_attachment_download_name(owned_attachment, extension),
         )
     except Exception as error:
         logger.error(f'Error serving observation session attachment {filename}: {error}')

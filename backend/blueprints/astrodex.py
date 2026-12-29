@@ -731,7 +731,6 @@ def _astrodex_image_preview(filename: str, max_side: int) -> Response | None:
         return None
     response = Response(data, mimetype=THUMBNAIL_MIMETYPE)
     response.headers['Cache-Control'] = f'private, max-age={_PREVIEW_MAX_AGE_SECONDS}'
-    response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
 
 

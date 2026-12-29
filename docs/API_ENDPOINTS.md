@@ -199,7 +199,7 @@ A request larger than its route accepts is answered `413`
 - `GET /api/connectors/allsky/health` - Run a per-module health check against the AllSky instance with the saved configuration (cached 2 minutes); accepts `?fresh=1` to bypass the cache
 - `POST /api/connectors/allsky/health` - Quick reachability probe of `{"url": "..."}` before saving (the card's test button); http(s) only (admin)
 - `GET /api/connectors/allsky/urls` - Return proxy URLs for all enabled AllSky modules; accepts `?date=YYYYMMDD`
-- `GET /api/connectors/allsky/proxy` - Proxy an AllSky resource through the backend; params: `module=<slug>` and optional `date=YYYYMMDD`
+- `GET /api/connectors/allsky/proxy` - Proxy an AllSky picture or timelapse through the backend; params: `module=<slug>` and optional `date=YYYYMMDD`. `404` when AllSky has no such file, `502` for any other error or content, `504` timeout
 - `GET /api/connectors/mqtt/health` (admin) - One real MQTT connect against the saved connector's connection, with the module toggles (a connection picked on the card is tested through `POST /api/mqtt-connections/health`). A failed probe is a 200 with `reachable: false` and an `error` string
 - `GET /api/connectors/mqtt/status` - What the publisher thread is doing: `enabled`, `connected`, `broker`, `last_publish_at`, `last_error`, `devices[]`, `messages_total` (read from the status file the thread writes, so any worker can answer)
 - `POST /api/connectors/mqtt/publish` (admin) - Ask the publisher for a full republish (discovery + every state) on its next tick

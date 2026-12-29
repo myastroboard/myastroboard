@@ -77,7 +77,7 @@ from space import (
     css_passes,  # noqa: F401
     iss_passes,  # noqa: F401
 )
-from utils import account_sessions, demo_mode, request_limits, request_origin
+from utils import account_sessions, demo_mode, request_limits, request_origin, response_headers
 
 # Authentication
 # user_manager is unused directly by this module but kept as a test-patching seam,
@@ -320,6 +320,12 @@ def inject_base_path() -> dict[str, Any]:
         # The operator's privacy notice (GDPR Art. 13), linked from the login page and the footer
         'privacy_notice_link': privacy_link,
     }
+
+
+@app.after_request
+def protect_answers(response: Response) -> Response:
+    """Keep the browser from reading data or files as a page of the app (see utils/response_headers.py)."""
+    return response_headers.protect(response)
 
 
 @app.after_request

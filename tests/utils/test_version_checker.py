@@ -121,6 +121,7 @@ def test_check_for_updates_success_response(monkeypatch):
     assert result["current_version"] == "1.1.0"
     assert result["latest_version"] == "1.2.0"
     assert result["update_available"] is True
+    assert result["release_url"] == "https://example/releases/1.2.0"
 
 
 def test_check_for_updates_timeout(monkeypatch):

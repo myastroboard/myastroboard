@@ -21,6 +21,7 @@ from utils import outbound
 from utils.constants import VERSION_UPDATE_CACHE_TTL
 from utils.logging_config import get_logger
 from utils.txtconf_loader import get_repo_version
+from utils.web_links import web_link
 
 logger = get_logger(__name__)
 
@@ -234,7 +235,7 @@ def check_for_updates() -> dict[str, Any]:
             "current_version": current_version,
             "latest_version": latest_version,
             "update_available": update_available,
-            "release_url": release_data.get('html_url', ''),
+            "release_url": web_link(release_data.get('html_url')) or '',
             "release_name": release_data.get('name', ''),
             "published_at": published_at,
             # None = changelog unavailable (UI shows only the release link)

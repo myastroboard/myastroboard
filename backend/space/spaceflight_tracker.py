@@ -22,6 +22,7 @@ import requests
 from utils import outbound
 from utils.constants import DATA_DIR_CACHE
 from utils.logging_config import get_logger
+from utils.web_links import web_link
 
 logger = get_logger(__name__)
 
@@ -255,9 +256,9 @@ def _normalise_launch(raw: dict[str, Any]) -> dict[str, Any]:
             raw.get("image") if isinstance(raw.get("image"), str) else (raw.get("image") or {}).get("image_url")
         ),
         "webcast_live": raw.get("webcast_live", False),
-        "video_url": raw.get("vidURL")
-        or next((v.get("url") for v in (raw.get("vidURLs") or []) if v.get("url")), None),
-        "info_url": raw.get("infoURL"),
+        "video_url": web_link(raw.get("vidURL"))
+        or next((link for v in (raw.get("vidURLs") or []) if (link := web_link(v.get("url")))), None),
+        "info_url": web_link(raw.get("infoURL")),
     }
 
 
@@ -275,7 +276,7 @@ def _normalise_astronaut(raw: dict[str, Any]) -> dict[str, Any]:
         "currently_in_space": raw.get("in_space"),
         "time_in_space": raw.get("time_in_space"),
         "bio": raw.get("bio"),
-        "wiki_url": raw.get("wiki"),
+        "wiki_url": web_link(raw.get("wiki")),
     }
 
 
@@ -307,7 +308,7 @@ def _normalise_expedition(raw: dict[str, Any]) -> dict[str, Any]:
         "crew_count": len(crew),
         "crew": crew,
         "mission_patch": raw.get("mission_patch"),
-        "wiki_url": raw.get("wiki"),
+        "wiki_url": web_link(raw.get("wiki")),
     }
 
 
@@ -323,9 +324,9 @@ def _normalise_event(raw: dict[str, Any]) -> dict[str, Any]:
         "description": raw.get("description"),
         "date": raw.get("date"),
         "location": raw.get("location"),
-        "video_url": raw.get("video_url"),
+        "video_url": web_link(raw.get("video_url")),
         "webcast_live": raw.get("webcast_live", False),
-        "news_url": raw.get("news_url"),
+        "news_url": web_link(raw.get("news_url")),
         "programs": programs,
         "image_url": _cache_image(
             raw.get("feature_image")
@@ -442,7 +443,7 @@ def get_launch_vidurls(launch_id: str) -> list[dict[str, Any]]:
     vid_urls = raw.get("vidURLs") or []
     result = [
         {
-            "url": v.get("url"),
+            "url": link,
             "title": v.get("title"),
             "source": v.get("source"),
             "publisher": v.get("publisher"),
@@ -450,7 +451,7 @@ def get_launch_vidurls(launch_id: str) -> list[dict[str, Any]]:
             "priority": v.get("priority", 0),
         }
         for v in vid_urls
-        if v.get("url")
+        if (link := web_link(v.get("url")))
     ]
 
     # Sort: YouTube first (embeddable), then by descending priority

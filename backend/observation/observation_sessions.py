@@ -808,12 +808,18 @@ def _resolve_attachment_file_path(filename: str | None) -> str | None:
     return file_path
 
 
+def _clean_file_name(value: str, max_length: int = 200) -> str:
+    """A file name of a bounded length; a long one loses the end of its stem, not its extension."""
+    stem, extension = os.path.splitext(value)
+    return _clean_text(stem, max(0, max_length - len(extension))) + extension[:max_length]
+
+
 def _build_attachment_payload(filename: str, original_name: str, content_type: str) -> dict[str, Any]:
     now = _now_iso()
     return {
         'id': str(uuid.uuid4()),
         'filename': filename,
-        'original_name': _clean_text(original_name, 200),
+        'original_name': _clean_file_name(original_name),
         'content_type': _clean_text(content_type, 100),
         'display_name': None,
         'uploaded_at': now,

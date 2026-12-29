@@ -8635,7 +8635,7 @@ class TestAllSkyProxyApi:
         mock_resp = MagicMock()
         mock_resp.status_code = 206
         mock_resp.headers = {
-            "Content-Type": "video/mp4",
+            "Content-Type": "image/jpeg",
             "Content-Range": "bytes 0-999/5000",
             "Accept-Ranges": "bytes",
         }

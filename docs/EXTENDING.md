@@ -187,6 +187,17 @@ A refused address raises `outbound.AddressRefused`, a `requests.RequestException
 failed request. `tests/utils/test_outbound.py` fails when another module calls `requests` directly.
 The one exception is Skyfield, whose own loader downloads the `de421.bsp` ephemeris from JPL when the file is missing.
 
+## Pages, data and links
+
+- **Every answer that is not a page of the app** (JSON, pictures, videos, attachments, exports) gets
+  `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` under which nothing runs, from
+  `backend/utils/response_headers.py`. A new route needs nothing. A new *page* is added to
+  `PAGE_ENDPOINTS` there, or it shows without its style and scripts.
+- **The type of a file comes from the server** - its stored extension, or a list of accepted types -
+  never from a name a member chose or from what another server declares.
+- **An address received from an external service** goes through `web_link()` in
+  `backend/utils/web_links.py` before it reaches a page as a link: `http(s)://` only.
+
 ## Pictures, uploads and large requests
 
 - **Opening a picture** goes through `backend/utils/image_decode.py`: `fit_inside()` for a reduced
