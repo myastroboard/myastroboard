@@ -4986,7 +4986,7 @@ class TestPushSubscribeAndList:
             json={
                 'subscription': {
                     'endpoint': 'https://fcm.googleapis.com/fake/endpoint/test123',
-                    'keys': {},
+                    'keys': {'p256dh': 'fake_key', 'auth': 'fake_auth'},
                 }
             },
         )

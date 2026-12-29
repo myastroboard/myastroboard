@@ -14,6 +14,10 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Astrodex: a picture can only use an image file uploaded by the same account, and never deletes, exports or, in private
   mode, shows the file of another one ([ASTRODEX.md](docs/ASTRODEX.md#picture-data-model)).
+- Accounts: a change that fails to save is dropped at once, and preferences are checked field by field before they are
+  stored ([AUTHENTICATION.md](docs/AUTHENTICATION.md#user-preferences)).
+- Notifications: background alerts keep working for everyone after a member uses "Reset Defaults", and a problem with
+  one account no longer stops the alerts of the others ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-scheduler-utilspush_schedulerpy)).
 
 ### Breaking changes
 

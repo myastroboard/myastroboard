@@ -184,5 +184,5 @@ def send_push(
 
     except Exception as e:
         err = str(e).replace('\n', ' ').replace('\r', '').strip()
-        logger.warning(f"Push delivery failed [{subscription_info.get('endpoint', '?')[:60]}]: {err}")
+        logger.warning(f"Push delivery failed [{str(subscription_info.get('endpoint', '?'))[:60]}]: {err}")
         return False

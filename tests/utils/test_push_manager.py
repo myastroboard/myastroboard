@@ -175,6 +175,16 @@ def test_send_push_returns_false_on_delivery_error(monkeypatch):
     assert result is False
 
 
+@pytest.mark.parametrize('endpoint', [12, None, ['https://push.example.com/a'], {}])
+def test_send_push_returns_false_for_an_endpoint_that_is_not_text(monkeypatch, endpoint):
+    """A subscription whose endpoint is not text counts as a failed delivery, never as an error."""
+    from utils import push_manager
+
+    monkeypatch.setattr(push_manager, 'load_or_generate_vapid_keys', lambda: {'private_key': 'k', 'public_key': 'p'})
+
+    assert push_manager.send_push({'endpoint': endpoint, 'keys': {}}, {'title': 'Test'}) is False
+
+
 def test_send_push_serializes_payload_as_json(monkeypatch):
     from utils import push_manager
 

@@ -145,7 +145,7 @@ The private key is stored as a raw base64url-encoded 32-byte EC scalar (the form
 |--------|-------|------|-------------|
 | `GET` | `/api/push/vapid-public-key` | Public | Returns base64url public key for `applicationServerKey` |
 | `GET` | `/api/push/vapid-config-status` | Public | Returns whether the VAPID contact email (set in admin UI) is correctly configured |
-| `POST` | `/api/push/subscribe` | `@login_required` | Stores subscription (deduplicates by endpoint) |
+| `POST` | `/api/push/subscribe` | `@login_required` | Stores subscription (deduplicates by endpoint). Needs an `https` endpoint and the `p256dh` and `auth` keys, as `PushSubscription.toJSON()` gives them; `400` otherwise |
 | `DELETE` | `/api/push/unsubscribe` | `@login_required` | Removes subscription by endpoint |
 | `GET`  | `/api/push/subscriptions` | `@login_required` | Lists subscriptions for the current user. Returns `{"subscriptions": [{index, provider, created_at, endpoint_tail}]}`. `provider` is one of `apple`, `google`, `mozilla`, `other`. Full endpoints are not exposed - only the last 20 chars as `endpoint_tail`. |
 | `DELETE` | `/api/push/subscriptions` | `@login_required` | Removes **all** server-side subscriptions for the current user. The UI also calls `pushManager.getSubscription().unsubscribe()` to clean the browser side. Returns `{"removed": N}`. |
@@ -173,6 +173,7 @@ Daemon thread started at app startup. Polls every 5 minutes, and every minute wh
 - Loads cached data once per cycle (aurora, sun, ISS, CSS, solar/lunar eclipse, solar system events)
 - Loads per-user plan data via `get_plan_with_timeline()`
 - Skips users with no push subscriptions or notifications disabled
+- Evaluates each account on its own: an error in one is logged and the cycle goes on with the others
 - Notification title/body are translated using the user's `preferences.language` field via `i18n_utils.get_translated_message()` (keys: `settings.push_n*`)
 - Sends push via `push_manager.send_push()` (pywebpush)
 - Dead subscriptions (delivery failure) are automatically removed

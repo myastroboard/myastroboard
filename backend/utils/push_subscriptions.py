@@ -1,0 +1,65 @@
+"""Shape of the Web Push subscriptions kept on an account (``User.push_subscriptions``).
+
+A subscription is what the browser's ``PushSubscription.toJSON()`` gives: an https endpoint
+and two base64url keys. ``parse_subscription`` checks one sent by a browser before it is
+stored; ``stored_subscriptions`` reads back a stored list, whatever an older version left in it.
+"""
+
+import re
+from typing import Any
+from urllib.parse import urlparse
+
+# Real endpoints are a few hundred characters long and the keys less than a hundred.
+MAX_ENDPOINT_LENGTH = 2048
+MAX_KEY_LENGTH = 256
+
+_KEY_NAMES = ('p256dh', 'auth')
+_PRINTABLE_ASCII_RE = re.compile(r'[\x21-\x7e]+')
+_KEY_RE = re.compile(r'[A-Za-z0-9_+/=-]+')
+
+
+def _is_endpoint(value: Any) -> bool:
+    """True for the address of a push service: an https URL in plain ASCII, of a sane length."""
+    if not isinstance(value, str) or len(value) > MAX_ENDPOINT_LENGTH or not _PRINTABLE_ASCII_RE.fullmatch(value):
+        return False
+    try:
+        url = urlparse(value)
+        return url.scheme == 'https' and bool(url.hostname)
+    except ValueError:
+        return False
+
+
+def _valid_keys(value: Any) -> dict[str, str]:
+    """The usable encryption keys of a subscription; anything else is left out."""
+    if not isinstance(value, dict):
+        return {}
+    return {
+        name: value[name]
+        for name in _KEY_NAMES
+        if isinstance(value.get(name), str) and len(value[name]) <= MAX_KEY_LENGTH and _KEY_RE.fullmatch(value[name])
+    }
+
+
+def parse_subscription(value: Any) -> dict[str, Any] | None:
+    """The ``{endpoint, keys}`` to store for a subscription sent by a browser, or None when it is malformed."""
+    if not isinstance(value, dict) or not _is_endpoint(value.get('endpoint')):
+        return None
+    keys = _valid_keys(value.get('keys'))
+    if len(keys) != len(_KEY_NAMES):
+        return None
+    return {'endpoint': value['endpoint'], 'keys': keys}
+
+
+def stored_subscriptions(value: Any) -> list[dict[str, Any]]:
+    """The usable subscriptions of a stored list; an entry without a valid endpoint is left out."""
+    if not isinstance(value, list):
+        return []
+    subscriptions: list[dict[str, Any]] = []
+    for entry in value:
+        if not isinstance(entry, dict) or not _is_endpoint(entry.get('endpoint')):
+            continue
+        subscription: dict[str, Any] = {'endpoint': entry['endpoint'], 'keys': _valid_keys(entry.get('keys'))}
+        if isinstance(entry.get('created_at'), str):
+            subscription['created_at'] = entry['created_at']
+        subscriptions.append(subscription)
+    return subscriptions

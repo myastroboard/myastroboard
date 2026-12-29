@@ -17,8 +17,8 @@ from utils import security_settings as _security_settings
 from utils import user_identity as _user_identity
 from utils.auth import (
     ALLOWED_ACCOUNT_SCOPES,
-    DEFAULT_USER_PREFERENCES,
     admin_required,
+    clean_user_preferences,
     get_current_user,
     login_required,
     user_manager,
@@ -668,8 +668,7 @@ def update_own_preferences():
             is_valid, error_msg = user_manager.validate_user_preferences(preferences)
             if not is_valid:
                 raise ValueError(error_msg)
-            known = {k: v for k, v in preferences.items() if k in DEFAULT_USER_PREFERENCES}
-            _demo_mode.store_session_preferences(known)
+            _demo_mode.store_session_preferences(clean_user_preferences(preferences))
             updated = _demo_mode.visitor_preferences(user_manager.get_user_preferences(current_user.user_id))
             return jsonify({'status': 'success', 'preferences': updated})
 

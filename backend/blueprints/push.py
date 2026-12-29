@@ -6,6 +6,7 @@ from flask import Blueprint, jsonify, request
 
 from utils.auth import get_current_user, login_required, user_manager
 from utils.logging_config import get_logger
+from utils.push_subscriptions import parse_subscription
 
 if TYPE_CHECKING:
     from utils.auth import User
@@ -63,9 +64,9 @@ def push_subscribe():
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required'}), 401
 
-        data = request.json or {}
-        subscription = data.get('subscription')
-        if not isinstance(subscription, dict) or not subscription.get('endpoint'):
+        data = request.json
+        subscription = parse_subscription(data.get('subscription')) if isinstance(data, dict) else None
+        if subscription is None:
             return jsonify({'error': 'Invalid subscription object'}), 400
 
         endpoint = subscription['endpoint']
@@ -75,13 +76,7 @@ def push_subscribe():
                 return False
             from datetime import datetime as _dt
 
-            user.push_subscriptions.append(
-                {
-                    'endpoint': endpoint,
-                    'keys': subscription.get('keys', {}),
-                    'created_at': _dt.now().isoformat(),
-                }
-            )
+            user.push_subscriptions.append({**subscription, 'created_at': _dt.now().isoformat()})
             return True
 
         if not any(s.get('endpoint') == endpoint for s in current_user.push_subscriptions):

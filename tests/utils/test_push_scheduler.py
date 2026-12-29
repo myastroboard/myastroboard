@@ -1846,6 +1846,72 @@ def test_pick_active_plan_fallback_returns_first_candidate(monkeypatch):
     assert result['state'] == 'future'
 
 
+@pytest.mark.parametrize(
+    'preferences',
+    [
+        None,
+        {'notifications': None},
+        {'notifications': {'triggers': None}},
+        {'notifications': {'triggers': {'N7': None}}},
+        {'notifications': {'triggers': {'N7': {'kp_threshold': 'high'}}}},
+    ],
+)
+def test_poll_continues_after_an_account_that_fails(monkeypatch, preferences):
+    """An account whose settings cannot be read costs only its own alerts."""
+    from utils import push_scheduler
+
+    sent = []
+    monkeypatch.setattr(push_scheduler, '_send', lambda user, *a, **k: sent.append(user.username))
+    monkeypatch.setattr(push_scheduler, '_t', lambda user, key, **k: key)
+    monkeypatch.setattr(
+        push_scheduler,
+        '_load_cache',
+        lambda key: {'current': {'kp_index': 9.0}} if key.startswith('aurora') else None,
+    )
+    monkeypatch.setattr(push_scheduler, '_pick_active_plan', lambda *_a: None)
+
+    broken = _make_user(user_id='u1', username='broken')
+    broken.preferences = preferences
+    healthy = _make_user(user_id='u2', username='healthy')
+    fake_um = types.SimpleNamespace(users={'u1': broken, 'u2': healthy}, _reload_users_if_changed=lambda: None)
+    monkeypatch.setitem(sys.modules, 'utils.auth', types.SimpleNamespace(user_manager=fake_um))
+    location = {'id': 'loc1', 'name': 'Site'}
+    monkeypatch.setitem(
+        sys.modules,
+        'utils.repo_config',
+        types.SimpleNamespace(load_config=lambda: {}, get_locations_for_user=lambda _config, _user: [location]),
+    )
+
+    push_scheduler._poll()
+
+    assert 'healthy' in sent
+
+
+def test_poll_survives_an_account_removed_meanwhile(monkeypatch):
+    """An account deleted while the alerts are evaluated does not stop the others."""
+    from utils import push_scheduler
+
+    users = {f'u{n}': _make_user(user_id=f'u{n}', username=f'user{n}') for n in range(3)}
+    evaluated = []
+
+    def _pick(_user_id, username):
+        evaluated.append(username)
+        users.pop('u2', None)
+
+    monkeypatch.setattr(push_scheduler, '_pick_active_plan', _pick)
+    fake_um = types.SimpleNamespace(users=users, _reload_users_if_changed=lambda: None)
+    monkeypatch.setitem(sys.modules, 'utils.auth', types.SimpleNamespace(user_manager=fake_um))
+    monkeypatch.setitem(
+        sys.modules,
+        'utils.repo_config',
+        types.SimpleNamespace(load_config=lambda: {}, get_locations_for_user=lambda _config, _user: []),
+    )
+
+    push_scheduler._poll()
+
+    assert evaluated[:2] == ['user0', 'user1']
+
+
 def test_poll_outer_exception_swallowed(monkeypatch):
     """outer exception in _poll() is caught and logged."""
     from utils import push_scheduler

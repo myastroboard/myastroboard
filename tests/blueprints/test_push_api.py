@@ -172,6 +172,88 @@ def test_subscribe_rejects_subscription_without_endpoint(client_push_user):
     assert resp.status_code == 400
 
 
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'endpoint': 12},
+        {'endpoint': ['https://push.example.com/a']},
+        {'endpoint': 'https://push.example.com/' + chr(0xD800)},
+        {'endpoint': 'https://push.example.com/a' + chr(10) + 'b'},
+        {'endpoint': 'https://push.example.com/' + 'a' * 2048},
+        {'endpoint': 'http://push.example.com/a'},
+        {'endpoint': 'https://'},
+        {'endpoint': 'https://[push/a'},
+        {'keys': None},
+        {'keys': []},
+        {'keys': {'p256dh': 'X'}},
+        {'keys': {'p256dh': 'X', 'auth': 7}},
+        {'keys': {'p256dh': 'X', 'auth': chr(0xD800)}},
+        {'keys': {'p256dh': 'X' * 257, 'auth': 'Y'}},
+    ],
+)
+def test_subscribe_refuses_a_malformed_subscription(client_push_user, change):
+    """Only what a browser can produce is stored: an https endpoint and its two text keys."""
+    client, user = client_push_user
+
+    resp = client.post('/api/push/subscribe', json={'subscription': {**_SAMPLE_SUB, **change}})
+
+    assert resp.status_code == 400
+    assert _get_push_user(user).push_subscriptions == []
+
+
+@pytest.mark.parametrize('body', [[], [1], 'x', {'subscription': []}])
+def test_subscribe_refuses_a_body_of_the_wrong_shape(client_push_user, body):
+    client, _ = client_push_user
+    assert client.post('/api/push/subscribe', json=body).status_code == 400
+
+
+def test_subscribe_stores_only_the_known_fields(client_push_user):
+    """The other fields of a browser subscription are not kept."""
+    client, user = client_push_user
+    sent = {**_SAMPLE_SUB, 'expirationTime': None, 'extra': 'x', 'keys': {**_SAMPLE_SUB['keys'], 'extra': 'x'}}
+
+    assert client.post('/api/push/subscribe', json={'subscription': sent}).status_code == 200
+
+    (stored,) = _get_push_user(user).push_subscriptions
+    assert set(stored) == {'endpoint', 'keys', 'created_at'}
+    assert stored['keys'] == _SAMPLE_SUB['keys']
+
+
+@pytest.mark.parametrize(
+    'method, path, body',
+    [
+        (
+            'post',
+            '/api/push/subscribe',
+            {'subscription': {**_SAMPLE_SUB, 'endpoint': 'https://p.example/' + chr(0xD800)}},
+        ),
+        (
+            'put',
+            '/api/auth/preferences',
+            {'preferences': {'dso_saved_views': [{'id': 'v1', 'name': chr(0xD800), 'filters': {}}]}},
+        ),
+    ],
+)
+def test_refused_request_leaves_every_sign_in_working(client_push_user, method, path, body):
+    """After a request that cannot be stored, its author and the other members still sign in."""
+    client, user = client_push_user
+
+    assert getattr(client, method)(path, json=body).status_code == 400
+
+    app.config['TESTING'] = True
+    with app.test_client() as other:
+        resp = other.post('/api/auth/login', json={'username': user.username, 'password': 'pw123'})
+    assert resp.status_code == 200
+
+
+def test_reset_to_defaults_keeps_the_notifications_usable(client_push_user):
+    """The preferences the reset button sends (null notifications) are answered with the default block."""
+    client, _ = client_push_user
+    resp = client.put('/api/auth/preferences', json={'preferences': {'notifications': None}})
+    assert resp.status_code == 200
+    assert resp.get_json()['preferences']['notifications'] == auth.DEFAULT_USER_PREFERENCES['notifications']
+
+
 def test_subscribe_skips_logging_when_stored_user_already_has_endpoint(client_push_user, monkeypatch):
     """The session-held user object can be stale: modify_user re-applies the add to the
     freshest copy under the lock, whose own duplicate check may then find the endpoint

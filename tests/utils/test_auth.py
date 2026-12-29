@@ -847,49 +847,49 @@ class TestValidateUserPreferences:
         assert 'notifications' in msg
 
     def test_notification_lead_minutes_non_numeric_fails(self):
-        prefs = {'notifications': {'N1': {'lead_minutes': 'soon'}}}
+        prefs = {'notifications': {'triggers': {'N1': {'lead_minutes': 'soon'}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'lead_minutes' in msg
 
     def test_notification_lead_minutes_bool_fails(self):
         """bool is an int subclass, so it must be rejected explicitly."""
-        prefs = {'notifications': {'N1': {'lead_minutes': True}}}
+        prefs = {'notifications': {'triggers': {'N1': {'lead_minutes': True}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'lead_minutes' in msg
 
     def test_notification_lead_minutes_out_of_range_fails(self):
-        prefs = {'notifications': {'N1': {'lead_minutes': 20000}}}
+        prefs = {'notifications': {'triggers': {'N1': {'lead_minutes': 20000}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'lead_minutes' in msg
 
     def test_notification_lead_minutes_valid_passes(self):
-        prefs = {'notifications': {'N1': {'lead_minutes': 60}}}
+        prefs = {'notifications': {'triggers': {'N1': {'lead_minutes': 60}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert is_valid
 
     def test_notification_kp_threshold_non_numeric_fails(self):
-        prefs = {'notifications': {'N8': {'kp_threshold': 'high'}}}
+        prefs = {'notifications': {'triggers': {'N7': {'kp_threshold': 'high'}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'kp_threshold' in msg
 
     def test_notification_kp_threshold_bool_fails(self):
-        prefs = {'notifications': {'N8': {'kp_threshold': False}}}
+        prefs = {'notifications': {'triggers': {'N7': {'kp_threshold': False}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'kp_threshold' in msg
 
     def test_notification_kp_threshold_out_of_range_fails(self):
-        prefs = {'notifications': {'N8': {'kp_threshold': 15}}}
+        prefs = {'notifications': {'triggers': {'N7': {'kp_threshold': 15}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'kp_threshold' in msg
 
     def test_notification_kp_threshold_valid_passes(self):
-        prefs = {'notifications': {'N8': {'kp_threshold': 5}}}
+        prefs = {'notifications': {'triggers': {'N7': {'kp_threshold': 5}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert is_valid
 
@@ -2491,3 +2491,298 @@ class TestStartupTabs:
         assert {user.username for user in manager.users.values()} >= {'alice', 'bob'}
         prefs = manager.get_user_preferences(alice.user_id)
         assert (prefs['startup_main_tab'], prefs['startup_subtab']) == ('spaceflight', 'orbital-stations')
+
+
+# ---------------------------------------------------------------------------
+# A save that fails leaves nothing behind, and one account never affects another
+# ---------------------------------------------------------------------------
+
+# Built from its code point: a lone UTF-16 surrogate, valid in a JSON body, impossible to store.
+_UNSTORABLE = 'x' + chr(0xD800)
+
+
+def _store_raw_account(user_id, **changes):
+    """Write an account record straight to the database, as an older version may have left it."""
+    from db import users_store
+
+    record = users_store.get_user(user_id)
+    assert record is not None
+    record.update(changes)
+    users_store.upsert_users([record])
+
+
+class TestFailedAccountSave:
+    def test_unsaved_change_is_dropped(self, isolated_user_manager):
+        """A change whose save fails is not kept in memory, and the next sign-in and save work."""
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        manager.create_user('bob', 'password123', auth.ROLE_USER)
+
+        def _break(user):
+            user.preferences['language'] = 'fr'
+            user.push_subscriptions.append({'endpoint': _UNSTORABLE})
+
+        with pytest.raises(UnicodeEncodeError):
+            manager.modify_user(alice.user_id, _break)
+
+        reloaded = manager.get_user_by_id(alice.user_id)
+        assert reloaded.preferences['language'] == 'en'
+        assert reloaded.push_subscriptions == []
+        assert manager.authenticate('bob', 'password123') is not None
+        assert manager.authenticate('alice', 'password123') is not None
+
+    def test_account_that_was_not_stored_does_not_exist(self, isolated_user_manager):
+        """An account whose creation fails is not left in memory."""
+        manager = isolated_user_manager
+        with pytest.raises(UnicodeEncodeError):
+            manager.create_user(_UNSTORABLE, 'password123', auth.ROLE_USER)
+
+        assert [user.username for user in manager.all_users()] == [auth.DEFAULT_ADMIN_USERNAME]
+        assert manager.authenticate(auth.DEFAULT_ADMIN_USERNAME, auth.DEFAULT_ADMIN_PASSWORD) is not None
+
+    def test_failed_commit_is_retried_by_the_next_save(self, isolated_user_manager, monkeypatch):
+        """A save rolled back at commit time does not count as saved."""
+        from contextlib import contextmanager
+
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        real_transaction = auth.db_transaction
+
+        @contextmanager
+        def _disk_full():
+            with real_transaction() as conn:
+                yield conn
+                raise OSError('disk full')
+
+        monkeypatch.setattr(auth, 'db_transaction', _disk_full)
+        with pytest.raises(OSError):
+            manager.update_user_preferences(alice.user_id, {'theme_mode': 'dark'})
+        monkeypatch.setattr(auth, 'db_transaction', real_transaction)
+
+        assert manager.get_user_by_id(alice.user_id).preferences['theme_mode'] == 'auto'
+        manager.update_user_preferences(alice.user_id, {'theme_mode': 'dark'})
+        assert auth.UserManager().get_user_by_id(alice.user_id).preferences['theme_mode'] == 'dark'
+
+    def test_reload_never_discards_a_change_being_saved(self, isolated_user_manager, monkeypatch):
+        """A thread that reloads the accounts cannot replace them under a thread that saves one."""
+        import threading
+
+        from db import users_store
+
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        reading, changed = threading.Event(), threading.Event()
+        real_read = users_store.get_all_users
+
+        def _slow_read():
+            data = real_read()
+            if threading.current_thread() is reader:
+                reading.set()
+                changed.wait(1)
+            return data
+
+        monkeypatch.setattr(users_store, 'get_all_users', _slow_read)
+        reader = threading.Thread(target=manager.all_users)
+        manager.invalidate_cache()
+        reader.start()
+        assert reading.wait(5)
+
+        def _change(user):
+            user.preferences['theme_mode'] = 'dark'
+            changed.set()
+            reader.join(5)
+
+        manager.modify_user(alice.user_id, _change)
+
+        assert auth.UserManager().get_user_by_id(alice.user_id).preferences['theme_mode'] == 'dark'
+
+
+class TestPreferencePayloads:
+    @pytest.mark.parametrize(
+        'preferences, named',
+        [
+            ({'dso_saved_views': [{'id': 'v1', 'name': _UNSTORABLE, 'filters': {}}]}, 'dso_saved_views'),
+            ({'dso_saved_views': [{'id': 'v1', 'name': 'a', 'filters': {'filterRaw': _UNSTORABLE}}]}, 'filterRaw'),
+            ({'achievements_seen': [_UNSTORABLE]}, 'achievements_seen'),
+            ({'location': {'order': [_UNSTORABLE]}}, 'order'),
+            ({'location': {'active_location_id': _UNSTORABLE}}, 'active_location_id'),
+            ({'location': {'order': ['x' * 65]}}, 'order'),
+            ({'location': {'order': ['id'] * 51}}, 'order'),
+            ({'notifications': {'disabled_location_ids': [_UNSTORABLE]}}, 'disabled_location_ids'),
+            ({'notifications': {'disabled_location_ids': 'id'}}, 'disabled_location_ids'),
+            ({'notifications': {'enabled': 'yes'}}, 'enabled'),
+            ({'notifications': {'triggers': ['N1']}}, 'triggers'),
+            ({'notifications': {'triggers': {'N1': 'on'}}}, 'N1'),
+            ({'notifications': {'triggers': {'N1': {'enabled': 1}}}}, 'enabled'),
+            ({'notifications': {'triggers': {'N7': {'kp_threshold': float('nan')}}}}, 'kp_threshold'),
+            ({'startup_main_tab': ['skytonight']}, 'startup_main_tab'),
+            ({'startup_subtab': {}}, 'startup_subtab'),
+            ({'theme_mode': []}, 'theme_mode'),
+            ({'language': []}, 'language'),
+        ],
+    )
+    def test_invalid_value_is_refused(self, isolated_user_manager, preferences, named):
+        """A value of the wrong type, too long or impossible to store is refused, and nothing changes."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        before = manager.get_user_preferences(user.user_id)
+
+        with pytest.raises(ValueError, match=named) as refusal:
+            manager.update_user_preferences(user.user_id, preferences)
+
+        assert type(refusal.value) is ValueError
+        assert manager.get_user_preferences(user.user_id) == before
+
+    def test_null_resets_a_preference_to_its_default(self, isolated_user_manager):
+        """The "Reset to defaults" button sends null for the notifications: they get their default block back."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        manager.update_user_preferences(
+            user.user_id, {'theme_mode': 'dark', 'notifications': {'enabled': False, 'triggers': {}}}
+        )
+
+        prefs = manager.update_user_preferences(user.user_id, {'theme_mode': None, 'notifications': None})
+
+        assert prefs['theme_mode'] == 'auto'
+        assert prefs['notifications'] == auth.DEFAULT_USER_PREFERENCES['notifications']
+
+    def test_null_and_unknown_fields_of_a_block_are_not_stored(self, isolated_user_manager):
+        """Inside a block, a null or unknown field is left out; the location pointers may be null."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+
+        prefs = manager.update_user_preferences(
+            user.user_id,
+            {
+                'unknown': 'x' * 100_000,
+                'wizard': {'completed': True, 'extra': 'x' * 100_000},
+                'notifications': {
+                    'enabled': False,
+                    'extra': {},
+                    'disabled_location_ids': None,
+                    'triggers': {'N1': {'enabled': False, 'lead_minutes': None, 'extra': 1}, 'N2': None, 'X9': {}},
+                },
+                'location': {
+                    'attributed_location_ids': None,
+                    'order': None,
+                    'default_location_id': 'home',
+                    'active_location_id': None,
+                    'extra': 1,
+                },
+            },
+        )
+
+        assert set(prefs) == set(auth.DEFAULT_USER_PREFERENCES)
+        assert prefs['wizard'] == {'completed': True}
+        assert prefs['notifications'] == {'enabled': False, 'triggers': {'N1': {'enabled': False}}}
+        assert prefs['location'] == {'default_location_id': 'home', 'active_location_id': None}
+        location = get_user_location_prefs(manager.get_user_by_id(user.user_id))
+        assert location['attributed_location_ids'] == [] and location['order'] == []
+
+    def test_payload_of_the_notification_form_is_stored_unchanged(self, isolated_user_manager):
+        """What the notification form sends is stored as sent."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        sent = {
+            'enabled': True,
+            'permission_asked': True,
+            'disabled_location_ids': [str(uuid.uuid4())],
+            'triggers': {f'N{n}': {'enabled': n % 2 == 0, 'lead_minutes': 10080} for n in range(1, 10) if n != 7}
+            | {'N7': {'enabled': True, 'kp_threshold': 9}},
+        }
+
+        assert manager.update_user_preferences(user.user_id, {'notifications': sent})['notifications'] == sent
+
+    def test_stored_preferences_stay_small(self, isolated_user_manager):
+        """The largest preferences that pass the checks stay within 64 KB of characters."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        filters = {key: 'x' * cap for key, cap in auth._DSO_VIEW_TEXT_FILTERS.items()}
+        filters.update({key: '1234567890.12345' for key in auth._DSO_VIEW_NUMBER_FILTERS})
+        ids = ['i' * auth.MAX_LOCATION_ID_LENGTH] * auth.MAX_PREFERENCE_LOCATION_IDS
+        prefs = manager.update_user_preferences(
+            user.user_id,
+            {
+                'dso_saved_views': [
+                    {'id': f'v{n}', 'name': 'n' * auth.MAX_DSO_VIEW_NAME_LENGTH, 'filters': filters}
+                    for n in range(auth.MAX_DSO_SAVED_VIEWS)
+                ],
+                'achievements_seen': ['b' * 64] * auth.MAX_ACHIEVEMENTS_SEEN,
+                'location': {'attributed_location_ids': ids, 'order': ids},
+                'notifications': {'disabled_location_ids': ids},
+            },
+        )
+        assert len(json.dumps(prefs)) < 64 * 1024
+
+
+class TestStoredAccountRepair:
+    def test_malformed_preferences_do_not_hide_the_accounts(self, isolated_user_manager):
+        """An account stored with malformed preferences loads with the values that are valid."""
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        manager.create_user('bob', 'password123', auth.ROLE_USER)
+        _store_raw_account(
+            alice.user_id,
+            preferences={
+                'theme_mode': 'dark',
+                'time_format': 'sundial',
+                'density': None,
+                'wizard': 'done',
+                'notifications': {
+                    'enabled': False,
+                    'disabled_location_ids': ['a', 3, None],
+                    'triggers': {'N1': None, 'N2': 'on', 'N7': {'enabled': False, 'kp_threshold': 'high'}},
+                },
+                'location': {'attributed_location_ids': ['home', 7], 'order': None, 'default_location_id': 12},
+            },
+            push_subscriptions=[None, 'x', {'endpoint': 12}, {'endpoint': 'https://push.example.com/a', 'keys': 3}],
+        )
+
+        reloaded = auth.UserManager()
+
+        assert {user.username for user in reloaded.all_users()} == {auth.DEFAULT_ADMIN_USERNAME, 'alice', 'bob'}
+        stored = reloaded.get_user_by_id(alice.user_id)
+        assert stored.preferences == {
+            'theme_mode': 'dark',
+            'time_format': 'auto',
+            'density': 'comfortable',
+            'wizard': {'completed': False, 'skipped': False},
+            'notifications': {
+                'enabled': False,
+                'disabled_location_ids': ['a'],
+                'triggers': {'N7': {'enabled': False}},
+            },
+            'location': {'attributed_location_ids': ['home']},
+        }
+        assert stored.push_subscriptions == [{'endpoint': 'https://push.example.com/a', 'keys': {}}]
+        assert reloaded.authenticate('alice', 'password123') is not None
+
+    def test_location_administration_survives_a_malformed_account(self, isolated_user_manager):
+        """Attributing and removing a location works when an account holds malformed location settings."""
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        bob = manager.create_user('bob', 'password123', auth.ROLE_USER)
+        _store_raw_account(alice.user_id, preferences={'location': {'attributed_location_ids': None, 'order': None}})
+
+        manager.set_location_attribution('site', [alice.user_id, bob.user_id])
+        for user in (alice, bob):
+            block = manager.get_user_by_id(user.user_id).preferences['location']
+            assert 'site' in block['attributed_location_ids']
+        manager.cleanup_location_references('site', None)
+        for user in (alice, bob):
+            block = manager.get_user_by_id(user.user_id).preferences['location']
+            assert 'site' not in block['attributed_location_ids']
+
+    def test_archive_with_a_malformed_block_stays_valid(self, isolated_user_manager):
+        """An archived account whose preference blocks are malformed is accepted: they are repaired on load."""
+        manager = isolated_user_manager
+        record = manager.create_user('alice', 'password123', auth.ROLE_USER).to_dict()
+        record['preferences'] = {'notifications': {'triggers': 'x'}, 'location': {'order': [1]}, 'wizard': None}
+
+        assert auth.UserManager.validate_users_json_data({record['user_id']: record}) == (True, '')
+
+    def test_accounts_never_share_the_default_blocks(self):
+        """Changing the preferences of a new account leaves the defaults alone."""
+        user = auth.User('alice', 'hash', auth.ROLE_USER)
+        user.preferences['notifications']['enabled'] = False
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['enabled'] is True

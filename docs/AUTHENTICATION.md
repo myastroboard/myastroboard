@@ -334,6 +334,8 @@ Each user has a `preferences` object stored on their account. These are saved vi
 | `notifications` | Object (see [NOTIFICATIONS.md](NOTIFICATIONS.md)) | enabled, defaults per trigger | Push and in-browser notification settings; includes `disabled_location_ids` per-location mutes (v1.2) |
 | `location` | Object (see [LOCATIONS.md](LOCATIONS.md)) | empty attribution, install default | v1.2 multi-location block: `attributed_location_ids` (admin-set), `default_location_id` (user's "what I see when I connect"), `active_location_id` (session-scoped, reset to default at login), `order` |
 
+An update holding a value of the wrong type or outside the allowed ones is refused with `400` and changes nothing. `null` sets a preference back to its default, and unknown keys are never stored. If an account was stored with malformed preferences, the valid ones are kept and the others are read as their default.
+
 ---
 
 ## Users storage
