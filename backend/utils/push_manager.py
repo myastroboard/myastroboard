@@ -11,6 +11,8 @@ Storage format:
 
 import base64
 import json
+import time
+from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlparse
 
@@ -19,11 +21,22 @@ import requests
 from db import settings_store
 from utils import outbound
 from utils.logging_config import get_logger
-from utils.push_subscriptions import push_service
+from utils.push_subscriptions import MAX_SUBSCRIPTIONS, push_service
 
 logger = get_logger(__name__)
 
 VAPID_KEY = 'vapid'
+
+# A push service answers within a second, with a few hundred bytes.
+_WAIT_SECONDS = 10
+_EXCHANGE_SECONDS = 15
+_ANSWER_MAX_BYTES = 16 * 1024
+# A failed delivery that took this long: the host is not contacted again in the same round
+_SLOW_SECONDS = 5.0
+# Time an account may take in a round, all its notifications and devices together
+_ACCOUNT_SECONDS = 20.0
+# Answers that say "not now", and nothing about the subscription
+_RETRY_STATUSES = frozenset({408, 413, 429})
 
 _VAPID_CONTACT_WARNING_EMITTED = False
 
@@ -147,7 +160,7 @@ def get_vapid_contact_status() -> dict[str, Any]:
 
 def send_push(
     subscription_info: dict[str, Any], payload: dict[str, Any], ttl: int = 0, urgency: str = 'normal'
-) -> bool:
+) -> bool | None:
     """
     Send a single Web Push notification.
 
@@ -157,7 +170,8 @@ def send_push(
     urgency: RFC 8030 delivery priority. 'normal' (default) respects device power
              optimisation and never bypasses silent/DND mode. Use 'high' only for
              very short time windows (N3 ISS transit, N7 aurora).
-    Returns True on success, False on any delivery failure (expired/blocked subscription included).
+    Returns True on success, False when the subscription is of no use any more (expired, blocked,
+    malformed), None when the message did not go through this time (service down or slow, no network).
     """
     try:
         from pywebpush import webpush
@@ -175,7 +189,7 @@ def send_push(
             f"Sending push to {endpoint[:60]} | trigger={payload.get('tag', '?')} ttl={ttl}s urgency={urgency}"
         )
 
-        with requests.Session() as session:
+        with outbound.BriefSession(seconds=_EXCHANGE_SECONDS, max_bytes=_ANSWER_MAX_BYTES) as session:
             webpush(
                 subscription_info=subscription_info,
                 data=json.dumps(payload, ensure_ascii=False),
@@ -185,9 +199,9 @@ def send_push(
                     'aud': aud,
                 },
                 ttl=ttl,
-                timeout=30,
+                timeout=_WAIT_SECONDS,
                 headers={'urgency': urgency},
-                requests_session=outbound.refuse_redirects(session),
+                requests_session=session,
             )
         logger.debug(f"Push delivered OK to {endpoint[:60]}")
         return True
@@ -195,4 +209,56 @@ def send_push(
     except Exception as e:
         err = str(e).replace('\n', ' ').replace('\r', '').strip()
         logger.warning(f"Push delivery failed [{str(subscription_info.get('endpoint', '?'))[:60]}]: {err}")
-        return False
+        return None if _may_work_later(e) else False
+
+
+def _may_work_later(error: Exception) -> bool:
+    """Whether a failed message says nothing against the subscription itself."""
+    if isinstance(error, requests.RequestException):
+        return True  # no answer
+    status = getattr(getattr(error, 'response', None), 'status_code', None)
+    return isinstance(status, int) and (status < 400 or status >= 500 or status in _RETRY_STATUSES)
+
+
+class DeliveryRound:
+    """The notifications sent for one reason: a cycle of the scheduler, or a test asked by a user.
+
+    They are sent one after the other, so a service that does not answer must not hold the round: its
+    host is left out once it made the server wait, and an account has a limited time in all.
+    """
+
+    def __init__(self) -> None:
+        self._slow_hosts: set[str] = set()
+        self._spent: dict[str, float] = {}  # seconds, by account id
+
+    def send(
+        self, account_id: str, subscriptions: Sequence[dict[str, Any]], payload: dict[str, Any], ttl: int, urgency: str
+    ) -> tuple[int, list[str]]:
+        """
+        Send one notification to the devices of an account.
+
+        Returns how many devices got it, and the endpoints that are of no use any more.
+        """
+        delivered = 0
+        dead: list[str] = []
+        for subscription in subscriptions[-MAX_SUBSCRIPTIONS:]:
+            if self._spent.get(account_id, 0) >= _ACCOUNT_SECONDS:
+                logger.warning('Push services too slow: the other devices of this account are left out this time')
+                break
+            endpoint = subscription.get('endpoint', '')
+            host = urlparse(endpoint).netloc if push_service(endpoint) else ''
+            if host in self._slow_hosts:
+                continue
+            started = time.monotonic()
+            result = send_push(
+                {'endpoint': endpoint, 'keys': subscription.get('keys', {})}, payload, ttl=ttl, urgency=urgency
+            )
+            took = time.monotonic() - started
+            self._spent[account_id] = self._spent.get(account_id, 0) + took
+            if result:
+                delivered += 1
+            elif result is not None:
+                dead.append(endpoint)
+            elif host and took >= _SLOW_SECONDS:
+                self._slow_hosts.add(host)
+        return delivered, dead

@@ -545,6 +545,42 @@ class TestBuildSkytonigtReportsPayloadWithCalcResults:
         assert any(r['id'] == 'NGC 224' for r in result['report'])
 
 
+class TestReportsPayloadReadsUserDataOnce:
+    """The Astrodex and the plans of the user are read once, whatever the number of rows."""
+
+    @pytest.mark.parametrize('calculated', [True, False], ids=['calculated', 'dataset'])
+    def test_user_data_is_read_once(self, monkeypatch, calculated):
+        calc = _make_calc_result()
+        for section in ('deep_sky', 'bodies', 'comets'):
+            calc[section] = calc[section] * 20
+        monkeypatch.setattr(skytonight_api_module, 'has_calculation_results', lambda *_a, **_k: calculated)
+        monkeypatch.setattr(skytonight_api_module, 'load_calculation_results', lambda *_a, **_k: calc)
+        monkeypatch.setattr(
+            skytonight_api_module.skytonight_targets,
+            'load_targets_dataset',
+            lambda *_a, **_k: {'targets': _sample_targets() * 20, 'metadata': {}},
+        )
+        monkeypatch.setattr(
+            skytonight_api_module.plan_my_night, 'get_plan_with_timeline', lambda *_a: {'state': 'current'}
+        )
+        reads = []
+
+        def reading(name, value):
+            return lambda *_a, **_k: reads.append(name) or value
+
+        monkeypatch.setattr(skytonight_api_module.astrodex, 'load_user_astrodex', reading('astrodex', {'items': []}))
+        monkeypatch.setattr(skytonight_api_module, '_preload_all_current_plan_entries', reading('plans', []))
+        monkeypatch.setattr(skytonight_api_module, '_preload_wishlist_index', reading('wishlist', set()))
+        monkeypatch.setattr(
+            skytonight_api_module.plan_my_night, 'is_target_in_current_plan', reading('plan of a row', False)
+        )
+
+        result = skytonight_api_module._build_skytonight_reports_payload(None, 'uid-1', 'user1')
+
+        assert len(result['report']) >= 20
+        assert sorted(reads) == ['astrodex', 'plans', 'wishlist']
+
+
 class TestBuildBodiesSectionPayloadWithCalcResults:
     """Cover _build_bodies_section_payload with has_bodies_results=True."""
 

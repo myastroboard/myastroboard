@@ -3,7 +3,12 @@ Tests for on_demand_translate.py
 Covers pure-logic branches and mocked HTTP calls.
 """
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from utils import on_demand_translate as odt
 
@@ -89,6 +94,52 @@ class TestTranslateTextOnDemand:
         assert result["target_lang"] == "en"
 
 
+class TestSimultaneousTranslations:
+    """Requests wait for the provider, so only some of them may do it at the same time."""
+
+    def test_only_a_few_texts_are_translated_at_once(self, monkeypatch):
+        """The other requests get the original text, and the next ones are translated again."""
+        _clear_cache()
+        answer = threading.Event()
+        waiting = threading.Semaphore(0)
+
+        def provider(text, *_languages):
+            waiting.release()
+            assert answer.wait(10)
+            return f"traduit {text}"
+
+        monkeypatch.setattr(odt, "_translate_with_mymemory", provider)
+        monkeypatch.setattr(odt, "_SLOT_WAIT_SECONDS", 0.05)
+
+        with ThreadPoolExecutor(8) as pool:
+            first = [pool.submit(translate_text_on_demand, f"text {i}", "en", "fr") for i in range(2)]
+            for _ in first:
+                assert waiting.acquire(timeout=10)
+            others = [pool.submit(translate_text_on_demand, f"other {i}", "en", "fr") for i in range(6)]
+            refused = [other.result(10) for other in others]
+            answer.set()
+            done = [request.result(10) for request in first]
+
+        assert {result["error"] for result in refused} == {"provider_unavailable"}
+        assert [result["translated_text"] for result in done] == ["traduit text 0", "traduit text 1"]
+        assert translate_text_on_demand("later", "en", "fr")["success"] is True
+
+    def test_an_error_gives_the_place_back(self, monkeypatch):
+        _clear_cache()
+
+        def broken(*_args):
+            raise RuntimeError("unexpected")
+
+        monkeypatch.setattr(odt, "_SLOT_WAIT_SECONDS", 0.05)
+        monkeypatch.setattr(odt, "_translate_with_mymemory", broken)
+        for _ in range(3):
+            with pytest.raises(RuntimeError):
+                translate_text_on_demand("Hello", "en", "fr")
+
+        monkeypatch.setattr(odt, "_translate_with_mymemory", lambda *_args: "Bonjour")
+        assert translate_text_on_demand("Hello", "en", "fr")["success"] is True
+
+
 class TestCacheHelpers:
     """Tests for _cache_get and _cache_set."""
 
@@ -113,27 +164,19 @@ class TestCacheHelpers:
         key = ("en", "es", "expiry test")
         _cache_set(key, "prueba", "mymemory")
         # Manually make the entry stale
-        _TRANSLATION_CACHE[key] = ("prueba", time.time() - odt._CACHE_TTL_SECONDS - 1, "mymemory")
+        _TRANSLATION_CACHE.put(key, ("prueba", time.time() - odt._CACHE_TTL_SECONDS - 1, "mymemory"))
         result = _cache_get(key)
         assert result is None
 
-    def test_cache_evicts_oldest_when_full(self):
+    def test_cache_evicts_oldest_when_full(self, monkeypatch):
         """When cache is at max capacity, oldest entry should be evicted."""
-        # Fill cache to near-max
-        original_max = odt._CACHE_MAX_ENTRIES
-        # Temporarily set max to a small value
-        odt._CACHE_MAX_ENTRIES = 3
-        try:
-            _clear_cache()
-            import time
+        monkeypatch.setattr(_TRANSLATION_CACHE, "limit", 3)
+        for i in range(4):
+            _cache_set(("en", "fr", f"word{i}"), f"mot{i}", "mymemory")
 
-            for i in range(3):
-                _TRANSLATION_CACHE[("en", "fr", f"word{i}")] = (f"mot{i}", time.time(), "mymemory")
-            # Adding another entry should evict the oldest
-            _cache_set(("en", "fr", "word3"), "mot3", "mymemory")
-            assert len(_TRANSLATION_CACHE) == 3
-        finally:
-            odt._CACHE_MAX_ENTRIES = original_max
+        assert len(_TRANSLATION_CACHE) == 3
+        assert _cache_get(("en", "fr", "word0")) is None
+        assert _cache_get(("en", "fr", "word3")) == ("mot3", "mymemory")
 
 
 class TestSplitLongSegment:
@@ -190,6 +233,20 @@ class TestChunkTextForProvider:
         # Each paragraph is 50 chars, fits within 60 per chunk
         for chunk in result:
             assert len(chunk) <= 60
+
+    @pytest.mark.parametrize("line", ["a", "a\n", "\n", "Two words.", "x" * 449, "x" * 451])
+    def test_number_of_chunks_depends_on_the_length_only(self, line):
+        """A text of many short lines needs no more calls to the provider than one long paragraph."""
+        text = f"{line}\n" * (odt._MAX_TEXT_LENGTH // (len(line) + 1))
+        chunks = _chunk_text_for_provider(text, 450)
+
+        assert len(chunks) <= 40
+        assert all(len(chunk) <= 450 for chunk in chunks)
+        assert "".join(chunks).replace("\n", "") == text.replace("\n", "")
+
+    def test_short_lines_keep_their_line_breaks(self):
+        text = "\n".join(["First line", "", "Second line", "Third line"] * 20)
+        assert "\n".join(_chunk_text_for_provider(text, 100)) == text
 
     def test_blank_lines_preserved_as_empty_chunks(self):
         """Text with blank lines should produce empty string chunks (max_len forces split)."""
@@ -265,6 +322,28 @@ class TestTranslateWithMymemoryChunked:
         assert result is not None
         assert "\n" in result
         assert mock_translate.call_count == 2  # only non-empty chunks translated
+
+    @patch("utils.on_demand_translate._translate_with_mymemory", side_effect=lambda text, *_: text.upper())
+    def test_line_breaks_survive_the_translation(self, _mock_translate):
+        """Blank lines at the edge of a chunk included: only the content is sent."""
+        text = "\n".join(["Some words of a line", "", "", "Another line", ""] * 60)
+        assert _translate_with_mymemory_chunked(text, "en", "fr") == text.upper()
+
+    def test_gives_up_when_the_provider_is_slow(self, monkeypatch):
+        """The provider answers every time, but the whole text takes too long."""
+        clock = SimpleNamespace(now=0.0)
+        calls = []
+
+        def slow(text, *_languages):
+            calls.append(text)
+            clock.now += 7
+            return text
+
+        monkeypatch.setattr(odt, "time", SimpleNamespace(monotonic=lambda: clock.now))
+        monkeypatch.setattr(odt, "_translate_with_mymemory", slow)
+
+        assert _translate_with_mymemory_chunked("Some words. " * 400, "en", "fr") is None
+        assert len(calls) == 3
 
     @patch("utils.on_demand_translate._translate_with_mymemory")
     def test_provider_failure_on_any_chunk_returns_none(self, mock_translate):

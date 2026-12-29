@@ -54,6 +54,10 @@ MAPPINGS_KIND = 'fits_mappings'
 # A night of 2,000 unit frames is a long one; 20,000 records cover a large folder of
 # several nights while keeping one request bounded.
 MAX_FRAMES = 20_000
+# Several years of nights fit in one import; more than that is not a folder of pictures
+MAX_NIGHTS = 400
+MAX_GROUPS = 3000
+MAX_FILTER_ROWS = 10_000
 MAX_MAPPINGS = 200
 TEXT_MAX = 120
 EXPOSURE_MAX_SECONDS = 86_400
@@ -89,6 +93,20 @@ class ImportError_(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+def check_size(nights: Sequence[Any]) -> None:
+    """Refuse an import with more nights, targets or filter rows than any real one, before working on it."""
+    groups = [
+        group
+        for night in nights
+        if isinstance(night, dict) and isinstance(night.get('groups'), list)
+        for group in night['groups']
+        if isinstance(group, dict)
+    ]
+    rows = sum(len(group['filters']) for group in groups if isinstance(group.get('filters'), list))
+    if len(nights) > MAX_NIGHTS or len(groups) > MAX_GROUPS or rows > MAX_FILTER_ROWS:
+        raise ImportError_('import_too_large')
 
 
 # --- Cleaning ---------------------------------------------------------------------------
@@ -649,33 +667,60 @@ def _session_location_matches(session: dict[str, Any], location: dict[str, Any])
     return _text(session.get('location_name')).lower() == name
 
 
-def find_existing_night(
-    sessions: Sequence[dict[str, Any]], date: str, location: dict[str, Any]
-) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """The (session, night) already logged at *date* and this place, newest session first."""
+def existing_nights(
+    sessions: Sequence[dict[str, Any]], location: dict[str, Any]
+) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    """The (session, night) already logged at this place for each date, newest session first."""
+    nights: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     for session in sorted(sessions, key=lambda item: str(item.get('updated_at') or ''), reverse=True):
         if not isinstance(session, dict) or not _session_location_matches(session, location):
             continue
         for night in session.get('nights', []):
-            if isinstance(night, dict) and night.get('date') == date:
-                return session, night
-    return None
+            if isinstance(night, dict) and isinstance(night.get('date'), str):
+                nights.setdefault(night['date'], (session, night))
+    return nights
 
 
-def find_existing_entry(session: dict[str, Any], night_id: str, target: dict[str, Any]) -> dict[str, Any] | None:
-    keys = wishlist.target_keys(target.get('name'), target.get('catalogue_group_id'), target.get('catalogue_aliases'))
-    nights = [night for night in session.get('nights', []) if isinstance(night, dict)]
-    # An entry without night belongs to the session's first night
-    first_night_id = observation_sessions.primary_night_id(session) if nights else None
-    for entry in session.get('entries', []):
-        if not isinstance(entry, dict) or (entry.get('night_id') or first_night_id) != night_id:
-            continue
-        entry_keys = wishlist.target_keys(
-            entry.get('name'), entry.get('catalogue_group_id'), entry.get('catalogue_aliases')
-        )
-        if keys & entry_keys:
-            return entry
-    return None
+class LoggedEntries:
+    """The entries of a session, looked up by night and target.
+
+    Read once for a whole import: comparing each imported target with each entry of its night
+    would take minutes on a long log.
+    """
+
+    def __init__(self, session: dict[str, Any]) -> None:
+        nights = [night for night in session.get('nights', []) if isinstance(night, dict)]
+        # An entry without night belongs to the session's first night
+        self._first_night_id = observation_sessions.primary_night_id(session) if nights else None
+        self._entries: list[dict[str, Any]] = []
+        self._positions: dict[tuple[Any, Any], int] = {}
+        for entry in session.get('entries', []):
+            if isinstance(entry, dict):
+                self.add(entry)
+
+    def add(self, entry: dict[str, Any]) -> None:
+        night_id = entry.get('night_id') or self._first_night_id
+        for key in _target_keys(entry):
+            self._positions.setdefault((night_id, key), len(self._entries))
+        self._entries.append(entry)
+
+    def find(self, night_id: str, target: dict[str, Any]) -> dict[str, Any] | None:
+        """The first entry of that night on the same target, or None."""
+        found = [self._positions.get((night_id, key)) for key in _target_keys(target)]
+        positions = [position for position in found if position is not None]
+        return self._entries[min(positions)] if positions else None
+
+
+def _target_keys(target: dict[str, Any]) -> set[Any]:
+    return wishlist.target_keys(target.get('name'), target.get('catalogue_group_id'), target.get('catalogue_aliases'))
+
+
+def _entries_of(session: dict[str, Any], known: dict[str, LoggedEntries]) -> LoggedEntries:
+    """The entries of *session*, read the first time only (*known* keeps them by session id)."""
+    session_id = str(session.get('id'))
+    if session_id not in known:
+        known[session_id] = LoggedEntries(session)
+    return known[session_id]
 
 
 def _rounded_sub(row: dict[str, Any]) -> float | None:
@@ -759,16 +804,22 @@ def build_preview(
     equipment_filters: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """The reviewable import: nights, groups with their resolved target, suggested
-    combination and equipment filters, and what an already-logged night would gain."""
+    combination and equipment filters, and what an already-logged night would gain.
+
+    Raises ``ImportError_`` when the files make a larger import than ``check_size`` accepts.
+    """
     tz = timezone_for(timezone_name)
     nights, skipped = group_frames(raw_frames, tz)
+    check_size(nights)
     mappings = load_mappings(user_id)
-    sessions = observation_sessions.get_user_sessions(user_id)
+    logged_nights = existing_nights(observation_sessions.get_user_sessions(user_id), location)
+    logged_entries: dict[str, LoggedEntries] = {}
     combination_ids = {str(item.get('id')) for item in combinations if isinstance(item, dict)}
 
     out_nights = []
     for night in nights:
-        existing = find_existing_night(sessions, night['date'], location)
+        existing = logged_nights.get(night['date'])
+        entries = _entries_of(existing[0], logged_entries) if existing else None
         groups = []
         for group in night['groups']:
             target, remembered = _target_for(group['object'], mappings)
@@ -777,8 +828,8 @@ def build_preview(
             if suggested not in combination_ids:
                 suggested = None
             existing_entry = None
-            if existing and target:
-                found = find_existing_entry(existing[0], existing[1]['id'], target)
+            if existing and entries and target:
+                found = entries.find(existing[1]['id'], target)
                 if found:
                     existing_entry = {
                         'entry_id': found.get('id'),
@@ -959,6 +1010,7 @@ def apply_import(
     left_out = 0
     new_session: dict[str, Any] | None = None
     session_ids: list[str] = []
+    logged_entries: dict[str, LoggedEntries] = {}
 
     for night in nights:
         stored_night: dict[str, Any] | None = None
@@ -997,11 +1049,12 @@ def apply_import(
             continue
         if session['id'] not in session_ids:
             session_ids.append(session['id'])
+        entries = _entries_of(session, logged_entries)
 
         for group in groups:
             target = group['target']
             combination_id = _text(group.get('combination_id'), 80) or None
-            existing = find_existing_entry(session, stored_night['id'], target)
+            existing = entries.find(stored_night['id'], target)
             if existing is not None:
                 typed_by_hand = not existing.get('filter_breakdown') and (existing.get('frame_count') or 0) > (
                     group.get('frame_count') or 0
@@ -1038,6 +1091,7 @@ def apply_import(
             if link_project is not None and not entry.get('project_id'):
                 entry['project_id'] = link_project(entry)
             session.setdefault('entries', []).append(entry)
+            entries.add(entry)
             created += 1
             touched.append((session['id'], entry['id']))
         session['updated_at'] = datetime.now(UTC).isoformat()

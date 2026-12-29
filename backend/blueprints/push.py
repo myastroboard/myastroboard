@@ -1,5 +1,8 @@
 """Web Push notifications Blueprint. Routes: /api/push/*"""
 
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from flask import Blueprint, jsonify, request
@@ -7,7 +10,7 @@ from flask import Blueprint, jsonify, request
 from utils import account_sessions
 from utils.auth import get_current_user, login_required, user_manager
 from utils.logging_config import get_logger
-from utils.push_subscriptions import parse_subscription, push_service
+from utils.push_subscriptions import MAX_SUBSCRIPTIONS, parse_subscription, push_service
 
 if TYPE_CHECKING:
     from utils.auth import User
@@ -15,6 +18,24 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 push_bp = Blueprint('push', __name__)
+
+# A test waits for the push services: an account runs one at a time
+_testing_accounts: set[str] = set()
+_testing_lock = threading.Lock()
+
+
+@contextmanager
+def _only_test_of(user: User) -> Iterator[bool]:
+    """Whether this test may run: False while another one of the same account does."""
+    with _testing_lock:
+        allowed = user.user_id not in _testing_accounts
+        _testing_accounts.add(user.user_id)
+    try:
+        yield allowed
+    finally:
+        if allowed:
+            with _testing_lock:
+                _testing_accounts.discard(user.user_id)
 
 
 def _remove_endpoints(user: User, endpoints: list[str]):
@@ -72,18 +93,23 @@ def push_subscribe():
 
         endpoint = subscription['endpoint']
 
+        def is_registered(user: User) -> bool:
+            return any(s.get('endpoint') == endpoint for s in user.push_subscriptions[-MAX_SUBSCRIPTIONS:])
+
         def _add(user: User):
             # The sessions of the account may have been ended while this request waited to write
             if not account_sessions.is_open_for(user):
                 return False
-            if any(s.get('endpoint') == endpoint for s in user.push_subscriptions):
+            if is_registered(user):
                 return False
             from datetime import datetime as _dt
 
-            user.push_subscriptions.append({**subscription, 'created_at': _dt.now().isoformat()})
+            added = {**subscription, 'created_at': _dt.now().isoformat()}
+            others = [s for s in user.push_subscriptions if s.get('endpoint') != endpoint]
+            user.push_subscriptions = [*others, added][-MAX_SUBSCRIPTIONS:]
             return True
 
-        if not any(s.get('endpoint') == endpoint for s in current_user.push_subscriptions):
+        if not is_registered(current_user):
             if user_manager.modify_user(current_user.user_id, _add):
                 logger.info(f"Push subscription added for user {current_user.username}")
 
@@ -200,7 +226,7 @@ def push_test_trigger(trigger_id: str):
             return jsonify({'error': 'No push subscriptions for this user'}), 400
 
         from utils.i18n_utils import get_translated_message
-        from utils.push_manager import send_push
+        from utils.push_manager import DeliveryRound
 
         lang = current_user.preferences.get('language', 'en')
 
@@ -218,16 +244,12 @@ def push_test_trigger(trigger_id: str):
         }
 
         n = len(current_user.push_subscriptions)
-        delivered = 0
-        dead_endpoints = []
-        for sub in current_user.push_subscriptions:
-            ok = send_push(
-                {'endpoint': sub['endpoint'], 'keys': sub.get('keys', {})}, payload, ttl=300, urgency=urgency
+        with _only_test_of(current_user) as allowed:
+            if not allowed:
+                return jsonify({'error': 'A test is already running'}), 429
+            delivered, dead_endpoints = DeliveryRound().send(
+                current_user.user_id, current_user.push_subscriptions, payload, 300, urgency
             )
-            if ok:
-                delivered += 1
-            else:
-                dead_endpoints.append(sub['endpoint'])
 
         if dead_endpoints:
             _remove_endpoints(current_user, dead_endpoints)
@@ -260,29 +282,23 @@ def push_test():
         if not current_user.push_subscriptions:
             return jsonify({'error': 'No push subscriptions for this user'}), 400
 
-        from utils.push_manager import send_push
+        from utils.push_manager import DeliveryRound
 
+        payload = {
+            'title': 'MyAstroBoard test',
+            'body': 'Push notifications are working!',
+            'icon': '/static/ico/android/launchericon-192x192.png',
+            'badge': '/static/ico/android/launchericon-72x72.png',
+            'tag': 'push-test',
+            'data': {'url': '/#my-settings/notifications'},
+        }
         n = len(current_user.push_subscriptions)
-        delivered = 0
-        dead_endpoints = []
-        for sub in current_user.push_subscriptions:
-            ok = send_push(
-                {'endpoint': sub['endpoint'], 'keys': sub.get('keys', {})},
-                {
-                    'title': 'MyAstroBoard test',
-                    'body': 'Push notifications are working!',
-                    'icon': '/static/ico/android/launchericon-192x192.png',
-                    'badge': '/static/ico/android/launchericon-72x72.png',
-                    'tag': 'push-test',
-                    'data': {'url': '/#my-settings/notifications'},
-                },
-                ttl=60,
-                urgency='high',
+        with _only_test_of(current_user) as allowed:
+            if not allowed:
+                return jsonify({'error': 'A test is already running'}), 429
+            delivered, dead_endpoints = DeliveryRound().send(
+                current_user.user_id, current_user.push_subscriptions, payload, 60, 'high'
             )
-            if ok:
-                delivered += 1
-            else:
-                dead_endpoints.append(sub['endpoint'])
         if dead_endpoints:
             _remove_endpoints(current_user, dead_endpoints)
             logger.info(f"Removed {len(dead_endpoints)} dead subscription(s) for {current_user.username}")

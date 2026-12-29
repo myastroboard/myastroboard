@@ -49,6 +49,8 @@ it before adding a module. In short:
   Observation Log, analytics, events), `equipment/`, `weather/`, `astroweather/`, `space/`,
   `connectors/` (AllSky, MyAstroShine, MQTT / Home Assistant, Astrodex Stream, MyAstroDisplay), `community/`,
   `cache/`, `demo/`.
+- `backend/server/` - the gunicorn worker, which hands a request to a thread once it is received. gunicorn loads it
+  before the application: it imports nothing from the other packages.
 - `backend/db/` - SQLite engine, schema, Alembic migrations, stores, the 1.6 JSON import
   ([docs/DATABASE.md](../../docs/DATABASE.md)).
 - `backend/utils/` - cross-cutting helpers: config, auth, i18n, logging, push, rate limiting, file
@@ -241,6 +243,8 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   and are never modified by the caller; build new rows from them.
 - Keep the cross-process mechanisms (file locks, shared status files): larger hosts run two
   processes, and `WEB_CONCURRENCY` sets any count.
+- A request holds one of the 8 threads of its process until it ends: whatever it waits for (another service, a lock)
+  has a total time limit, and its work does not grow with what a client can send or store.
 - A long loop in a background calculation calls `utils.request_activity.yield_to_requests()`
   between units of work, so the requests being served run first.
 - A concurrency fix ships with a test that runs the code from several threads at once

@@ -3,25 +3,37 @@ On-demand translation helper for dynamic third-party content.
 
 Uses free, no-key external providers and keeps a small in-memory cache to
 avoid repeated calls for identical text.
+
+The request waits for the provider, so its time is limited: few calls for a text, a total time,
+and few texts at once.
 """
 
 from __future__ import annotations
 
 import html
 import re
+import threading
 import time
 from typing import Any
 
 from utils import outbound
 from utils.logging_config import get_logger
+from utils.lru_cache import LruCache
 
 logger = get_logger(__name__)
 
-_TRANSLATION_CACHE: dict[tuple[str, str, str], tuple[str, float, str]] = {}
 _CACHE_TTL_SECONDS = 24 * 60 * 60
 _CACHE_MAX_ENTRIES = 2000
+# (source, target, text) -> (translated text, time, provider)
+_TRANSLATION_CACHE = LruCache(_CACHE_MAX_ENTRIES)
 _MAX_TEXT_LENGTH = 5000
 _MYMEMORY_MAX_QUERY_CHARS = 450
+_MYMEMORY_TIMEOUT_SECONDS = 8
+# No further call for a text after that time
+_TOTAL_SECONDS = 20.0
+# Texts being translated at once, and how long another one waits for its turn
+_SLOTS = threading.BoundedSemaphore(2)
+_SLOT_WAIT_SECONDS = 2.0
 
 
 def _cache_get(key: tuple[str, str, str]) -> tuple[str, str] | None:
@@ -30,18 +42,12 @@ def _cache_get(key: tuple[str, str, str]) -> tuple[str, str] | None:
         return None
     translated_text, created_at, provider = cached
     if (time.time() - created_at) > _CACHE_TTL_SECONDS:
-        _TRANSLATION_CACHE.pop(key, None)
         return None
     return translated_text, provider
 
 
 def _cache_set(key: tuple[str, str, str], translated_text: str, provider: str) -> None:
-    if len(_TRANSLATION_CACHE) >= _CACHE_MAX_ENTRIES:
-        # Dict preserves insertion order; drop the oldest cache entry.
-        oldest = next(iter(_TRANSLATION_CACHE), None)
-        if oldest is not None:  # pragma: no branch
-            _TRANSLATION_CACHE.pop(oldest, None)
-    _TRANSLATION_CACHE[key] = (translated_text, time.time(), provider)
+    _TRANSLATION_CACHE.put(key, (translated_text, time.time(), provider))
 
 
 def _translate_with_mymemory(text: str, source_lang: str, target_lang: str) -> str | None:
@@ -52,7 +58,7 @@ def _translate_with_mymemory(text: str, source_lang: str, target_lang: str) -> s
         "langpair": f"{source_lang}|{target_lang}",
     }
     try:
-        response = outbound.get(url, params=params, timeout=8)
+        response = outbound.get(url, params=params, timeout=_MYMEMORY_TIMEOUT_SECONDS)
         if not response.ok:
             return None
         payload = response.json()
@@ -123,20 +129,31 @@ def _split_long_segment(segment: str, max_len: int) -> list[str]:
 def _chunk_text_for_provider(text: str, max_len: int) -> list[str]:
     """
     Build provider-safe chunks preserving paragraph boundaries where possible.
+
+    Consecutive short lines share a chunk (the provider keeps their line breaks), so the number of
+    chunks depends on the length of the text, not on its number of lines.
     """
     if len(text) <= max_len:
         return [text]
 
     chunks: list[str] = []
-    paragraphs = text.split("\n")
+    lines: str | None = None  # the short lines (blank ones included) of the chunk being built
 
-    for paragraph in paragraphs:
-        if not paragraph:
-            # Preserve blank lines.
-            chunks.append("")
+    for paragraph in text.split("\n"):
+        joined = paragraph if lines is None else f"{lines}\n{paragraph}"
+        if len(joined) <= max_len:
+            lines = joined
             continue
-        chunks.extend(_split_long_segment(paragraph, max_len))
+        if lines is not None:
+            chunks.append(lines)
+        if len(paragraph) <= max_len:
+            lines = paragraph
+        else:
+            chunks.extend(_split_long_segment(paragraph, max_len))
+            lines = None
 
+    if lines is not None:
+        chunks.append(lines)
     return chunks
 
 
@@ -146,15 +163,21 @@ def _translate_with_mymemory_chunked(text: str, source_lang: str, target_lang: s
     """
     chunks = _chunk_text_for_provider(text, _MYMEMORY_MAX_QUERY_CHARS)
     translated_chunks: list[str] = []
+    deadline = time.monotonic() + _TOTAL_SECONDS
 
     for chunk in chunks:
-        if not chunk:
-            translated_chunks.append("")
+        content = chunk.strip()
+        if not content:
+            translated_chunks.append(chunk)
             continue
-        translated_chunk = _translate_with_mymemory(chunk, source_lang, target_lang)
+        if time.monotonic() > deadline:
+            logger.debug("Translation given up: the provider is too slow")
+            return None
+        translated_chunk = _translate_with_mymemory(content, source_lang, target_lang)
         if not translated_chunk:
             return None
-        translated_chunks.append(translated_chunk)
+        # The blank lines around the content stay where they are
+        translated_chunks.append(chunk.replace(content, translated_chunk, 1))
 
     # Rebuild text and keep paragraph breaks.
     return "\n".join(translated_chunks)
@@ -217,7 +240,12 @@ def translate_text_on_demand(text: str, source_lang: str, target_lang: str) -> d
             "error": None,
         }
 
-    translated = _translate_with_mymemory_chunked(original_text, source, target)
+    translated = None
+    if _SLOTS.acquire(timeout=_SLOT_WAIT_SECONDS):
+        try:
+            translated = _translate_with_mymemory_chunked(original_text, source, target)
+        finally:
+            _SLOTS.release()
     if translated:
         _cache_set(cache_key, translated, "mymemory")
         return {

@@ -104,7 +104,7 @@ A request larger than its route accepts is answered `413`
 - `GET /api/logs/export` (admin) - Download a ZIP archive of all log files (myastroboard.log + skytonight/logs/)
 - `POST /api/convert-coordinates`
 - `GET /api/timezones`
-- `POST /api/translate/on-demand`
+- `POST /api/translate/on-demand` - Translate a text of the spaceflight pages (5,000 characters at most). When the translation service is slow or busy: `success: false`, with the original text
 - `GET /api/health`
 - `GET /health`
 - `GET /api/cache` - Per-location details (names, readiness, job metrics) cover the presets the caller can use

@@ -19,8 +19,9 @@ if 'psutil' not in sys.modules:
 
 from app import app
 from blueprints import observation_sessions as sessions_bp_module
+from db import documents
 from equipment import equipment_profiles
-from observation import astrodex, fits_import, observation_sessions
+from observation import astrodex, fits_import, imaging_projects, observation_sessions
 from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
@@ -139,6 +140,13 @@ class TestPreview:
         response = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()] * 3})
         assert response.status_code == 400
         assert response.get_json()['error'] == 'too_many_files'
+
+    def test_more_targets_than_a_real_folder_are_refused(self, client, monkeypatch):
+        monkeypatch.setattr(fits_import, 'MAX_GROUPS', 1)
+        frames = [_frame(), _frame(object='M 42')]
+        response = client.post('/api/observation-sessions/import/preview', json={'frames': frames})
+        assert response.status_code == 400
+        assert response.get_json() == {'error': 'import_too_large'}
 
     def test_nights_are_read_in_the_presets_time_zone(self, client, monkeypatch):
         """A preset's own zone wins over the browser's; without one the browser's is used."""
@@ -261,9 +269,60 @@ class TestImport:
         assert session['combination_id'] == combination['id']
         assert fits_import.load_mappings(user.user_id)['equipment'] == []
 
+    @pytest.mark.parametrize('limit', ['MAX_NIGHTS', 'MAX_GROUPS', 'MAX_FILTER_ROWS'])
+    def test_larger_than_a_real_import_is_refused_whole(self, client, user, monkeypatch, limit):
+        """Nothing is written rather than a part of what was reviewed."""
+        frames = [_frame(), _frame(date_obs='2026-10-10T21:00:00')]
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': frames}).get_json()
+        monkeypatch.setattr(fits_import, limit, 1)
+        response = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview)})
+        assert response.status_code == 400
+        assert response.get_json() == {'error': 'import_too_large'}
+        assert observation_sessions.get_user_sessions(user.user_id) == []
+
+    def test_every_document_is_written_once(self, client, user, monkeypatch):
+        """However many targets, the Astrodex and the projects are saved once, the log once more for its links."""
+        project = imaging_projects.create_project(
+            user.user_id, user.username, {'name': 'T1', 'status': 'planning', 'goal_minutes': 60}
+        )
+        frames = [_frame(object=f'T{number}') for number in range(40)]
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': frames}).get_json()
+        saved: list[str] = []
+        put_document = documents.put_document
+
+        def counted(user_id: str, kind: str, *args: Any, **kwargs: Any) -> Any:
+            saved.append(kind)
+            return put_document(user_id, kind, *args, **kwargs)
+
+        monkeypatch.setattr(documents, 'put_document', counted)
+        response = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview)})
+        assert response.status_code == 201
+        assert saved.count(astrodex.ASTRODEX_KIND) == 1
+        assert saved.count(imaging_projects.PROJECTS_KIND) == 1
+        assert saved.count(observation_sessions.SESSIONS_KIND) == 2
+
+        entries = observation_sessions.get_user_sessions(user.user_id)[0]['entries']
+        items = {item['id']: item['name'] for item in astrodex.load_user_astrodex(user.user_id)['items']}
+        assert len(entries) == len(items) == 40
+        assert all(items[entry['astrodex_item_id']] == entry['name'] for entry in entries)
+        assert [entry['name'] for entry in entries if entry['project_id']] == ['T1']
+        assert imaging_projects.get_project(user.user_id, project['id'])['status'] == 'active'
+
+    def test_astrodex_failure_keeps_the_import(self, client, user, monkeypatch):
+        """The log is what the user asked for: a link that fails is not a failed import."""
+        preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
+
+        def fail(*args: Any, **kwargs: Any) -> None:
+            raise RuntimeError('unavailable')
+
+        monkeypatch.setattr(sessions_bp_module.astrodex, 'ensure_astrodex_items', fail)
+        response = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview)})
+        assert response.status_code == 201
+        assert observation_sessions.get_user_sessions(user.user_id)[0]['entries'][0]['astrodex_item_id'] is None
+
     def test_an_entry_gone_before_the_astrodex_link_is_skipped(self, client, user, monkeypatch):
         preview = client.post('/api/observation-sessions/import/preview', json={'frames': [_frame()]}).get_json()
-        monkeypatch.setattr(sessions_bp_module.observation_sessions, 'get_session', lambda *args: None)
+        monkeypatch.setattr(sessions_bp_module.observation_sessions, 'get_user_sessions', lambda *args: [])
         response = client.post('/api/observation-sessions/import', json={'nights': _reviewed(preview)})
         assert response.status_code == 201
         assert not astrodex.find_item_in_astrodex(user.user_id, 'M 31', 'Messier')

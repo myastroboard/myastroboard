@@ -143,6 +143,9 @@ The subscriptions of an account are removed when [all its sessions end](AUTHENTI
 password, for example): steps 2 to 5 run again at each page load once permission is granted, so every browser
 registers again after signing in.
 
+An account keeps its 10 most recent devices (`MAX_SUBSCRIPTIONS` in `utils/push_subscriptions.py`): one more replaces
+the oldest, which registers again the next time it opens MyAstroBoard.
+
 ### Push services
 
 The browser chooses the address its alerts are sent to, on the push service of its vendor. MyAstroBoard stores and uses
@@ -159,6 +162,15 @@ With any other service (a self-hosted one, for example) `POST /api/push/subscrib
 the subscription and shows the in-app alerts instead, while a tab is open. A subscription that an older version stored
 for such a service is removed at its next delivery, like any dead one.
 
+### Deliveries
+
+A device is removed when its push service says that the subscription is no longer valid. When the service is down, slow or
+asks to wait, the device stays, and an alert that reached none of the devices is tried again at the next cycle.
+
+Alerts are sent one after the other, so waiting is limited (`utils/push_manager.py`): about 15 seconds for a delivery, no
+new delivery in the cycle for an account that already took 20 seconds, and a host that does not answer is left out until
+the next cycle.
+
 ### API routes
 
 | Method | Route | Auth | Description |
@@ -169,7 +181,7 @@ for such a service is removed at its next delivery, like any dead one.
 | `DELETE` | `/api/push/unsubscribe` | `@login_required` | Removes subscription by endpoint |
 | `GET`  | `/api/push/subscriptions` | `@login_required` | Lists subscriptions for the current user. Returns `{"subscriptions": [{index, provider, created_at, endpoint_tail}]}`. `provider` is one of `apple`, `google`, `microsoft`, `mozilla`, or `other` for an older subscription to an unknown service. Full endpoints are not exposed - only the last 20 chars as `endpoint_tail`. |
 | `DELETE` | `/api/push/subscriptions` | `@login_required` | Removes **all** server-side subscriptions for the current user. The UI also calls `pushManager.getSubscription().unsubscribe()` to clean the browser side. Returns `{"removed": N}`. |
-| `POST` | `/api/push/test` | `@login_required` | Sends a generic test push to all subscriptions; removes dead endpoints. Returns `{"delivered": N, "total": N, "cleaned": N}` |
+| `POST` | `/api/push/test` | `@login_required` | Sends a generic test push to all subscriptions; removes dead endpoints. Returns `{"delivered": N, "total": N, "cleaned": N}`, or `429` while another test of the account is running |
 | `POST` | `/api/push/test/<trigger_id>` | `@login_required` | Fires a realistic test push for a specific trigger (`N1`-`N9`) with hardcoded sample data, bypassing all condition/cooldown checks. Useful for end-to-end validation. Returns `{"trigger", "delivered", "total", "title", "body"}`. Fire all from console: `['N1','N2','N3','N4','N5','N6','N7','N8','N9'].forEach((n,i) => setTimeout(() => fetch('/api/push/test/'+n,{method:'POST'}).then(r=>r.json()).then(d=>console.log(n,d)), i*2000))` |
 
 ### User model
@@ -195,8 +207,8 @@ Daemon thread started at app startup. Polls every 5 minutes, and every minute wh
 - Skips users with no push subscriptions or notifications disabled
 - Evaluates each account on its own: an error in one is logged and the cycle goes on with the others
 - Notification title/body are translated using the user's `preferences.language` field via `i18n_utils.get_translated_message()` (keys: `settings.push_n*`)
-- Sends push via `push_manager.send_push()` (pywebpush)
-- Dead subscriptions (delivery failure) are automatically removed
+- Sends push via `push_manager.DeliveryRound`, one per cycle (pywebpush, see [Deliveries](#deliveries))
+- Dead subscriptions are automatically removed
 - In-memory cooldowns reset on server restart (acceptable: worst case one duplicate per restart)
 
 ### sw.js handlers

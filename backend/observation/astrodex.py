@@ -7,7 +7,7 @@ import copy
 import os
 import re
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -724,7 +724,44 @@ def create_astrodex_item(user_id: str, item_data: dict[str, Any], username: str 
         logger.warning(f"Item {item_name} already exists in astrodex")
         return None
 
-    # Create new item.
+    new_item = _new_item(item_name, source_catalogue, item_data)
+    astrodex['items'].append(new_item)
+
+    if save_user_astrodex(user_id, astrodex, username=username):
+        return new_item
+    return None
+
+
+def ensure_astrodex_items(
+    user_id: str, items_data: Sequence[dict[str, Any]], username: str | None = None
+) -> list[str | None]:
+    """The id of the Astrodex item of each target, created when there is none yet.
+
+    *items_data* describes the targets as ``create_astrodex_item`` takes them. The Astrodex is
+    read and written once, however many there are. A target without a name, or whose item could
+    not be saved, gets None.
+    """
+    astrodex = load_user_astrodex(user_id, username)
+    index = _ItemIndex(astrodex['items'])
+    items: list[dict[str, Any] | None] = []
+    created: set[str] = set()
+    for item_data in items_data:
+        name = text_or_empty(item_data.get('name'), MAX_NAME_LENGTH).strip()
+        catalogue = text_or_empty(item_data.get('catalogue'))
+        item = index.find(name, catalogue) if name else None
+        if name and item is None:
+            item = _new_item(name, catalogue, item_data)
+            astrodex['items'].append(item)
+            index.add(item)
+            created.add(item['id'])
+        items.append(item)
+    if created and not save_user_astrodex(user_id, astrodex, username=username):
+        items = [None if item is None or item['id'] in created else item for item in items]
+    return [str(item['id']) if item and item.get('id') else None for item in items]
+
+
+def _new_item(item_name: str, source_catalogue: str, item_data: dict[str, Any]) -> dict[str, Any]:
+    """The record of a new item, not stored yet."""
     # No location on the item itself (v1.2 originally stamped one here, but
     # that implies a single object was only ever observed from one place -
     # false in practice, since the same object gets re-photographed across
@@ -747,12 +784,7 @@ def create_astrodex_item(user_id: str, item_data: dict[str, Any], username: str 
     external_aliases = _sanitize_external_aliases(item_data.get('external_aliases'))
     if external_aliases:
         new_item['external_aliases'] = external_aliases
-
-    astrodex['items'].append(new_item)
-
-    if save_user_astrodex(user_id, astrodex, username=username):
-        return new_item
-    return None
+    return new_item
 
 
 def get_astrodex_item(user_id: str, item_id: str) -> dict[str, Any] | None:
@@ -1225,6 +1257,54 @@ def get_main_picture(item: dict[str, Any]) -> dict[str, Any] | None:
     return item['pictures'][0] if item['pictures'] else None
 
 
+def _requested_identity(item_name: str, catalogue: str) -> tuple[set[str], set[str], set[str]]:
+    """What a target can be recognized by: its normalized names, SkyTonight group ids and alias names."""
+    candidates = _extract_name_candidates(item_name)
+    names = {_normalize_name(candidate) for candidate in candidates if _normalize_name(candidate)}
+    group_ids: set[str] = set()
+    alias_names: set[str] = set()
+    for candidate in candidates or [item_name]:
+        group_id, aliases = _get_alias_metadata(catalogue, candidate)
+        if group_id:
+            group_ids.add(group_id)
+        alias_names.update(_normalize_name(value) for value in aliases.values() if value)
+    alias_names.discard('')
+    return names, group_ids, alias_names
+
+
+class _ItemIndex:
+    """Astrodex items by everything ``_find_matching_astrodex_item`` compares.
+
+    To look many targets up: each one is then compared with the few items that share a name or a
+    group with it, not with the whole Astrodex.
+    """
+
+    def __init__(self, items: Sequence[dict[str, Any]]) -> None:
+        self._items: list[dict[str, Any]] = []
+        self._positions: dict[tuple[str, str], list[int]] = {}
+        for item in items:
+            self.add(item)
+
+    def add(self, item: dict[str, Any]) -> None:
+        group_id, aliases = _get_item_alias_metadata(item)
+        names = {_normalize_name(value) for value in (item.get('name', ''), *aliases.values()) if value}
+        for key in self._keys(names, {group_id}):
+            self._positions.setdefault(key, []).append(len(self._items))
+        self._items.append(item)
+
+    def find(self, item_name: str, catalogue: str) -> dict[str, Any] | None:
+        names, group_ids, alias_names = _requested_identity(item_name, catalogue)
+        keys = self._keys(names | alias_names, group_ids)
+        positions = {position for key in keys for position in self._positions.get(key, ())}
+        return _find_matching_astrodex_item(
+            [self._items[position] for position in sorted(positions)], item_name, catalogue
+        )
+
+    @staticmethod
+    def _keys(names: set[str], group_ids: set[str]) -> set[tuple[str, str]]:
+        return {('name', name) for name in names if name} | {('group', group) for group in group_ids if group}
+
+
 def _find_matching_astrodex_item(
     items: list[dict[str, Any]], item_name: str, catalogue: str = ''
 ) -> dict[str, Any] | None:
@@ -1240,20 +1320,7 @@ def _find_matching_astrodex_item(
        objects the same common name (NGC 6992 and NGC 6995 both carry the "Eastern Veil"
        CommonName); a shared alias must not collapse those into a false duplicate.
     """
-    requested_candidates = _extract_name_candidates(item_name)
-    requested_normalized_names = {
-        _normalize_name(candidate) for candidate in requested_candidates if _normalize_name(candidate)
-    }
-
-    requested_group_ids: set[Any] = set()
-    requested_alias_names: set[Any] = set()
-    for candidate in requested_candidates or [item_name]:
-        group_id, aliases = _get_alias_metadata(catalogue, candidate)
-        if group_id:
-            requested_group_ids.add(group_id)
-        if aliases:
-            requested_alias_names.update(_normalize_name(value) for value in aliases.values() if value)
-    requested_alias_names.discard('')
+    requested_normalized_names, requested_group_ids, requested_alias_names = _requested_identity(item_name, catalogue)
 
     for item in items:
         existing_name_normalized = _normalize_name(item.get('name', ''))

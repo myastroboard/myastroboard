@@ -8,7 +8,8 @@ function below says which of those are followed; anything else raises ``AddressR
 - ``get`` / ``head``: a known address; redirects are followed on the same server only.
 - ``get_public``: an address found in external data; https on the public Internet, at every step.
 - ``probe``: the server an administrator is about to connect, home network included; no redirect.
-- ``refuse_redirects``: for a library that sends the requests itself, through a session it is given.
+- ``refuse_redirects`` / ``BriefSession``: for a library that sends the requests itself, through a
+  session it is given.
 
 No other module calls ``requests`` directly (``tests/utils/test_outbound.py`` checks it).
 """
@@ -16,6 +17,7 @@ No other module calls ``requests`` directly (``tests/utils/test_outbound.py`` ch
 import ipaddress
 import re
 import socket
+import time
 from collections.abc import Callable, Collection
 from typing import Any, Literal, NamedTuple
 from urllib.parse import urlsplit
@@ -141,6 +143,38 @@ def refuse_redirects[S: requests.Session](session: S) -> S:
     """Make *session* fail on a redirect (``requests.TooManyRedirects``) instead of following it."""
     session.max_redirects = 0
     return session
+
+
+class BriefSession(requests.Session):
+    """A session for short exchanges: no redirect is followed, and the answer is limited.
+
+    *seconds* is for the whole exchange, checked at each byte of the answer, where the ``timeout`` of
+    requests starts again each time something is received. Beyond *seconds* or *max_bytes* the
+    request fails with a ``requests.RequestException``. Meant for answers of a few kilobytes.
+    """
+
+    def __init__(self, *, seconds: float, max_bytes: int) -> None:
+        super().__init__()
+        self.max_redirects = 0
+        self._seconds = seconds
+        self._max_bytes = max_bytes
+
+    def get_redirect_target(self, resp: requests.Response) -> str | None:
+        return None  # a redirect is an answer like any other
+
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        deadline = time.monotonic() + self._seconds
+        kwargs['stream'] = True
+        response = super().send(request, **kwargs)
+        body = bytearray()
+        # One byte at a time: a longer read only returns once it is full
+        for piece in response.iter_content(1):
+            body += piece
+            if len(body) > self._max_bytes or time.monotonic() > deadline:
+                response.close()
+                raise requests.RequestException(f'the answer of {_host_label(request.url or "")} is too long')
+        response._content = bytes(body)
+        return response
 
 
 def _send(

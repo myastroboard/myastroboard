@@ -138,6 +138,8 @@ software or smart telescope wrote: targets, filters, frame counts, sub-exposures
   shows what came from memory. The combination and filter links appear as a **FITS n** badge on
   the equipment card, where they can be forgotten (see [EQUIPMENT.md](EQUIPMENT.md#fits-badge));
   a remembered target is replaced by typing another one at the next import.
+- **Size of an import**: 20,000 files, 400 nights and 3,000 groups at most. A larger selection is refused
+  as a whole and nothing is saved: import it in several parts, one year at a time for example.
 - Imported entries are linked to their [imaging project](IMAGING_PROJECTS.md) and registered in
   the Astrodex exactly like entries added by hand.
 
@@ -535,8 +537,8 @@ on failure.
 | `PUT` | `/api/observation-sessions/<session_id>` | user | Update trip-level fields only (location, equipment, notes) - a night's own fields go through the routes below |
 | `DELETE` | `/api/observation-sessions/<session_id>` | user | Delete session + all nights/entries (Astrodex untouched) |
 | `POST` | `/api/observation-sessions/from-plan` | user | Seed/merge a session from a Plan My Night plan; reuses an existing night of the same date or appends a new one |
-| `POST` | `/api/observation-sessions/import/preview` | user | Group FITS header records (`frames`, at most 20,000) into a reviewable import: nights, targets, filters, suggested combination, nights and entries an import would complete; `location_id` / `location_name` and the browser `timezone` |
-| `POST` | `/api/observation-sessions/import` | user | Apply a reviewed import (201): `nights` with each group's `target_name`, `combination_id`, `include`, plus the session location fields. Returns `session_ids`, `created_entries`, `updated_entries` |
+| `POST` | `/api/observation-sessions/import/preview` | user | Group FITS header records (`frames`, at most 20,000) into a reviewable import: nights, targets, filters, suggested combination, nights and entries an import would complete; `location_id` / `location_name` and the browser `timezone`. `400` with `too_many_files` or `import_too_large` beyond the [size of an import](#import-from-fits-files) |
+| `POST` | `/api/observation-sessions/import` | user | Apply a reviewed import (201): `nights` with each group's `target_name`, `combination_id`, `include`, plus the session location fields. Returns `session_ids`, `created_entries`, `updated_entries`; `400` with `import_too_large` beyond the same limits |
 | `GET` | `/api/fits-mappings` | login | Cameras, filters and names remembered by the FITS import |
 | `DELETE` | `/api/fits-mappings/<kind>/<mapping_id>` | user | Forget one (`kind` = `equipment`, `filters` or `objects`) |
 | `POST` | `/api/observation-sessions/<session_id>/nights` | user | Add another night (201). `date` required; `moon_illumination_percent` always server-computed |

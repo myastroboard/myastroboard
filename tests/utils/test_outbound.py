@@ -2,7 +2,9 @@
 
 import ast
 import io
+import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -428,8 +430,78 @@ class TestLibrarySession:
         assert other.seen == []
 
 
+class TestBriefSession:
+    """``BriefSession``: short exchanges, with a limited answer."""
+
+    @pytest.fixture
+    def trickle(self):
+        """``start(head, piece)`` runs a server that sends *head*, then *piece* again and again."""
+        stop = threading.Event()
+        listeners = []
+
+        def start(head, piece, pause=0.02):
+            listener = socket.create_server(('127.0.0.1', 0))
+            listeners.append(listener)
+
+            def serve():
+                connection, _address = listener.accept()
+                with connection:
+                    connection.recv(65536)
+                    try:
+                        connection.sendall(head)
+                        while not stop.wait(pause):
+                            connection.sendall(piece)
+                    except OSError:
+                        pass  # the client left
+
+            threading.Thread(target=serve, daemon=True).start()
+            return f'http://127.0.0.1:{listener.getsockname()[1]}/'
+
+        yield start
+        stop.set()
+        for listener in listeners:
+            listener.close()
+
+    def test_a_short_answer_is_complete(self, servers):
+        server = servers()
+        with outbound.BriefSession(seconds=5, max_bytes=100) as session:
+            response = session.post(f'{server.url}/ok', data=b'x', timeout=5)
+        assert (response.status_code, response.text, response.content) == (200, 'POST /ok', b'POST /ok')
+
+    def test_a_redirect_is_an_answer(self, servers):
+        """The caller gets the redirect itself: the other address is not contacted."""
+        other = servers()
+        server = servers({'/a': (307, {'Location': f'{other.url}/private'})})
+        with outbound.BriefSession(seconds=5, max_bytes=100) as session:
+            assert session.post(f'{server.url}/a', timeout=5).status_code == 307
+        assert other.seen == []
+
+    @pytest.mark.parametrize(
+        ('head', 'piece'),
+        [
+            (b'HTTP/1.1 201 Created\r\nContent-Length: 1000000\r\n\r\n', b'x'),
+            (b'HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n', b'1\r\nx\r\n'),
+            (b'HTTP/1.1 201 Created\r\n\r\n', b'x'),
+        ],
+        ids=['length', 'chunked', 'until-closed'],
+    )
+    def test_an_answer_that_never_ends_is_given_up(self, trickle, head, piece):
+        """Something arrives all the time, so only the total time can end the request."""
+        started = time.monotonic()
+        with outbound.BriefSession(seconds=0.3, max_bytes=100_000) as session:
+            with pytest.raises(requests.RequestException):
+                session.post(trickle(head, piece), timeout=5)
+        assert time.monotonic() - started < 3
+
+    def test_a_large_answer_is_given_up(self, trickle):
+        url = trickle(b'HTTP/1.1 200 OK\r\n\r\n', b'x' * 4096, pause=0)
+        with outbound.BriefSession(seconds=30, max_bytes=10_000) as session:
+            with pytest.raises(requests.RequestException, match='too long'):
+                session.get(url, timeout=5)
+
+
 # The modules that open a session for a library, always through refuse_redirects
-SESSION_MODULES = {'utils/push_manager.py', 'weather/weather_utils.py'}
+SESSION_MODULES = {'weather/weather_utils.py'}
 SENDING_NAMES = {'get', 'head', 'post', 'put', 'patch', 'delete', 'options', 'request', 'Session', 'session'}
 OTHER_CLIENTS = {'http.client', 'urllib.request', 'urllib3', 'httpx', 'aiohttp', 'niquests', 'pycurl'}
 

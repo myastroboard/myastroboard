@@ -1024,6 +1024,30 @@ def test_send_does_not_mark_notified_when_all_deliveries_fail(monkeypatch):
     assert not push_scheduler._was_recently_notified('u1', 'N7', 60)
 
 
+def test_send_keeps_the_devices_and_retries_when_the_service_does_not_answer(monkeypatch):
+    """An outage of the push service neither removes a device nor counts as a notification sent."""
+    from utils import push_manager, push_scheduler
+
+    monkeypatch.setattr(push_manager, 'send_push', lambda *a, **kw: None)
+    cleanup_calls = []
+    monkeypatch.setattr(push_scheduler, '_cleanup_dead_subscriptions', lambda u, eps: cleanup_calls.append(eps))
+    push_scheduler._send(_make_user(), 'N7', 'Title', 'Body', '/url')
+
+    assert cleanup_calls == []
+    assert not push_scheduler._was_recently_notified('u1', 'N7', 60)
+
+
+def test_each_poll_cycle_is_a_new_round_of_deliveries(monkeypatch):
+    """A service left out of one cycle because it was slow is contacted again in the next one."""
+    from utils import auth, push_scheduler
+
+    monkeypatch.setattr(auth.user_manager, 'users', {})
+    before = push_scheduler._round
+    push_scheduler._poll()
+
+    assert push_scheduler._round is not before
+
+
 def test_load_cache_returns_none_on_exception(monkeypatch):
     from utils import push_scheduler
 

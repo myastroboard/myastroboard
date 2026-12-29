@@ -1302,6 +1302,26 @@ def link_entry_to_astrodex(
     return None
 
 
+def link_entries_to_astrodex(user_id: str, item_ids: dict[tuple[str, str], str]) -> bool:
+    """``link_entry_to_astrodex`` for many entries, with one read and one write of the log.
+
+    *item_ids* gives the Astrodex item of each ``(session id, entry id)``.
+    """
+    data = load_user_sessions(user_id)
+    now = _now_iso()
+    linked = False
+    for session in data.get('sessions', []):
+        if not isinstance(session, dict):
+            continue
+        for entry in session.get('entries', []):
+            item_id = item_ids.get((str(session.get('id')), str(entry.get('id')))) if isinstance(entry, dict) else None
+            if item_id:
+                entry['astrodex_item_id'] = item_id
+                entry['updated_at'] = session['updated_at'] = now
+                linked = True
+    return linked and save_user_sessions(user_id, data)
+
+
 def get_session_stats(user_id: str) -> dict[str, Any]:
     """Aggregate the user's own sessions into the Observation Log's header counters.
 

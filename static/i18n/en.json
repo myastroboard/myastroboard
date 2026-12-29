@@ -4053,6 +4053,7 @@
     "location_other": "The files were taken away from your locations: name the place, or pick another one.",
     "location_unknown": "The files carry no position: pick where you were.",
     "preview_failed": "The files could not be read.",
+    "too_large": "This is too much for one import. Choose fewer files, for example one year at a time.",
     "no_filter": "No filter",
     "unknown_camera": "Unknown camera",
     "mode_eq": "equatorial",

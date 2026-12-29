@@ -4053,6 +4053,7 @@
     "location_other": "Los archivos se tomaron fuera de tus lugares: nombra el sitio o elige otro.",
     "location_unknown": "Los archivos no indican posición: elige dónde estabas.",
     "preview_failed": "No se pudieron leer los archivos.",
+    "too_large": "Es demasiado para una sola importación. Elige menos archivos, por ejemplo un año cada vez.",
     "no_filter": "Sin filtro",
     "unknown_camera": "Cámara desconocida",
     "mode_eq": "ecuatorial",

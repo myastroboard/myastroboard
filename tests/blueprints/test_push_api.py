@@ -2,7 +2,9 @@
 
 import copy
 import sys
+import threading
 import types
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -11,7 +13,8 @@ if 'psutil' not in sys.modules:
 
 from app import app
 from tests.session_helpers import fill_session
-from utils import auth
+from utils import auth, push_manager
+from utils.push_subscriptions import MAX_SUBSCRIPTIONS
 
 User = auth.User
 user_manager = auth.user_manager
@@ -446,3 +449,90 @@ def test_subscription_list_names_the_push_provider_and_survives_a_malformed_endp
     assert [s['provider'] for s in listed] == ['apple', 'google', 'mozilla', 'other', 'other']
     assert listed[0]['created_at'] == '2026-01-01'
     assert all(len(s['endpoint_tail']) <= 20 for s in listed)
+
+
+# ---------------------------------------------------------------------------
+# Limits: devices per account, one test at a time
+# ---------------------------------------------------------------------------
+
+
+def _subscribe(client, endpoint):
+    response = client.post(
+        '/api/push/subscribe', json={'subscription': {'endpoint': endpoint, 'keys': _SAMPLE_SUB['keys']}}
+    )
+    assert response.status_code == 200
+
+
+def _endpoints(user):
+    return [s['endpoint'] for s in _get_push_user(user).push_subscriptions]
+
+
+def test_an_account_keeps_its_most_recent_devices(client_push_user):
+    """One more device than allowed replaces the oldest one."""
+    client, user = client_push_user
+    endpoints = [f'https://fcm.googleapis.com/fcm/send/{number}' for number in range(MAX_SUBSCRIPTIONS + 3)]
+    for endpoint in endpoints:
+        _subscribe(client, endpoint)
+
+    assert _endpoints(user) == endpoints[3:]
+
+
+def test_a_device_beyond_the_limit_of_an_older_list_registers_again(client_push_user):
+    """A longer list from an older version is cut at the next change, and a device in use keeps its place."""
+    client, user = client_push_user
+    endpoints = [f'https://fcm.googleapis.com/fcm/send/{number}' for number in range(MAX_SUBSCRIPTIONS + 3)]
+
+    def _fill(stored):
+        stored.push_subscriptions = [{'endpoint': endpoint, 'keys': _SAMPLE_SUB['keys']} for endpoint in endpoints]
+
+    user_manager.modify_user(user.user_id, _fill)
+    _subscribe(client, endpoints[-1])
+    assert _endpoints(user) == endpoints
+
+    _subscribe(client, endpoints[0])
+    assert _endpoints(user) == [*endpoints[4:], endpoints[0]]
+
+
+@pytest.mark.parametrize('path', ['/api/push/test', '/api/push/test/N1'])
+def test_an_account_runs_one_test_at_a_time(client_push_user, monkeypatch, path):
+    """While a test waits for the push service, another one of the account is refused at once."""
+    client, user = client_push_user
+    _subscribe(client, _SAMPLE_SUB['endpoint'])
+    sending, answer = threading.Event(), threading.Event()
+
+    def send_push(*_args, **_options):
+        sending.set()
+        assert answer.wait(10)
+        return True
+
+    monkeypatch.setattr(push_manager, 'send_push', send_push)
+
+    def first_test():
+        with app.test_client() as other:
+            with other.session_transaction() as sess:
+                fill_session(sess, user)
+            return other.post('/api/push/test')
+
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(first_test)
+        assert sending.wait(10)
+        try:
+            assert client.post(path).status_code == 429
+        finally:
+            answer.set()
+        assert first.result(10).get_json()['delivered'] == 1
+
+    assert client.post(path).status_code == 200
+
+
+def test_a_failed_test_does_not_block_the_next_one(client_push_user, monkeypatch):
+    client, _user = client_push_user
+    _subscribe(client, _SAMPLE_SUB['endpoint'])
+
+    def send_push(*_args, **_options):
+        raise RuntimeError('unexpected')
+
+    monkeypatch.setattr(push_manager, 'send_push', send_push)
+    assert client.post('/api/push/test').status_code == 500
+    monkeypatch.setattr(push_manager, 'send_push', lambda *_args, **_options: True)
+    assert client.post('/api/push/test').status_code == 200

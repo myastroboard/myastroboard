@@ -541,6 +541,46 @@ class TestAstrodexAliases:
         assert astrodex.is_item_in_astrodex('testuser', 'NGC 6995', 'OpenNGC') is True
         assert astrodex.find_item_in_astrodex('testuser', 'NGC 6995', 'OpenNGC') is not None
 
+    def test_many_targets_get_the_items_they_would_get_one_by_one(self, temp_data_dir, monkeypatch):
+        """Existing items are found by name, group or alias; the others are created, once each."""
+        monkeypatch.setattr(astrodex.skytonight_targets, 'get_lookup_entry', self._fake_lookup)
+        user_id = 'user-many'
+        known = astrodex.create_astrodex_item(user_id, {'name': 'NGC 224', 'catalogue': 'OpenNGC'}, 'someone')
+        saves = []
+        save = astrodex.save_user_astrodex
+        monkeypatch.setattr(
+            astrodex, 'save_user_astrodex', lambda *args, **kwargs: saves.append(1) or save(*args, **kwargs)
+        )
+        targets = [
+            {'name': 'M 31', 'catalogue': 'Messier'},
+            {'name': 'Comet X', 'type': 'Comet'},
+            {'name': 'comet x'},
+            {'name': ' '},
+            {'name': 'NGC 224 - Andromeda', 'catalogue': 'OpenNGC'},
+        ]
+        ids = astrodex.ensure_astrodex_items(user_id, targets, 'someone')
+        items = astrodex.load_user_astrodex(user_id)['items']
+        assert [item['name'] for item in items] == ['NGC 224', 'Comet X']
+        assert ids == [known['id'], items[1]['id'], items[1]['id'], None, known['id']]
+        assert items[1]['type'] == 'Comet'
+        assert len(saves) == 1
+
+        assert astrodex.ensure_astrodex_items(user_id, targets, 'someone') == ids
+        assert len(saves) == 1
+
+    def test_items_that_cannot_be_saved_have_no_id(self, temp_data_dir, monkeypatch):
+        known = astrodex.create_astrodex_item('user-unsaved', {'name': 'M 1'}, 'someone')
+        monkeypatch.setattr(astrodex, 'save_user_astrodex', lambda *args, **kwargs: False)
+        ids = astrodex.ensure_astrodex_items('user-unsaved', [{'name': 'M 1'}, {'name': 'M 2'}])
+        assert ids == [known['id'], None]
+
+    @staticmethod
+    def _fake_lookup(catalogue, name):
+        aliases = {'Messier': 'M 31', 'OpenNGC': 'NGC 224'}
+        if name.replace(' ', '').lower() in ('m31', 'ngc224'):
+            return {'group_id': 'andromeda', 'aliases': aliases}
+        return {}
+
     def test_alias_metadata_enrichment(self, temp_data_dir, monkeypatch):
         """Test alias metadata is attached to items when available"""
         monkeypatch.setattr(skytonight_targets, 'get_lookup_entry', self._fake_alias_entry)

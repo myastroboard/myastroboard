@@ -16,6 +16,10 @@ from utils.outbound import read_address
 MAX_ENDPOINT_LENGTH = 2048
 MAX_KEY_LENGTH = 256
 
+# Devices of one account that receive notifications: the most recent ones. A browser that signs up
+# again, after its data was cleared for example, is a new device.
+MAX_SUBSCRIPTIONS = 10
+
 # The push service of each browser vendor, with the hosts of its endpoints (sub-domains included).
 # Google also serves the other Chromium browsers (Brave, Opera, Samsung Internet, Vivaldi...).
 PUSH_SERVICES: dict[str, tuple[str, ...]] = {

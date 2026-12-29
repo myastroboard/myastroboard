@@ -267,7 +267,12 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
     plan_payload = plan_my_night.get_plan_with_timeline(user_id, username)
     plan_state = plan_payload.get('state', 'none')
     location_id = _skytonight_request_location().get('id')
-    wishlist_index = _preload_wishlist_index(user_id, username)
+    # Read once: the rows are annotated one by one, up to a few thousands of them
+    preloaded: dict[str, Any] = {
+        '_preloaded_astrodex': astrodex.load_user_astrodex(user_id),
+        '_preloaded_plan_entries': _preload_all_current_plan_entries(user_id, username),
+        '_preloaded_wishlist': _preload_wishlist_index(user_id, username),
+    }
 
     base_result: dict[str, Any] = {
         'report': [],
@@ -336,9 +341,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'source_type': 'calculated',
                 'plan_state': plan_state,
             }
-            _annotate_skytonight_item(
-                row, user_id, username, source_catalogue, plan_state, _preloaded_wishlist=wishlist_index
-            )
+            _annotate_skytonight_item(row, user_id, username, source_catalogue, plan_state, **preloaded)
             base_result['report'].append(row)
             deep_sky_rows += 1
 
@@ -366,7 +369,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'source_type': 'calculated',
                 'plan_state': plan_state,
             }
-            _annotate_skytonight_item(row, user_id, username, 'Bodies', plan_state, _preloaded_wishlist=wishlist_index)
+            _annotate_skytonight_item(row, user_id, username, 'Bodies', plan_state, **preloaded)
             base_result['bodies'].append(row)
 
         for calc_item in calc.get('comets', []):
@@ -399,7 +402,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'source_type': 'calculated',
                 'plan_state': plan_state,
             }
-            _annotate_skytonight_item(row, user_id, username, 'Comets', plan_state, _preloaded_wishlist=wishlist_index)
+            _annotate_skytonight_item(row, user_id, username, 'Comets', plan_state, **preloaded)
             base_result['comets'].append(row)
 
         base_result['report_truncated'] = len(base_result['report']) >= max_deep_sky_rows
@@ -459,9 +462,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 row['catalogue_aliases'] = {}
                 row['plan_state'] = plan_state
             else:
-                _annotate_skytonight_item(
-                    row, user_id, username, source_catalogue, plan_state, _preloaded_wishlist=wishlist_index
-                )
+                _annotate_skytonight_item(row, user_id, username, source_catalogue, plan_state, **preloaded)
             base_result['report'].append(row)
             deep_sky_rows += 1
             continue
@@ -475,7 +476,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'alttime_file': '',
                 'source_type': 'dataset',
             }
-            _annotate_skytonight_item(row, user_id, username, 'Bodies', plan_state, _preloaded_wishlist=wishlist_index)
+            _annotate_skytonight_item(row, user_id, username, 'Bodies', plan_state, **preloaded)
             base_result['bodies'].append(row)
             continue
 
@@ -488,7 +489,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'alttime_file': '',
                 'source_type': 'dataset',
             }
-            _annotate_skytonight_item(row, user_id, username, 'Comets', plan_state, _preloaded_wishlist=wishlist_index)
+            _annotate_skytonight_item(row, user_id, username, 'Comets', plan_state, **preloaded)
             base_result['comets'].append(row)
 
     base_result['report_truncated'] = len(base_result['report']) >= max_deep_sky_rows

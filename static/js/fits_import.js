@@ -31,6 +31,14 @@ function _fiT(key, fallback, params) {
     return value && value !== key ? value : fallback;
 }
 
+/** Why the server refused an import, or the text of *key* when it does not say. */
+function _fiRefusalText(error, key, fallback) {
+    if (['too_many_files', 'import_too_large'].includes(error.data?.error)) {
+        return _fiT('fits_import.too_large', 'This is too much for one import. Choose fewer files, for example one year at a time.');
+    }
+    return _fiT(key, fallback);
+}
+
 // --------------------------------------------
 // Header reading
 // --------------------------------------------
@@ -390,7 +398,7 @@ async function _fiLoadPreview(body) {
         _fiRenderPreview(body, preview);
     } catch (error) {
         DOMUtils.clear(body);
-        body.appendChild(_fiEl('div', 'alert alert-danger small', _fiT('fits_import.preview_failed', 'The files could not be read.')));
+        body.appendChild(_fiEl('div', 'alert alert-danger small', _fiRefusalText(error, 'fits_import.preview_failed', 'The files could not be read.')));
     }
 }
 
@@ -593,7 +601,7 @@ async function _fiSubmit(button) {
         if (typeof renderAllEquipmentTabs === 'function') renderAllEquipmentTabs();
     } catch (error) {
         button.disabled = false;
-        showMessage('error', _fiT('fits_import.failed', 'The import failed.'));
+        showMessage('error', _fiRefusalText(error, 'fits_import.failed', 'The import failed.'));
     }
 }
 

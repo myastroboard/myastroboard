@@ -325,6 +325,21 @@ def _default_night_id(session: dict[str, Any]) -> str | None:
     return nights[-1]['id'] if nights else None
 
 
+def _astrodex_item_data(entry: dict[str, Any]) -> dict[str, Any]:
+    """What an Astrodex item created for this entry's target starts with."""
+    item_data = {
+        'name': str(entry.get('name') or '').strip(),
+        'type': entry.get('type') or 'Unknown',
+        'catalogue': str(entry.get('catalogue') or ''),
+        'constellation': entry.get('constellation') or '',
+        'notes': '',
+    }
+    aliases = entry.get('catalogue_aliases')
+    if isinstance(aliases, dict) and aliases:
+        item_data['external_aliases'] = aliases
+    return item_data
+
+
 def _ensure_astrodex_item_for_entry(user: User, entry: dict[str, Any]) -> str | None:
     """Find-or-create the Astrodex item for this entry's target, idempotently.
 
@@ -334,25 +349,14 @@ def _ensure_astrodex_item_for_entry(user: User, entry: dict[str, Any]) -> str | 
     resolve), this is an automatic background link, so it always silently resolves to
     *some* item id.
     """
-    item_name = str(entry.get('name') or '').strip()
+    item_data = _astrodex_item_data(entry)
+    item_name, catalogue = item_data['name'], item_data['catalogue']
     if not item_name:
         return None
 
-    catalogue = str(entry.get('catalogue') or '')
     existing = astrodex.find_item_in_astrodex(user.user_id, item_name, catalogue)
     if existing:
         return existing.get('id')
-
-    item_data = {
-        'name': item_name,
-        'type': entry.get('type') or 'Unknown',
-        'catalogue': catalogue,
-        'constellation': entry.get('constellation') or '',
-        'notes': '',
-    }
-    aliases = entry.get('catalogue_aliases')
-    if isinstance(aliases, dict) and aliases:
-        item_data['external_aliases'] = aliases
 
     created = astrodex.create_astrodex_item(user.user_id, item_data, user.username)
     if created:
@@ -387,6 +391,40 @@ def _auto_link_astrodex_item(user: User, session_id: str, entry: dict[str, Any])
 
     linked = observation_sessions.link_entry_to_astrodex(user.user_id, session_id, entry.get('id', ''), item_id)
     return linked or entry
+
+
+def _link_imported_entries(user: User, touched: list[tuple[str, str]]) -> None:
+    """Astrodex items and imaging projects of the entries of an import, ``(session id, entry id)``.
+
+    The same as ``_auto_link_astrodex_item`` and ``_activate_linked_project`` for each entry, with
+    the log, the Astrodex and the projects read and written once for all of them.
+    """
+    wanted = set(touched)
+    entries = {
+        (str(session.get('id')), str(entry.get('id'))): entry
+        for session in observation_sessions.get_user_sessions(user.user_id)
+        for entry in session.get('entries', [])
+        if isinstance(entry, dict) and (str(session.get('id')), str(entry.get('id'))) in wanted
+    }
+    captured = {
+        key: entry
+        for key, entry in entries.items()
+        if (entry.get('frame_count') or 0) > 0 and not entry.get('astrodex_item_id')
+    }
+    try:
+        targets = [_astrodex_item_data(entry) for entry in captured.values()]
+        item_ids = astrodex.ensure_astrodex_items(user.user_id, targets, user.username) if targets else []
+        links = {key: item_id for key, item_id in zip(captured, item_ids, strict=True) if item_id}
+        if links:
+            observation_sessions.link_entries_to_astrodex(user.user_id, links)
+    except Exception as error:
+        logger.error(f'Error linking {len(captured)} imported entries to Astrodex: {error}')
+    started = {
+        str(entry['project_id'])
+        for entry in entries.values()
+        if entry.get('project_id') and (entry.get('frame_count') or entry.get('integration_minutes'))
+    }
+    imaging_projects.mark_active(user.user_id, *started)
 
 
 @observation_sessions_bp.route('/api/observation-sessions', methods=['GET'])
@@ -734,6 +772,8 @@ def preview_fits_import():
             _accessible_filters(user.user_id),
         )
         return jsonify({'status': 'success', **preview})
+    except fits_import.ImportError_ as error:
+        return jsonify({'error': error.code}), 400
     except Exception as error:
         logger.error(f'Error previewing a FITS import: {error}')
         return jsonify({'error': 'Internal server error'}), 500
@@ -771,13 +811,17 @@ def apply_fits_import():
         raw_nights = payload.get('nights')
         if not isinstance(raw_nights, list) or not raw_nights:
             return jsonify({'error': 'nothing_to_import'}), 400
+        try:
+            fits_import.check_size(raw_nights)
+        except fits_import.ImportError_ as error:
+            return jsonify({'error': error.code}), 400
 
         combinations = {str(item.get('id')): item for item in _accessible_combinations(user.user_id)}
         filters = {str(item['id']): item for item in _accessible_filters(user.user_id)}
         mappings = fits_import.load_mappings(user.user_id)
         votes: dict[str, int] = {}
         nights: list[dict[str, Any]] = []
-        for raw_night in raw_nights[:400]:
+        for raw_night in raw_nights:
             if not isinstance(raw_night, dict):
                 continue
             groups = []
@@ -847,15 +891,7 @@ def apply_fits_import():
             return jsonify({'error': error.code}), status
 
         fits_import.save_mappings(user.user_id, mappings)
-        for session_id, entry_id in result.pop('touched'):
-            session = observation_sessions.get_session(user.user_id, session_id)
-            entry = next(
-                (item for item in (session or {}).get('entries', []) if item.get('id') == entry_id),
-                None,
-            )
-            if entry:
-                _auto_link_astrodex_item(user, session_id, entry)
-                _activate_linked_project(user, entry)
+        _link_imported_entries(user, result.pop('touched'))
         return jsonify({'status': 'success', **result}), 201
     except Exception as error:
         logger.error(f'Error applying a FITS import: {error}')

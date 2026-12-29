@@ -1041,6 +1041,31 @@ class TestEntryCrud:
 class TestAstrodexLink:
     """link_entry_to_astrodex is a pure setter, never a synchroniser."""
 
+    def test_many_entries_are_linked_with_one_save(self, user_id, monkeypatch):
+        """Entries of several sessions get their item; the others are left as they are."""
+        first = observation_sessions.create_session(user_id, 'someone', {'date': '2026-01-01'})
+        second = observation_sessions.create_session(user_id, 'someone', {'date': '2026-01-02'})
+        entries = [
+            (session['id'], observation_sessions.add_entry(user_id, session['id'], {'name': name})['id'])
+            for session, name in ((first, 'M 1'), (first, 'M 2'), (second, 'M 3'))
+        ]
+        saves = []
+        save = observation_sessions.save_user_sessions
+        monkeypatch.setattr(
+            observation_sessions, 'save_user_sessions', lambda *args, **kwargs: saves.append(1) or save(*args, **kwargs)
+        )
+        links = {entries[0]: 'item-1', entries[2]: 'item-3', (first['id'], 'unknown'): 'item-x'}
+        assert observation_sessions.link_entries_to_astrodex(user_id, links)
+        assert len(saves) == 1
+        stored = {
+            (session['id'], entry['id']): entry['astrodex_item_id']
+            for session in observation_sessions.get_user_sessions(user_id)
+            for entry in session['entries']
+        }
+        assert stored == {entries[0]: 'item-1', entries[1]: None, entries[2]: 'item-3'}
+        assert not observation_sessions.link_entries_to_astrodex(user_id, {(first['id'], 'unknown'): 'item-x'})
+        assert len(saves) == 1
+
     def test_link_sets_item_id(self, temp_data_dir, user_id):
         """Linking stores the item id and leaves the picture id untouched."""
         session = _create_session(user_id)

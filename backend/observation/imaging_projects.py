@@ -395,15 +395,21 @@ def delete_project(user_id: str, project_id: str) -> bool:
     return save_user_projects(user_id, data)
 
 
-def mark_active(user_id: str, project_id: str) -> None:
-    """Move a project still in preparation to "in progress" (its first logged entry)."""
+def mark_active(user_id: str, *project_ids: str) -> None:
+    """Move projects still in preparation to "in progress" (their first logged entry)."""
+    if not project_ids:
+        return
     data = load_user_projects(user_id)
-    for project in data['projects']:
-        if project.get('id') == project_id and project.get('status') == STATUS_PLANNING:
-            project['status'] = STATUS_ACTIVE
-            project['updated_at'] = _now_iso()
-            save_user_projects(user_id, data)
-            return
+    started = [
+        project
+        for project in data['projects']
+        if project.get('id') in project_ids and project.get('status') == STATUS_PLANNING
+    ]
+    for project in started:
+        project['status'] = STATUS_ACTIVE
+        project['updated_at'] = _now_iso()
+    if started:
+        save_user_projects(user_id, data)
 
 
 # ---------------------------------------------------------------------------
@@ -427,23 +433,27 @@ def match_project(projects: Sequence[dict[str, Any]], entry: dict[str, Any]) -> 
     The newest active project on the same target; a project still in preparation only
     when none is active. Paused, done and abandoned projects never collect new entries.
     """
+    return _match([(project, project_keys(project)) for project in projects], entry)
+
+
+def _match(known: Sequence[tuple[dict[str, Any], set[Any]]], entry: dict[str, Any]) -> dict[str, Any] | None:
+    """``match_project`` over projects that come with their identifiers."""
     keys = entry_keys(entry)
     if not keys:
         return None
     for status in LINKABLE_STATUSES:
-        candidates = [
-            project for project in projects if project.get('status') == status and project_keys(project) & keys
-        ]
+        candidates = [project for project, names in known if project.get('status') == status and names & keys]
         if candidates:
             return max(candidates, key=lambda project: str(project.get('created_at') or ''))
     return None
 
 
 def project_linker(projects: Sequence[dict[str, Any]]) -> Callable[[dict[str, Any]], str | None]:
-    """A callback giving the id of the project a new entry counts towards (plan imports)."""
+    """A callback giving the id of the project a new entry counts towards (plan and file imports)."""
+    known = [(project, project_keys(project)) for project in projects]
 
     def link(entry: dict[str, Any]) -> str | None:
-        match = match_project(projects, entry)
+        match = _match(known, entry)
         return str(match['id']) if match else None
 
     return link

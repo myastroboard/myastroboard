@@ -206,6 +206,20 @@ class TestStorage:
         assert imaging_projects.get_project(UID, planning['id'])['status'] == 'active'
         assert imaging_projects.get_project(UID, paused['id'])['status'] == 'paused'
 
+    def test_several_projects_become_active_with_one_save(self, monkeypatch):
+        projects = [_create(name=name, status='planning') for name in ('M 31', 'M 33', 'M 42')]
+        saves = []
+        save = imaging_projects.save_user_projects
+        monkeypatch.setattr(imaging_projects, 'save_user_projects', lambda *args: saves.append(1) or save(*args))
+        imaging_projects.mark_active(UID, projects[0]['id'], projects[2]['id'], 'unknown')
+        imaging_projects.mark_active(UID)
+        assert len(saves) == 1
+        assert [imaging_projects.get_project(UID, project['id'])['status'] for project in projects] == [
+            'active',
+            'planning',
+            'active',
+        ]
+
     def test_delete_removes_the_project(self):
         project = _create()
         assert imaging_projects.delete_project(UID, project['id']) is True

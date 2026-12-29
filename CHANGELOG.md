@@ -64,6 +64,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#attachments)).
 - Files and data opened in their own tab are never read as a page of the app
   ([EXTENDING.md](docs/EXTENDING.md#pages-data-and-links)).
+- Server: slow or idle connections no longer delay the other visitors
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#slow-connections)).
+- Observation Log: a FITS import is much faster on a long log, and one that is too large is refused with the reason
+  instead of being cut ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#import-from-fits-files)).
+- Notifications: an account keeps its 10 most recent devices, and an outage of a push service no longer removes them
+  or holds the alerts of the others ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#deliveries)).
+- SkyTonight and Spaceflight: the reports load faster with a large Astrodex, and a slow translation service no longer
+  holds the server ([API_ENDPOINTS.md](docs/API_ENDPOINTS.md)).
 
 ### Breaking changes
 

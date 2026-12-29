@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from utils.logging_config import get_logger
+from utils.push_manager import DeliveryRound
 
 if sys.platform == 'win32':
     import msvcrt
@@ -42,6 +43,9 @@ _n2_notified: dict[str, set[Any]] = {}
 
 # True when any user has an active or near (≤30 min) observation session
 _any_active_night: bool = False
+
+# The deliveries of the current poll cycle
+_round = DeliveryRound()
 
 _scheduler_thread: threading.Thread | None = None
 _stop_event = threading.Event()
@@ -82,8 +86,6 @@ def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int 
     if not user.push_subscriptions:
         return
 
-    from utils.push_manager import send_push
-
     icon = '/static/ico/android/launchericon-192x192.png'
     badge = '/static/ico/android/launchericon-72x72.png'
     payload = {
@@ -98,16 +100,7 @@ def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int 
     n_subs = len(user.push_subscriptions)
     logger.info(f"[{trigger_id}] Sending push to {user.username} ({n_subs} sub(s)): {title} - {body}")
 
-    dead_endpoints = []
-    delivered = 0
-    for sub in user.push_subscriptions:
-        endpoint = sub.get('endpoint', '')
-        subscription_info = {'endpoint': endpoint, 'keys': sub.get('keys', {})}
-        ok = send_push(subscription_info, payload, ttl=ttl, urgency=urgency)
-        if ok:
-            delivered += 1
-        else:
-            dead_endpoints.append(endpoint)
+    delivered, dead_endpoints = _round.send(user.user_id, user.push_subscriptions, payload, ttl, urgency)
 
     logger.info(f"[{trigger_id}] Delivered to {delivered}/{n_subs} subscription(s) for {user.username}")
 
@@ -115,8 +108,8 @@ def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int 
         _cleanup_dead_subscriptions(user, dead_endpoints)
 
     # Only record the cooldown when at least one device actually received the push.
-    # If every subscription failed, skip marking so the next poll can retry once
-    # the user re-subscribes (page-load auto-resubscription).
+    # If every subscription failed, skip marking so the next poll can retry: the push
+    # service answers again, or the user re-subscribed (page-load auto-resubscription).
     if delivered > 0:
         _mark_notified(user.user_id, trigger_id)
 
@@ -779,8 +772,9 @@ def _poll() -> None:
     preloaded once per cycle. Plan triggers (N1/N2) stay per-plan (the plan is
     pinned to its own location).
     """
-    global _any_active_night
+    global _any_active_night, _round
     any_active = False
+    _round = DeliveryRound()
 
     try:
         from utils.auth import user_manager

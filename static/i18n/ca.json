@@ -4053,6 +4053,7 @@
     "location_other": "Els fitxers es van fer fora de les teves ubicacions: anomena el lloc o tria'n un altre.",
     "location_unknown": "Els fitxers no porten cap posició: tria on eres.",
     "preview_failed": "No s'han pogut llegir els fitxers.",
+    "too_large": "És massa per a una sola importació. Tria menys fitxers, per exemple un any cada vegada.",
     "no_filter": "Sense filtre",
     "unknown_camera": "Càmera desconeguda",
     "mode_eq": "equatorial",

@@ -135,7 +135,8 @@ async function _sfTranslateTextOnDemand(originalText, targetLang) {
     }
 
     const payload = await response.json();
-    const translated = (payload && typeof payload.translated_text === 'string')
+    // On failure the answer carries the original text: not a translation to keep
+    const translated = (payload && payload.success && typeof payload.translated_text === 'string')
         ? payload.translated_text.trim()
         : '';
     if (!translated) {
