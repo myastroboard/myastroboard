@@ -157,13 +157,78 @@ class TestClientIp:
             ('2001:db8::1, 172.30.33.5', '2001:db8::1'),
             # IPv4-mapped hops: HA core's own hop must still count as hassio, the client unwrapped
             ('::ffff:203.0.113.7, ::ffff:172.30.32.1', '203.0.113.7'),
+            # A proxy installed as a Home Assistant app may join by the IPv6 side of that network
+            ('203.0.113.7, fd0c:ac1e:2100::5, 172.30.32.1', '203.0.113.7'),
             ('203.0.113.7, not-an-ip, 172.30.32.1', '203.0.113.7'),
             ('172.30.32.1, 172.30.32.2', None),
             ('', None),
         ],
     )
     def test_rightmost_hop_outside_the_hassio_network(self, forwarded, expected):
-        assert ingress._client_ip(forwarded) == expected
+        assert ingress._client_ip(ingress._client_route(forwarded)) == expected
+
+
+class TestTrustedNetwork:
+    SETTINGS = {'trusted_networks': ['192.168.1.0/24', '2001:db8:5::/48', '127.0.0.0/8'], 'two_factor_enabled': True}
+
+    @staticmethod
+    def _request(flask_app, forwarded):
+        """The request the application gets, once through the middleware."""
+        environ = _run(_supervisor_environ(HTTP_X_FORWARDED_FOR=forwarded))
+        return flask_app.test_request_context('/', environ_overrides=environ)
+
+    @pytest.mark.parametrize(
+        'forwarded, trusted',
+        [
+            # A browser of the local network, directly or through a proxy that says so
+            ('192.168.1.42, 172.30.32.1', True),
+            ('192.168.1.42', True),
+            ('2001:db8:5::42, 172.30.32.1', True),
+            ('192.168.1.42, 192.168.1.10, 172.30.32.1', True),
+            ('192.168.1.42, 172.30.33.4, 172.30.32.1', True),
+            ('203.0.113.7, 172.30.32.1', False),
+            # Forwarded by a proxy of the local network for somebody who is not there
+            ('203.0.113.7, 192.168.1.10, 172.30.32.1', False),
+            ('203.0.113.7, 192.168.1.20, 192.168.1.10, 172.30.32.1', False),
+            ('192.168.1.42, 203.0.113.7, 192.168.1.10, 172.30.32.1', False),
+            # Remote access arrives from the Home Assistant machine itself, whatever is said before
+            ('127.0.0.1, 172.30.32.1', False),
+            ('::1, 172.30.32.1', False),
+            ('::ffff:127.0.0.1, 172.30.32.1', False),
+            ('192.168.1.42, 127.0.0.1, 172.30.32.1', False),
+            # Nothing is known about the way, or about a part of it
+            ('172.30.33.4, 172.30.32.1', False),
+            ('172.30.32.1', False),
+            ('unknown, 192.168.1.10, 172.30.32.1', False),
+        ],
+    )
+    def test_every_address_of_the_way_is_trusted(self, flask_app, forwarded, trusted):
+        with self._request(flask_app, forwarded):
+            assert ingress.from_trusted_network(self.SETTINGS) is trusted
+
+    def test_without_a_forwarded_address_nothing_is_trusted(self, flask_app):
+        """Not even with the internal network of Home Assistant in the list."""
+        with self._request(flask_app, ''):
+            assert ingress.from_trusted_network({'trusted_networks': ['172.30.32.0/23']}) is False
+
+    @pytest.mark.parametrize('address, trusted', [('192.168.1.42', True), ('127.0.0.1', True), ('203.0.113.7', False)])
+    def test_a_direct_request_is_judged_on_its_address(self, flask_app, address, trusted):
+        with flask_app.test_request_context('/', environ_base={'REMOTE_ADDR': address}):
+            assert ingress.from_trusted_network(self.SETTINGS) is trusted
+
+    @pytest.mark.parametrize(
+        'forwarded, expected',
+        [
+            ('203.0.113.7, 172.30.32.1', "'203.0.113.7' (through Home Assistant)"),
+            (
+                '203.0.113.7, 192.168.1.10, 172.30.32.1',
+                "'192.168.1.10' (through Home Assistant, forwarded for 203.0.113.7)",
+            ),
+        ],
+    )
+    def test_the_log_tells_who_a_proxy_speaks_for(self, flask_app, forwarded, expected):
+        with self._request(flask_app, forwarded):
+            assert ingress.client_description() == expected
 
 
 class TestEnabledFlag:
@@ -321,8 +386,11 @@ class TestSessionCookie:
                 headers={'X-Forwarded-Prefix': '/myastroboard'},
             )
         cookies = resp.headers.getlist('Set-Cookie')
-        assert len(cookies) == 1
-        assert cookies[0].startswith('myastroboard_session=') and 'Path=/myastroboard' in cookies[0]
+        assert {cookie.partition('=')[0] for cookie in cookies} == {
+            'myastroboard_session',
+            'myastroboard_known_browser',
+        }
+        assert all('Path=/myastroboard' in cookie for cookie in cookies)
 
     def test_login_sets_the_prefixed_cookie(self, ingress_client):
         from utils.auth import user_manager
@@ -488,6 +556,30 @@ class TestClientIpReachesTheApp:
         keys = set(auth_bp_module._login_failures_by_ip._events)
         assert '203.0.113.7' in keys
         assert ingress.SUPERVISOR_IP not in keys
+
+    @pytest.mark.parametrize(
+        'forwarded, status',
+        [
+            ('192.168.1.42, 172.30.32.1', 200),
+            ('127.0.0.1, 172.30.32.1', 403),
+            ('203.0.113.7, 192.168.1.10, 172.30.32.1', 403),
+        ],
+    )
+    def test_a_local_account_signs_in_from_the_local_network_only(self, ingress_client, forwarded, status):
+        from utils import security_settings
+        from utils.auth import ROLE_USER, user_manager
+
+        security_settings.save_security_settings({'trusted_networks': ['192.168.1.0/24']})
+        user_manager.create_user('stay-home', 'test-password', ROLE_USER, 'local')
+
+        resp = ingress_client.post(
+            '/api/auth/login',
+            json={'username': 'stay-home', 'password': 'test-password'},
+            headers={**INGRESS_HEADERS, 'X-Forwarded-For': forwarded},
+            environ_base=SUPERVISOR,
+        )
+
+        assert resp.status_code == status
 
 
 # ---------------------------------------------------------------------------

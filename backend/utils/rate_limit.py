@@ -3,7 +3,7 @@
 Counts events (typically failures) per key over a time window. State lives in the
 process: under ``gunicorn -w N`` each worker keeps its own counts, so the effective
 ceiling is ``max_events`` per worker - still bounded, and the same trade-off the
-existing OTP and connector rate limiters accept.
+existing connector rate limiters accept.
 """
 
 import ipaddress

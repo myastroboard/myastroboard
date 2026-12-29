@@ -7,7 +7,9 @@ import copy
 import json
 import os
 import re
+import secrets
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from contextlib import contextmanager
@@ -19,6 +21,7 @@ import pyotp
 from flask import Response, jsonify, request, session
 
 # pyotp re-exports TOTP only implicitly (py.typed since 2.12), so pyright needs the defining module.
+from pyotp.exceptions import OTPVerificationError
 from pyotp.totp import TOTP
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -30,6 +33,7 @@ from db.legacy_sources import legacy_users_file_pending
 from utils import account_sessions, demo_mode, user_identity
 from utils.i18n_utils import SUPPORTED_LANGUAGES
 from utils.logging_config import get_logger
+from utils.lru_cache import LruCache
 from utils.push_subscriptions import stored_subscriptions
 from utils.user_data import purge_user_files
 
@@ -56,8 +60,11 @@ TOTP_VALID_WINDOW = 1
 # Default admin credentials
 DEFAULT_ADMIN_USERNAME = 'admin'
 DEFAULT_ADMIN_PASSWORD = 'admin'
-# (password hash, whether it is the default password): see User.is_using_default_password.
-_default_password_check: tuple[str, bool] | None = None
+# Password hash -> whether it is the default password: see User.is_using_default_password.
+_default_password_checks = LruCache(1000)
+
+# What a password is checked against when no account has the name typed: see UserManager.authenticate
+_NO_ACCOUNT_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(16))
 
 # User customization defaults and allowed values
 # The sub-tabs a user can open the app on, per main tab, in their on-screen order. Kept in
@@ -193,7 +200,7 @@ DEFAULT_USER_PREFERENCES = {
 }
 
 
-def _is_storable_text(value: Any) -> TypeGuard[str]:
+def is_storable_text(value: Any) -> TypeGuard[str]:
     """True for a string the database can hold (a JSON body may carry lone surrogates, UTF-8 cannot)."""
     if not isinstance(value, str):
         return False
@@ -211,7 +218,7 @@ def _is_choice(value: Any, allowed: set[str]) -> bool:
 def _dso_view_filter_error(key: str, value: Any) -> str | None:
     """Return why one saved-view filter value is invalid, or None when it is valid."""
     if key in _DSO_VIEW_TEXT_FILTERS:
-        if not _is_storable_text(value) or len(value) > _DSO_VIEW_TEXT_FILTERS[key]:
+        if not is_storable_text(value) or len(value) > _DSO_VIEW_TEXT_FILTERS[key]:
             return f"{key} must be a string of at most {_DSO_VIEW_TEXT_FILTERS[key]} characters"
         return None
     if key in _DSO_VIEW_NUMBER_FILTERS:
@@ -252,7 +259,7 @@ def validate_dso_saved_views(views: Any) -> str | None:
             return "each view needs a unique id"
         seen_ids.add(view_id)
         name = view.get('name')
-        if not _is_storable_text(name) or not name.strip() or len(name) > MAX_DSO_VIEW_NAME_LENGTH:
+        if not is_storable_text(name) or not name.strip() or len(name) > MAX_DSO_VIEW_NAME_LENGTH:
             return f"each view needs a name of 1 to {MAX_DSO_VIEW_NAME_LENGTH} characters"
         filters = view.get('filters')
         if not isinstance(filters, dict):
@@ -265,7 +272,7 @@ def validate_dso_saved_views(views: Any) -> str | None:
 
 
 def _is_location_id(value: Any) -> TypeGuard[str]:
-    return _is_storable_text(value) and len(value) <= MAX_LOCATION_ID_LENGTH
+    return is_storable_text(value) and len(value) <= MAX_LOCATION_ID_LENGTH
 
 
 def _location_ids_error(value: Any) -> str | None:
@@ -424,6 +431,7 @@ class User:
         totp_secret: str | None = None,
         totp_enabled: bool = False,
         totp_confirmed_at: str | None = None,
+        totp_last_step: int | None = None,
         profile: dict[str, Any] | None = None,
         session_version: str | None = None,
         ended_sessions: dict[str, int] | None = None,
@@ -447,6 +455,10 @@ class User:
         self.totp_secret = totp_secret if isinstance(totp_secret, str) and totp_secret else None
         self.totp_enabled = bool(totp_enabled) and bool(self.totp_secret)
         self.totp_confirmed_at = totp_confirmed_at
+        # The 30-second step of the last code accepted: a code is accepted once
+        self.totp_last_step = (
+            totp_last_step if isinstance(totp_last_step, int) and not isinstance(totp_last_step, bool) else None
+        )
         # How the other members see this user (display name, bio, avatar, Community
         # choices) - see utils/user_identity.py. Normalized on load, never invalid.
         self.profile = user_identity.sanitize_profile(profile)
@@ -471,6 +483,7 @@ class User:
             'totp_secret': self.totp_secret,
             'totp_enabled': self.totp_enabled,
             'totp_confirmed_at': self.totp_confirmed_at,
+            'totp_last_step': self.totp_last_step,
             'profile': self.profile,
             'session_version': self.session_version,
             'ended_sessions': self.ended_sessions,
@@ -496,6 +509,7 @@ class User:
             totp_secret=data.get('totp_secret'),
             totp_enabled=data.get('totp_enabled', False),
             totp_confirmed_at=data.get('totp_confirmed_at'),
+            totp_last_step=data.get('totp_last_step'),
             profile=data.get('profile'),
             session_version=data.get('session_version'),
             ended_sessions=data.get('ended_sessions'),
@@ -544,15 +558,38 @@ class User:
             raise ValueError("No TOTP secret set for this user")
         return TOTP(self.totp_secret).provisioning_uri(name=self.username, issuer_name=issuer)
 
-    def verify_totp(self, code: str):
-        """Check a 6-digit TOTP code against this user's secret (clock-drift tolerant)."""
+    def _totp_step(self, code: str) -> int | None:
+        """The 30-second step whose code ``code`` is (clock-drift tolerant), None when it is not valid now."""
         if not self.totp_secret or not code:
-            return False
+            return None
         try:
-            return TOTP(self.totp_secret).verify(str(code).strip(), valid_window=TOTP_VALID_WINDOW)
+            return TOTP(self.totp_secret).verify_and_get_timecode(str(code).strip(), valid_window=TOTP_VALID_WINDOW)
+        except OTPVerificationError:
+            return None
         except Exception as e:
             logger.warning(f"TOTP verification error for user {self.username}: {e}")
+            return None
+
+    def verify_totp(self, code: str) -> bool:
+        """Check a 6-digit TOTP code against this user's secret. It may have been used already."""
+        return self._totp_step(code) is not None
+
+    def spend_totp_code(self, code: str) -> bool:
+        """Accept a code, once: False when it is not valid, or not newer than the last one accepted.
+
+        The caller saves the account, in the write transaction that read it.
+        """
+        step = self._totp_step(code)
+        if step is None or not self.totp_secret:
             return False
+        last = self.totp_last_step
+        # A step still out of reach was stored before the clock of the server was set back. It says
+        # nothing about this code, and would refuse all of them until that time.
+        newest_possible = TOTP(self.totp_secret).timecode(time.time()) + TOTP_VALID_WINDOW
+        if last is not None and step <= last <= newest_possible:
+            return False
+        self.totp_last_step = step
+        return True
 
     def is_local_account(self) -> bool:
         """Check if this account may only sign in from a trusted network"""
@@ -570,24 +607,26 @@ class User:
         """Check if this account may change its own records (every role but read-only)"""
         return self.is_admin() or self.is_user()
 
-    def is_using_default_password(self):
-        """Check if user is still using default password"""
-        global _default_password_check
-        if self.username != DEFAULT_ADMIN_USERNAME:
-            return False
+    def is_using_default_password(self) -> bool:
+        """Check if user is still using default password, whatever the account is called now"""
         # A scrypt check costs about 50 ms of CPU and every page load asks (auth status); the
         # answer only changes with the hash, and a new password always gets a new salted hash.
-        cached = _default_password_check
-        if cached is not None and cached[0] == self.password_hash:
-            return cached[1]
-        result = check_password_hash(self.password_hash, DEFAULT_ADMIN_PASSWORD)
-        _default_password_check = (self.password_hash, result)
-        return result
+        cached = _default_password_checks.get(self.password_hash)
+        if cached is None:
+            cached = _default_password_checks.put(
+                self.password_hash, check_password_hash(self.password_hash, DEFAULT_ADMIN_PASSWORD)
+            )
+        return cached
+
+
+def username_key(username: str) -> str:
+    """What identifies an account name: names are compared without regard to case."""
+    return username.casefold()
 
 
 def _same_username(first: str | None, second: str):
-    """Account names are compared without regard to case ("Emeric" and "emeric" are one name)."""
-    return isinstance(first, str) and isinstance(second, str) and first.casefold() == second.casefold()
+    """True when two account names are one ("Emeric" and "emeric")."""
+    return isinstance(first, str) and isinstance(second, str) and username_key(first) == username_key(second)
 
 
 def _astrodex_picture_filenames(user_id: str) -> set[Any]:
@@ -886,7 +925,7 @@ class UserManager:
         if achievements_seen is not None:
             if not isinstance(achievements_seen, list) or len(achievements_seen) > MAX_ACHIEVEMENTS_SEEN:
                 return False, "Invalid achievements_seen: must be a list of badge ids"
-            if not all(_is_storable_text(badge_id) and 0 < len(badge_id) <= 64 for badge_id in achievements_seen):
+            if not all(is_storable_text(badge_id) and 0 < len(badge_id) <= 64 for badge_id in achievements_seen):
                 return False, "Invalid achievements_seen: must be a list of badge ids"
 
         year_review_dismissed = preferences.get('year_review_dismissed')
@@ -1171,6 +1210,7 @@ class UserManager:
         user.totp_secret = pyotp.random_base32()
         user.totp_enabled = False
         user.totp_confirmed_at = None
+        user.totp_last_step = None
         self.save_users()
         logger.info(f"Started 2FA setup for user {user.username} (ID: {user_id})")
         return user
@@ -1190,7 +1230,7 @@ class UserManager:
         if not user.totp_secret:
             raise ValueError("Two-factor setup has not been started")
 
-        if not user.verify_totp(code):
+        if not user.spend_totp_code(code):
             raise ValueError("Invalid two-factor code")
 
         previous_session_version = user.session_version
@@ -1200,6 +1240,21 @@ class UserManager:
         self.save_users()
         logger.info(f"2FA confirmed and enabled for user {user.username} (ID: {user_id})")
         return user.changed_from(previous_session_version)
+
+    def accept_totp_code(self, pending: User, code: str) -> User | None:
+        """Accept a two-factor code for the sign-in of ``pending``, the account its password was checked on.
+
+        None when the code was accepted before, or when the account changed since. Decided in the write
+        transaction: of two sign-ins sending the same code at once, one is accepted. Returns a copy of
+        the account.
+        """
+
+        def _accept(stored: User) -> User | None:
+            if not stored.totp_enabled or stored.session_version != pending.session_version:
+                return None
+            return copy.copy(stored) if stored.spend_totp_code(code) else None
+
+        return self.modify_user(pending.user_id, _accept)
 
     @_serialized_users_write
     def disable_totp(self, user_id: str, password: str | None = None):
@@ -1219,6 +1274,7 @@ class UserManager:
         user.totp_secret = None
         user.totp_enabled = False
         user.totp_confirmed_at = None
+        user.totp_last_step = None
         self.save_users()
         logger.info(f"2FA disabled for user {user.username} (ID: {user_id})")
         return user
@@ -1594,8 +1650,10 @@ class UserManager:
         """
         self._reload_users_if_changed()
         user = self.get_user_by_username(username)
-        checked_hash = user.password_hash if user else ''
-        if user and check_password_hash(checked_hash, password):
+        # Checked in any case: a refusal that comes sooner would tell that no account has this name
+        checked_hash = user.password_hash if user else _NO_ACCOUNT_PASSWORD_HASH
+        password_matches = check_password_hash(checked_hash, password)
+        if user and password_matches:
 
             def _sign_in(stored: User) -> User | None:
                 # Password hashing above stays outside the write lock: it may have been changed since

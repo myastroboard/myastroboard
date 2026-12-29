@@ -14,6 +14,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from db import documents, engine
 from tests.session_helpers import MISSING_ACCOUNT, fill_session
 from utils import auth, user_data
+from utils.lru_cache import LruCache
 from utils.repo_config import get_user_location_prefs
 
 
@@ -203,7 +204,7 @@ class TestUserModel:
             return real_check(password_hash, password)
 
         monkeypatch.setattr(auth, 'check_password_hash', counting_check)
-        monkeypatch.setattr(auth, '_default_password_check', None)
+        monkeypatch.setattr(auth, '_default_password_checks', LruCache(10))
         u = auth.User(
             username=auth.DEFAULT_ADMIN_USERNAME,
             password_hash=generate_password_hash(auth.DEFAULT_ADMIN_PASSWORD),
@@ -215,14 +216,15 @@ class TestUserModel:
         assert u.is_using_default_password() is False
         assert len(calls) == 2
 
-    def test_is_using_default_password_false_non_admin(self):
+    @pytest.mark.parametrize('username', ['Admin', 'maintainer'])
+    def test_is_using_default_password_whatever_the_account_is_called(self, username):
+        """Renaming the first account leaves its password as it was."""
         u = auth.User(
-            username='alice',
+            username=username,
             password_hash=generate_password_hash(auth.DEFAULT_ADMIN_PASSWORD),
-            role=auth.ROLE_USER,
+            role=auth.ROLE_ADMIN,
         )
-        # Non-admin always returns False
-        assert u.is_using_default_password() is False
+        assert u.is_using_default_password() is True
 
     def test_check_password_correct(self):
         u = auth.User(username='alice', password_hash=generate_password_hash('secret'), role=auth.ROLE_USER)
@@ -543,6 +545,22 @@ class TestUserManagerAuthenticate:
     def test_authenticate_unknown_user(self, isolated_user_manager):
         user = isolated_user_manager.authenticate('nobody', 'pass')
         assert user is None
+
+    @pytest.mark.parametrize('username', ['alice', 'nobody'])
+    def test_a_refusal_costs_one_password_check_whether_the_account_exists_or_not(
+        self, isolated_user_manager, monkeypatch, username
+    ):
+        isolated_user_manager.create_user('alice', 'mypassword', auth.ROLE_USER)
+        checked = []
+
+        def counting_check(password_hash, password):
+            checked.append(password_hash.split('$')[0])
+            return check_password_hash(password_hash, password)
+
+        monkeypatch.setattr(auth, 'check_password_hash', counting_check)
+        assert isolated_user_manager.authenticate(username, 'wrong') is None
+        # The same method and cost as a password stored today
+        assert checked == [generate_password_hash('any').split('$')[0]]
 
     def test_authenticate_updates_last_login(self, isolated_user_manager):
         manager = isolated_user_manager
@@ -2067,6 +2085,30 @@ class TestTotpUserModel:
 
         assert user.verify_totp("000000") is False
 
+    @pytest.mark.parametrize('stored, accepted', [(-1, True), (0, False), (1, False), (2, True), (1000, True)])
+    def test_a_code_must_be_newer_than_the_last_one(self, monkeypatch, stored, accepted):
+        """A last step that no code can have yet dates from before the server clock was set back: it
+        does not lock the account until that time."""
+        secret = pyotp.random_base32()
+        totp = pyotp.TOTP(secret)
+        monkeypatch.setattr('time.time', lambda: 1_800_000_015)
+        now_step = totp.timecode(1_800_000_015)
+        user = auth.User(
+            username="v",
+            password_hash="h",
+            role=auth.ROLE_USER,
+            totp_secret=secret,
+            totp_last_step=now_step + stored,
+        )
+
+        assert user.spend_totp_code(totp.at(1_800_000_015)) is accepted
+        assert user.totp_last_step == (now_step if accepted else now_step + stored)
+
+    @pytest.mark.parametrize('stored', ['59', True, None, 3.5, [1]])
+    def test_a_stored_step_that_is_not_a_number_is_ignored(self, stored):
+        user = auth.User(username="v", password_hash="h", role=auth.ROLE_USER, totp_last_step=stored)
+        assert user.totp_last_step is None
+
     def test_verify_totp_without_a_secret_is_false(self):
         user = auth.User(username="v", password_hash="h", role=auth.ROLE_USER)
 
@@ -2172,6 +2214,34 @@ class TestUserManagerTotpLifecycle:
 
         with pytest.raises(ValueError, match="has not been started"):
             isolated_user_manager.confirm_totp_setup(user.user_id, "123456")
+
+    def test_the_last_code_accepted_is_stored(self, isolated_user_manager):
+        """Every worker process has to refuse it from then on."""
+        user = isolated_user_manager.create_user("confirmer4", "secret", auth.ROLE_USER)
+        totp = pyotp.TOTP(isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret)
+        code = totp.now()
+        confirmed = isolated_user_manager.confirm_totp_setup(user.user_id, code)
+
+        other_worker = auth.UserManager()
+
+        assert other_worker.get_user_by_id(user.user_id).totp_last_step == confirmed.totp_last_step
+        assert other_worker.accept_totp_code(confirmed, code) is None
+
+    def test_a_code_is_not_accepted_for_an_account_that_changed_meanwhile(self, isolated_user_manager):
+        user = isolated_user_manager.create_user("confirmer5", "secret", auth.ROLE_USER)
+        totp = pyotp.TOTP(isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret)
+        pending = isolated_user_manager.confirm_totp_setup(user.user_id, totp.now())
+        isolated_user_manager.modify_user(user.user_id, lambda stored: setattr(stored, 'totp_last_step', None))
+        isolated_user_manager.update_user(user.user_id, password="new-secret")
+
+        assert isolated_user_manager.accept_totp_code(pending, totp.now()) is None
+
+    def test_restarting_from_scratch_forgets_the_last_code(self, isolated_user_manager):
+        user = isolated_user_manager.create_user("confirmer6", "secret", auth.ROLE_USER)
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
+        isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
+
+        assert isolated_user_manager.disable_totp(user.user_id).totp_last_step is None
 
     def test_disable_with_the_right_password_clears_everything(self, isolated_user_manager):
         user = isolated_user_manager.create_user("disabler", "secret", auth.ROLE_USER)

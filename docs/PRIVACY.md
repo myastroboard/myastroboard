@@ -35,7 +35,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 |---|---|---|
 | Account: username, password hash, role, creation date, last login | database, `users` table | Passwords are hashed (werkzeug); never stored in clear. |
 | Signed-out sessions: a random id and an expiry date each | database, `users` table | So that a cookie is refused after sign-out. No address, browser or date of use. See [Retention](#retention). |
-| Two-factor secret (if enabled) | database, `users` table | TOTP seed, needed to verify codes. |
+| Two-factor secret (if enabled) | database, `users` table | TOTP seed, needed to verify codes, and the 30-second step of the last code accepted, so that it is accepted once. |
 | Preferences (language, time format, default/active location...) | database, `users` table | Includes the badges already seen and the dismissed year in review (v1.9), and the saved SkyTonight filter views; badges and the year in review themselves are computed on read, never stored ([details](MY_PROGRESS.md)). |
 | Profile: display name, bio, Community choices | database, `users` table | Chosen by the user. The display name and picture replace the login name where other members already saw it; the rest is shown only to signed-in members, only once the user joins the Community and only for the blocks they turn on ([details](COMMUNITY.md)). |
 | Profile picture | `avatars/` | Optional; re-encoded as a 256 px WebP with no metadata. |
@@ -53,7 +53,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Application log | `myastroboard.log*` | Contains usernames, client IP addresses (sign-ins, refused access) and location names. Exact coordinates are masked. See [Retention](#retention). |
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |
 
-The browser keeps only the session cookie and a few display settings in `localStorage`
+The browser keeps only two cookies and a few display settings in `localStorage`
 (language, theme, time format, map style, a photo filter, a dismissed orbital-station notice, the
 last seen app version). None of them is used for tracking. See [Cookies](#cookies).
 
@@ -94,10 +94,19 @@ private* (see [Astrodex](ASTRODEX.md)).
 
 ## Cookies
 
-MyAstroBoard sets a single cookie: the Flask **session cookie**, which keeps the user signed in
-(`HttpOnly`, `SameSite=Lax`, `Secure` when enabled in *App settings -> Configuration*). It lasts until the
-browser closes, or 30 days when *Remember me* is ticked. It is strictly necessary for the service,
-so no consent banner is required (ePrivacy Directive, Art. 5(3)).
+MyAstroBoard sets two cookies, both `HttpOnly`, `SameSite=Lax`, and `Secure` when enabled in *App
+settings -> Configuration*:
+
+- the Flask **session cookie**, which keeps the user signed in. It lasts until the browser closes, or
+  30 days when *Remember me* is ticked;
+- `myastroboard_known_browser`, set at sign-in and kept a year after the last one. It holds a random id
+  and tells that the account was opened from this browser before, so that somebody else's failed
+  sign-ins do not keep its user out ([details](AUTHENTICATION.md#security-notes)). It names no account,
+  signs nobody in, and the server does not store it: it only counts recent failed attempts under this
+  id, in memory.
+
+Both are strictly necessary for the service and its security, so no consent banner is required
+(ePrivacy Directive, Art. 5(3)).
 
 The display settings kept in the browser's `localStorage` (listed under
 [What personal data is stored](#what-personal-data-is-stored)) fall under the same rule, and under the same exemption: they
@@ -114,7 +123,7 @@ operator who adds an audience-measurement tool, or serves the instance with othe
 resources that set their own cookies (web fonts, a CDN, an embedded widget), takes on the consent
 obligation for them.
 
-On a [demo instance](DEMO_MODE.md) (`DEMO_MODE=true`), the same cookie also carries the visitor's
+On a [demo instance](DEMO_MODE.md) (`DEMO_MODE=true`), the session cookie also carries the visitor's
 UI preferences (theme, language, density), since every visitor shares one demo account. Nothing
 else about the visitor is stored.
 
@@ -266,6 +275,7 @@ You can download all your data at any time from My settings -> Security -> Your 
 Your rights: access, rectification, erasure, portability, objection. Contact [email].
 You may lodge a complaint with your data protection authority ([e.g. CNIL]).
 
-Cookies: one session cookie to keep you signed in, and your display choices (language,
-theme, time format) kept in your browser - all strictly necessary, no tracking.
+Cookies: one to keep you signed in, one to recognize a browser you signed in from (sign-in
+security), and your display choices (language, theme, time format) kept in your browser - all
+strictly necessary, no tracking.
 ```

@@ -325,6 +325,14 @@ def test_default_password_sign_in_is_refused_on_a_demo(demo_client):
     assert response.get_json()['error_key'] == 'demo.signin_refused'
 
 
+@pytest.mark.parametrize('new_name', ['Admin', 'maintainer'])
+def test_default_password_sign_in_is_refused_after_a_renaming(demo_client, new_name):
+    user_manager.update_user(user_manager.get_user_by_username('admin').user_id, username=new_name)
+    response = demo_client.post('/api/auth/login', json={'username': new_name, 'password': 'admin'})
+    assert response.status_code == 403
+    assert response.get_json()['error_key'] == 'demo.signin_refused'
+
+
 def test_real_account_signs_in_on_a_demo(demo_client):
     """An account with its own password signs in normally on a demo instance."""
     user_manager.create_user('maintainer', 'a-strong-password', 'admin')

@@ -29,6 +29,7 @@ from utils.auth import admin_required, get_current_user, login_required, user_re
 from utils.ingress import external_base_url
 from utils.json_values import loads_strict
 from utils.logging_config import get_logger
+from utils.rate_limit import client_network
 
 logger = get_logger(__name__)
 
@@ -61,7 +62,7 @@ def _rate_limited(client_key: str) -> bool:
 
 
 def _client_key() -> str:
-    return request.remote_addr or 'unknown'
+    return client_network(request.remote_addr)
 
 
 def _verify_handoff_or_none(token: str):

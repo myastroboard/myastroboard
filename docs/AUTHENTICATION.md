@@ -101,7 +101,8 @@ QR codes are rendered **client-side** from a small vendored JS library
 2FA is skipped entirely - no code is asked for - when the login request's client IP falls inside
 a trusted network (including the always-trusted loopback ranges). This is deliberate: the
 trusted network already establishes who is signing in, so the second factor would be redundant
-from there.
+from there. In the Home Assistant panel, the whole way of the request has to be trusted (see
+[Trusted networks](#trusted-networks)).
 
 ### Setup flow (My settings -> Security)
 
@@ -118,8 +119,7 @@ from there.
    - An `otpauth://` link/button to open directly in an authenticator app - best effort, not every
      app registers the URI scheme as a system handler.
 3. **Confirm** with a 6-digit code -> `POST /api/auth/2fa/confirm` verifies it against the
-   just-generated secret (`pyotp.TOTP(secret).verify(code, valid_window=1)`, tolerating +/-30
-   seconds of clock drift) and sets `totp_enabled: true`, `totp_confirmed_at` to the current
+   just-generated secret (tolerating +/-30 seconds of clock drift) and sets `totp_enabled: true`, `totp_confirmed_at` to the current
    timestamp. The user's other browsers are signed out: they were signed in with the password alone.
 4. **Disable** (self-service) -> `POST /api/auth/2fa/disable` requires the current password
    (re-authentication) and clears `totp_secret`, `totp_enabled`, `totp_confirmed_at`.
@@ -140,13 +140,17 @@ local/global account check:
    over), verifies the code against the pending user's secret and, on success,
    finishes the login exactly as a normal password-only login would (same session keys, same
    response shape).
-3. **Brute-force guard**: up to 5 incorrect codes per user, and the pending state expires after 5
-   minutes; either condition forces a fresh `/api/auth/login` call. The attempt count is tracked
-   **server-side, keyed by user ID** - not in the session cookie - specifically so that starting a
-   new login (which an attacker who already has the password can always do) does not reset it. A
-   6-digit TOTP code is a much smaller search space than a password, so this endpoint has a tighter
-   limit than password sign-in (see [Security notes](#security-notes)).
-4. `login_required` needs no special handling for the pending state: it requires a session opened by
+3. **A code is accepted once**: the account keeps the 30-second step of the last one
+   (`totp_last_step`), and only a newer code is accepted after it. The code that turned 2FA on counts
+   too. Signing in on two devices in a row therefore takes two codes; the second one is refused with
+   `auth.otp_code_already_used` until the app shows the next. A step the server clock has not reached
+   yet is ignored, so setting a wrong clock right does not lock anybody out.
+4. **Limits on incorrect codes**: 5 for one account from one client within 15 minutes, and 40 for one
+   account from all of them within an hour, then `429` with a `Retry-After` header. The pending state
+   expires after 5 minutes. The counts are kept on the server, not in the session, so signing in with
+   the password again does not reset them. *Client* means the same as for passwords (see
+   [Security notes](#security-notes)).
+5. `login_required` needs no special handling for the pending state: it requires a session opened by
    a completed sign-in, and the pending state holds none of its keys - every existing authenticated
    route stays correctly locked out mid-2FA.
 
@@ -196,7 +200,16 @@ trust it to **allow** a step - but they are otherwise unrelated checks.
   written to the file, so clearing the configured list can never lock an admin out of localhost
   access.
 - The client IP is `request.remote_addr`, which already resolves the real client IP behind a
-  reverse proxy when `trust_proxy_headers` is enabled (see [Application settings](#application-settings-admin)) - no separate configuration is needed for trusted networks to work correctly behind a proxy.
+  reverse proxy when `trust_proxy_headers` is enabled (see [Application settings](#application-settings-admin)) - no separate configuration is needed for trusted networks to work correctly behind a proxy. The port must then be reachable by the proxy only ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-keep-the-port-for-the-proxy)).
+- **In the Home Assistant panel** (ingress), Home Assistant gives the addresses the request came
+  through. When it is itself published by a reverse proxy or a tunnel, the closest one is that proxy,
+  so a request counts as trusted only when **every** address is in a trusted network. The Home
+  Assistant machine itself (`127.0.0.1`) never counts there: remote access, Home Assistant Cloud
+  included, arrives from it. At home, open Home Assistant or MyAstroBoard at its local address to
+  sign in without a code, or with a `local` account. A proxy in front of Home Assistant must send
+  `X-Forwarded-For`, as Home Assistant asks for; without it, its own address is all there is to see,
+  so do not put that address in a trusted network. The log names the proxy and the address it
+  forwards for.
 - **Docker Desktop / plain `docker-compose` without a reverse proxy**: when the browser reaches
   the container through Docker's own port mapping (`ports: - "5000:5000"`) rather than through a
   reverse proxy, `request.remote_addr` is the Docker bridge gateway (typically `172.17.0.1` or
@@ -293,14 +306,22 @@ These are managed in **App settings -> Configuration** in the admin UI, or via `
 
 - Session cookies are `HttpOnly` by default (not accessible by JavaScript).
 - Enable `session_cookie_secure = true` + `trust_proxy_headers = true` when deploying with HTTPS behind a reverse proxy.
-- **Password sign-in is throttled**: after 5 failed attempts for the same username from the same IP
-  address, or 20 failed attempts from one IP address across any usernames, within 15 minutes,
+- **Password sign-in is throttled**: after 5 failed attempts for the same username from the same
+  address, or 20 failed attempts from one address across any usernames, within 15 minutes,
   `POST /api/auth/login` answers `429` with a `Retry-After` header until the window has passed. A
-  successful sign-in resets that username's counter. Counting per IP + username means a stranger
-  cannot lock a user out from the user's own address. The counters live in memory per worker process
+  successful sign-in resets that username's counter. An IPv6 address counts with its whole `/64`
+  network, which one connection holds, and a username is one whatever its case. The counters live in memory per worker process
   (one or two, see [Workers and threads](1.INSTALLATION.md#workers-and-threads); N processes multiply the ceiling by N) and reset on restart, so a reverse proxy with its own
   rate limit remains a good complement for public-facing deployments. `POST /api/auth/login/verify-2fa`
-  has its own, tighter 5-attempt, 5-minute limit (see [Two-factor authentication](#two-factor-authentication)).
+  has its own limits (see [Two-factor authentication](#two-factor-authentication)).
+- **Known browsers**: an address can stand for several people - a household, or every visitor when the
+  server only sees a proxy or the Docker gateway. A browser that signed in to an account before
+  therefore has its own 5 attempts, for the password and for the code, and somebody else's mistakes at the same address do
+  not keep it out. The known browsers of one account share the wider limits (20 passwords, 40 codes).
+  They are recognized by a signed cookie, `myastroboard_known_browser`, kept a year after the last
+  sign-in: it replaces neither the password nor the code (`backend/utils/known_browsers.py`). A browser
+  that never signed in still waits while its address is over the limit.
+- A sign-in is refused in the same way, and after the same work, whether the username exists or not.
 - There is no email-based password reset: an admin must reset passwords via the Users panel.
 - Network and 2FA checks in `POST /api/auth/login` run strictly **after** password verification. Checking them first would let an unauthenticated caller probe account existence or configuration (local scope, 2FA status) without a valid credential.
 - Two-factor secrets live directly on the `User` record, the same record and precedent as `password_hash` (already a sensitive field included in backups) - not in the separate secrets store used for connector credentials, since that pattern exists specifically to keep those out of backups.
@@ -402,18 +423,19 @@ All user accounts are stored in the database (`data/myastroboard.db`, `users` ta
     "totp_secret": null,
     "totp_enabled": false,
     "totp_confirmed_at": null,
+    "totp_last_step": null,
     "session_version": "<random>",
     "ended_sessions": { "<session id>": 1798761600 }
   }
 ]
 ```
 
-Passwords are hashed using **Werkzeug's `generate_password_hash`** (PBKDF2-SHA256 by default). Plain-text passwords are never stored.
+Passwords are hashed using **Werkzeug's `generate_password_hash`** (scrypt by default). Plain-text passwords are never stored.
 
-`account_scope`, `totp_secret`, `totp_enabled` and `totp_confirmed_at` are documented in full under
+`account_scope`, `totp_secret`, `totp_enabled`, `totp_confirmed_at` and `totp_last_step` are documented in full under
 [Two-factor authentication](#two-factor-authentication) and
 [Local vs. global accounts](#local-vs-global-accounts) above. Entries written before these fields
-existed load with `account_scope: "global"` and the three 2FA fields falsy - no migration script
+existed load with `account_scope: "global"` and the 2FA fields falsy - no migration script
 is needed. `session_version` and `ended_sessions` are described under [Sessions](#sessions).
 
 ---

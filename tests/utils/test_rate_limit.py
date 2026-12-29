@@ -61,10 +61,18 @@ def test_keys_are_independent_and_clearable():
     assert counter.exceeded('b', now=1) is False
 
 
+def test_only_the_expired_events_of_a_key_are_forgotten():
+    counter = SlidingWindowCounter(max_events=2, window_seconds=60)
+    counter.record('k', now=0)
+    counter.record('k', now=100)
+    assert list(counter._events['k']) == [100]
+
+
 def test_record_prunes_fully_expired_keys_past_threshold(monkeypatch):
     counter = SlidingWindowCounter(max_events=1, window_seconds=60)
     monkeypatch.setattr(SlidingWindowCounter, '_PRUNE_THRESHOLD', 2)
     counter.record('old-1', now=0)
     counter.record('old-2', now=0)
+    counter.record('recent', now=990)
     counter.record('fresh', now=1000)
-    assert set(counter._events) == {'fresh'}
+    assert set(counter._events) == {'recent', 'fresh'}

@@ -184,7 +184,7 @@ def setup_test_environment():
 
 @pytest.fixture(autouse=True)
 def reset_login_throttle():
-    """Clear the in-memory password sign-in failure counters around each test.
+    """Clear the in-memory sign-in failure counters (passwords, two-factor codes) around each test.
 
     They are process-wide and keyed by client IP, so failed logins from earlier tests
     (all from the test client's address) would otherwise throttle later ones.
@@ -194,11 +194,17 @@ def reset_login_throttle():
     except ImportError:
         yield
         return
-    auth_bp_module._login_failures_by_account.clear()
-    auth_bp_module._login_failures_by_ip.clear()
+    counters = (
+        auth_bp_module._login_failures_by_account,
+        auth_bp_module._login_failures_by_ip,
+        auth_bp_module._otp_failures_by_client,
+        auth_bp_module._otp_failures_by_user,
+    )
+    for counter in counters:
+        counter.clear()
     yield
-    auth_bp_module._login_failures_by_account.clear()
-    auth_bp_module._login_failures_by_ip.clear()
+    for counter in counters:
+        counter.clear()
 
 
 @pytest.fixture(autouse=True)

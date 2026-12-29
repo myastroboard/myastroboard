@@ -108,6 +108,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([COMMUNITY.md](docs/COMMUNITY.md#the-profile-my-settings---profile)).
 - Configuration: saving a part of the settings leaves the Astrodex and Community sharing switches as they are
   ([CONFIGURATION.md](docs/CONFIGURATION.md#configuration-api)).
+- Two-factor authentication: a code is accepted once, and somebody else's wrong codes no longer keep you out
+  ([AUTHENTICATION.md](docs/AUTHENTICATION.md#login-flow)).
+- Sign-in: a browser you signed in from keeps its own attempts, an IPv6 connection counts as one client, and the default
+  password is reported whatever the account is called ([AUTHENTICATION.md](docs/AUTHENTICATION.md#security-notes)).
+- Home Assistant panel: remote access through a proxy, a tunnel or Home Assistant Cloud no longer counts as a trusted
+  network, so it asks for the code ([AUTHENTICATION.md](docs/AUTHENTICATION.md#trusted-networks)).
+- Reverse proxy: the compose files and the guide show how to keep the port for the proxy
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#step-3-keep-the-port-for-the-proxy)).
 - CI: the changelog is archived only after a release of this repository
   ([4.RELEASE.md](docs/4.RELEASE.md#step-3-automated-build-and-release)).
 

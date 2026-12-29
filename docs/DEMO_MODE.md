@@ -98,7 +98,7 @@ instance in demo mode has no admin on the public side to switch it off.
 On a demo instance, two kinds of password sign-in are always refused:
 
 - the demo account itself (it is only signed in automatically);
-- any account still on the default password (`admin` / `admin`): on a public address, that would
+- any account still on the default password (`admin`), whatever its name: on a public address, that would
   hand the instance to anyone who tries it.
 
 The real sign-in form stays reachable at `/login?signin` for your own account.
@@ -149,7 +149,7 @@ Open `http://<host>:5050` from your local network and:
    network, never through the public address.
 3. **Trust the proxy headers** (*App settings -> Configuration -> Reverse proxy*) when the public address
    goes through a tunnel or reverse proxy. Without it every visitor shares the proxy's IP
-   address: one visitor's failed sign-ins would throttle everyone, and if the proxy's address is
+   address: one visitor's failed sign-ins would throttle every browser that never signed in, and if the proxy's address is
    inside a trusted network, every visitor would count as local. The startup log warns when demo
    mode runs without trusted proxy headers.
 

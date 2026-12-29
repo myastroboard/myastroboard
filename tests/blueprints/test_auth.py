@@ -6,10 +6,10 @@ local/global account scopes: /api/auth/login, /api/auth/login/verify-2fa,
 """
 
 import sys
+import threading
 import time
 import types
 import uuid
-from collections import deque
 from datetime import UTC, datetime, timedelta
 
 import pyotp
@@ -89,6 +89,8 @@ def make_user():
         if with_totp:
             secret = user_manager.start_totp_setup(user.user_id, password).totp_secret
             user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
+            # As if set up a while ago: the code of this moment has not been used yet
+            user_manager.modify_user(user.user_id, lambda stored: setattr(stored, 'totp_last_step', None))
             user = user_manager.get_user_by_id(user.user_id)
         created.append(user.user_id)
         return user, password, secret
@@ -102,17 +104,17 @@ def make_user():
             pass  # already removed by the test itself
 
 
-@pytest.fixture(autouse=True)
-def reset_otp_attempts():
-    """Clear the server-side OTP attempt counter before and after each test.
+@pytest.fixture
+def steady_clock(monkeypatch):
+    """Stop the clock in the middle of a two-factor step, and return a function to move it."""
+    now = [time.time() // 30 * 30 + 15]
+    monkeypatch.setattr('time.time', lambda: now[0])
 
-    It's a module-level dict independent of the session (that's the whole point - see
-    _otp_attempts's own docstring), so it persists across tests in the same process
-    unless explicitly cleared.
-    """
-    auth_bp_mod._otp_attempts.clear()
-    yield
-    auth_bp_mod._otp_attempts.clear()
+    def advance(seconds):
+        now[0] += seconds
+        return now[0]
+
+    return advance
 
 
 def login(client, username, password, remote_addr=UNTRUSTED_IP, remember_me=False):
@@ -121,6 +123,23 @@ def login(client, username, password, remote_addr=UNTRUSTED_IP, remember_me=Fals
         json={'username': username, 'password': password, 'remember_me': remember_me},
         environ_base={'REMOTE_ADDR': remote_addr},
     )
+
+
+def send_code(client, code, remote_addr=UNTRUSTED_IP):
+    return client.post('/api/auth/login/verify-2fa', json={'code': code}, environ_base={'REMOTE_ADDR': remote_addr})
+
+
+def sign_in_with_code(user, password, code, remote_addr=UNTRUSTED_IP):
+    """Both steps of a sign-in, from a browser never seen before. Returns the answer to the code."""
+    with app.test_client() as browser:
+        assert login(browser, user.username, password, remote_addr).get_json() == {'status': '2fa_required'}
+        return send_code(browser, code, remote_addr)
+
+
+def sign_out(client):
+    """Drop the session, and keep the other cookies as a browser does."""
+    with client.session_transaction() as sess:
+        sess.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -161,6 +180,27 @@ class TestLoginUnchanged:
 
         assert resp.status_code == 400
         assert resp.get_json()['error_key'] == 'auth.enter_username_password'
+
+    @pytest.mark.parametrize('value', [1, 1.5, True, ['admin'], {'a': 1}, chr(0xD800)], ids=repr)
+    def test_credentials_that_are_not_text_get_one_answer(self, client, security_settings, make_user, value):
+        """The answer is the same whether the account exists or not, and is no failed attempt."""
+        user, password, _ = make_user()
+        for body in (
+            {'username': user.username, 'password': value},
+            {'username': 'nobody-here', 'password': value},
+            {'username': value, 'password': password},
+        ):
+            resp = client.post('/api/auth/login', json=body)
+            assert (resp.status_code, resp.get_json()['error_key']) == (400, 'auth.enter_username_password')
+
+    @pytest.mark.parametrize('body', [b'[]', b'"text"', b'not json', b''])
+    def test_a_body_that_is_not_an_object_is_a_missing_credential(self, client, security_settings, body):
+        for path, error_key in (
+            ('/api/auth/login', 'auth.enter_username_password'),
+            ('/api/auth/login/verify-2fa', 'auth.otp_session_expired'),
+        ):
+            resp = client.post(path, data=body, content_type='application/json')
+            assert (resp.status_code, resp.get_json()['error_key']) == (400, error_key)
 
     def test_user_without_2fa_is_not_challenged(self, client, security_settings, make_user):
         """The instance switch alone must not challenge accounts that never opted in."""
@@ -297,10 +337,9 @@ class TestVerifyTwoFactor:
 
         assert resp.status_code == 401
         assert resp.get_json()['error_key'] == 'auth.invalid_otp_code'
-        # The counter lives server-side (see reset_otp_attempts fixture), not in the
-        # session - that's the fix for the next test.
-        assert auth_bp_mod._otp_attempts_exceeded(user.user_id) is False
-        assert len(auth_bp_mod._otp_attempts.get(user.user_id, [])) == 1
+        # The counters live server-side, not in the session - see the next test.
+        assert len(auth_bp_mod._otp_failures_by_user._events[user.user_id]) == 1
+        assert [len(hits) for hits in auth_bp_mod._otp_failures_by_client._events.values()] == [1]
         assert client.get('/api/auth/status').get_json()['authenticated'] is False
 
     def test_attempt_counter_survives_a_fresh_login(self, client, security_settings, make_user):
@@ -330,7 +369,7 @@ class TestVerifyTwoFactor:
         login(client, user.username, password)
         client.post('/api/auth/login/verify-2fa', json={'code': pyotp.TOTP(secret).now()})
 
-        assert user.user_id not in auth_bp_mod._otp_attempts
+        assert auth_bp_mod._otp_failures_by_client._events == {}
 
     def test_too_many_attempts_abandons_the_pending_state(self, client, security_settings, make_user):
         security_settings([TRUSTED_LAN], two_factor_enabled=True)
@@ -344,6 +383,7 @@ class TestVerifyTwoFactor:
 
         assert resp.status_code == 429
         assert resp.get_json()['error_key'] == 'auth.otp_too_many_attempts'
+        assert int(resp.headers['Retry-After']) > 0
         with client.session_transaction() as sess:
             assert 'pending_2fa_user_id' not in sess
 
@@ -421,12 +461,145 @@ class TestVerifyTwoFactor:
         assert resp.get_json()['error_key'] == 'auth.internal_server_error'
 
 
-# ---------------------------------------------------------------------------
-# _otp_attempts pruning (unit-level: triggering the real 512-key threshold via
-# HTTP would need 512+ distinct users per test, so this drives the module
-# directly - same white-box approach the rest of this file avoids, but the
-# threshold itself isn't reachable any other way)
-# ---------------------------------------------------------------------------
+class TestTwoFactorCodeUsedOnce:
+    @pytest.fixture
+    def member(self, security_settings, make_user, steady_clock):
+        """An account whose code is asked, and the function giving its code ``offset`` seconds from now."""
+        security_settings([TRUSTED_LAN], two_factor_enabled=True)
+        user, password, secret = make_user(with_totp=True)
+        return user, password, lambda offset=0: pyotp.TOTP(secret).at(int(time.time()) + offset)
+
+    def test_a_code_opens_one_session(self, member):
+        user, password, code_at = member
+        assert sign_in_with_code(user, password, code_at()).status_code == 200
+
+        resp = sign_in_with_code(user, password, code_at())
+
+        assert (resp.status_code, resp.get_json()['error_key']) == (401, 'auth.otp_code_already_used')
+
+    def test_an_older_code_is_refused_after_a_newer_one(self, member):
+        user, password, code_at = member
+        assert sign_in_with_code(user, password, code_at()).status_code == 200
+
+        assert sign_in_with_code(user, password, code_at(-30)).status_code == 401
+
+    def test_the_next_code_is_accepted(self, member, steady_clock):
+        user, password, code_at = member
+        assert sign_in_with_code(user, password, code_at()).status_code == 200
+        steady_clock(30)
+
+        assert sign_in_with_code(user, password, code_at()).status_code == 200
+
+    def test_a_used_code_counts_as_a_failed_attempt(self, member):
+        user, password, code_at = member
+        assert sign_in_with_code(user, password, code_at()).status_code == 200
+        for _ in range(auth_bp_mod.PENDING_2FA_MAX_ATTEMPTS):
+            assert sign_in_with_code(user, password, code_at()).status_code == 401
+
+        assert sign_in_with_code(user, password, code_at()).status_code == 429
+
+    def test_the_code_that_turned_2fa_on_does_not_sign_in(self, security_settings, make_user, steady_clock):
+        security_settings([TRUSTED_LAN], two_factor_enabled=True)
+        user, password, _ = make_user()
+        code = pyotp.TOTP(user_manager.start_totp_setup(user.user_id, password).totp_secret).now()
+        user_manager.confirm_totp_setup(user.user_id, code)
+
+        resp = sign_in_with_code(user, password, code)
+
+        assert (resp.status_code, resp.get_json()['error_key']) == (401, 'auth.otp_code_already_used')
+
+    def test_one_of_two_simultaneous_sign_ins_gets_the_code(self, member):
+        """Both browsers are past the password, and send the same code at the same time."""
+        user, password, code_at = member
+        code, answers = code_at(), []
+        browsers = [app.test_client() for _ in range(4)]
+        for browser in browsers:
+            login(browser, user.username, password)
+        barrier = threading.Barrier(len(browsers))
+
+        def _send(browser):
+            barrier.wait()
+            answers.append(send_code(browser, code).status_code)
+
+        threads = [threading.Thread(target=_send, args=(browser,)) for browser in browsers]
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        finally:
+            sys.setswitchinterval(interval)
+
+        assert sorted(answers) == [200, 401, 401, 401]
+
+
+class TestTwoFactorThrottle:
+    """Whose wrong codes keep whom out."""
+
+    @pytest.fixture
+    def member(self, security_settings, make_user):
+        security_settings([TRUSTED_LAN], two_factor_enabled=True)
+        user, password, secret = make_user(with_totp=True)
+        return user, password, pyotp.TOTP(secret)
+
+    @staticmethod
+    def _wrong_codes(user, password, times, remote_addr):
+        for _ in range(times):
+            assert sign_in_with_code(user, password, '000000', remote_addr).status_code == 401
+
+    def test_somebody_elses_wrong_codes_do_not_keep_the_owner_out(self, member):
+        user, password, totp = member
+        self._wrong_codes(user, password, auth_bp_mod.PENDING_2FA_MAX_ATTEMPTS, '198.51.100.7')
+        assert sign_in_with_code(user, password, '000000', '198.51.100.7').status_code == 429
+
+        assert sign_in_with_code(user, password, totp.now()).status_code == 200
+
+    def test_one_client_cannot_reach_the_limit_of_the_account(self, member, steady_clock):
+        """However long it goes on: its own limit comes first."""
+        user, password, totp = member
+        for _ in range(12):
+            self._wrong_codes(user, password, auth_bp_mod.PENDING_2FA_MAX_ATTEMPTS, '198.51.100.7')
+            assert sign_in_with_code(user, password, '000000', '198.51.100.7').status_code == 429
+            assert not auth_bp_mod._otp_failures_by_user.exceeded(user.user_id)
+            steady_clock(auth_bp_mod.OTP_FAILURE_WINDOW_SECONDS + 1)
+
+        assert sign_in_with_code(user, password, totp.now()).status_code == 200
+
+    def test_the_codes_of_an_account_are_limited_whatever_the_addresses(self, member):
+        user, password, totp = member
+        for index in range(auth_bp_mod.OTP_MAX_FAILURES_PER_USER):
+            self._wrong_codes(user, password, 1, f'198.51.100.{index}')
+
+        resp = sign_in_with_code(user, password, totp.now())
+
+        assert (resp.status_code, resp.get_json()['error_key']) == (429, 'auth.otp_too_many_attempts')
+
+    def test_a_browser_that_signed_in_before_is_not_kept_out(self, client, member, steady_clock):
+        user, password, totp = member
+        login(client, user.username, password)
+        assert send_code(client, totp.now()).status_code == 200
+        sign_out(client)
+        steady_clock(60)
+        for index in range(auth_bp_mod.OTP_MAX_FAILURES_PER_USER):
+            self._wrong_codes(user, password, 1, f'198.51.100.{index}')
+
+        login(client, user.username, password)
+        assert send_code(client, totp.now()).status_code == 200
+
+    def test_the_browsers_that_signed_in_before_share_a_limit(self, member, steady_clock):
+        """Collecting such browsers, from a trusted network for example, gives no more codes to try."""
+        user, password, totp = member
+        browsers = [app.test_client() for _ in range(auth_bp_mod.OTP_MAX_FAILURES_PER_USER + 1)]
+        for browser in browsers:
+            assert login(browser, user.username, password, TRUSTED_IP).get_json()['status'] == 'success'
+            sign_out(browser)
+            login(browser, user.username, password)
+
+        *others, last = browsers
+        assert {send_code(browser, '000000').status_code for browser in others} == {401}
+        assert send_code(last, totp.now()).status_code == 429
 
 
 class TestPasswordLoginThrottle:
@@ -445,6 +618,66 @@ class TestPasswordLoginThrottle:
         assert resp.status_code == 429
         assert resp.get_json()['error_key'] == 'auth.login_too_many_attempts'
         assert int(resp.headers['Retry-After']) > 0
+
+    def test_an_ipv6_connection_is_one_client(self, client, security_settings, make_user):
+        """It holds a whole /64: another address of it changes nothing, a neighbour is not concerned."""
+        user, password, _ = make_user()
+        for index in range(auth_bp_mod.LOGIN_MAX_FAILURES_PER_ACCOUNT):
+            self._fail(client, user.username, 1, remote_addr=f'2001:db8:1:2::{index + 1:x}')
+
+        assert login(client, user.username, password, remote_addr='2001:db8:1:2:ffff::1').status_code == 429
+        assert login(client, user.username, password, remote_addr='2001:db8:1:3::1').status_code == 200
+
+    def test_every_spelling_of_a_name_is_one_account(self, client, security_settings):
+        """Accounts are found without regard to case: attempts are counted the same way."""
+        user = user_manager.create_user('sirius-lab', 'test-password', auth_mod.ROLE_USER)
+        long_s = chr(0x17F)
+        spellings = ['sirius-lab', 'SIRIUS-LAB', f'{long_s}irius-lab', 'Sirius-Lab', 'sirius-LAB']
+        assert user_manager.get_user_by_username(spellings[2]).user_id == user.user_id
+        for spelling in spellings:
+            self._fail(client, spelling, 1)
+
+        assert login(client, 'sirius-lab', 'test-password').status_code == 429
+
+    def test_a_browser_that_signed_in_before_has_its_own_count(self, client, security_settings, make_user):
+        """Several people can share an address: the mistakes of one do not keep the others out."""
+        user, password, _ = make_user()
+        assert login(client, user.username, password).status_code == 200
+        sign_out(client)
+        with app.test_client() as stranger:
+            self._fail(stranger, user.username, auth_bp_mod.LOGIN_MAX_FAILURES_PER_ACCOUNT)
+            for index in range(auth_bp_mod.LOGIN_MAX_FAILURES_PER_IP - auth_bp_mod.LOGIN_MAX_FAILURES_PER_ACCOUNT):
+                self._fail(stranger, f'nobody-{index}', 1)
+            assert login(stranger, user.username, password).status_code == 429
+
+        assert login(client, user.username, password).status_code == 200
+
+    def test_a_browser_that_signed_in_before_is_limited_too(self, client, security_settings, make_user):
+        user, password, _ = make_user()
+        assert login(client, user.username, password).status_code == 200
+        for index in range(auth_bp_mod.LOGIN_MAX_FAILURES_PER_ACCOUNT):
+            self._fail(client, user.username, 1, remote_addr=f'198.51.100.{index}')
+
+        assert login(client, user.username, password, remote_addr='198.51.100.99').status_code == 429
+
+    def test_signing_in_to_one_account_gives_nothing_on_another(self, client, security_settings, make_user):
+        mine, my_password, _ = make_user()
+        other, other_password, _ = make_user()
+        self._fail(client, other.username, auth_bp_mod.LOGIN_MAX_FAILURES_PER_ACCOUNT)
+        assert login(client, mine.username, my_password).status_code == 200
+
+        assert login(client, other.username, other_password).status_code == 429
+
+    def test_the_browsers_that_signed_in_before_share_a_limit(self, security_settings, make_user):
+        user, password, _ = make_user()
+        browsers = [app.test_client() for _ in range(auth_bp_mod.LOGIN_MAX_FAILURES_PER_IP + 1)]
+        for browser in browsers:
+            assert login(browser, user.username, password).status_code == 200
+
+        *others, last = browsers
+        for index, browser in enumerate(others):
+            self._fail(browser, user.username, 1, remote_addr=f'198.51.100.{index}')
+        assert login(last, user.username, password).status_code == 429
 
     def test_other_address_is_not_blocked(self, client, security_settings, make_user):
         user, password, _ = make_user()
@@ -474,67 +707,6 @@ class TestPasswordLoginThrottle:
         monkeypatch.setattr('utils.rate_limit.time.time', lambda: later)
 
         assert login(client, user.username, password).status_code == 200
-
-
-class TestOtpAttemptsPruning:
-    def test_prune_drops_a_users_only_entry_once_it_expires(self):
-        """A user who fails once and never returns must not linger forever: their
-        deque has one stale timestamp, never empty, so the old 'drop empty keys'
-        pass could never reach it - this is the bug the review caught."""
-        auth_bp_mod._otp_attempts['stale-user'] = deque([0.0])  # far in the past
-
-        auth_bp_mod._prune_expired_otp_attempts(now=time.time())
-
-        assert 'stale-user' not in auth_bp_mod._otp_attempts
-
-    def test_prune_keeps_a_users_still_valid_entries(self):
-        now = time.time()
-        auth_bp_mod._otp_attempts['active-user'] = deque([now])
-
-        auth_bp_mod._prune_expired_otp_attempts(now=now)
-
-        assert list(auth_bp_mod._otp_attempts['active-user']) == [now]
-
-    def test_prune_partially_trims_a_mixed_deque(self):
-        now = time.time()
-        auth_bp_mod._otp_attempts['mixed-user'] = deque([0.0, now])
-
-        auth_bp_mod._prune_expired_otp_attempts(now=now)
-
-        assert list(auth_bp_mod._otp_attempts['mixed-user']) == [now]
-
-    def test_record_failure_self_heals_the_dict_past_the_threshold(self, client, security_settings, make_user):
-        """End-to-end version of the same fix: once the dict is large enough to
-        trigger pruning, a fresh failure for one user must not leave unrelated
-        one-off stale entries behind."""
-        security_settings([TRUSTED_LAN], two_factor_enabled=True)
-        user, password, _ = make_user(with_totp=True)
-
-        stale_cutoff = time.time() - auth_bp_mod.PENDING_2FA_TTL_SECONDS - 1
-        for i in range(513):
-            auth_bp_mod._otp_attempts[f'leftover-{i}'] = deque([stale_cutoff])
-
-        login(client, user.username, password)
-        client.post('/api/auth/login/verify-2fa', json={'code': '000000'})
-
-        assert not any(key.startswith('leftover-') for key in auth_bp_mod._otp_attempts)
-
-    def test_otp_attempts_exceeded_prunes_its_own_expired_hits(self):
-        """Even outside the >512-key bulk prune, a single check must not count a hit
-        that has already aged out of the window."""
-        stale_cutoff = time.time() - auth_bp_mod.PENDING_2FA_TTL_SECONDS - 1
-        auth_bp_mod._otp_attempts['solo-user'] = deque([stale_cutoff] * auth_bp_mod.PENDING_2FA_MAX_ATTEMPTS)
-
-        assert auth_bp_mod._otp_attempts_exceeded('solo-user') is False
-        assert len(auth_bp_mod._otp_attempts['solo-user']) == 0
-
-    def test_record_otp_failure_prunes_expired_hits_before_appending(self):
-        stale_cutoff = time.time() - auth_bp_mod.PENDING_2FA_TTL_SECONDS - 1
-        auth_bp_mod._otp_attempts['solo-user-2'] = deque([stale_cutoff])
-
-        auth_bp_mod._record_otp_failure('solo-user-2')
-
-        assert len(auth_bp_mod._otp_attempts['solo-user-2']) == 1  # the stale one aged out; only the new one remains
 
 
 # ---------------------------------------------------------------------------
