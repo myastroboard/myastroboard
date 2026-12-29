@@ -266,10 +266,9 @@ class MqttConnector(BaseConnector):
     @staticmethod
     def _default_client_factory(client_id: str):
         # Lazy so the registry import (and every test that never probes) does not pay for paho.
-        import paho.mqtt.client as mqtt
-        from paho.mqtt.enums import CallbackAPIVersion
+        from connectors.mqtt_client import create_client
 
-        return mqtt.Client(CallbackAPIVersion.VERSION2, client_id=client_id, protocol=mqtt.MQTTv311)
+        return create_client(client_id)
 
     def probe(
         self,

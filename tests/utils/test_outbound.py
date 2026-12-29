@@ -1,10 +1,15 @@
 """Tests for the one module that sends the server's HTTP requests (utils/outbound.py)."""
 
 import ast
+import gzip
 import io
 import socket
+import sys
 import threading
 import time
+import tracemalloc
+import zlib
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -102,6 +107,68 @@ def web(monkeypatch):
         return asked
 
     return install
+
+
+@pytest.fixture
+def raw_server():
+    """``start(head, piece)``: a server that sends *head*, then *piece* again and again, on each connection.
+
+    The object it returns has the ``url``, the number of ``connections``, and ``stop()``.
+    """
+    started = []
+
+    def start(head, piece, pause=0.02):
+        stop = threading.Event()
+        listener = socket.create_server(('127.0.0.1', 0))
+        server = SimpleNamespace(
+            url=f'http://127.0.0.1:{listener.getsockname()[1]}/', connections=0, stop=stop.set, listener=listener
+        )
+        started.append(server)
+
+        def talk(connection):
+            with connection:
+                try:
+                    connection.recv(65536)
+                    connection.sendall(head)
+                    while not stop.wait(pause):
+                        connection.sendall(piece)
+                except OSError:
+                    pass  # the client left
+
+        def serve():
+            while True:
+                try:
+                    connection, _address = listener.accept()
+                except OSError:
+                    return
+                server.connections += 1
+                threading.Thread(target=talk, args=(connection,), daemon=True).start()
+
+        threading.Thread(target=serve, daemon=True).start()
+        return server
+
+    yield start
+    for server in started:
+        server.stop()
+        server.listener.close()
+
+
+# Answers that go on for ever, with something arriving all the time
+ENDLESS = {
+    'headers': (b'HTTP/1.1 200 OK\r\n', b'X-More: 1\r\n'),
+    'one-header': (b'HTTP/1.1 200 OK\r\nX-Long: ', b'x'),
+    'length': (b'HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n', b'x'),
+    'chunked': (b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n', b'1\r\nx\r\n'),
+    'until-closed': (b'HTTP/1.1 200 OK\r\n\r\n', b'x'),
+    'error': (b'HTTP/1.1 503 Service Unavailable\r\n\r\n', b'x'),
+}
+
+
+def wait_until(condition):
+    deadline = time.monotonic() + 10
+    while not condition():
+        assert time.monotonic() < deadline, 'nothing happened'
+        time.sleep(0.01)
 
 
 class TestReadAddress:
@@ -413,54 +480,305 @@ class TestProbe:
         assert asked == []
 
 
-class TestLibrarySession:
-    """``refuse_redirects``: the sessions handed to a library that sends the requests itself."""
+class TestLimits:
+    """The whole exchange has a time limit, and the answer a size limit."""
 
-    @pytest.mark.parametrize('kind', ['plain', 'cached'])
+    @pytest.mark.parametrize('send', [outbound.get, outbound.head, outbound.stream, 'probe'])
+    @pytest.mark.parametrize('kind', ['headers', 'one-header'])
+    def test_headers_that_never_end(self, raw_server, monkeypatch, send, kind):
+        """The time limit covers the headers, where nothing can be checked between two reads."""
+        server = raw_server(*ENDLESS[kind])
+        if send == 'probe':
+            monkeypatch.setattr('ipaddress.IPv4Address.is_loopback', False)
+
+            def send(url, **options):
+                return outbound.probe('GET', url, '/', **options)
+
+        started = time.monotonic()
+        with pytest.raises(requests.Timeout):
+            send(server.url, timeout=5, seconds=0.3)
+        assert time.monotonic() - started < 3
+
+    @pytest.mark.parametrize('kind', ['length', 'chunked', 'until-closed', 'error'])
+    def test_body_that_never_ends(self, raw_server, kind):
+        server = raw_server(*ENDLESS[kind])
+        started = time.monotonic()
+        with pytest.raises(requests.Timeout):
+            outbound.get(server.url, timeout=5, seconds=0.3)
+        assert time.monotonic() - started < 3
+
+    @pytest.mark.parametrize('kind', ['length', 'chunked', 'until-closed', 'error'])
+    def test_body_that_is_too_large(self, raw_server, kind):
+        """It stops at the limit, not once everything has arrived."""
+        head, _piece = ENDLESS[kind]
+        piece = b'1000\r\n' + b'x' * 4096 + b'\r\n' if kind == 'chunked' else b'x' * 4096
+        server = raw_server(head, piece, pause=0)
+        with pytest.raises(requests.RequestException, match='too long'):
+            outbound.get(server.url, timeout=5, max_bytes=50_000)
+
+    def test_body_of_the_largest_size(self, servers):
+        server = servers()
+        assert outbound.get(f'{server.url}/abc', timeout=5, max_bytes=8).content == b'GET /abc'
+        with pytest.raises(requests.RequestException, match='too long'):
+            outbound.get(f'{server.url}/abc', timeout=5, max_bytes=7)
+
+    def test_redirect_with_an_endless_body(self, raw_server, servers):
+        """Only the address of a redirect matters: its body is not read."""
+        target = servers()
+        head = f'HTTP/1.1 302 Found\r\nLocation: {target.url}/b\r\n\r\n'.encode()
+        server = raw_server(head, b'x' * 4096, pause=0)
+        with pytest.raises(outbound.AddressRefused):
+            outbound.get(server.url, timeout=5, seconds=5)
+        with pytest.raises(outbound.AddressRefused):
+            outbound.stream(server.url, timeout=5, seconds=5)
+
+    def test_time_limit_covers_the_redirects(self, servers, monkeypatch):
+        """Each step may be quick while the whole is not."""
+        monkeypatch.setattr(outbound, 'MAX_REDIRECTS', 10_000)
+        server = servers({'/a': (302, {'Location': '/a'})})
+        started = time.monotonic()
+        with pytest.raises(requests.Timeout):
+            outbound.get(f'{server.url}/a', timeout=5, seconds=0.3)
+        assert time.monotonic() - started < 3
+
+    def test_lost_connection_is_a_failed_request(self, raw_server):
+        """Whatever the HTTP library raises, callers handle ``requests.RequestException``."""
+        server = raw_server(b'HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nabc', b'', pause=0)
+        server.stop()
+        with pytest.raises(requests.RequestException):
+            outbound.get(server.url, timeout=5)
+
+    @pytest.mark.parametrize('kind', ['gzip', 'deflate'])
+    def test_compressed_answer(self, raw_server, kind):
+        body = gzip.compress(b'data' * 100) if kind == 'gzip' else zlib.compress(b'data' * 100)
+        head = f'HTTP/1.1 200 OK\r\nContent-Encoding: {kind}\r\nContent-Length: {len(body)}\r\n\r\n'.encode()
+        server = raw_server(head + body, b'')
+        assert outbound.get(server.url, timeout=5).content == b'data' * 100
+
+    def test_size_limit_is_for_the_decompressed_answer(self, raw_server):
+        """200 MB compressed into 200 KB: refused at the limit, without unpacking the rest."""
+        packer = zlib.compressobj(9, zlib.DEFLATED, 31)
+        block = bytes(1024 * 1024)
+        body = b''.join(packer.compress(block) for _ in range(200)) + packer.flush()
+        head = f'HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {len(body)}\r\n\r\n'.encode()
+        server = raw_server(head + body, b'')
+        tracemalloc.start()
+        try:
+            with pytest.raises(requests.RequestException, match='too long'):
+                outbound.get(server.url, timeout=5, max_bytes=1000)
+            _current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        assert peak < 20 * 1024 * 1024
+
+    @pytest.mark.parametrize('encoding', ['br', 'zstd', 'compress', 'gzip, gzip'])
+    def test_other_compressions_are_refused(self, servers, encoding):
+        """Only what was asked for is unpacked; a file handed over must come as it is."""
+        server = servers({'/a': (200, {'Content-Encoding': encoding}), '/b': (200, {'Content-Encoding': 'gzip'})})
+        with pytest.raises(requests.RequestException, match='compressed'):
+            outbound.get(f'{server.url}/a', timeout=5)
+        with pytest.raises(requests.RequestException, match='compressed'):
+            outbound.stream(f'{server.url}/b', timeout=5)
+        assert [headers['Accept-Encoding'] for _method, _path, headers in server.seen] == ['gzip, deflate', 'identity']
+
+    def test_unfinished_requests_do_not_pile_up(self, raw_server):
+        """A server that never finishes is asked again only once it is done with the earlier requests."""
+        server = raw_server(*ENDLESS['headers'])
+        for _attempt in range(5):
+            with pytest.raises(requests.Timeout):
+                outbound.get(server.url, timeout=5, seconds=0.2)
+        assert server.connections == outbound.MAX_LEFT_RUNNING
+        server.stop()
+        wait_until(lambda: not outbound._left_running)
+        with pytest.raises(requests.RequestException):
+            outbound.get(server.url, timeout=5, seconds=0.2)
+        assert server.connections == outbound.MAX_LEFT_RUNNING + 1
+
+    def test_other_servers_stay_available(self, raw_server, servers):
+        stuck = raw_server(*ENDLESS['headers'])
+        for _attempt in range(3):
+            with pytest.raises(requests.Timeout):
+                outbound.get(stuck.url, timeout=5, seconds=0.1)
+        assert outbound.get(servers().url, timeout=5).status_code == 200
+
+    def test_unfinished_requests_are_counted_from_several_threads(self, monkeypatch):
+        """Requests that end while others are given up on: the count comes back to nothing."""
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        barrier = threading.Barrier(8)
+
+        def use(url):
+            barrier.wait()
+            for _round in range(25):
+                with suppress(requests.Timeout):
+                    outbound._within(0.001, url, lambda: time.sleep(0.001))
+
+        try:
+            urls = ['http://a.example/', 'http://b.example/'] * 4
+            threads = [threading.Thread(target=use, args=(url,)) for url in urls]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        finally:
+            sys.setswitchinterval(interval)
+        wait_until(lambda: not outbound._left_running)
+
+
+class TestStream:
+    """``stream`` and ``pieces``: a file handed over while it arrives."""
+
+    def test_whole_file(self, servers):
+        server = servers({'/a': (302, {'Location': '/b'})})
+        response = outbound.stream(f'{server.url}/a', headers={'Range': 'bytes=0-'}, timeout=5)
+        assert response.status_code == 200
+        assert b''.join(outbound.pieces(response, seconds=5, max_bytes=100)) == b'GET /b'
+        assert server.seen[1][2]['Range'] == 'bytes=0-'
+
+    def test_nothing_is_read_before_it_is_asked_for(self, raw_server):
+        server = raw_server(*ENDLESS['length'])
+        response = outbound.stream(server.url, timeout=5, seconds=2)
+        assert response.headers['Content-Length'] == '1000000'
+        response.close()
+
+    def test_time_spent_by_the_caller_does_not_count(self, servers):
+        server = servers()
+        response = outbound.stream(f'{server.url}/a', timeout=5)
+        time.sleep(0.4)
+        assert b''.join(outbound.pieces(response, seconds=0.3, max_bytes=100)) == b'GET /a'
+
+    def test_late_piece(self, raw_server):
+        """The connection is closed as soon as the read that was going on ends."""
+        server = raw_server(*ENDLESS['until-closed'])
+        response = outbound.stream(server.url, timeout=5)
+        started = time.monotonic()
+        with pytest.raises(requests.Timeout):
+            list(outbound.pieces(response, seconds=0.3, max_bytes=10**9))
+        assert time.monotonic() - started < 3
+        server.stop()
+        wait_until(lambda: not outbound._left_running)
+
+    def test_file_larger_than_the_limit(self, raw_server):
+        head, _piece = ENDLESS['until-closed']
+        response = outbound.stream(raw_server(head, b'x' * 65536, pause=0).url, timeout=5)
+        received = 0
+        with pytest.raises(requests.RequestException, match='too long'):
+            for piece in outbound.pieces(response, seconds=5, max_bytes=200_000):
+                received += len(piece)
+        assert 0 < received <= 200_000
+
+    def test_reader_that_stops_early(self, raw_server):
+        """The browser left: the connection to the server is closed with the iteration."""
+        head, _piece = ENDLESS['until-closed']
+        response = outbound.stream(raw_server(head, b'x' * 65536, pause=0).url, timeout=5)
+        closed = []
+        monitor = response.close
+        response.close = lambda: (closed.append(True), monitor())
+        body = outbound.pieces(response, seconds=5, max_bytes=10**9)
+        next(body)
+        body.close()
+        assert closed == [True]
+
+
+class TestLibrarySession:
+    """``LibrarySession``: for a library that sends the requests itself and expects data."""
+
+    @pytest.fixture(params=['plain', 'cached'])
+    def make(self, request):
+        class CachedSession(requests_cache.CacheMixin, outbound.LibrarySession):
+            pass
+
+        def build(**options):
+            options = {'seconds': 5, 'max_bytes': 1000, 'timeout': 5, **options}
+            if request.param == 'plain':
+                return outbound.LibrarySession(**options)
+            return CachedSession(backend='memory', **options)
+
+        return build
+
     @pytest.mark.parametrize('method', ['get', 'post'])
-    def test_redirect_is_an_error(self, servers, kind, method):
+    def test_redirect_is_an_error(self, servers, make, method):
         other = servers()
         server = servers({'/a': (307, {'Location': f'{other.url}/private'})})
-        session = requests.Session() if kind == 'plain' else requests_cache.CachedSession(backend='memory')
-        with outbound.refuse_redirects(session) as limited:
-            assert limited is session
-            assert getattr(limited, method)(f'{server.url}/ok', timeout=5).status_code == 200
+        with make() as session:
+            assert getattr(session, method)(f'{server.url}/ok').text == f'{method.upper()} /ok'
             with pytest.raises(requests.TooManyRedirects):
-                getattr(limited, method)(f'{server.url}/a', timeout=5)
+                getattr(session, method)(f'{server.url}/a')
         assert other.seen == []
+
+    def test_default_timeout(self, make, monkeypatch):
+        """Used when the library gives none; requests would wait for ever."""
+        used = []
+
+        def send(_adapter, request, timeout, **_options):
+            used.append(timeout)
+            raise requests.ConnectionError('nobody there')
+
+        monkeypatch.setattr('requests.adapters.HTTPAdapter.send', send)
+        with make(timeout=(1, 2)) as session:
+            for options in ({}, {'timeout': 3}):
+                with pytest.raises(requests.ConnectionError):
+                    session.get('http://weather.example/', **options)
+        assert used == [(1, 2), 3]
+
+    @pytest.mark.parametrize('kind', sorted(ENDLESS))
+    def test_answer_that_never_ends(self, raw_server, make, kind):
+        server = raw_server(*ENDLESS[kind])
+        started = time.monotonic()
+        with make(seconds=0.3, max_bytes=10**6, pauses=(0.01, 0.01)) as session:
+            with pytest.raises(requests.Timeout):
+                session.get(server.url)
+        assert time.monotonic() - started < 3
+
+    def test_answer_that_is_too_large(self, raw_server, make):
+        """An error page counts like the rest, and is not a reason to try again."""
+        server = raw_server(ENDLESS['error'][0], b'x' * 4096, pause=0)
+        with make(max_bytes=10_000, pauses=(0.01, 0.01)) as session:
+            with pytest.raises(requests.RequestException, match='too long'):
+                session.get(server.url)
+        assert server.connections == 1
+
+    @pytest.mark.parametrize('failure', [500, 502, 503, 504, 'lost'])
+    def test_request_is_sent_again(self, make, monkeypatch, failure):
+        """After a server error or a lost connection, with a longer pause each time."""
+        pauses, sent = [], []
+        monkeypatch.setattr(outbound.time, 'sleep', pauses.append)
+
+        def send(_adapter, request, **_options):
+            sent.append(request.url)
+            response = requests.Response()
+            response.request, response.url = request, request.url
+            response.raw = io.BytesIO(b'data')
+            response.status_code = 200 if len(sent) == 3 else failure
+            if response.status_code == 'lost':
+                raise requests.ConnectionError('lost')
+            return response
+
+        monkeypatch.setattr('requests.adapters.HTTPAdapter.send', send)
+        session = outbound.LibrarySession(seconds=5, max_bytes=1000, timeout=5, pauses=(0.5, 1))
+        assert session.get('http://weather.example/').content == b'data'
+        assert pauses == [0.5, 1]
+
+    def test_last_answer_is_returned_whatever_it_is(self, servers, make):
+        server = servers({'/a': (503, {}), '/b': (404, {})})
+        with make(pauses=(0.01, 0.01)) as session:
+            assert session.get(f'{server.url}/a').status_code == 503
+            assert session.get(f'{server.url}/b').status_code == 404
+        assert [path for _method, path, _headers in server.seen] == ['/a', '/a', '/a', '/b']
+
+    def test_no_pause_beyond_the_time_limit(self, make):
+        """The error is known at once when there is no time left to try again."""
+        with socket.create_server(('127.0.0.1', 0)) as listener:
+            port = listener.getsockname()[1]
+        started = time.monotonic()
+        with make(seconds=20, pauses=(60,)) as session:
+            with pytest.raises(requests.ConnectionError):
+                session.get(f'http://127.0.0.1:{port}/')
+        assert time.monotonic() - started < 15
 
 
 class TestBriefSession:
     """``BriefSession``: short exchanges, with a limited answer."""
-
-    @pytest.fixture
-    def trickle(self):
-        """``start(head, piece)`` runs a server that sends *head*, then *piece* again and again."""
-        stop = threading.Event()
-        listeners = []
-
-        def start(head, piece, pause=0.02):
-            listener = socket.create_server(('127.0.0.1', 0))
-            listeners.append(listener)
-
-            def serve():
-                connection, _address = listener.accept()
-                with connection:
-                    connection.recv(65536)
-                    try:
-                        connection.sendall(head)
-                        while not stop.wait(pause):
-                            connection.sendall(piece)
-                    except OSError:
-                        pass  # the client left
-
-            threading.Thread(target=serve, daemon=True).start()
-            return f'http://127.0.0.1:{listener.getsockname()[1]}/'
-
-        yield start
-        stop.set()
-        for listener in listeners:
-            listener.close()
 
     def test_a_short_answer_is_complete(self, servers):
         server = servers()
@@ -476,32 +794,22 @@ class TestBriefSession:
             assert session.post(f'{server.url}/a', timeout=5).status_code == 307
         assert other.seen == []
 
-    @pytest.mark.parametrize(
-        ('head', 'piece'),
-        [
-            (b'HTTP/1.1 201 Created\r\nContent-Length: 1000000\r\n\r\n', b'x'),
-            (b'HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n', b'1\r\nx\r\n'),
-            (b'HTTP/1.1 201 Created\r\n\r\n', b'x'),
-        ],
-        ids=['length', 'chunked', 'until-closed'],
-    )
-    def test_an_answer_that_never_ends_is_given_up(self, trickle, head, piece):
+    @pytest.mark.parametrize('kind', sorted(ENDLESS))
+    def test_an_answer_that_never_ends_is_given_up(self, raw_server, kind):
         """Something arrives all the time, so only the total time can end the request."""
         started = time.monotonic()
         with outbound.BriefSession(seconds=0.3, max_bytes=100_000) as session:
             with pytest.raises(requests.RequestException):
-                session.post(trickle(head, piece), timeout=5)
+                session.post(raw_server(*ENDLESS[kind]).url, timeout=5)
         assert time.monotonic() - started < 3
 
-    def test_a_large_answer_is_given_up(self, trickle):
-        url = trickle(b'HTTP/1.1 200 OK\r\n\r\n', b'x' * 4096, pause=0)
+    def test_a_large_answer_is_given_up(self, raw_server):
+        server = raw_server(b'HTTP/1.1 200 OK\r\n\r\n', b'x' * 4096, pause=0)
         with outbound.BriefSession(seconds=30, max_bytes=10_000) as session:
             with pytest.raises(requests.RequestException, match='too long'):
-                session.get(url, timeout=5)
+                session.get(server.url, timeout=5)
 
 
-# The modules that open a session for a library, always through refuse_redirects
-SESSION_MODULES = {'weather/weather_utils.py'}
 SENDING_NAMES = {'get', 'head', 'post', 'put', 'patch', 'delete', 'options', 'request', 'Session', 'session'}
 OTHER_CLIENTS = {'http.client', 'urllib.request', 'urllib3', 'httpx', 'aiohttp', 'niquests', 'pycurl'}
 
@@ -527,23 +835,6 @@ def test_other_modules_send_no_request_themselves():
                 and node.attr in SENDING_NAMES
                 and isinstance(node.value, ast.Name)
                 and node.value.id == 'requests'
-                and not (node.attr == 'Session' and name in SESSION_MODULES)
             ):
                 found.append(f'{name}: requests.{node.attr}')
     assert found == []
-
-
-def test_library_sessions_refuse_redirects(monkeypatch):
-    """Each session opened for a library is one that refuses to follow a redirect."""
-    from weather import weather_utils
-
-    limited = []
-
-    def record(session):
-        limited.append(session)
-        return session
-
-    monkeypatch.setattr(outbound, 'refuse_redirects', record)
-    weather_utils.create_weather_client()
-    weather_utils.create_fresh_weather_client()
-    assert len(limited) == 2

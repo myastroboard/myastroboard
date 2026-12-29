@@ -10,12 +10,15 @@ import inspect
 import sys
 import types
 from datetime import UTC
+from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 import pandas as pd
 import pytest
 
+from cache import cache_updater
 from cache.cache_updater import check_and_handle_config_changes
+from tests.http_answers import HttpAnswer, answering
 
 LOC_ID = "test-location-id"
 
@@ -1809,6 +1812,79 @@ class TestUpdateIersCacheAdditional:
         with patch("cache.cache_updater.cache_store"):
             with patch("requests.get", side_effect=ConnectionError("no network")):
                 update_iers_cache()  # Should not raise
+
+    @staticmethod
+    def _table(days):
+        """A table whose last day is *days* from now, as astropy reads it."""
+        from astropy.table import QTable
+        from astropy.time import Time
+
+        return QTable({"MJD": [50000.0, float(Time.now().mjd) + days]})
+
+    def test_downloaded_table_replaces_the_stored_one(self, tmp_path):
+        """The file that astropy could read is the one that is stored."""
+        path = tmp_path / "finals2000A.all"
+        path.write_bytes(b"previous")
+        read = []
+
+        def open_table(file):
+            read.append(Path(file).read_bytes())
+            return self._table(300)
+
+        with (
+            patch("requests.get", answering(HttpAnswer(b"fresh"))),
+            patch("astropy.utils.iers.IERS_A.open", open_table),
+        ):
+            cache_updater._download_iers_table("https://iers.example/finals", str(path))
+        assert read == [b"fresh"]
+        assert {file.name: file.read_bytes() for file in tmp_path.iterdir()} == {"finals2000A.all": b"fresh"}
+
+    @pytest.mark.parametrize(
+        "answer, days",
+        [
+            (HttpAnswer(b"<html>maintenance</html>"), None),
+            (HttpAnswer(b""), None),
+            (HttpAnswer(b"expired"), -1),
+            (HttpAnswer(b"error", 503), 300),
+            (HttpAnswer(b"x" * (20 * 1024 * 1024 + 1)), 300),
+            (HttpAnswer(ConnectionError("interrupted")), 300),
+        ],
+        ids=["page", "empty", "expired", "server-error", "too-large", "interrupted"],
+    )
+    def test_table_that_cannot_be_used_leaves_the_stored_one(self, tmp_path, answer, days):
+        """Every coordinate depends on that file, also after a restart: a bad one never takes its place."""
+        from astropy.utils.iers import IERS_A
+
+        path = tmp_path / "finals2000A.all"
+        path.write_bytes(b"previous")
+        open_table = IERS_A.open if days is None else lambda file: self._table(days)
+        with patch("requests.get", answering(answer)), patch("astropy.utils.iers.IERS_A.open", open_table):
+            with pytest.raises((ValueError, OSError, IndexError)):
+                cache_updater._download_iers_table("https://iers.example/finals", str(path))
+        assert {file.name: file.read_bytes() for file in tmp_path.iterdir()} == {"finals2000A.all": b"previous"}
+
+    def test_mirror_is_asked_when_the_first_table_cannot_be_used(self, monkeypatch):
+        """The table in use is only changed for one that passed the check."""
+        import astropy.utils.iers as iers
+
+        asked, installed = [], []
+
+        def first_fails(url, _path):
+            asked.append(url)
+            if len(asked) == 1:
+                raise ValueError("the table ends before today")
+            return self._table(300)
+
+        monkeypatch.setattr(cache_updater, "_download_iers_table", first_fails)
+        monkeypatch.setattr(iers.IERS_Auto, "iers_table", None)
+        monkeypatch.setattr(iers.earth_orientation_table, "set", installed.append)
+        with patch("cache.cache_updater.cache_store") as mock_cs:
+            mock_cs._iers_cache = {"data": None, "timestamp": 0}
+            cache_updater.update_iers_cache()
+            assert mock_cs._iers_cache["data"]["valid_until"] > "2026"
+        assert len(set(asked)) == 2
+        assert len(installed) == 1
+        assert iers.IERS_Auto.iers_table is installed[0]
 
 
 class TestMissingLocationAndExceptionPaths:

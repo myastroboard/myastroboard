@@ -174,18 +174,30 @@ extension-point model above.
 ## The other hard rule: one way out to the network
 
 Every HTTP request of the server goes through `backend/utils/outbound.py`, which decides where it may
-lead. Pick the function after where the address comes from:
+lead and what its answer may cost. Pick the function after where the address comes from:
 
 | Address | Function | Redirects |
 |---|---|---|
 | Written in the code, or saved by an administrator | `outbound.get()`, `outbound.head()` | Followed on the same server only |
+| The same, for a file handed over to the browser as it arrives | `outbound.stream()`, then `outbound.pieces()` | Followed on the same server only |
 | Found in the data of an external service | `outbound.get_public()` | https on the public Internet only, at each step |
 | Typed by an administrator, before it is saved | `outbound.probe()` | Never followed |
-| Used by a library that sends the requests itself | a session given to `outbound.refuse_redirects()` | Never followed |
+| Used by a library that sends the requests itself | the session `outbound.LibrarySession` or `outbound.BriefSession` | Never followed |
 
-A refused address raises `outbound.AddressRefused`, a `requests.RequestException` like any other
-failed request. `tests/utils/test_outbound.py` fails when another module calls `requests` directly.
-The one exception is Skyfield, whose own loader downloads the `de421.bsp` ephemeris from JPL when the file is missing.
+**Every answer has two limits**: a time for the whole exchange (`seconds`, 30 by default - the `timeout`
+of requests starts again each time something arrives) and a size once decompressed (`max_bytes`, 2 MB by
+default). Give both when an answer is normally much smaller or larger. Past them the request fails; when
+a server leaves two requests unfinished, the next ones to it fail at once until they end.
+
+A refused address raises `outbound.AddressRefused`, and an answer past its limits another
+`requests.RequestException`: handle them like any other failed request. `tests/utils/test_outbound.py`
+fails when another module calls `requests` directly. The one exception is Skyfield, whose own loader
+downloads the `de421.bsp` ephemeris from JPL when the file is missing.
+
+**Check what an answer holds before keeping it**: its type, its ranges (`float()` accepts `nan`), the length
+of its texts and lists. A bad answer is a failed request, so that the next source is asked or the last good
+data stays; one odd record is left out without the others. Data that replaces a stored file is read
+first, then moved into place. In a test, `tests/http_answers.py` gives answers the way `requests` does.
 
 ## Pages, data and links
 

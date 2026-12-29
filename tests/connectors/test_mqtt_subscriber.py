@@ -405,6 +405,16 @@ class TestMessages:
             "ignored a message on sky: message is not JSON"
         )
 
+    def test_message_that_is_too_large_is_reported(self, env):
+        """The client says how large it was; the last message stays the one before it."""
+        client = _connected(env)
+        client.on_message(client, None, _Message({"AS_TEMP": 20.5}))
+        client.on_skipped(3 * 1024 * 1024)
+        assert sub.read_last_message("listener")["payload"] == {"AS_TEMP": 20.5}
+        state = env["subscriber"].status()["connectors"]["listener"]
+        assert state["last_error"] == "ignored a message of 3072 KB: too large"
+        assert state["messages_total"] == 1
+
     def test_handling_failure_never_reaches_paho(self, env, monkeypatch):
         client = _connected(env)
         monkeypatch.setattr(sub, "parse_payload", lambda raw: (_ for _ in ()).throw(RuntimeError("boom")))

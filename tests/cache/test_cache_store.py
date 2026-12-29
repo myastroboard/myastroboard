@@ -455,6 +455,24 @@ class TestUpdateAndLoadSharedCacheEntry:
         assert entry["data"]["value"] == 42
         assert entry["timestamp"] == ts
 
+    def test_a_text_no_file_can_hold_does_not_stop_the_write(self, tmp_path, monkeypatch):
+        """Half a character in the answer of a service is replaced; the other caches are written too."""
+        monkeypatch.setattr(cs, '_SHARED_CACHE_FILE', str(tmp_path / "cache.json"))
+        monkeypatch.setattr(cs, '_SHARED_CACHE_LOCK', str(tmp_path / "cache.lock"))
+        cache_store.update_shared_cache_entry("launches", {"name": "Ariane \ud83d 6"}, 1.0)
+        cache_store.update_shared_cache_entry("weather", {"value": "ete \u00e9"}, 2.0)
+        assert cache_store.load_shared_cache_entry("launches")["data"] == {"name": "Ariane ? 6"}
+        assert cache_store.load_shared_cache_entry("weather")["data"] == {"value": "ete \u00e9"}
+
+    def test_a_failed_write_keeps_the_file_and_leaves_no_other(self, tmp_path, monkeypatch):
+        """The caches written before stay readable, and no temporary file remains."""
+        monkeypatch.setattr(cs, '_SHARED_CACHE_FILE', str(tmp_path / "cache.json"))
+        cache_store._write_shared_cache({"weather": {"data": 1, "timestamp": 1.0}})
+        with pytest.raises(TypeError):
+            cache_store._write_shared_cache({"weather": {"data": object(), "timestamp": 2.0}})
+        assert [path.name for path in tmp_path.iterdir()] == ["cache.json"]
+        assert cache_store._read_shared_cache() == {"weather": {"data": 1, "timestamp": 1.0}}
+
     def test_load_missing_key_returns_none(self, tmp_path, monkeypatch):
 
         monkeypatch.setattr(cs, '_SHARED_CACHE_FILE', str(tmp_path / "cache2.json"))

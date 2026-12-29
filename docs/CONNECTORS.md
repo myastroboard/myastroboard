@@ -154,7 +154,8 @@ connector, own client id) keeps the **last message** in `data/cache/mqtt_last_al
 `GET /api/connectors/allsky/status` reads. AllSky's messages are not retained by the broker, so
 after a board restart the card waits for the next image (or Periodic jobs run). A message older than 15 minutes
 (`MQTT_STALE_AFTER_SECONDS`) is no longer shown. Messages larger than 64 KB, or that are not a flat
-JSON object, are ignored.
+JSON object, are ignored; above 256 KB (a message that carries a picture, for instance), the content is
+not even kept in memory while it arrives.
 
 When sensor data is available the Observatory tab shows:
 
@@ -201,6 +202,8 @@ A **last-updated timestamp** is shown below the live image and updates on each r
 All resource URLs are served through the MyAstroBoard backend at `/api/connectors/allsky/proxy?module=<slug>`. The browser never contacts the AllSky instance directly - this avoids mixed-content issues when MyAstroBoard is accessed remotely over HTTPS while AllSky runs on a local HTTP server.
 
 Only the pictures (JPEG, PNG, WebP, GIF) and the timelapse (MP4, WebM) are handed over. Anything else AllSky answers, such as a sign-in or an error page, becomes an error of the proxy (`502`, or `404` when AllSky has no such file) and is not shown.
+
+A picture can be up to 100 MB and a timelapse up to 2 GB. The transfer stops when AllSky takes more than 30 seconds to send 64 KB.
 
 ### Troubleshooting
 

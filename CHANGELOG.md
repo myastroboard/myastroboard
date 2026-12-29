@@ -72,6 +72,16 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or holds the alerts of the others ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#deliveries)).
 - SkyTonight and Spaceflight: the reports load faster with a large Astrodex, and a slow translation service no longer
   holds the server ([API_ENDPOINTS.md](docs/API_ENDPOINTS.md)).
+- External services: an answer that is endless, too large or not the expected data counts as a failure. The last good data
+  stays, and the other features go on ([EXTENDING.md](docs/EXTENDING.md#the-other-hard-rule-one-way-out-to-the-network)).
+- ISS and Tiangong: orbital elements that are damaged or those of another satellite are refused, and the next source is
+  asked ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#tle-data)).
+- Spaceflight: one incomplete record no longer empties a list, and live videos no longer use up the quota of the launch
+  service ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#video-urls)).
+- SkyTonight: a calculation that fails is tried again after 5 minutes, then less and less often, instead of at once
+  ([SKYTONIGHT.md](docs/SKYTONIGHT.md#scheduler)).
+- MQTT: a message far too large for the connectors is skipped without being loaded in memory
+  ([CONNECTORS.md](docs/CONNECTORS.md#sensor-data-module)).
 
 ### Breaking changes
 

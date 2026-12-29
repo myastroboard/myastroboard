@@ -1,5 +1,6 @@
 """Unit tests for ISS pass service and ISS event aggregation."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -7,6 +8,7 @@ import pytest
 from requests import HTTPError
 
 from space import iss_passes as iss_module
+from tests.space.tle_lines import station_tle
 from utils.events_aggregator import EventsAggregator
 
 ISSPassService = iss_module.ISSPassService
@@ -14,6 +16,10 @@ get_iss_passes_report = iss_module.get_iss_passes_report
 LUNAR_ANGULAR_RADIUS_FALLBACK_DEG = iss_module.LUNAR_ANGULAR_RADIUS_FALLBACK_DEG
 
 mod = iss_module  # alias used by the merged-in coverage tests below
+
+# Two sets of elements of the station
+_TLE = station_tle(25544)
+_MIRROR_TLE = station_tle(25544, revision=998)
 
 
 class TestISSPassServiceScoring:
@@ -171,7 +177,7 @@ class TestISSPassServiceTleFallback:
             text = (
                 "ISS (ZARYA)\n"
                 "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991\n"
-                "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000000\n"
+                "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000006\n"
             )
 
             def raise_for_status(self):
@@ -224,7 +230,7 @@ class TestISSPassServiceTleFallback:
             "space.iss_passes._get_cached_tle",
             lambda max_age_seconds=None: (
                 "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991",
-                "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000000",
+                "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000006",
                 0,
             ),
         )
@@ -258,7 +264,7 @@ class TestISSPassServiceTleFallback:
             if max_age_seconds is None:
                 return (
                     "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991",
-                    "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000000",
+                    "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000006",
                     0,
                 )
             return None
@@ -276,7 +282,7 @@ class TestISSPassServiceTleFallback:
         service = ISSPassService(45.5, -73.5, 30, "America/Montreal")
 
         line1_str = "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991"
-        line2_str = "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000000"
+        line2_str = "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000006"
 
         # tle.ivanstanojevic.me-style payload
         payload_ivan = _json.dumps(
@@ -314,7 +320,7 @@ class TestISSPassServiceTleFallback:
         service = ISSPassService(45.5, -73.5, 30, "America/Montreal")
 
         line1_str = "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991"
-        line2_str = "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000000"
+        line2_str = "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000006"
 
         monkeypatch.setattr("space.iss_passes._get_cached_tle", lambda max_age_seconds=None: None)
         monkeypatch.setattr("space.iss_passes._in_tle_failure_cooldown", lambda: False)
@@ -357,7 +363,7 @@ class TestISSPassServiceTleFallback:
         service = ISSPassService(45.5, -73.5, 30, "America/Montreal")
 
         line1_str = "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991"
-        line2_str = "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000000"
+        line2_str = "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000006"
 
         monkeypatch.setattr("space.iss_passes._get_cached_tle", lambda max_age_seconds=None: None)
         monkeypatch.setattr("space.iss_passes._in_tle_failure_cooldown", lambda: False)
@@ -780,7 +786,7 @@ class TestISSPassServiceLunarTransit:
             "_fetch_iss_tle",
             lambda: (
                 "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991",
-                "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000000",
+                "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000006",
             ),
         )
         monkeypatch.setattr(service, "_load_ephemeris", lambda: None)
@@ -937,13 +943,13 @@ def test_cache_helper_roundtrip_branches(monkeypatch):
 
     assert mod._get_cached_tle() is None
 
-    mod._set_cached_tle("1 25544 A", "2 25544 B")
-    assert store["line1"] == "1 25544 A"
-    assert store["line2"] == "2 25544 B"
+    mod._set_cached_tle(*_TLE)
+    assert store["line1"] == _TLE[0]
+    assert store["line2"] == _TLE[1]
     assert store["fetched_at"] == 1000
     assert store["last_error_at"] is None
 
-    assert mod._get_cached_tle(max_age_seconds=10) == ("1 25544 A", "2 25544 B", 1000)
+    assert mod._get_cached_tle(max_age_seconds=10) == (*_TLE, 1000)
 
     monkeypatch.setattr(mod, "_utc_timestamp", lambda: 2000)
     assert mod._get_cached_tle(max_age_seconds=10) is None
@@ -1166,14 +1172,14 @@ def test_fetch_tle_success_from_celestrak_resets_flags(monkeypatch):
 
     class _Resp:
         status_code = 200
-        text = "1 25544 A\n2 25544 B\n"
+        text = "\n".join(_TLE)
 
         def raise_for_status(self):
             return None
 
     monkeypatch.setattr(mod.requests, "get", lambda *a, **k: _Resp())
 
-    assert svc._fetch_iss_tle() == ("1 25544 A", "2 25544 B")
+    assert svc._fetch_iss_tle() == _TLE
     assert called["reset"] == 1
     assert called["clear"] == 1
 
@@ -1195,7 +1201,7 @@ def test_fetch_tle_resets_timeout_streak_on_non_timeout_error(monkeypatch):
 
         class _Resp:
             status_code = 200
-            text = "1 25544 A\n2 25544 B\n"
+            text = "\n".join(_TLE)
 
             def raise_for_status(self):
                 return None
@@ -1205,7 +1211,7 @@ def test_fetch_tle_resets_timeout_streak_on_non_timeout_error(monkeypatch):
     monkeypatch.setattr(mod.requests, "get", _mock_get)
     monkeypatch.setattr(mod, "_reset_celestrak_timeout_streak", lambda: calls.update({"reset": calls["reset"] + 1}))
 
-    assert svc._fetch_iss_tle() == ("1 25544 A", "2 25544 B")
+    assert svc._fetch_iss_tle() == _TLE
     assert calls["reset"] >= 1
 
 
@@ -1783,18 +1789,19 @@ def test_fetch_tle_cooldown_with_stale_cache(monkeypatch):
 
 def test_parse_tle_prefers_named_iss_pair():
     svc = mod.ISSPassService(45.5, -73.5, 10, "UTC")
-    payload = "OTHER\n1 00000 X\n2 00000 Y\nISS (ZARYA)\n1 25544 A\n2 25544 B\n"
+    payload = "OTHER\n1 00000 X\n2 00000 Y\nISS (ZARYA)\n" + "\n".join(_TLE)
     line1, line2 = svc._parse_iss_tle_from_response(payload)
-    assert line1 == "1 25544 A"
-    assert line2 == "2 25544 B"
+    assert line1 == _TLE[0]
+    assert line2 == _TLE[1]
 
 
-def test_parse_tle_uses_first_pair_without_iss_label():
+def test_parse_tle_ignores_another_satellite():
+    """The catalogue number tells which pair is the station, named or not."""
     svc = mod.ISSPassService(45.5, -73.5, 10, "UTC")
-    payload = "1 11111 A\n2 11111 B\n1 25544 A\n2 25544 B\n"
+    payload = "\n".join([*station_tle(11111), *_TLE])
     line1, line2 = svc._parse_iss_tle_from_response(payload)
-    assert line1 == "1 11111 A"
-    assert line2 == "2 11111 B"
+    assert line1 == _TLE[0]
+    assert line2 == _TLE[1]
 
 
 def test_parse_tle_valid_json_without_tle_fields_raises():
@@ -2153,7 +2160,7 @@ def test_sun_altaz_arrays_astropy_direct():
 # ---------------------------------------------------------------------------
 
 _ISS_TLE_L1 = "1 25544U 98067A   26100.00000000  .00010000  00000+0  18000-3 0  9991"
-_ISS_TLE_L2 = "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000000"
+_ISS_TLE_L2 = "2 25544  51.6400 120.0000 0005000 200.0000 160.0000 15.50000000000006"
 
 
 @pytest.fixture
@@ -2232,9 +2239,9 @@ def _use_tle_responses(monkeypatch, celestrak, requested):
         requested.append(url)
         if mod._is_celestrak_url(url):
             if celestrak["status"] == 200:
-                return _OverloadResp(200, '{"line1": "1 CELESTRAK", "line2": "2 CELESTRAK"}')
+                return _OverloadResp(200, json.dumps({"line1": _TLE[0], "line2": _TLE[1]}))
             return _OverloadResp(celestrak["status"], "")
-        return _OverloadResp(200, '{"line1": "1 MIRROR", "line2": "2 MIRROR"}')
+        return _OverloadResp(200, json.dumps({"line1": _MIRROR_TLE[0], "line2": _MIRROR_TLE[1]}))
 
     monkeypatch.setattr(mod.requests, "get", _get)
 
@@ -2299,7 +2306,7 @@ def test_fetch_tle_celestrak_overload_pauses_then_retries_on_its_own(monkeypatch
     svc = mod.ISSPassService(45.5, -73.5, 10, "UTC")
     retry_at = 1000 + mod.CELESTRAK_OVERLOAD_RETRY_BASE_SECONDS
 
-    assert svc._fetch_iss_tle() == ("1 MIRROR", "2 MIRROR")
+    assert svc._fetch_iss_tle() == _MIRROR_TLE
     assert store["celestrak_blocked"] is True
     assert store["celestrak_blocked_status_code"] == 503
     assert mod.get_celestrak_status()["retry_at"] == retry_at
@@ -2310,13 +2317,13 @@ def test_fetch_tle_celestrak_overload_pauses_then_retries_on_its_own(monkeypatch
 
     requested.clear()
     clock["now"] = retry_at - 1
-    assert svc._fetch_iss_tle() == ("1 MIRROR", "2 MIRROR")
+    assert svc._fetch_iss_tle() == _MIRROR_TLE
     assert not any(mod._is_celestrak_url(url) for url in requested)
 
     requested.clear()
     clock["now"] = retry_at
     celestrak["status"] = 200
-    assert svc._fetch_iss_tle() == ("1 CELESTRAK", "2 CELESTRAK")
+    assert svc._fetch_iss_tle() == _TLE
     assert mod._is_celestrak_url(requested[0])
     assert store["celestrak_blocked"] is False
     assert store["celestrak_overload_streak"] == 0
@@ -2350,7 +2357,7 @@ def test_fetch_tle_celestrak_denied_still_needs_manual_reset(monkeypatch):
     _use_tle_responses(monkeypatch, {"status": 403}, requested)
     svc = mod.ISSPassService(45.5, -73.5, 10, "UTC")
 
-    assert svc._fetch_iss_tle() == ("1 MIRROR", "2 MIRROR")
+    assert svc._fetch_iss_tle() == _MIRROR_TLE
     assert mod.get_celestrak_status()["retry_at"] == 0
 
     monkeypatch.setattr(mod, "_get_cached_tle", lambda max_age_seconds=None: None)

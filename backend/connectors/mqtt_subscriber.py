@@ -203,10 +203,9 @@ class MqttSubscriber:
 
     @staticmethod
     def _default_client_factory(client_id: str):
-        import paho.mqtt.client as mqtt
-        from paho.mqtt.enums import CallbackAPIVersion
+        from connectors.mqtt_client import create_client  # lazy: loads paho
 
-        return mqtt.Client(CallbackAPIVersion.VERSION2, client_id=client_id, protocol=mqtt.MQTTv311)
+        return create_client(client_id)
 
     @staticmethod
     def _default_config_loader() -> dict[str, Any]:
@@ -406,6 +405,9 @@ class MqttSubscriber:
             client.on_connect = lambda c, u, f, rc, p=None: self._on_connect(name, c, rc)
             client.on_disconnect = lambda c, u, f, rc, p=None: self._on_disconnect(name, rc)
             client.on_message = lambda c, u, msg: self._on_message(name, msg)
+            client.on_skipped = lambda size: self._note_error(
+                name, f"ignored a message of {size // 1024} KB: too large"
+            )
             username = str(subscription.connection.get("username") or "")
             if username:
                 client.username_pw_set(username, subscription.password or None)

@@ -1,5 +1,6 @@
 """Unit tests for CSS (China Space Station) pass service and CSS event aggregation."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -7,6 +8,7 @@ import pytest
 from requests import HTTPError
 
 from space import css_passes as css_module
+from tests.space.tle_lines import station_tle
 from utils.events_aggregator import EventsAggregator
 
 CSSPassService = css_module.CSSPassService
@@ -16,8 +18,12 @@ LUNAR_ANGULAR_RADIUS_FALLBACK_DEG = css_module.LUNAR_ANGULAR_RADIUS_FALLBACK_DEG
 mod = css_module  # alias used by the merged-in coverage tests below
 
 # ─── Minimal valid CSS TLE (NORAD 48274) ────────────────────────────────────
-_CSS_TLE_L1 = "1 48274U 21035A   26100.00000000  .00010000  00000+0  18000-3 0  9991"
-_CSS_TLE_L2 = "2 48274  41.4700 120.0000 0005000 200.0000 160.0000 15.34000000000000"
+_CSS_TLE_L1 = "1 48274U 21035A   26100.00000000  .00010000  00000+0  18000-3 0  9997"
+_CSS_TLE_L2 = "2 48274  41.4700 120.0000 0005000 200.0000 160.0000 15.34000000000003"
+
+# Two sets of elements of the station
+_TLE = station_tle(48274)
+_MIRROR_TLE = station_tle(48274, revision=998)
 
 
 class TestCSSPassServiceScoring:
@@ -989,13 +995,13 @@ def test_cache_helper_roundtrip_branches(monkeypatch):
 
     assert mod._get_cached_css_tle() is None
 
-    mod._set_cached_css_tle("1 48274 A", "2 48274 B")
-    assert store["line1"] == "1 48274 A"
-    assert store["line2"] == "2 48274 B"
+    mod._set_cached_css_tle(*_TLE)
+    assert store["line1"] == _TLE[0]
+    assert store["line2"] == _TLE[1]
     assert store["fetched_at"] == 1000
     assert store["last_error_at"] is None
 
-    assert mod._get_cached_css_tle(max_age_seconds=10) == ("1 48274 A", "2 48274 B", 1000)
+    assert mod._get_cached_css_tle(max_age_seconds=10) == (*_TLE, 1000)
 
     monkeypatch.setattr(mod, "_utc_timestamp", lambda: 2000)
     assert mod._get_cached_css_tle(max_age_seconds=10) is None
@@ -1102,8 +1108,8 @@ def test_set_cached_css_tle_with_source(monkeypatch):
     monkeypatch.setattr(mod, "_write_css_tle_cache", lambda payload: (store.clear(), store.update(payload)))
     monkeypatch.setattr(mod, "_utc_timestamp", lambda: 500)
 
-    mod._set_cached_css_tle_with_source("1 48274 A", "2 48274 B", "https://celestrak.org/x")
-    assert store["line1"] == "1 48274 A"
+    mod._set_cached_css_tle_with_source(*_TLE, "https://celestrak.org/x")
+    assert store["line1"] == _TLE[0]
     assert store["last_source_name"] == "Celestrak"
     assert store["last_error_at"] is None
 
@@ -1236,14 +1242,14 @@ def test_fetch_css_tle_success_from_celestrak_resets_flags(monkeypatch):
 
     class _Resp:
         status_code = 200
-        text = "1 48274 A\n2 48274 B\n"
+        text = "\n".join(_TLE)
 
         def raise_for_status(self):
             return None
 
     monkeypatch.setattr(mod.requests, "get", lambda *a, **k: _Resp())
 
-    assert svc._fetch_css_tle() == ("1 48274 A", "2 48274 B")
+    assert svc._fetch_css_tle() == _TLE
     assert called["reset"] == 1
     assert called["clear"] == 1
 
@@ -1265,7 +1271,7 @@ def test_fetch_css_tle_resets_timeout_streak_on_non_timeout_error(monkeypatch):
 
         class _Resp:
             status_code = 200
-            text = "1 48274 A\n2 48274 B\n"
+            text = "\n".join(_TLE)
 
             def raise_for_status(self):
                 return None
@@ -1275,7 +1281,7 @@ def test_fetch_css_tle_resets_timeout_streak_on_non_timeout_error(monkeypatch):
     monkeypatch.setattr(mod.requests, "get", _mock_get)
     monkeypatch.setattr(mod, "_reset_css_celestrak_timeout_streak", lambda: calls.update({"reset": calls["reset"] + 1}))
 
-    assert svc._fetch_css_tle() == ("1 48274 A", "2 48274 B")
+    assert svc._fetch_css_tle() == _TLE
     assert calls["reset"] >= 1
 
 
@@ -1851,18 +1857,19 @@ def test_fetch_css_tle_cooldown_with_stale_cache(monkeypatch):
 
 def test_parse_css_tle_prefers_named_css_pair():
     svc = mod.CSSPassService(45.5, -73.5, 10, "UTC")
-    payload = "OTHER\n1 00000 X\n2 00000 Y\nCSS (TIANHE)\n1 48274 A\n2 48274 B\n"
+    payload = "OTHER\n1 00000 X\n2 00000 Y\nCSS (TIANHE)\n" + "\n".join(_TLE)
     line1, line2 = svc._parse_css_tle_from_response(payload)
-    assert line1 == "1 48274 A"
-    assert line2 == "2 48274 B"
+    assert line1 == _TLE[0]
+    assert line2 == _TLE[1]
 
 
-def test_parse_css_tle_uses_first_pair_without_css_label():
+def test_parse_css_tle_ignores_another_satellite():
+    """The catalogue number tells which pair is the station, named or not."""
     svc = mod.CSSPassService(45.5, -73.5, 10, "UTC")
-    payload = "1 11111 A\n2 11111 B\n1 48274 A\n2 48274 B\n"
+    payload = "\n".join([*station_tle(11111), *_TLE])
     line1, line2 = svc._parse_css_tle_from_response(payload)
-    assert line1 == "1 11111 A"
-    assert line2 == "2 11111 B"
+    assert line1 == _TLE[0]
+    assert line2 == _TLE[1]
 
 
 def test_parse_css_tle_valid_json_without_tle_fields_raises():
@@ -2195,8 +2202,8 @@ def test_parse_css_tle_from_json_response():
     import json as _json
 
     svc = mod.CSSPassService(45.5, -73.5, 10, "UTC")
-    line1_str = "1 48274U 21035A   26100.00000000  .00010000  00000+0  18000-3 0  9991"
-    line2_str = "2 48274  41.4700 120.0000 0005000 200.0000 160.0000 15.60000000000000"
+    line1_str = "1 48274U 21035A   26100.00000000  .00010000  00000+0  18000-3 0  9997"
+    line2_str = "2 48274  41.4700 120.0000 0005000 200.0000 160.0000 15.60000000000002"
     payload = _json.dumps({"line1": line1_str, "line2": line2_str})
     l1, l2 = svc._parse_css_tle_from_response(payload)
     assert l1 == line1_str
@@ -2459,9 +2466,9 @@ def _use_tle_responses(monkeypatch, celestrak, requested):
         requested.append(url)
         if mod._is_celestrak_url(url):
             if celestrak["status"] == 200:
-                return _OverloadResp(200, '{"line1": "1 CELESTRAK", "line2": "2 CELESTRAK"}')
+                return _OverloadResp(200, json.dumps({"line1": _TLE[0], "line2": _TLE[1]}))
             return _OverloadResp(celestrak["status"], "")
-        return _OverloadResp(200, '{"line1": "1 MIRROR", "line2": "2 MIRROR"}')
+        return _OverloadResp(200, json.dumps({"line1": _MIRROR_TLE[0], "line2": _MIRROR_TLE[1]}))
 
     monkeypatch.setattr(mod.requests, "get", _get)
 
@@ -2526,7 +2533,7 @@ def test_fetch_tle_celestrak_overload_pauses_then_retries_on_its_own(monkeypatch
     svc = mod.CSSPassService(45.5, -73.5, 10, "UTC")
     retry_at = 1000 + mod.CELESTRAK_OVERLOAD_RETRY_BASE_SECONDS
 
-    assert svc._fetch_css_tle() == ("1 MIRROR", "2 MIRROR")
+    assert svc._fetch_css_tle() == _MIRROR_TLE
     assert store["celestrak_blocked"] is True
     assert store["celestrak_blocked_status_code"] == 503
     assert mod.get_css_celestrak_status()["retry_at"] == retry_at
@@ -2537,13 +2544,13 @@ def test_fetch_tle_celestrak_overload_pauses_then_retries_on_its_own(monkeypatch
 
     requested.clear()
     clock["now"] = retry_at - 1
-    assert svc._fetch_css_tle() == ("1 MIRROR", "2 MIRROR")
+    assert svc._fetch_css_tle() == _MIRROR_TLE
     assert not any(mod._is_celestrak_url(url) for url in requested)
 
     requested.clear()
     clock["now"] = retry_at
     celestrak["status"] = 200
-    assert svc._fetch_css_tle() == ("1 CELESTRAK", "2 CELESTRAK")
+    assert svc._fetch_css_tle() == _TLE
     assert mod._is_celestrak_url(requested[0])
     assert store["celestrak_blocked"] is False
     assert store["celestrak_overload_streak"] == 0
@@ -2577,7 +2584,7 @@ def test_fetch_tle_celestrak_denied_still_needs_manual_reset(monkeypatch):
     _use_tle_responses(monkeypatch, {"status": 403}, requested)
     svc = mod.CSSPassService(45.5, -73.5, 10, "UTC")
 
-    assert svc._fetch_css_tle() == ("1 MIRROR", "2 MIRROR")
+    assert svc._fetch_css_tle() == _MIRROR_TLE
     assert mod.get_css_celestrak_status()["retry_at"] == 0
 
     monkeypatch.setattr(mod, "_get_cached_css_tle", lambda max_age_seconds=None: None)

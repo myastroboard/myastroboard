@@ -9,9 +9,12 @@ resets only that preset's caches. Location-independent jobs (spaceflight,
 IERS, AllSky) keep running exactly once per cycle.
 """
 
+import os
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -1073,6 +1076,39 @@ def update_spaceflight_events_cache():
         logger.error(f"Failed to update Spaceflight events cache: {e}", exc_info=True)
 
 
+def _last_day(table: Any) -> float:
+    """The last day (MJD) an IERS table covers; the column has a unit or not."""
+    mjd_max = table['MJD'].max()
+    return float(getattr(mjd_max, 'value', mjd_max))
+
+
+def _download_iers_table(url: str, path: str) -> Any:
+    """Download the IERS-A file of *url*, check that astropy reads it, and store it as *path*.
+
+    Every coordinate computation depends on that file, also after a restart: the stored one is only
+    replaced by a file that works.
+    """
+    from astropy.time import Time
+    from astropy.utils.iers import IERS_A
+
+    # About 4 MB, from servers that can be slow
+    response = outbound.get(url, timeout=30, seconds=180, max_bytes=20 * 1024 * 1024)
+    response.raise_for_status()
+    tmp_path = f'{path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
+    try:
+        with open(tmp_path, 'wb') as f:
+            f.write(response.content)
+        table = IERS_A.open(tmp_path)
+        if Time(_last_day(table), format='mjd') < Time.now():
+            raise ValueError('the table ends before today')
+        os.replace(tmp_path, path)
+    except BaseException:
+        with suppress(OSError):
+            os.remove(tmp_path)
+        raise
+    return table
+
+
 def update_iers_cache():
     """Download fresh IERS-A Earth-orientation data to data/cache/iers/finals2000A.all.
 
@@ -1080,8 +1116,6 @@ def update_iers_cache():
     rather than astropy's internal hash-addressed download cache.
     Called by the scheduler every CACHE_TTL_IERS seconds (21 days).
     """
-    import os
-
     from astropy.time import Time
     from astropy.utils import iers as _iers
     from astropy.utils.iers import IERS_Auto
@@ -1099,10 +1133,7 @@ def update_iers_cache():
         last_error = None
         for url in urls:
             try:
-                response = outbound.get(url, timeout=30)
-                response.raise_for_status()
-                with open(IERS_CACHE_FILE, 'wb') as f:
-                    f.write(response.content)
+                table = _download_iers_table(url, IERS_CACHE_FILE)
                 break
             except Exception as dl_err:
                 last_error = dl_err
@@ -1110,22 +1141,16 @@ def update_iers_cache():
         else:
             raise RuntimeError(f"All IERS download URLs failed: {last_error}")
 
-        from astropy.utils.iers import IERS_A, earth_orientation_table
+        from astropy.utils.iers import earth_orientation_table
 
-        table = IERS_A.open(IERS_CACHE_FILE)
-        # astropy annotates IERS_Auto.iers_table as IERS_Auto | None; this atomic swap installs the downloaded IERS_A
-        # table and never passes through None
-        IERS_Auto.iers_table = table  # pyright: ignore[reportAttributeAccessIssue]
+        # This atomic swap installs the downloaded IERS_A table and never passes through None
+        IERS_Auto.iers_table = table
         # IERS_Auto.open() with auto_download=False always overwrites iers_table with the
         # bundled (old) table, bypassing our downloaded one. Setting earth_orientation_table
         # directly ensures coordinate transforms (get_polar_motion) use the fresh data.
         earth_orientation_table.set(table)
 
-        # astropy Table column access is untyped (inferred as Table | Row | columns)
-        mjd_max = table['MJD'].max()  # pyright: ignore[reportAttributeAccessIssue]
-        if hasattr(mjd_max, 'value'):  # pragma: no branch
-            mjd_max = float(mjd_max.value)
-        valid_until = Time(float(mjd_max), format='mjd').iso[:10]
+        valid_until = Time(_last_day(table), format='mjd').iso[:10]
 
         cache_store._iers_cache["data"] = {"valid_until": valid_until}
         cache_store._iers_cache["timestamp"] = time.time()
@@ -1381,7 +1406,13 @@ def fully_initialize_caches():
             if job_name in _SPACEFLIGHT_IMAGE_JOBS and cache_entry.get("data"):
                 from space.spaceflight_tracker import spaceflight_cache_images_intact
 
-                if not spaceflight_cache_images_intact(cache_entry["data"]):
+                try:
+                    intact = spaceflight_cache_images_intact(cache_entry["data"])
+                except Exception as exc:
+                    # Stored data that cannot be read is fetched again; the other jobs do not depend on it
+                    logger.warning("Spaceflight cache '%s' cannot be read: %s", job_name, type(exc).__name__)
+                    intact = False
+                if not intact:
                     logger.info(
                         "Spaceflight cache '%s' has images that are not stored here - forcing re-fetch",
                         job_name,
@@ -1403,12 +1434,7 @@ def fully_initialize_caches():
 
             iers_table = _IERS_Auto.iers_table
             if iers_table is not None:
-                # astropy Table column access is untyped (inferred as Table | Row | columns)
-                mjd_max = iers_table['MJD'].max()  # pyright: ignore[reportAttributeAccessIssue]
-                if hasattr(mjd_max, 'value'):
-                    mjd_max = float(mjd_max.value)
-                else:
-                    mjd_max = float(mjd_max)
+                mjd_max = _last_day(iers_table)
 
                 # Keep a small forward cushion so startup does not run right at the
                 # edge of table validity and emit warnings under normal workload.

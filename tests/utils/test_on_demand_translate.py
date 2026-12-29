@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.http_answers import HttpAnswer, answering
 from utils import on_demand_translate as odt
 
 translate_text_on_demand = odt.translate_text_on_demand
@@ -292,6 +293,18 @@ class TestTranslateWithMymemory:
         mock_get.return_value = mock_resp
         result = _translate_with_mymemory("Hello", "en", "fr")
         assert result is None
+
+    def test_a_translation_far_longer_than_its_text_is_refused(self):
+        """What is shown and kept in the cache stays in proportion with the text."""
+        for length, kept in ((200, True), (4 * 5 + 200, True), (4 * 5 + 201, False), (100_000, False)):
+            answer = HttpAnswer({"responseData": {"translatedText": "x" * length}})
+            with patch("requests.get", answering(answer)):
+                assert (_translate_with_mymemory("Hello", "en", "fr") is not None) is kept
+
+    def test_an_answer_that_is_too_large_is_refused(self):
+        answer = HttpAnswer({"responseData": {"translatedText": "Bonjour"}, "matches": ["x" * 300_000]})
+        with patch("requests.get", answering(answer)):
+            assert _translate_with_mymemory("Hello", "en", "fr") is None
 
     @patch("requests.get", side_effect=Exception("network error"))
     def test_exception_returns_none(self, mock_get):

@@ -50,6 +50,10 @@ _RELAYED_HEADERS = {
     'Content-Range': re.compile(r'bytes [\d*/-]+'),
     'Accept-Ranges': re.compile(r'bytes|none'),
 }
+# The largest file handed over, and the time the camera has to send each 64 KB of it. A paused video
+# is not concerned: the browser is then the one that waits.
+_MAX_BYTES = {'image': 100 * 1024 * 1024, 'video': 2 * 1024 * 1024 * 1024}
+_PIECE_SECONDS = 30
 
 
 @connectors_allsky_bp.route('/api/connectors/allsky/status', methods=['GET'])
@@ -190,7 +194,7 @@ def allsky_proxy_api():
         upstream_headers["Range"] = range_header
 
     try:
-        r = fetch_from_camera(target_url, timeout=15, stream=True, headers=upstream_headers)
+        r = fetch_from_camera(target_url, timeout=15, headers=upstream_headers)
     except requests.exceptions.Timeout:
         logger.warning("AllSky proxy timeout for module %s", module)
         return abort(504)
@@ -216,7 +220,7 @@ def allsky_proxy_api():
             proxy_headers[name] = value
 
     return Response(
-        stream_with_context(r.iter_content(chunk_size=16384)),
+        stream_with_context(outbound.pieces(r, seconds=_PIECE_SECONDS, max_bytes=_MAX_BYTES[media_type.split("/")[0]])),
         status=r.status_code,
         headers=proxy_headers,
     )

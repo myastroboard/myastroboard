@@ -68,7 +68,7 @@ Each cache job has an individual TTL defined in `backend/utils/constants.py`:
 | `spaceflight_launches` | 2 hours | Launch Library API budget and cadence |
 | `spaceflight_astronauts` | 6 hours | Crew roster changes are less frequent |
 | `spaceflight_events` | 2 hours | Event feed changes but does not require minute-level polling |
-| `iers` | 21 days | Earth-orientation data is long-lived |
+| `iers` | 21 days | Earth-orientation data is long-lived. A downloaded table replaces the stored one only when it can be read and reaches past today |
 
 **Note on Weather Data:**
 - **UI Weather Forecast**: Cached for 1 hour (suitable for display)
@@ -158,6 +158,7 @@ version have no signature and are served until their TTL ends.
 #### 5. **`weather/weather_utils.py`** - Dual Weather Client System
 - **Cached Client** (`create_weather_client()`): 1-hour HTTP-level cache for UI forecasts
 - **Fresh Client** (`create_fresh_weather_client()`): no caching, used by SkyTonight for real-time conditions
+- Both ask again after a server error or a lost connection, for 45 seconds in all
 
 ### Cache Flow
 

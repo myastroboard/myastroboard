@@ -9,7 +9,6 @@ Architecture mirrors iss_passes.py exactly - all state is separate so both stati
 run as independent parallel cache jobs without any shared mutable data.
 """
 
-import json
 import os
 import threading
 import time
@@ -33,6 +32,7 @@ from skyfield.timelib import Time as SkyfieldTime
 from skyfield.timelib import Timescale
 from skyfield.toposlib import GeographicPosition
 
+from space.tle import TLE_MAX_BYTES, find_station_tle, is_station_tle
 from utils import load_json_file, outbound, save_json_file
 from utils.constants import CACHE_TTL, DATA_DIR_CACHE
 from utils.logging_config import get_logger
@@ -65,6 +65,8 @@ def _get_ephemeris() -> SpiceKernel | None:
                     _EPHEMERIS = None
     return _EPHEMERIS
 
+
+CSS_CATALOGUE_NUMBER = 48274
 
 # TLE sources in priority order for NORAD 48274 (CSS / Tiangong).
 CSS_TLE_URLS = [
@@ -154,7 +156,7 @@ def _get_cached_css_tle(max_age_seconds: int | None = None) -> tuple[str, str, i
     line1 = str(cache.get('line1') or '').strip()
     line2 = str(cache.get('line2') or '').strip()
     fetched_at = int(cache.get('fetched_at') or 0)
-    if not line1 or not line2 or fetched_at <= 0:
+    if fetched_at <= 0 or not is_station_tle(line1, line2, CSS_CATALOGUE_NUMBER):
         return None
 
     age = _utc_timestamp() - fetched_at
@@ -499,7 +501,7 @@ class CSSPassService:
                     logger.info("Celestrak overload pause for CSS is over; querying Celestrak again")
 
                 try:
-                    response = outbound.get(tle_url, timeout=REQUEST_TIMEOUT_SECONDS)
+                    response = outbound.get(tle_url, timeout=REQUEST_TIMEOUT_SECONDS, max_bytes=TLE_MAX_BYTES)
                     status_code = int(getattr(response, "status_code", 200) or 0)
 
                     # Celestrak policy compliance: a non-200 response stops further
@@ -595,35 +597,10 @@ class CSSPassService:
 
     def _parse_css_tle_from_response(self, response_text: str) -> tuple[str, str]:
         """Extract CSS TLE pair from a response payload (JSON or plain-text)."""
-        try:
-            data = json.loads(response_text)
-            line1 = str(data.get("line1") or "").strip()
-            line2 = str(data.get("line2") or "").strip()
-            if line1.startswith("1 ") and line2.startswith("2 "):
-                return line1, line2
-        except json.JSONDecodeError, AttributeError, TypeError:
-            # Response is not JSON - expected for plain-text TLE sources; fall through to line-based parsing
-            pass
-
-        lines = [line.strip() for line in response_text.splitlines() if line.strip()]
-        first_tle_pair: tuple[str, str] | None = None
-
-        for index in range(len(lines) - 1):
-            line = lines[index]
-            next_line = lines[index + 1]
-            if line.startswith("1 ") and next_line.startswith("2 "):
-                pair = (line, next_line)
-                if first_tle_pair is None:
-                    first_tle_pair = pair
-
-                previous_name = lines[index - 1].upper() if index > 0 else ""
-                if "CSS" in previous_name or "TIANHE" in previous_name or "TIANGONG" in previous_name:
-                    return pair
-
-        if first_tle_pair is not None:
-            return first_tle_pair
-
-        raise ValueError("Could not parse CSS TLE from response payload")
+        pair = find_station_tle(response_text, CSS_CATALOGUE_NUMBER)
+        if pair is None:
+            raise ValueError("Could not parse CSS TLE from response payload")
+        return pair
 
     def _build_passes(
         self,

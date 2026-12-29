@@ -46,6 +46,7 @@ def _is_openmeteo_transient_error(exc: Exception) -> bool:
     return any(
         k in msg
         for k in (
+            "500 server error",
             "502",
             "503",
             "504",

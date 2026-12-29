@@ -29,6 +29,10 @@ _TRANSLATION_CACHE = LruCache(_CACHE_MAX_ENTRIES)
 _MAX_TEXT_LENGTH = 5000
 _MYMEMORY_MAX_QUERY_CHARS = 450
 _MYMEMORY_TIMEOUT_SECONDS = 8
+_MYMEMORY_MAX_BYTES = 256 * 1024
+# A translation is about as long as its text; one that is far longer is something else
+_LENGTH_FACTOR = 4
+_LENGTH_MARGIN = 200
 # No further call for a text after that time
 _TOTAL_SECONDS = 20.0
 # Texts being translated at once, and how long another one waits for its turn
@@ -58,7 +62,13 @@ def _translate_with_mymemory(text: str, source_lang: str, target_lang: str) -> s
         "langpair": f"{source_lang}|{target_lang}",
     }
     try:
-        response = outbound.get(url, params=params, timeout=_MYMEMORY_TIMEOUT_SECONDS)
+        response = outbound.get(
+            url,
+            params=params,
+            timeout=_MYMEMORY_TIMEOUT_SECONDS,
+            seconds=_MYMEMORY_TIMEOUT_SECONDS,
+            max_bytes=_MYMEMORY_MAX_BYTES,
+        )
         if not response.ok:
             return None
         payload = response.json()
@@ -66,7 +76,7 @@ def _translate_with_mymemory(text: str, source_lang: str, target_lang: str) -> s
         if not isinstance(translated, str):
             return None
         translated = html.unescape(translated).strip()
-        if not translated:
+        if not translated or len(translated) > _LENGTH_FACTOR * len(text) + _LENGTH_MARGIN:
             return None
         return translated
     except Exception as exc:

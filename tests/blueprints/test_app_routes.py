@@ -11,7 +11,6 @@ import sys
 import tempfile
 import types
 import uuid
-from unittest.mock import MagicMock
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -36,6 +35,7 @@ from blueprints import push as _push_mod
 from blueprints import tracking as _tracking_mod
 from blueprints import weather as _weather_mod
 from cache import cache_store as _cache_store
+from tests.http_answers import HttpAnswer, answering
 from tests.session_helpers import fill_session
 from utils import route_helpers as _route_helpers_mod
 
@@ -3641,15 +3641,33 @@ class TestSpaceflightLaunchVidurls:
         resp = client_admin.get('/api/spaceflight/launch/invalid-id!/vidurls')
         assert resp.status_code == 400
 
-    def test_vidurls_valid_uuid_returns_200(self, client_admin, monkeypatch):
-        import uuid as _uuid
+    LAUNCH_ID = '12345678-1234-1234-1234-123456789abc'
 
+    @pytest.mark.parametrize(
+        'launch, videos',
+        [
+            ({'id': LAUNCH_ID, 'webcast_live': True}, [{'url': 'https://youtube.com/watch?v=test'}]),
+            ({'id': LAUNCH_ID, 'webcast_live': False}, []),
+            ({'id': 'another', 'webcast_live': True}, []),
+        ],
+        ids=['live', 'not-live', 'not-listed'],
+    )
+    def test_vidurls_only_for_a_listed_live_launch(self, client_user, monkeypatch, launch, videos):
+        """The API is only asked about a launch of the list that is being broadcast."""
         from space import spaceflight_tracker as _st
 
-        fake_uuid = str(_uuid.uuid4())
-        monkeypatch.setattr(_st, 'get_launch_vidurls', lambda lid: ['https://youtube.com/watch?v=test'])
-        resp = client_admin.get(f'/api/spaceflight/launch/{fake_uuid}/vidurls')
-        assert resp.status_code in (200, 500)
+        asked = []
+        monkeypatch.setattr(
+            _st, 'get_launch_vidurls', lambda lid: asked.append(lid) or [{'url': 'https://youtube.com/watch?v=test'}]
+        )
+        monkeypatch.setattr(_app_mod.cache_store, 'is_cache_valid', lambda *_: True)
+        monkeypatch.setitem(
+            _app_mod.cache_store._spaceflight_launches_cache, 'data', {'upcoming': {'results': [launch]}, 'past': None}
+        )
+        resp = client_user.get(f'/api/spaceflight/launch/{self.LAUNCH_ID}/vidurls')
+        assert resp.status_code == 200
+        assert resp.get_json() == {'vidURLs': videos}
+        assert len(asked) == len(videos)
 
     def test_vidurls_unauthenticated_returns_401(self, client):
         import uuid as _uuid
@@ -7125,6 +7143,7 @@ class TestSpaceflightMoreRoutes:
     def test_spaceflight_launch_vidurls_exception_returns_200(self, client_admin, monkeypatch):
         from space import spaceflight_tracker as _st
 
+        monkeypatch.setattr(_st, 'is_live_launch', lambda *_: True)
         monkeypatch.setattr(_st, 'get_launch_vidurls', lambda *_: (_ for _ in ()).throw(RuntimeError('fail')))
         resp = client_admin.get('/api/spaceflight/launch/12345678-1234-1234-1234-123456789abc/vidurls')
         assert resp.status_code == 200
@@ -7709,11 +7728,9 @@ class TestSpaceflightImageSidecar:
     @staticmethod
     def _answer(monkeypatch, tmp_path, address, content):
         """Resolve every name to *address* and answer every request with *content*."""
-        response = MagicMock(status_code=200)
-        response.iter_content.return_value = [content]
         monkeypatch.setattr(_tracking_mod, 'DATA_DIR_CACHE', str(tmp_path))
         monkeypatch.setattr('socket.getaddrinfo', lambda *a, **kw: [(2, 1, 6, '', (address, 443))])
-        monkeypatch.setattr('requests.get', lambda *a, **kw: response)
+        monkeypatch.setattr('requests.get', answering(HttpAnswer(content)))
 
     def test_safe_cache_path_rejects_traversal(self, tmp_path):
         """_safe_cache_path's own sanitizer contract: an escaping filename raises ValueError.
@@ -8592,15 +8609,12 @@ class TestAllSkyProxyApi:
         assert resp.status_code == 404
 
     def test_proxy_streams_content(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {"Content-Type": "image/jpeg", "Content-Length": "1234"}
-        mock_resp.iter_content.return_value = iter([b"fake-image-data"])
+        answer = HttpAnswer(b"fake-image-data", headers={"Content-Type": "image/jpeg", "Content-Length": "15"})
         with patch('socket.getaddrinfo', return_value=[(None, None, None, None, ("1.2.3.4", 80))]):
-            with patch('requests.get', return_value=mock_resp):
+            with patch('requests.get', answering(answer)):
                 resp = client_admin.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 200
         assert resp.content_type == "image/jpeg"
@@ -8629,19 +8643,16 @@ class TestAllSkyProxyApi:
         assert resp.status_code == 502
 
     def test_proxy_range_header_forwarded(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 206
-        mock_resp.headers = {
-            "Content-Type": "image/jpeg",
-            "Content-Range": "bytes 0-999/5000",
-            "Accept-Ranges": "bytes",
-        }
-        mock_resp.iter_content.return_value = iter([b"chunk"])
+        answer = HttpAnswer(
+            b"chunk",
+            206,
+            {"Content-Type": "image/jpeg", "Content-Range": "bytes 0-999/5000", "Accept-Ranges": "bytes"},
+        )
         with patch('socket.getaddrinfo', return_value=[(None, None, None, None, ("1.2.3.4", 80))]):
-            with patch('requests.get', return_value=mock_resp) as mock_get:
+            with patch('requests.get', side_effect=answering(answer)) as mock_get:
                 resp = client_admin.get(
                     '/api/connectors/allsky/proxy?module=live_image',
                     headers={"Range": "bytes=0-999"},
@@ -8652,43 +8663,34 @@ class TestAllSkyProxyApi:
         resp.close()
 
     def test_proxy_dns_failure_uses_original_url(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {"Content-Type": "image/jpeg"}
-        mock_resp.iter_content.return_value = iter([b"data"])
+        answer = HttpAnswer(b"data", headers={"Content-Type": "image/jpeg"})
         with patch('socket.getaddrinfo', side_effect=OSError("no route")):
-            with patch('requests.get', return_value=mock_resp):
+            with patch('requests.get', answering(answer)):
                 resp = client_admin.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 200
         resp.close()
 
     def test_proxy_empty_dns_result_uses_original_url(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {"Content-Type": "image/jpeg"}
-        mock_resp.iter_content.return_value = iter([b"data"])
+        answer = HttpAnswer(b"data", headers={"Content-Type": "image/jpeg"})
         with patch('socket.getaddrinfo', return_value=[]):
-            with patch('requests.get', return_value=mock_resp):
+            with patch('requests.get', answering(answer)):
                 resp = client_admin.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 200
         resp.close()
 
     def test_proxy_non200_upstream_still_returned(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 404
-        mock_resp.headers = {"Content-Type": "text/html"}
-        mock_resp.iter_content.return_value = iter([b"not found"])
+        answer = HttpAnswer(b"not found", 404, {"Content-Type": "text/html"})
         with patch('socket.getaddrinfo', return_value=[(None, None, None, None, ("1.2.3.4", 80))]):
-            with patch('requests.get', return_value=mock_resp):
+            with patch('requests.get', answering(answer)):
                 resp = client_admin.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 404
         resp.close()

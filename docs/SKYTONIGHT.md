@@ -381,6 +381,9 @@ The API (`blueprints/skytonight_api.py`) reads these JSON files; it never re-run
 
 Multiple Gunicorn workers are protected by a file-level lock so only one worker runs the calculator at a time.
 
+After a run that fails, or that leaves a location without results, the next automatic one waits 5 minutes,
+then twice as long after each new failure, up to 1 hour. A manual trigger always starts at once.
+
 ---
 
 ## Target catalogues

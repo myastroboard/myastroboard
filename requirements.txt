@@ -22,7 +22,6 @@ pandas===3.1.2
 requests===2.34.2
 openmeteo-requests===1.7.6
 requests-cache===1.4.0
-retry-requests===2.0.0
 
 # System monitoring
 psutil===7.2.2

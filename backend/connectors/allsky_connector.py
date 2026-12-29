@@ -83,9 +83,9 @@ def _force_ipv4(url: str) -> str:
 def fetch_from_camera(url: str, **options: Any) -> requests.Response:
     """GET a file of the AllSky web server; a redirect is followed on that server only.
 
-    *options* are those of ``outbound.get``.
+    *options* are those of ``outbound.stream``: the caller reads the file with ``outbound.pieces``.
     """
-    return outbound.get(_force_ipv4(url), names=(urlparse(url).hostname or "",), **options)
+    return outbound.stream(_force_ipv4(url), names=(urlparse(url).hostname or "",), **options)
 
 
 def _normalize_sensor_data(data: Any) -> dict[str, Any]:
@@ -298,9 +298,14 @@ class AllSkyConnector(BaseConnector):
     def _head(self, url: str) -> tuple[bool, int]:
         """Returns (success, status_code). Falls back to GET if HEAD not allowed."""
         try:
-            r = outbound.head(_force_ipv4(url), names=(urlparse(url).hostname or "",), timeout=REQUEST_TIMEOUT)
+            r = outbound.head(
+                _force_ipv4(url),
+                names=(urlparse(url).hostname or "",),
+                timeout=REQUEST_TIMEOUT,
+                seconds=2 * REQUEST_TIMEOUT,
+            )
             if r.status_code == 405:
-                r = fetch_from_camera(url, timeout=REQUEST_TIMEOUT, stream=True)
+                r = fetch_from_camera(url, timeout=REQUEST_TIMEOUT, seconds=2 * REQUEST_TIMEOUT)
                 r.close()
             return r.status_code == 200, r.status_code
         except requests.exceptions.ConnectionError:

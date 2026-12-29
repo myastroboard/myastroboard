@@ -36,6 +36,9 @@ SKYTONIGHT_CACHE_READY_TIMEOUT_SECONDS = 10 * 60
 SKYTONIGHT_CACHE_READY_POLL_SECONDS = 5
 SKYTONIGHT_SCHEDULER_SHUTDOWN_TIMEOUT_SECONDS = 3
 SKYTONIGHT_SCHEDULER_POLL_INTERVAL_SECONDS = 5
+# Wait before an automatic run that follows a failed one: it doubles at each failure, up to the last value
+SKYTONIGHT_RETRY_FIRST_SECONDS = 5 * 60
+SKYTONIGHT_RETRY_MAX_SECONDS = 60 * 60
 SKYTONIGHT_PRE_NIGHT_OFFSET = timedelta(hours=1)
 SKYTONIGHT_POST_NIGHT_OFFSET = timedelta(hours=1)
 
@@ -228,6 +231,9 @@ class SkyTonightScheduler:
         # The next scheduled run time that the loop commits to.  Persisted to
         # the status file so it survives restarts and is shown in the UI.
         self._committed_next_run: datetime | None = None
+        # Failed runs in a row, and when the next automatic run may start (monotonic clock)
+        self._failed_runs = 0
+        self._retry_at = 0.0
         ensure_skytonight_directories()
 
         stored_status = load_scheduler_status(default={})
@@ -371,8 +377,9 @@ class SkyTonightScheduler:
             schedule = resolve_schedule(config)
             self.current_mode = schedule.mode
 
+            waiting = time.monotonic() < self._retry_at  # after a failed run
             should_run = manual_trigger or self.last_run is None
-            if not should_run and _any_location_missing_results(config):
+            if not should_run and not waiting and _any_location_missing_results(config):
                 logger.info(
                     'SkyTonight calculation results are missing for at least one location; '
                     'triggering run regardless of last_run timestamp.'
@@ -385,6 +392,9 @@ class SkyTonightScheduler:
                 should_run = schedule.server_time >= self._committed_next_run and (
                     self.last_run is None or self.last_run < self._committed_next_run
                 )
+
+            if waiting and not manual_trigger:
+                should_run = False
 
             # Advance the committed run time only once the previous run has
             # actually fired (last_run has reached the committed slot).
@@ -463,6 +473,17 @@ class SkyTonightScheduler:
                 logger.info('Initial cache update completed in another worker process.')
                 return
 
+    def _note_run(self, complete: bool) -> None:
+        """Set how long the automatic runs wait: not at all, or longer after each failure in a row."""
+        if complete:
+            self._failed_runs = 0
+            self._retry_at = 0.0
+            return
+        delay = min(SKYTONIGHT_RETRY_FIRST_SECONDS * 2**self._failed_runs, SKYTONIGHT_RETRY_MAX_SECONDS)
+        self._failed_runs = min(self._failed_runs + 1, 10)
+        self._retry_at = time.monotonic() + delay
+        logger.warning('SkyTonight run incomplete: the next automatic one waits %d minutes', delay // 60)
+
     def _execute_cycle(self, manual_trigger: bool = False):
         config = self.config_loader()
         if not bool(config.get('skytonight', {}).get('enabled', False)):
@@ -493,6 +514,8 @@ class SkyTonightScheduler:
 
                 self.last_result = result if isinstance(result, dict) else {'result': result}
                 self.last_run = datetime.now().astimezone()
+                # A location still without results would start the next run at once
+                self._note_run(complete=not _any_location_missing_results(config))
                 self.current_mode = 'manual' if manual_trigger else 'scheduled'
                 self._triggered_mode = None
                 self._triggered_reason = None
@@ -504,6 +527,7 @@ class SkyTonightScheduler:
                 failure_time = datetime.now().astimezone()
                 append_scheduler_log(f'[{failure_time.isoformat()}] SkyTonight run failed: {error}\n')
                 logger.error('SkyTonight execution cycle failed: %s', error)
+                self._note_run(complete=False)
             finally:
                 _set_calculation_progress_listener(None)
                 if self.execution_start_time:  # pragma: no branch

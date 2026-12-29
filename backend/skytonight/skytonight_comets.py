@@ -21,6 +21,10 @@ logger = get_logger(__name__)
 COMETS_TXT_URL = 'https://www.minorplanetcenter.net/iau/MPCORB/CometEls.txt'
 JPL_SBDB_ENDPOINT = 'https://ssd-api.jpl.nasa.gov/sbdb.api'
 
+# The MPC file holds about 1,200 comets
+_MAX_COMETS = 5000
+_MAX_NAME_LENGTH = 200
+
 # Gaussian gravitational constant (AU^1.5 day^-1, solar mass = 1)
 _GAUSS_K = 0.01720209895
 # J2000.0 mean obliquity of the ecliptic (degrees)
@@ -174,10 +178,30 @@ def _comet_ra_dec(
         if ra_rad < 0:
             ra_rad += 2.0 * math.pi
         dec_rad = math.asin(max(-1.0, min(1.0, gz / g_dist)))
+        if not (math.isfinite(ra_rad) and math.isfinite(dec_rad) and math.isfinite(g_dist)):
+            return None, None, None, None
 
         return math.degrees(ra_rad) / 15.0, math.degrees(dec_rad), round(r, 4), round(g_dist, 4)
-    except ValueError, ZeroDivisionError, OverflowError:
+    except TypeError, ValueError, ZeroDivisionError, OverflowError:
+        # TypeError: a negative number to the power of 1.5 is a complex number
         return None, None, None, None
+
+
+def _are_plausible_elements(
+    year: int, month: int, day: float, q: float, e: float, angles: tuple[float, float, float]
+) -> bool:
+    """True for an orbit a comet can have: a perihelion date, a distance (AU), an eccentricity and angles.
+
+    The eccentricity of an interstellar comet is well above 1 (6.1 for 3I/ATLAS).
+    """
+    return (
+        1000 <= year <= 3000
+        and 1 <= month <= 12
+        and 0 <= day < 32
+        and 0 < q <= 100
+        and 0 <= e <= 100
+        and all(-360 <= angle <= 360 for angle in angles)
+    )
 
 
 def _parse_comets_txt_line(line: str) -> dict[str, Any] | None:
@@ -196,6 +220,8 @@ def _parse_comets_txt_line(line: str) -> dict[str, Any] | None:
         omega = float(line[50:59])
         cap_omega = float(line[60:69])
         incl = float(line[70:79])
+        if not _are_plausible_elements(peri_year, peri_month, peri_day, q, e, (omega, cap_omega, incl)):
+            return None
         epoch = line[81:89].strip()
         abs_mag = _safe_float(line[91:96].strip() or None)
         slope = _safe_float(line[96:100].strip() or None)
@@ -230,12 +256,19 @@ def _parse_comets_txt_line(line: str) -> dict[str, Any] | None:
 
 
 def _safe_float(value: Any) -> float | None:
+    """*value* as a number, or None when it is not one (infinite and NaN included)."""
     if value is None:
         return None
     try:
-        return float(value)
-    except TypeError, ValueError:
+        number = float(value)
+    except TypeError, ValueError, OverflowError:
         return None
+    return number if math.isfinite(number) else None
+
+
+def _short_text(value: Any) -> str:
+    """A name given by an online service, of a length a name can have."""
+    return str(value or '')[:_MAX_NAME_LENGTH]
 
 
 def _target_id_from_name(name: str) -> str:
@@ -329,6 +362,11 @@ def fetch_mpc_comets(timeout_seconds: int = 20) -> list[dict[str, Any]]:
         parsed = _parse_comets_txt_line(line)
         if parsed is not None:
             raw_rows.append(parsed)
+            if len(raw_rows) == _MAX_COMETS:
+                logger.warning(
+                    f'MPC CometEls.txt is longer than expected: only the first {_MAX_COMETS} comets are read'
+                )
+                break
 
     if not raw_rows:
         content_type = str(response.headers.get('Content-Type'))[:60]
@@ -393,9 +431,9 @@ def _fetch_jpl_comet_snapshot(name: str, timeout_seconds: int = 8) -> dict[str, 
     object_data = payload.get('object', {}) if isinstance(payload.get('object'), dict) else {}
 
     return {
-        'name': str(object_data.get('fullname') or name),
-        'designation': str(object_data.get('des') or ''),
-        'orbit_class': str(orbit.get('class') or ''),
+        'name': _short_text(object_data.get('fullname') or name),
+        'designation': _short_text(object_data.get('des')),
+        'orbit_class': _short_text(orbit.get('class')),
         'absolute_magnitude': _safe_float(phys.get('H')),
     }
 

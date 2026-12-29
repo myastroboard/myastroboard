@@ -130,6 +130,10 @@ DSS2_IMAGE_CREDIT = 'DSS2 Color / CDS HiPS'
 
 # (connect, read) seconds for one mirror tile.
 _HIPS_TILE_TIMEOUT = (CONNECT_TIMEOUT, 15)
+# An image drawn by hips2fits, 1000 pixels wide at most: a few hundred KB, sometimes slow to come
+_IMAGE_TOTAL_SECONDS = 60
+_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+_JPEG_SIGNATURE = b'\xff\xd8\xff'
 
 # Local on-disk cache for hips2fits imagery, keyed by (ra, dec) - DSS2 survey
 # tiles never change, so an image is kept until the cache outgrows its cap; the
@@ -667,6 +671,20 @@ def download_dss_image(
     return _render_from_hips_mirrors(ra, dec, size_deg, size_px, local_path, label)
 
 
+def _store_image(data: bytes, local_path: str) -> None:
+    """Write an image to *local_path* in one step; nothing is left behind when that fails."""
+    os.makedirs(os.path.dirname(local_path), exist_ok=True)
+    tmp_path = f'{local_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
+    try:
+        with open(tmp_path, 'wb') as f:
+            f.write(data)
+        _install_download(tmp_path, local_path)
+    except OSError:
+        with suppress(OSError):
+            os.remove(tmp_path)
+        raise
+
+
 def _install_download(tmp_path: str, local_path: str) -> None:
     """Move a finished download from its temporary file to *local_path*.
 
@@ -696,11 +714,7 @@ def _render_from_hips_mirrors(
             continue
         try:
             data = hips_cutout.render_cutout(base_url, ra, dec, size_deg, size_px, timeout=_HIPS_TILE_TIMEOUT)
-            os.makedirs(os.path.dirname(local_path), exist_ok=True)
-            tmp_path = f'{local_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
-            with open(tmp_path, 'wb') as f:
-                f.write(data)
-            _install_download(tmp_path, local_path)
+            _store_image(data, local_path)
         except (requests.RequestException, OSError, ValueError) as exc:
             logger.warning(f'DSS2 HiPS mirror {mirror_id} failed for {label}: {exc}')
             if _is_outage(exc):
@@ -726,14 +740,11 @@ def download_hips2fits_image(
         return False
 
     try:
-        os.makedirs(os.path.dirname(local_path), exist_ok=True)
-        resp = outbound.get(url, timeout=timeout, stream=True)
+        resp = outbound.get(url, timeout=timeout, seconds=_IMAGE_TOTAL_SECONDS, max_bytes=_IMAGE_MAX_BYTES)
         resp.raise_for_status()
-        tmp_path = f'{local_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
-        with open(tmp_path, 'wb') as f:
-            for chunk in resp.iter_content(chunk_size=8192):
-                f.write(chunk)
-        _install_download(tmp_path, local_path)
+        if not resp.content.startswith(_JPEG_SIGNATURE):
+            raise requests.RequestException('the answer is not a JPEG image')
+        _store_image(resp.content, local_path)
         _clear_backoff('hips2fits')
         return True
     except (requests.RequestException, OSError) as exc:

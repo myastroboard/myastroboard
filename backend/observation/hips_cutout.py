@@ -182,9 +182,12 @@ def _fetch_tile(base_url: str, order: int, npix: int, timeout: outbound.Timeout)
         return None
     resp.raise_for_status()
     try:
-        return np.asarray(image_decode.fit_inside(resp.content, TILE_WIDTH))
+        tile = np.asarray(image_decode.fit_inside(resp.content, TILE_WIDTH))
     except (OSError, ValueError) as exc:
         raise requests.RequestException(f'undecodable tile Norder{order}/Npix{npix}: {exc}') from exc
+    if tile.shape != (TILE_WIDTH, TILE_WIDTH, 3):
+        raise requests.RequestException(f'unexpected size of tile Norder{order}/Npix{npix}: {tile.shape}')
+    return tile
 
 
 def render_cutout(

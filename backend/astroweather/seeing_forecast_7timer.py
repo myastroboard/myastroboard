@@ -20,6 +20,9 @@ SEEING_API_ENDPOINT = "https://www.7timer.info/bin/api.pl"
 
 # Timeout for API requests
 REQUEST_TIMEOUT = 10
+# The ASTRO product has 24 points, about 5 KB
+_ANSWER_MAX_BYTES = 256 * 1024
+_MAX_TIMEPOINTS = 100
 
 # Seeing scale mapping (ASTRO product) - 1=best, 8=worst
 SEEING_SCALE = {
@@ -218,16 +221,18 @@ class SeeingForecastService:
                 "init": init_str,
             }
 
-            response = outbound.get(SEEING_API_ENDPOINT, params=params, timeout=REQUEST_TIMEOUT)
+            response = outbound.get(
+                SEEING_API_ENDPOINT, params=params, timeout=REQUEST_TIMEOUT, max_bytes=_ANSWER_MAX_BYTES
+            )
             response.raise_for_status()
             data = response.json()
 
-            if not data or "init" not in data or "dataseries" not in data:
+            if not isinstance(data, dict) or "init" not in data or not isinstance(data.get("dataseries"), list):
                 logger.warning("7Timer API returned unexpected format")
                 return None
 
             # Extract forecast data
-            dataseries = data["dataseries"]
+            dataseries = [point for point in data["dataseries"][:_MAX_TIMEPOINTS] if isinstance(point, dict)]
 
             # Use API init if present to compute timepoint offsets accurately
             try:
@@ -250,7 +255,7 @@ class SeeingForecastService:
                     try:
                         forecast_time = api_init + timedelta(hours=float(timepoint))
                         seeing_value = int(seeing)
-                    except TypeError, ValueError:
+                    except TypeError, ValueError, OverflowError:
                         continue
 
                     # Skip undefined entries from 7Timer (-9999)

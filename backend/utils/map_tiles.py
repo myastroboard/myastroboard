@@ -37,6 +37,7 @@ logger = get_logger(__name__)
 MAP_TILES_CACHE_DIR = os.path.join(DATA_DIR_CACHE, 'map_tiles')
 
 REQUEST_TIMEOUT = 10
+_EXCHANGE_SECONDS = 20
 _DAY = 86400
 _PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 
@@ -174,36 +175,21 @@ def _fetch_upstream(kind: MapResourceKind, url: str) -> bytes:
             url,
             headers={'User-Agent': _user_agent(), 'Accept-Encoding': 'gzip'},
             timeout=REQUEST_TIMEOUT,
-            stream=True,
+            seconds=_EXCHANGE_SECONDS,
+            max_bytes=kind.max_bytes,
         )
-        try:
-            if resp.status_code != 200:
-                raise TileUnavailable(f'Upstream answered HTTP {resp.status_code}')
-            # Reading the decoded stream chunk by chunk caps the decompressed size too. Not
-            # resp.raw.read(): under urllib3-future (installed by niquests) it raises
-            # UnavailableTraffic on every call, so no uncached resource could ever be fetched.
-            buffer = bytearray()
-            for chunk in resp.iter_content(chunk_size=64 * 1024):
-                buffer.extend(chunk)
-                if len(buffer) > kind.max_bytes:
-                    break
-            content = bytes(buffer)
-        finally:
-            resp.close()
-    except TileUnavailable:
-        raise
     except Exception as exc:
-        # Not only RequestException: niquests installs urllib3-future in place of urllib3, and its
-        # streaming read raises errors requests does not wrap (UnavailableTraffic, a queue.Empty)
+        # Not only RequestException: niquests installs urllib3-future in place of urllib3, and some
+        # of its errors are not wrapped by requests
         raise TileUnavailable(f'Upstream request failed: {exc!r}') from exc
     finally:
         _UPSTREAM_SLOTS.release()
 
-    if len(content) > kind.max_bytes:
-        raise TileUnavailable('Upstream resource too large')
-    if not _looks_genuine(kind, content, url):
+    if resp.status_code != 200:
+        raise TileUnavailable(f'Upstream answered HTTP {resp.status_code}')
+    if not _looks_genuine(kind, resp.content, url):
         raise TileUnavailable('Upstream did not return the expected content')
-    return content
+    return resp.content
 
 
 def _store(path: str, content: bytes) -> None:

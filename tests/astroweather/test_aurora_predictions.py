@@ -11,6 +11,7 @@ import pytest
 
 from astroweather import aurora_predictions
 from astroweather.aurora_predictions import AuroraService
+from tests.http_answers import HttpAnswer, answering
 
 
 @pytest.fixture(autouse=True)
@@ -509,6 +510,38 @@ class TestFetchKpForecastEdgeCases:
         mock_get.return_value = mock_resp
         result = self.svc.fetch_kp_forecast()
         assert result is None
+
+
+class TestKpValuesOutOfTheScale:
+    """The Kp index goes from 0 to 9: nothing else is shown nor computed with."""
+
+    NOT_A_KP = ["NaN", "Infinity", "-1", 9.01, 1e308, "1e999", [], {}, "x" * 1000]
+
+    def setup_method(self):
+        self.svc = AuroraService(60.0, 25.0, "UTC")
+
+    @pytest.mark.parametrize("value", NOT_A_KP)
+    def test_current_index(self, value):
+        with patch("requests.get", answering(HttpAnswer([{"Kp": 3.0}, {"Kp": value}]))):
+            assert self.svc.fetch_current_kp_index() is None
+
+    def test_forecast_keeps_the_valid_values(self):
+        rows = [{"time_tag": "a", "kp": 0}, *({"kp": value} for value in self.NOT_A_KP)]
+        rows += [None, "text", 5, {"time_tag": "b", "kp": 9}]
+        with patch("requests.get", answering(HttpAnswer(rows))):
+            assert self.svc.fetch_kp_forecast() == [{"timestamp": "a", "kp": 0.0}, {"timestamp": "b", "kp": 9.0}]
+
+    def test_legacy_forecast_keeps_the_valid_values(self):
+        rows = [["time_tag", "kp"], ["a", "2.33"], ["b", "NaN"], ["c", "-5"], ["d", "9.5"], ["e", "8.67"]]
+        with patch("requests.get", answering(HttpAnswer(rows))):
+            assert [row["kp"] for row in self.svc.fetch_kp_forecast()] == [2.33, 8.67]
+
+    def test_answer_that_is_too_large_is_not_read(self):
+        """A failure like any other: the report says that the data is missing."""
+        rows = [{"time_tag": "x" * 1000, "kp": 1}] * 300
+        with patch("requests.get", answering(HttpAnswer(rows))):
+            assert self.svc.fetch_current_kp_index() is None
+            assert self.svc.fetch_kp_forecast() is None
 
 
 class TestGetAuroraScoreEdgeCases:

@@ -6,7 +6,6 @@ location using current TLE data and returns local-time windows with a visibility
 score and day/night visibility classification.
 """
 
-import json
 import os
 import threading
 import time
@@ -30,6 +29,7 @@ from skyfield.timelib import Time as SkyfieldTime
 from skyfield.timelib import Timescale
 from skyfield.toposlib import GeographicPosition
 
+from space.tle import TLE_MAX_BYTES, find_station_tle, is_station_tle
 from utils import load_json_file, outbound, save_json_file
 from utils.constants import CACHE_TTL, DATA_DIR_CACHE
 from utils.logging_config import get_logger
@@ -62,6 +62,8 @@ def _get_ephemeris() -> SpiceKernel | None:
                     _EPHEMERIS = None
     return _EPHEMERIS
 
+
+ISS_CATALOGUE_NUMBER = 25544
 
 # TLE sources in priority order.  Celestrak is authoritative but sources 2-3 are
 # independent aggregators that remain reachable when a Celestrak IP-block occurs.
@@ -160,7 +162,7 @@ def _get_cached_tle(max_age_seconds: int | None = None) -> tuple[str, str, int] 
     line1 = str(cache.get('line1') or '').strip()
     line2 = str(cache.get('line2') or '').strip()
     fetched_at = int(cache.get('fetched_at') or 0)
-    if not line1 or not line2 or fetched_at <= 0:
+    if fetched_at <= 0 or not is_station_tle(line1, line2, ISS_CATALOGUE_NUMBER):
         return None
 
     age = _utc_timestamp() - fetched_at
@@ -507,7 +509,7 @@ class ISSPassService:
                     logger.info("Celestrak overload pause is over; querying Celestrak again")
 
                 try:
-                    response = outbound.get(tle_url, timeout=REQUEST_TIMEOUT_SECONDS)
+                    response = outbound.get(tle_url, timeout=REQUEST_TIMEOUT_SECONDS, max_bytes=TLE_MAX_BYTES)
                     status_code = int(getattr(response, "status_code", 200) or 0)
 
                     # Celestrak policy compliance: a non-200 response stops further
@@ -603,37 +605,10 @@ class ISSPassService:
 
     def _parse_iss_tle_from_response(self, response_text: str) -> tuple[str, str]:
         """Extract ISS TLE pair from a response payload (JSON or plain-text)."""
-        # Attempt JSON first - tle.ivanstanojevic.me and wheretheiss.at return
-        # {"line1": "1 25544...", "line2": "2 25544..."}
-        try:
-            data = json.loads(response_text)
-            line1 = str(data.get("line1") or "").strip()
-            line2 = str(data.get("line2") or "").strip()
-            if line1.startswith("1 ") and line2.startswith("2 "):
-                return line1, line2
-        except json.JSONDecodeError, AttributeError, TypeError:
-            pass  # response is not JSON - fall through to plain-text TLE parse below
-
-        # Fall back to plain-text TLE format (Celestrak)
-        lines = [line.strip() for line in response_text.splitlines() if line.strip()]
-        first_tle_pair: tuple[str, str] | None = None
-
-        for index in range(len(lines) - 1):
-            line = lines[index]
-            next_line = lines[index + 1]
-            if line.startswith("1 ") and next_line.startswith("2 "):
-                pair = (line, next_line)
-                if first_tle_pair is None:
-                    first_tle_pair = pair
-
-                previous_name = lines[index - 1].upper() if index > 0 else ""
-                if "ISS" in previous_name or "ZARYA" in previous_name:
-                    return pair
-
-        if first_tle_pair is not None:
-            return first_tle_pair
-
-        raise ValueError("Could not parse ISS TLE from response payload")
+        pair = find_station_tle(response_text, ISS_CATALOGUE_NUMBER)
+        if pair is None:
+            raise ValueError("Could not parse ISS TLE from response payload")
+        return pair
 
     def _build_passes(
         self,

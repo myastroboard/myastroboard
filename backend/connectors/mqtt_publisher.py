@@ -202,10 +202,9 @@ class MqttPublisher:
 
     @staticmethod
     def _default_client_factory(client_id: str):
-        import paho.mqtt.client as mqtt
-        from paho.mqtt.enums import CallbackAPIVersion
+        from connectors.mqtt_client import create_client  # lazy: loads paho
 
-        return mqtt.Client(CallbackAPIVersion.VERSION2, client_id=client_id, protocol=mqtt.MQTTv311)
+        return create_client(client_id)
 
     @staticmethod
     def _default_config_loader() -> dict[str, Any]:

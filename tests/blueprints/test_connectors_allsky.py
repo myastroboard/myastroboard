@@ -19,7 +19,9 @@ import requests as _requests
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
+from blueprints import connectors_allsky as allsky_routes
 from cache import cache_store
+from tests.http_answers import HttpAnswer, answering
 from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
@@ -378,14 +380,11 @@ class TestAllSkyProxy:
         mock_connector = MagicMock()
         mock_connector.get_module_urls.return_value = {"live_image": "http://allsky.local/current/tmp/image.jpg"}
 
-        mock_upstream = MagicMock()
-        mock_upstream.status_code = 200
-        mock_upstream.headers = {"Content-Type": "image/jpeg", "Content-Length": "12345"}
-        mock_upstream.iter_content.return_value = iter([b"fake-image-data"])
+        upstream = HttpAnswer(b"fake-image-data", headers={"Content-Type": "image/jpeg", "Content-Length": "15"})
 
         with patch('blueprints.connectors_allsky.load_config', return_value=_config(_CFG_ALLSKY_ENABLED)):
             with patch('blueprints.connectors_allsky.AllSkyConnector', return_value=mock_connector):
-                with patch('requests.get', return_value=mock_upstream):
+                with patch('requests.get', answering(upstream)):
                     resp = client_user.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 200
         assert b"fake-image-data" in resp.data
@@ -396,14 +395,13 @@ class TestAllSkyProxy:
         """Ask for ``module`` when the AllSky web server answers with ``status`` and ``headers``."""
         connector = MagicMock()
         connector.get_module_urls.return_value = {module: 'http://allsky.local/file'}
-        upstream = MagicMock()
-        upstream.status_code = status
-        upstream.headers = {name.replace('_', '-'): value for name, value in headers.items()}
-        upstream.iter_content.return_value = iter([b'from the camera'])
+        upstream = HttpAnswer(
+            b'from the camera', status, {name.replace('_', '-'): value for name, value in headers.items()}
+        )
         with (
             patch('blueprints.connectors_allsky.load_config', return_value=_config(_CFG_ALLSKY_ENABLED)),
             patch('blueprints.connectors_allsky.AllSkyConnector', return_value=connector),
-            patch('requests.get', return_value=upstream),
+            patch('requests.get', answering(upstream)),
         ):
             response = client.get(f'/api/connectors/allsky/proxy?module={module}')
             body = response.data
@@ -449,7 +447,7 @@ class TestAllSkyProxy:
         assert response.status_code == 502
         assert response.mimetype == 'application/json'
         assert b'from the camera' not in body
-        upstream.close.assert_called_once()
+        assert upstream.closed
 
     @pytest.mark.parametrize(
         ('upstream_status', 'status'), [(404, 404), (416, 416), (401, 502), (403, 502), (500, 502), (204, 502)]
@@ -459,7 +457,30 @@ class TestAllSkyProxy:
         response, body, upstream = self._ask(client_user, 'keogram', upstream_status, Content_Type='image/jpeg')
         assert response.status_code == status
         assert b'from the camera' not in body
-        upstream.close.assert_called_once()
+        assert upstream.closed
+
+    @pytest.mark.parametrize(
+        ('module', 'declared', 'megabytes'),
+        [('live_image', 'image/jpeg', 100), ('keogram', '', 100), ('daily_timelapse', 'video/mp4', 2048)],
+    )
+    def test_the_transfer_has_limits(self, client_user, monkeypatch, module, declared, megabytes):
+        """A size for the type of file, and a time for each piece of it."""
+        limits = []
+
+        def pieces(_response, *, seconds, max_bytes):
+            limits.append((seconds, max_bytes))
+            return iter([b'one piece, ', b'another'])
+
+        monkeypatch.setattr(allsky_routes.outbound, 'pieces', pieces)
+        _, body, _ = self._ask(client_user, module, Content_Type=declared)
+        assert body == b'one piece, another'
+        assert limits == [(30, megabytes * 1024 * 1024)]
+
+    def test_a_compressed_file_is_refused(self, client_user):
+        """It is asked for as it is: its size and its ranges are those of the file."""
+        response, _, upstream = self._ask(client_user, 'live_image', Content_Type='image/jpeg', Content_Encoding='gzip')
+        assert response.status_code == 502
+        assert upstream.closed
 
     def test_only_well_formed_headers_are_handed_over(self, client_user):
         """The size and the range of a video pass; anything unexpected in them does not."""
@@ -501,20 +522,17 @@ class TestAllSkyProxy:
         mock_connector = MagicMock()
         mock_connector.get_module_urls.return_value = {"live_image": "http://allsky.local/current/tmp/image.jpg"}
 
-        mock_upstream = MagicMock()
-        mock_upstream.status_code = 206
-        mock_upstream.headers = {
-            "Content-Type": "image/jpeg",
-            "Content-Range": "bytes 0-1023/12345",
-            "Accept-Ranges": "bytes",
-        }
-        mock_upstream.iter_content.return_value = iter([b"partial"])
+        upstream = HttpAnswer(
+            b"partial",
+            206,
+            {"Content-Type": "image/jpeg", "Content-Range": "bytes 0-1023/12345", "Accept-Ranges": "bytes"},
+        )
 
         captured = {}
 
-        def _fake_get(url, headers, **options):
+        def _fake_get(url, headers, hooks, **_options):
             captured['headers'] = headers
-            return mock_upstream
+            return upstream.deliver(url, hooks)
 
         with patch('blueprints.connectors_allsky.load_config', return_value=_config(_CFG_ALLSKY_ENABLED)):
             with patch('blueprints.connectors_allsky.AllSkyConnector', return_value=mock_connector):

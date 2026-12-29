@@ -8,6 +8,9 @@ import requests as _req_module
 
 from observation import object_info as oi
 from skytonight import skytonight_targets as _st_module  # needed for patching the locally-imported get_lookup_entry
+from tests.http_answers import HttpAnswer, answering
+
+JPEG = b'\xff\xd8\xff\xe0 jpeg'
 
 # Captured at import time, before the autouse fixture below mocks these out, so tests
 # that need the *real* disk-persistence behaviour can restore them explicitly.
@@ -320,7 +323,7 @@ def test_ensure_cached_object_image_fetches_and_writes_cache(monkeypatch, tmp_pa
     monkeypatch.setattr(oi, 'OBJECT_IMAGE_CACHE_DIR', str(tmp_path))
     mock_resp = MagicMock()
     mock_resp.raise_for_status.return_value = None
-    mock_resp.iter_content.return_value = [b'fake-jpeg-bytes']
+    mock_resp.content = JPEG
 
     with patch('observation.object_info.requests.get', return_value=mock_resp) as mock_get:
         result = oi.ensure_cached_object_image(ra=10.684, dec=41.269)
@@ -330,7 +333,7 @@ def test_ensure_cached_object_image_fetches_and_writes_cache(monkeypatch, tmp_pa
     mock_get.assert_called_once()
     assert os.path.isfile(expected_path)
     with open(expected_path, 'rb') as f:
-        assert f.read() == b'fake-jpeg-bytes'
+        assert f.read() == JPEG
 
 
 def test_ensure_cached_object_image_serves_from_disk_without_network(monkeypatch, tmp_path):
@@ -1193,7 +1196,7 @@ def test_object_image_hips2fits_request_uses_short_connect_timeout(tmp_path):
     """The hips2fits request gives up connecting quickly, so a dead CDS hands over to the mirrors fast."""
     mock_resp = MagicMock()
     mock_resp.raise_for_status.return_value = None
-    mock_resp.iter_content.return_value = [b'jpeg']
+    mock_resp.content = JPEG
     with patch.object(oi, 'OBJECT_IMAGE_CACHE_DIR', str(tmp_path)):
         with patch('observation.object_info.requests.get', return_value=mock_resp) as mock_get:
             oi.ensure_cached_object_image(10.684, 41.269)
@@ -1214,7 +1217,7 @@ class TestHips2fitsBackoff:
         oi._backoff_until['hips2fits'] = oi.time.time() - 1
         mock_resp = MagicMock()
         mock_resp.raise_for_status.return_value = None
-        mock_resp.iter_content.return_value = [b'jpeg-bytes']
+        mock_resp.content = JPEG
         with patch.object(oi, 'OBJECT_IMAGE_CACHE_DIR', str(tmp_path)):
             with patch("observation.object_info.requests.get", return_value=mock_resp):
                 oi.ensure_cached_object_image(10.684, 41.269)
@@ -1437,18 +1440,11 @@ class TestConcurrentImageDownload:
         monkeypatch.setattr(oi, '_trigger_backoff', backoffs.append)
         start = threading.Barrier(2)
 
-        class SlowResponse:
-            status_code = 200
+        def answer(url, **options):
+            start.wait()  # both threads are now about to write at the same time
+            return HttpAnswer(JPEG * 500).deliver(url)
 
-            def raise_for_status(self):
-                return None
-
-            def iter_content(self, chunk_size):
-                start.wait()  # both threads are now writing at the same time
-                for _ in range(50):
-                    yield b'x' * 100
-
-        monkeypatch.setattr(oi.requests, 'get', lambda url, **options: SlowResponse())
+        monkeypatch.setattr(oi.requests, 'get', answer)
         # Windows tolerates the shared temporary file that Linux rejects, so also check the names.
         real_replace = os.replace
         sources = []
@@ -1472,7 +1468,7 @@ class TestConcurrentImageDownload:
         assert len(set(sources)) == 2
         assert results == [True, True]
         assert backoffs == []
-        assert target.read_bytes() == b'x' * 5000
+        assert target.read_bytes() == JPEG * 500
         assert [p.name for p in target.parent.iterdir()] == ['m31.jpg']  # no temporary file left
 
     def test_a_rename_refused_onto_an_image_already_in_place_counts_as_done(self, tmp_path, monkeypatch):
@@ -1483,16 +1479,7 @@ class TestConcurrentImageDownload:
         backoffs = []
         monkeypatch.setattr(oi, '_trigger_backoff', backoffs.append)
 
-        class Response:
-            status_code = 200
-
-            def raise_for_status(self):
-                return None
-
-            def iter_content(self, chunk_size):
-                yield b'new'
-
-        monkeypatch.setattr(oi.requests, 'get', lambda url, **options: Response())
+        monkeypatch.setattr(oi.requests, 'get', answering(HttpAnswer(JPEG)))
         target = tmp_path / 'm31.jpg'
         target.write_bytes(b'placed by the other thread')
 
@@ -1512,16 +1499,7 @@ class TestConcurrentImageDownload:
         backoffs = []
         monkeypatch.setattr(oi, '_trigger_backoff', backoffs.append)
 
-        class Response:
-            status_code = 200
-
-            def raise_for_status(self):
-                return None
-
-            def iter_content(self, chunk_size):
-                yield b'new'
-
-        monkeypatch.setattr(oi.requests, 'get', lambda url, **options: Response())
+        monkeypatch.setattr(oi.requests, 'get', answering(HttpAnswer(JPEG)))
 
         def refused(src, dst):
             raise PermissionError(5, 'Access is denied')
@@ -1530,6 +1508,41 @@ class TestConcurrentImageDownload:
 
         assert oi.download_hips2fits_image('u', str(tmp_path / 'm31.jpg'), 'M 31') is False
         assert backoffs == ['hips2fits']
+        assert list(tmp_path.iterdir()) == []
+
+
+class TestImageAnswers:
+    """What hips2fits answers is stored when it is an image, and nothing else is."""
+
+    @pytest.mark.parametrize(
+        'answer',
+        [
+            HttpAnswer(b'<html>maintenance</html>'),
+            HttpAnswer(b''),
+            HttpAnswer(b'GIF89a'),
+            HttpAnswer(JPEG + b'x' * 100),
+            HttpAnswer(_req_module.ConnectionError('interrupted')),
+        ],
+        ids=['page', 'empty', 'another-format', 'too-large', 'interrupted'],
+    )
+    def test_anything_else_is_a_failure_that_leaves_no_file(self, tmp_path, monkeypatch, answer):
+        """The caller then asks the mirrors, and no file is left in the cache."""
+        monkeypatch.setattr(oi, '_IMAGE_MAX_BYTES', 100)
+        monkeypatch.setattr(oi.requests, 'get', answering(answer))
+        assert oi.download_hips2fits_image('https://hips.example/', str(tmp_path / 'm31.jpg'), 'M 31') is False
+        assert list(tmp_path.iterdir()) == []
+        assert oi._backoff_until['hips2fits'] > oi.time.time()
+
+    def test_a_full_disk_leaves_no_temporary_file(self, tmp_path, monkeypatch):
+        """A write that stops halfway is cleaned up."""
+
+        def full_disk(source, target):
+            raise OSError(28, 'No space left on device')
+
+        monkeypatch.setattr(oi.requests, 'get', answering(HttpAnswer(JPEG)))
+        monkeypatch.setattr(oi, '_install_download', full_disk)
+        assert oi.download_hips2fits_image('https://hips.example/', str(tmp_path / 'm31.jpg'), 'M 31') is False
+        assert list(tmp_path.iterdir()) == []
 
 
 def _http_error(status):

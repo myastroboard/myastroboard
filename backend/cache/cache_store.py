@@ -29,7 +29,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from typing import Any
 
@@ -238,9 +238,16 @@ def _write_shared_cache(shared_cache: dict[str, Any]):
     """
     _ensure_data_dir()
     tmp_path = f"{_SHARED_CACHE_FILE}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(shared_cache, f, indent=2, ensure_ascii=False)
-    os.replace(tmp_path, _SHARED_CACHE_FILE)
+    try:
+        # A text from an online service may hold half a character (a lone surrogate), which no file
+        # can: it becomes "?" instead of failing the write of every cache
+        with open(tmp_path, "w", encoding="utf-8", errors="replace") as f:
+            json.dump(shared_cache, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, _SHARED_CACHE_FILE)
+    except BaseException:
+        with suppress(OSError):
+            os.remove(tmp_path)
+        raise
 
 
 def update_shared_cache_entry(key: str, data: Any, timestamp: float, signature: dict[str, Any] | None = None):

@@ -189,7 +189,7 @@ A request larger than its route accepts is answered `413`
 - `GET /api/spaceflight/astronauts`
 - `GET /api/spaceflight/events`
 - `GET /api/spaceflight/img/<filename>`
-- `GET /api/spaceflight/launch/<launch_id>/vidurls`
+- `GET /api/spaceflight/launch/<launch_id>/vidurls` - Videos of a launch of the list that is being broadcast; an empty list for any other
 
 ## Connectors
 

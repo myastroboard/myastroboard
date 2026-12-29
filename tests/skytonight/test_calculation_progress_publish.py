@@ -76,6 +76,7 @@ def test_scheduler_publishes_progress_only_while_executing(monkeypatch):
     scheduler.execution_start_time = None
     scheduler._triggered_mode = None
     scheduler._triggered_reason = None
+    scheduler._failed_runs = 0
 
     scheduler._execute_cycle()
 
