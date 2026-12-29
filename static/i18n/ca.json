@@ -3217,6 +3217,8 @@
     "mqtt_connection_required": "Tria una connexió",
     "mqtt_connection_unknown": "Aquesta connexió MQTT ja no existeix: tria'n una altra",
     "client_id_conflict": "Un altre connector ja fa servir aquest ID de client a la mateixa connexió: dona a cadascun el seu propi ID de client",
+    "url_invalid": "Aquesta adreça no és vàlida",
+    "url_with_credentials": "Treu el nom d'usuari i la contrasenya de l'adreça: tots els comptes la poden veure",
     "mqtt_status_disabled": "Publicador desactivat",
     "mqtt_status_connected": "Connectat",
     "mqtt_status_disconnected": "No connectat",
@@ -3268,7 +3270,7 @@
     "form_title_add": "Nova connexió MQTT",
     "form_title_edit": "Edita la connexió MQTT",
     "name_field": "Nom visible",
-    "credentials_help": "Deixa el nom d'usuari en blanc per a un broker que accepta connexions anònimes. Deixa la contrasenya en blanc per conservar la desada.",
+    "credentials_help": "Deixa el nom d'usuari en blanc per a un broker que accepta connexions anònimes. Deixa la contrasenya en blanc per conservar la desada; es torna a demanar si canvia el broker.",
     "test": "Prova la connexió",
     "edit": "Edita",
     "delete": "Elimina",
@@ -3286,7 +3288,8 @@
     "load_error": "No s'han pogut carregar les connexions MQTT",
     "error_name_required": "Introdueix un nom visible",
     "error_name_taken": "Ja existeix una connexió amb aquest nom",
-    "error_invalid_url": "URL de broker no vàlida: fes servir mqtt://host:1883 o mqtts://host:8883"
+    "error_invalid_url": "URL de broker no vàlida: fes servir mqtt://host:1883 o mqtts://host:8883",
+    "error_password_required": "La contrasenya desada només serveix per al broker anterior: introdueix la d'aquest broker"
   },
   "sky_widget": {
     "loading": "Carregant...",

@@ -10,7 +10,7 @@ from sqlalchemy import delete
 
 from db import documents, engine, schema, settings_store, users_store
 from tests.utils.test_backup_files import clean_picture, picture_with_position
-from utils import backup_archive, backup_files
+from utils import backup_archive, backup_files, mqtt_connections
 
 ALICE = '11111111-1111-4111-8111-111111111111'
 BOB = '22222222-2222-4222-8222-222222222222'
@@ -353,8 +353,30 @@ def test_credentials_of_an_old_configuration_go_to_the_secrets_store(populated):
     assert settings_store.get_setting('config')['connectors']['myastroshine']['url'] == 'http://shine.example:8002'
     assert settings_store.get_setting('connectors_secrets') == {
         'myastroshine': {'token': 'mas_old-token', 'signing_secret': 'old-secret'},
-        'mqtt_connection:home-assistant': {'password': 'old-password'},
+        'mqtt_connection:home-assistant': {'password': 'old-password', 'server': 'mqtt://broker.example:1883'},
     }
+
+
+def test_the_password_of_a_broker_stays_with_it(populated):
+    """A configuration that names another broker does not send it the password kept on the instance."""
+    connection = {'id': 'c1', 'name': 'Home', 'url': 'mqtts://now.example', 'username': 'mab', 'tls_insecure': False}
+    config = {'locations': OLD_CONFIG['locations']}
+    created, _error = mqtt_connections.create_connection(config, {**connection, 'password': 'current-password'})
+    settings_store.put_setting('config', config)
+    assert mqtt_connections.connection_password(created) == 'current-password'
+
+    config['mqtt_connections'] = [{**created, 'url': 'mqtts://former.example'}]
+    _restore(_archive({'config.json': config}))
+    restored = settings_store.get_setting('config')['mqtt_connections'][0]
+    assert restored['url'] == 'mqtts://former.example'
+    assert mqtt_connections.connection_password(restored) == ''
+
+
+def test_an_address_comes_back_without_the_credentials_it_held(populated):
+    """Older versions accepted them in the address of a connector, which every account can see."""
+    connectors = {'allsky': {'enabled': True, 'url': 'http://admin:hunter2@sky.example/allsky/'}}
+    _restore(_archive({'config.json': {'locations': OLD_CONFIG['locations'], 'connectors': connectors}}))
+    assert settings_store.get_setting('config')['connectors']['allsky']['url'] == 'http://sky.example/allsky/'
 
 
 def test_the_credentials_of_the_instance_win_over_those_of_the_backup(populated):

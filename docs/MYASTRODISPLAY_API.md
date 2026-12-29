@@ -64,7 +64,8 @@ screen                                server                                 bro
 - `pair/poll` answers **202** `{"status": "pending"}` until a user claims the code, then **200**
   `{"status": "paired", "token": "mad_...", "device": {...}}` exactly once (the pairing is consumed and
   the device created in one transaction), then **410** `{"status": "expired"}`. 410 also means an
-  expired or unknown pairing, or a claim that can no longer complete: start again.
+  expired or unknown pairing, a code replaced by newer ones of the same network, or a claim that can
+  no longer complete (the user reached their number of screens meanwhile): start again.
 - The poll is authenticated by the **pairing secret**, not by the code: the code is shown on a screen
   anyone in the room can read, so knowing it must not be enough to collect the token. (The original
   specification polled `?code=`; the secret replaces it for that reason.)
@@ -85,13 +86,17 @@ the current display. The ETag ignores `generated_at`.
 | 404 | Connector off (or not a MyAstroBoard) | Show "server unreachable", retry later. |
 | 410 | Pairing expired or consumed | Start a new pairing. |
 | 429 | Rate limited | Wait `Retry-After` seconds. |
-| 503 | `/summary`: the location's caches are not computed yet (fresh install); `/pair/start`: too many pairings pending (`{"error": "busy"}`) | Wait `Retry-After` (60 s, sent by both). |
+| 503 | `/summary`: the location's caches are not computed yet (fresh install); `/pair/start`: every pending pairing is waiting for its screen to collect it (`{"error": "busy"}`) | Wait `Retry-After` (60 s, sent by both). |
 
 ### Rate limits
 
-Per address: 5 `pair/start` per minute, 30 `pair/poll` per minute, and 5 code claims per minute in the
-browser. Per screen: one `summary` per 30 seconds. Counters live in each gunicorn worker, so with two
+Per network (an IPv4 address, or the /64 of an IPv6 one): 5 `pair/start` per minute, 30 `pair/poll` per
+minute, and 5 code claims per minute in the browser. Per screen: one `summary` per 30 seconds. Counters live in each gunicorn worker, so with two
 workers the effective ceiling doubles - still bounded, the trade-off every limiter of the app accepts.
+
+At most 5 codes wait at once for one network and 50 for the instance, in the database. One more takes
+the place of the oldest unclaimed code of that network or, when the instance is full, of the network
+with the most of them. A claimed code is never replaced.
 
 ### Versioning
 

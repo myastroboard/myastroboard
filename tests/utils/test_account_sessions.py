@@ -432,7 +432,7 @@ class TestWhatWasOpenedFromTheSessions:
     @pytest.mark.parametrize('by_an_administrator', [False, True])
     def test_a_new_password_revokes_the_screens(self, client_admin, account, by_an_administrator):
         browser = _sign_in(account)
-        token = myastrodisplay_devices.poll_pairing(self._pair_a_screen(browser))['token']
+        token = myastrodisplay_devices.poll_pairing(self._pair_a_screen(browser), 3)['token']
         assert myastrodisplay_devices.authenticate(token)
 
         if by_an_administrator:
@@ -447,12 +447,12 @@ class TestWhatWasOpenedFromTheSessions:
         secret = self._pair_a_screen(_sign_in(account))
         user_manager.update_user(account.user_id, password=NEW_PASSWORD)
 
-        assert myastrodisplay_devices.poll_pairing(secret) == {'status': 'expired'}
+        assert myastrodisplay_devices.poll_pairing(secret, 3) == {'status': 'expired'}
         assert myastrodisplay_devices.list_devices(account.user_id) == []
 
     def test_a_password_that_could_not_be_saved_leaves_the_screens(self, account, monkeypatch):
         browser = _sign_in(account)
-        token = myastrodisplay_devices.poll_pairing(self._pair_a_screen(browser))['token']
+        token = myastrodisplay_devices.poll_pairing(self._pair_a_screen(browser), 3)['token']
 
         def _full_disk(*_args, **_kwargs):
             raise OSError('disk full')

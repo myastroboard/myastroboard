@@ -126,10 +126,13 @@ def _handoff_for(item, picture, user_id, **cfg_overrides):
     )["handoff"]
 
 
-def _sign_enhanced(payload, image_bytes):
-    canon = integration.canonical_json(payload)
-    signing_input = f"{canon}\n{hashlib.sha256(image_bytes).hexdigest()}".encode()
-    return "sha256=" + hmac.new(_SECRET.encode(), signing_input, hashlib.sha256).hexdigest()
+def _sign_enhanced(payload, image_bytes, handoff=None):
+    """The signature of a return: its second version, which covers the handoff, when one is given."""
+    signing_input = f"{integration.canonical_json(payload)}\n{hashlib.sha256(image_bytes).hexdigest()}"
+    if handoff is not None:
+        signing_input = f"v2\n{hashlib.sha256(handoff.encode()).hexdigest()}\n{signing_input}"
+    digest = hmac.new(_SECRET.encode(), signing_input.encode(), hashlib.sha256).hexdigest()
+    return f"{'sha256' if handoff is None else 'v2'}={digest}"
 
 
 # ---------------------------------------------------------------------------
@@ -571,6 +574,27 @@ def test_enhanced_nominal_creates_duplicate(client, env, admin_id):
     assert len(stored["pictures"]) == 2
     assert stored["pictures"][1]["enhanced_by"] == "myastroshine"
     assert stored["pictures"][1]["is_main"] is False
+
+
+def test_enhanced_signature_covers_the_handoff(client, env, admin_id):
+    """A return signed for one handoff is refused with another one of the same picture."""
+    item, picture = _seed(admin_id)
+    payload, image = {"parameters": {}}, b"\xff\xd8\xff enhanced result"
+    first, second = (_handoff_for(item, picture, admin_id) for _ in range(2))
+    signature = _sign_enhanced(payload, image, first)
+
+    assert _post_enhanced(client, second, json.dumps(payload), signature, image).status_code == 401
+    assert _post_enhanced(client, first, json.dumps(payload), signature, image).status_code == 201
+
+
+@pytest.mark.parametrize("path", ["source", "source/image"])
+def test_a_handoff_made_elsewhere_opens_nothing(client, env, admin_id, path):
+    """Signed with the shared key, but not issued by this board for that account and picture."""
+    item, picture = _seed(admin_id)
+    handoff = _handoff_for(item, picture, admin_id)
+    assert client.get(f"/api/astrodex/integration/{path}?handoff={handoff}").status_code == 200
+    integration.settings_store.put_setting(integration.ISSUED_HANDOFFS_KEY, {})
+    assert client.get(f"/api/astrodex/integration/{path}?handoff={handoff}").status_code == 401
 
 
 def test_enhanced_replay_is_409(client, env, admin_id):

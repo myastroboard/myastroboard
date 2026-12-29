@@ -87,6 +87,17 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([SKYTONIGHT.md](docs/SKYTONIGHT.md#scheduler)).
 - MQTT: a message far too large for the connectors is skipped without being loaded in memory
   ([CONNECTORS.md](docs/CONNECTORS.md#sensor-data-module)).
+- MyAstroShine: a return is now bound to the picture you sent; send again those opened before the update. Consumer:
+  `myastroshine`, whose current versions keep working ([MYASTROSHINE.md](docs/MYASTROSHINE.md#enhanced-upload-signature)).
+- MQTT: switching the connector off, or changing its broker, removes the user devices from the previous broker, and a
+  deleted picture always leaves it. Consumer: `lovelace-myastroboard-card`, no change needed there
+  ([HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md#privacy-and-security)).
+- MQTT connections: a password is only used for the broker it was typed for, and asked again when the address changes;
+  the state of the connector is for administrators ([HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md#mqtt-connections)).
+- Connectors: an address with a user name and a password is refused, and those already saved lose them
+  ([CONNECTORS.md](docs/CONNECTORS.md#secrets)).
+- MyAstroDisplay: one network can no longer use up every pairing code, and codes claimed together stay within the number
+  of screens per user ([MYASTRODISPLAY_API.md](docs/MYASTRODISPLAY_API.md#rate-limits)).
 
 ### Breaking changes
 

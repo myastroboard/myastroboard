@@ -1,6 +1,27 @@
-"""Tests for utils.rate_limit.SlidingWindowCounter."""
+"""Tests for utils/rate_limit.py."""
 
-from utils.rate_limit import SlidingWindowCounter
+import pytest
+
+from utils.rate_limit import SlidingWindowCounter, client_network
+
+
+@pytest.mark.parametrize(
+    'address, expected',
+    [
+        ('192.0.2.7', '192.0.2.7'),
+        ('::ffff:192.0.2.7', '192.0.2.7'),
+        ('2001:db8:1:2:aaaa::1', '2001:db8:1:2::/64'),
+        ('2001:db8:1:2:bbbb::9', '2001:db8:1:2::/64'),
+        ('2001:db8:1:3::1', '2001:db8:1:3::/64'),
+        ('fe80::1%eth0', 'fe80::/64'),
+        ('', 'unknown'),
+        (None, 'unknown'),
+        ('not an address', 'unknown'),
+    ],
+)
+def test_client_network(address, expected):
+    """One IPv6 connection has a whole /64 of addresses: they count as one client."""
+    assert client_network(address) == expected
 
 
 def test_exceeded_after_max_events_within_window():

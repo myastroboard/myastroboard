@@ -1241,6 +1241,8 @@ async function _saveConnector(name) {
         const reasonKeys = {
             'client id already used on this connection': 'client_id_conflict',
             'unknown connection': 'mqtt_connection_unknown',
+            'url is not a valid address': 'url_invalid',
+            'url must not contain a user name or a password': 'url_with_credentials',
         };
         showMessage('error', i18n.t(`connectors.${reasonKeys[body && body.error] || 'save_error'}`));
         return;

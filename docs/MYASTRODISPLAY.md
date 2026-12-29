@@ -280,7 +280,7 @@ and on the screen's card in *My screens*.
   itself. Deleted with your account; in "Download my data" without the token fingerprints; in the
   administrator's backup with them, so screens keep working after a move to another host. A screen
   disconnected since the backup stays disconnected when it is restored on the same instance. Pending
-  codes last 10 minutes and are never backed up.
+  codes last 10 minutes, with a digest of the network address the screen uses, and are never backed up.
 - **What the screen contacts**: your MyAstroBoard server, and once a day GitHub Pages (United States)
   to look for a firmware update, which shows GitHub the screen's public IP address.
 

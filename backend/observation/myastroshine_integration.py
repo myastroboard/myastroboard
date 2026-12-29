@@ -75,6 +75,20 @@ ENHANCED_PICTURE_FIELDS = (
     'enhanced_source_version',
 )
 
+# Handoffs this board issued and that are still valid (``settings`` table): jti -> what each one is
+# for. MyAstroShine holds the key that signs them, so a signature does not say who made a handoff.
+ISSUED_HANDOFFS_KEY = 'myastroshine_issued_handoffs'
+_ISSUED_CLAIMS = ('user_id', 'item_id', 'picture_id', 'exp')
+# Kept for each account; one more ends the oldest
+MAX_HANDOFFS_PER_ACCOUNT = 50
+
+# How MyAstroShine may sign a return, said to it in the handoff (claim ``sig``). Version 1 covers the
+# payload and the image; version 2 covers the handoff too, so what was signed for one exchange is
+# worth nothing in another. Version 1 is accepted until a return signed with version 2 arrives.
+RETURN_SIGNATURE_VERSION = 2
+# The ``kid`` whose returns are signed with version 2 (``settings`` table)
+RETURN_SIGNATURE_KEY = 'myastroshine_return_signature'
+
 # Consumed handoff jti store (``settings`` table, key below): jti -> expiry epoch seconds.
 # One write transaction per check-and-mark, so a jti spent in one gunicorn worker is
 # immediately spent for all of them.
@@ -153,20 +167,36 @@ def _hmac_hex(secret: str, message: bytes) -> str:
     return hmac.new(secret.encode('utf-8'), message, hashlib.sha256).hexdigest()
 
 
-def verify_return_signature(cfg: dict[str, Any], payload_obj: Any, image_bytes: bytes, signature_header: str) -> bool:
+def verify_return_signature(
+    cfg: dict[str, Any], handoff: str, payload_obj: Any, image_bytes: bytes, signature_header: str
+) -> bool:
     """Constant-time check of the ``X-Webhook-Signature`` on an inbound enhanced upload.
 
-    The signing input is ``canonical_json(payload) + "\\n" + sha256_hex(image_bytes)``:
-    the image travels as its own multipart part, so its hash is bound into the
-    signature rather than the (large) blob itself.
+    The signing input is ``canonical_json(payload) + "\\n" + sha256_hex(image_bytes)`` (``sha256=<hex>``),
+    preceded in version 2 (``v2=<hex>``) by ``"v2\\n" + sha256_hex(handoff) + "\\n"``: the image travels
+    as its own multipart part, so its hash is bound into the signature rather than the (large) blob itself.
     """
     secret = cfg.get('signing_secret') or ''
     if not secret or not signature_header:
         return False
-    image_hash = hashlib.sha256(image_bytes).hexdigest()
-    signing_input = f"{canonical_json(payload_obj)}\n{image_hash}".encode()
-    expected = f"sha256={_hmac_hex(secret, signing_input)}"
-    return hmac.compare_digest(expected, signature_header)
+    signed = f"{canonical_json(payload_obj)}\n{hashlib.sha256(image_bytes).hexdigest()}"
+    covers_handoff = signature_header.startswith('v2=')
+    if covers_handoff:
+        signed = f"v2\n{hashlib.sha256(handoff.encode('utf-8')).hexdigest()}\n{signed}"
+    expected = f"{'v2' if covers_handoff else 'sha256'}={_hmac_hex(secret, signed.encode())}"
+    if not hmac.compare_digest(expected.encode(), signature_header.encode('utf-8')):
+        return False
+
+    kid = _token_kid(cfg.get('token', ''))
+    known = settings_store.get_setting(RETURN_SIGNATURE_KEY) == kid
+    if covers_handoff and not known:
+        settings_store.put_setting(RETURN_SIGNATURE_KEY, kid)
+    elif known and not covers_handoff:
+        logger.warning(
+            "MyAstroShine return rejected: signed the former way, although this token already used the new one"
+        )
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +211,7 @@ def mint_handoff(
 
     ``callback_base`` is set by the board (never user input) - it is the URL the
     MyAstroShine container will call back. Returns ``{handoff, myastroshine_url,
-    open_url}``.
+    open_url}``. What the handoff is for is also kept here (``ISSUED_HANDOFFS_KEY``).
     """
     secret = cfg['signing_secret']
     now = int(time.time())
@@ -194,7 +224,9 @@ def mint_handoff(
         'iat': now,
         'exp': now + MyAstroShineConnector.HANDOFF_TTL_SECONDS,
         'jti': str(uuid.uuid4()),
+        'sig': RETURN_SIGNATURE_VERSION,
     }
+    _record_issued(payload)
     body = _b64url_encode(canonical_json(payload).encode('utf-8'))
     signature = _b64url_encode(hmac.new(secret.encode('utf-8'), body.encode('ascii'), hashlib.sha256).digest())
     token = f"{body}.{signature}"
@@ -207,8 +239,41 @@ def mint_handoff(
     }
 
 
+def _record_issued(claims: dict[str, Any]) -> None:
+    """Remember what a new handoff is for, until it expires."""
+
+    def _add(stored: Any) -> tuple[dict[str, dict[str, Any]], None]:
+        now = time.time()
+        issued = {
+            jti: entry
+            for jti, entry in (stored.items() if isinstance(stored, dict) else ())
+            if isinstance(entry, dict) and entry.get('exp', 0) > now
+        }
+        own = sorted(
+            (jti for jti, entry in issued.items() if entry.get('user_id') == claims['user_id']),
+            key=lambda jti: issued[jti]['exp'],
+        )
+        for jti in own[: max(0, len(own) + 1 - MAX_HANDOFFS_PER_ACCOUNT)]:
+            del issued[jti]
+        issued[claims['jti']] = {name: claims[name] for name in _ISSUED_CLAIMS}
+        return issued, None
+
+    settings_store.modify_setting(ISSUED_HANDOFFS_KEY, _add)
+
+
+def _was_issued(claims: dict[str, Any]) -> bool:
+    """Whether this board made a handoff with these claims, for this account and this picture."""
+    jti = claims.get('jti')
+    issued = settings_store.get_setting(ISSUED_HANDOFFS_KEY)
+    if not isinstance(jti, str) or not isinstance(issued, dict):
+        return False
+    return issued.get(jti) == {name: claims.get(name) for name in _ISSUED_CLAIMS}
+
+
 def verify_handoff(cfg: dict[str, Any], token: str) -> dict[str, Any] | None:
-    """Verify a handoff token's signature, ``kid`` and expiry. Returns claims or None.
+    """Verify a handoff token's signature, ``kid`` and expiry, and that this board issued it.
+
+    Returns its claims, or None.
 
     Does NOT check the single-use ``jti`` - read endpoints (``/source``,
     ``/source/image``) may be called repeatedly while the user edits. The
@@ -246,6 +311,9 @@ def verify_handoff(cfg: dict[str, Any], token: str) -> dict[str, Any] | None:
 
     if not all(_is_handoff_id(claims.get(key)) for key in ('user_id', 'item_id', 'picture_id')):
         logger.warning("MyAstroShine handoff rejected: malformed identifiers")
+        return None
+    if not _was_issued(claims):
+        logger.warning("MyAstroShine handoff rejected: not one this board issued")
         return None
     return claims
 

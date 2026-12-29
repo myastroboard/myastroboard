@@ -40,7 +40,7 @@ secret** (64 hex chars), shown once.
 | Field | Notes |
 |---|---|
 | **Display label** | Optional, defaults to "MyAstroShine" |
-| **MyAstroShine base URL** | What the **browser** opens, e.g. `http://192.168.1.42:8002`. Use a static LAN IP, not a `.local` name. If you open the board from outside your LAN the MyAstroShine tab will not load - that is expected, MyAstroShine is LAN-only. |
+| **MyAstroShine base URL** | What the **browser** opens, e.g. `http://192.168.1.42:8002`. Use a static LAN IP, not a `.local` name. If you open the board from outside your LAN the MyAstroShine tab will not load - that is expected, MyAstroShine is LAN-only. Without a user name or a password in it: every account can see it. |
 | **Token** / **Signing secret** | Paste both from step 1. Stored in the connector secrets store (never in the configuration or a backup), masked in every API response, "blank = keep current" on save. |
 | **Callback URL override** (advanced) | Only if the MyAstroShine container cannot reach this dashboard's public URL on its own (no NAT hair-pinning). e.g. `http://192.168.1.42:5000`, or the board's service name on a shared Docker network. When set, it wins over the URL derived from the reverse-proxy headers. |
 | **Copy the source photo's rating** | Off by default - a re-processed image is a new artifact to re-judge. |
@@ -79,9 +79,13 @@ Shine    --POST /enhanced  (multipart + signature)-->  Board        new duplicat
 
 - base64url is **unpadded**; the HMAC is taken over the base64url payload **string**, and the
   signature is the **raw digest** base64url-encoded (not hex).
-- Payload: `{ kid, callback_base, item_id, picture_id, user_id, iat, exp, jti }`.
+- Payload: `{ kid, callback_base, item_id, picture_id, user_id, iat, exp, jti, sig }`.
   `kid` = the first 12 chars of the token. `callback_base` is set by the board only (never user
-  input) - it is still re-checked against MyAstroShine's allowlist before any callback.
+  input) - it is still re-checked against MyAstroShine's allowlist before any callback. `sig` = the
+  latest [return signature](#enhanced-upload-signature) this board understands (2; absent before).
+- **Issued by the board only.** Both sides hold the signing secret, so the board also keeps what each
+  handoff was issued for (account, item, picture, expiry) in a database setting until it expires, and
+  accepts no other. An account has at most 50 valid handoffs: one more ends its oldest.
 - **TTL 12 h** (`MyAstroShineConnector.HANDOFF_TTL_SECONDS`) - long enough for a full evening editing
   session. **Single use**: the `jti` is marked spent when `/enhanced` succeeds, so a replay is
   rejected with `409`. The spent-jti set is a database setting, checked and updated in one
@@ -93,9 +97,21 @@ Shine    --POST /enhanced  (multipart + signature)-->  Board        new duplicat
 and `image` (JPEG). Header:
 
 ```
-X-Webhook-Signature: sha256=<hex>
+X-Webhook-Signature: v2=<hex HMAC_SHA256(signing_input, signing_secret)>
+signing_input = "v2\n" + sha256_hex(handoff) + "\n" + canonical_json(payload) + "\n" + sha256_hex(image_bytes)
+```
+
+`handoff` is the token string as received: a signature is worth something for that exchange only.
+MyAstroShine uses this version when the handoff says `sig` 2 or more. Versions that do not know it
+send the former one, still accepted:
+
+```
+X-Webhook-Signature: sha256=<hex HMAC_SHA256(signing_input, signing_secret)>
 signing_input = canonical_json(payload) + "\n" + sha256_hex(image_bytes)
 ```
+
+Once the board has received a valid `v2` return for its current token, it refuses the former version.
+After going back to an older MyAstroShine, generate a new token there and paste it on the board.
 
 `canonical_json` = `json.dumps(obj, separators=(",", ":"), sort_keys=True)` - identical to
 MyAstroShine's `app/services/astrodex_integration.py:canonical_json`. The image hash is bound into
@@ -145,6 +161,7 @@ These are **not** editable - they are absent from `update_picture()`'s allowed f
   and the picture at what the board can show ([ASTRODEX.md](ASTRODEX.md#picture-size-limits)), `413`
   past either.
 - `callback_base` is board-set and re-verified against MyAstroShine's allowlist.
+- A handoff works only if this board issued it, for the account and picture it was issued for.
 - The handoff pins `user_id` + `item_id` + `picture_id`, so a return can only ever write into that
   user's Astrodex, on that item. All three are re-checked to a strict uuid shape at every entry
   point (defence in depth on top of the signature) before the user's Astrodex is read.

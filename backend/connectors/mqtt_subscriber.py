@@ -341,7 +341,7 @@ class MqttSubscriber:
                 continue
             if not client_id:
                 client_id = self._generated_ids.setdefault(name, f"myastroboard-{name}-{secrets.token_hex(3)}")
-            wanted[name] = _Subscription(name, connection, connection_password(connection["id"]), client_id, topics)
+            wanted[name] = _Subscription(name, connection, connection_password(connection), client_id, topics)
         return wanted
 
     def _reconcile(self, wanted: dict[str, _Subscription]) -> None:

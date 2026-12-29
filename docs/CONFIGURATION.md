@@ -148,7 +148,7 @@ Stored separately (database setting `app_settings`, see [AUTHENTICATION.md](AUTH
 
 The MQTT brokers the MQTT connectors talk to, stored under `mqtt_connections`; each connector
 picks one by id (`connectors.mqtt.mqtt_connection_id`). The password is kept in the connector
-secrets store, never in the configuration. See
+secrets store, never in the configuration, and used for the broker it was typed for only. See
 [HOME_ASSISTANT.md](HOME_ASSISTANT.md#mqtt-connections) and
 [CONNECTORS.md](CONNECTORS.md#mqtt-connections).
 
@@ -238,7 +238,8 @@ hand after a restore on a different machine. See also [docs/AUTHENTICATION.md](A
 - **Pictures lose their metadata**, as when they are uploaded ([PRIVACY.md](PRIVACY.md#photo-metadata)).
 - **Settings of the host stay as they are**: *Trust proxy headers*, trusted networks and connector
   secrets are the ones of the instance that restores. Credentials that a configuration of version 1.5
-  or earlier still holds go to the connector secrets, unless the instance already has its own.
+  or earlier still holds go to the connector secrets, unless the instance already has its own. An MQTT
+  password is only used for the broker it was typed for: enter it again if the backup names another one.
 - **Screens**: on the instance that made the backup, a MyAstroDisplay screen disconnected since then
   stays disconnected. On a new host, the screens of the backup work again.
 

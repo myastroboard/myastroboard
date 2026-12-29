@@ -4,6 +4,8 @@ Every test runs on its own database (conftest.isolated_database), so the secrets
 read and written freely. Configs are plain dicts: the module never loads or saves one itself.
 """
 
+import pytest
+
 from utils import mqtt_connections as mc
 from utils.connector_secrets import load_secrets, save_secrets
 
@@ -13,6 +15,10 @@ def _config(connections=None, mqtt_block=None):
     if mqtt_block is not None:
         config['connectors']['mqtt'] = mqtt_block
     return config
+
+
+def _password_of(config, connection_id):
+    return mc.connection_password(mc.get_connection(config, connection_id))
 
 
 def _conn(cid='c1', name='Home', url='mqtt://broker.lan:1883', username='', tls_insecure=False):
@@ -47,18 +53,18 @@ class TestReading:
     def test_connection_password_reads_the_secrets_store(self):
         """The password lives in the connector secrets store under the connection id."""
         save_secrets('mqtt_connection:c1', {'password': 'pw'})
-        assert mc.connection_password('c1') == 'pw'
-        assert mc.connection_password('c2') == ''
+        assert mc.connection_password(_conn('c1')) == 'pw'
+        assert mc.connection_password(_conn('c2')) == ''
         assert mc.connection_password(None) == ''
 
     def test_legacy_connection_falls_back_to_the_old_connector_password(self):
         """The migrated Home Assistant connection still finds the pre-migration password."""
         save_secrets('mqtt', {'password': 'old-pw'})
-        assert mc.connection_password(mc.LEGACY_CONNECTION_ID) == 'old-pw'
-        assert mc.connection_password('c1') == ''  # no fallback for any other connection
+        assert mc.connection_password(_conn(mc.LEGACY_CONNECTION_ID)) == 'old-pw'
+        assert mc.connection_password(_conn('c1')) == ''  # no fallback for any other connection
 
         save_secrets(f'mqtt_connection:{mc.LEGACY_CONNECTION_ID}', {'password': 'new-pw'})
-        assert mc.connection_password(mc.LEGACY_CONNECTION_ID) == 'new-pw'
+        assert mc.connection_password(_conn(mc.LEGACY_CONNECTION_ID)) == 'new-pw'
 
     def test_used_by_lists_connectors_pointing_at_the_connection(self):
         """A connector counts as a user whether it is enabled or not."""
@@ -138,13 +144,14 @@ class TestCreate:
         assert connection['name'] == 'Home' and connection['url'] == 'mqtt://b:1883'
         assert config['mqtt_connections'] == [connection]
         assert 'password' not in connection
-        assert mc.connection_password(connection['id']) == 'pw'
+        assert mc.connection_password(connection) == 'pw'
 
     def test_create_without_username_stores_no_password(self):
         """A password without a username is useless to the broker and is not kept."""
         config = _config()
         connection, _ = mc.create_connection(config, {'name': 'A', 'url': 'mqtt://b', 'password': 'pw'})
-        assert mc.connection_password(connection['id']) == ''
+        assert mc.connection_password(connection) == ''
+        assert load_secrets(f'mqtt_connection:{connection["id"]}') == {}
 
     def test_create_validates_name_url_and_username(self):
         """Every invalid field is refused with a reason, and nothing is added."""
@@ -155,6 +162,7 @@ class TestCreate:
             ({'name': 'home', 'url': 'mqtt://b'}, 'a connection with this name already exists'),
             ({'name': 'A'}, 'url required'),
             ({'name': 'A', 'url': 'http://b'}, 'url must start with mqtt:// or mqtts://'),
+            ({'name': 'A', 'url': 'mqtt://u:pw@b'}, 'url must not contain a user name or a password'),
             ({'name': 'A', 'url': 'mqtt://b', 'username': 'u' * 257}, 'username must be at most 256 characters'),
         ]
         for data, expected in cases:
@@ -184,17 +192,18 @@ class TestUpdate:
         save_secrets('mqtt_connection:c1', {'password': 'keep'})
         config = _config([_conn('c1', username='u')])
         for echoed in ('', mc.PASSWORD_MASK):
-            mc.update_connection(config, 'c1', {'password': echoed})
-            assert mc.connection_password('c1') == 'keep'
+            mc.update_connection(config, 'c1', {'name': 'Renamed', 'password': echoed})
+            assert _password_of(config, 'c1') == 'keep'
         mc.update_connection(config, 'c1', {'password': 'new'})
-        assert mc.connection_password('c1') == 'new'
+        assert _password_of(config, 'c1') == 'new'
 
     def test_clearing_the_username_drops_the_password(self):
         """An anonymous connection keeps no password."""
         save_secrets('mqtt_connection:c1', {'password': 'pw'})
         config = _config([_conn('c1', username='u')])
         mc.update_connection(config, 'c1', {'username': ''})
-        assert mc.connection_password('c1') == ''
+        assert _password_of(config, 'c1') == ''
+        assert load_secrets('mqtt_connection:c1') == {}
 
     def test_update_may_keep_its_own_name(self):
         """Renaming check ignores the connection being edited."""
@@ -209,6 +218,101 @@ class TestUpdate:
         assert mc.update_connection(config, 'c1', {'url': 'ftp://x'})[1] == 'url must start with mqtt:// or mqtts://'
         monkeypatch.setattr(mc, 'save_secrets', lambda name, values: False)
         assert mc.update_connection(config, 'c1', {'password': 'pw'}) == (None, 'could not store the password')
+
+
+class TestPasswordOfABroker:
+    """A password goes to the broker it was typed for, and to no other one."""
+
+    def _saved(self, **fields):
+        config = _config()
+        data = {'name': 'Home', 'url': 'mqtts://broker.lan', 'username': 'u', 'password': 'pw', **fields}
+        connection, error = mc.create_connection(config, data)
+        assert error is None
+        return config, connection
+
+    @pytest.mark.parametrize(
+        'changes',
+        [
+            {'url': 'mqtts://other.lan'},
+            {'url': 'mqtts://broker.lan:8884'},
+            {'url': 'mqtt://broker.lan:8883'},
+            {'tls_insecure': True},
+        ],
+    )
+    def test_another_broker_needs_the_password_again(self, changes):
+        """Another host or port, no encryption or no certificate check: the edit is refused, nothing changes."""
+        config, connection = self._saved()
+        for echoed in ({}, {'password': ''}, {'password': mc.PASSWORD_MASK}):
+            assert mc.update_connection(config, connection['id'], {**changes, **echoed}) == (None, mc.PASSWORD_REQUIRED)
+        assert config['mqtt_connections'] == [connection]
+        assert mc.connection_password(connection) == 'pw'
+
+    def test_another_broker_with_its_password(self):
+        """The password typed with the new address replaces the former one."""
+        config, connection = self._saved()
+        moved, error = mc.update_connection(
+            config, connection['id'], {'url': 'mqtts://other.lan', 'password': 'other-pw'}
+        )
+        assert error is None
+        assert mc.connection_password(moved) == 'other-pw'
+        assert mc.connection_password(connection) == ''
+
+    def test_another_broker_without_a_user_name(self):
+        """An anonymous broker needs no password: the former one is dropped."""
+        config, connection = self._saved()
+        moved, error = mc.update_connection(config, connection['id'], {'url': 'mqtt://open.lan', 'username': ''})
+        assert error is None
+        assert mc.connection_password(moved) == '' == mc.connection_password(connection)
+
+    @pytest.mark.parametrize('url', ['mqtts://BROKER.lan', 'mqtts://broker.lan:8883/'])
+    def test_the_same_broker_written_another_way_keeps_it(self, url):
+        """Letter case, the default port and a trailing slash make no other broker."""
+        config, connection = self._saved()
+        same, error = mc.update_connection(config, connection['id'], {'url': url})
+        assert error is None
+        assert mc.connection_password(same) == 'pw'
+
+    def test_the_certificate_check_can_be_turned_on_without_typing_it(self):
+        """The password then no longer goes out unverified."""
+        config, connection = self._saved(tls_insecure=True)
+        checked, error = mc.update_connection(config, connection['id'], {'tls_insecure': False})
+        assert error is None
+        assert mc.connection_password(checked) == 'pw'
+        assert mc.connection_password(connection) == ''
+
+    def test_a_configuration_with_another_address_gets_no_password(self):
+        """Whatever changed the address, a restored backup for example, and the connection can still be edited."""
+        config, connection = self._saved()
+        config['mqtt_connections'] = [{**connection, 'url': 'mqtts://former.lan'}]
+        assert _password_of(config, connection['id']) == ''
+        assert mc.public_connection(config, config['mqtt_connections'][0])['has_password'] is False
+
+        renamed, error = mc.update_connection(config, connection['id'], {'name': 'Former', 'password': ''})
+        assert error is None
+        assert mc.connection_password(renamed) == ''
+        back, error = mc.update_connection(config, connection['id'], {'url': 'mqtts://broker.lan'})
+        assert error is None
+        assert mc.connection_password(back) == 'pw'
+
+    def test_passwords_of_an_earlier_version_are_kept_with_their_broker(self):
+        """Done once at startup; one already kept with its broker does not follow the address."""
+        save_secrets('mqtt_connection:c1', {'password': 'pw'})
+        config = _config([_conn('c1', username='u'), _conn('c2', name='Anonymous')])
+        mc.bind_passwords(config)
+        assert _password_of(config, 'c1') == 'pw'
+        assert load_secrets('mqtt_connection:c2') == {}
+
+        config['mqtt_connections'][0]['url'] = 'mqtt://other.lan'
+        assert _password_of(config, 'c1') == ''
+        mc.bind_passwords(config)
+        assert _password_of(config, 'c1') == ''
+
+    def test_an_unusable_address_leaves_no_password_to_follow_the_next_one(self):
+        """A broken address, from an edited configuration, is a broker like another."""
+        save_secrets('mqtt_connection:c1', {'password': 'pw'})
+        config = _config([_conn('c1', url='nowhere', username='u')])
+        mc.bind_passwords(config)
+        assert mc.update_connection(config, 'c1', {'url': 'mqtt://new.lan'}) == (None, mc.PASSWORD_REQUIRED)
 
 
 class TestDelete:
@@ -319,9 +423,11 @@ class TestLegacyMigration:
         config = self._legacy()
         mc.normalize_legacy_mqtt(config)
         assert mc.migrate_legacy_mqtt(config) is False  # the config itself did not change
-        assert load_secrets(f'mqtt_connection:{mc.LEGACY_CONNECTION_ID}') == {'password': 'pw'}
+        assert load_secrets(f'mqtt_connection:{mc.LEGACY_CONNECTION_ID}')['password'] == 'pw'
         assert load_secrets('mqtt') == {}
-        assert mc.connection_password(mc.LEGACY_CONNECTION_ID) == 'pw'
+        assert _password_of(config, mc.LEGACY_CONNECTION_ID) == 'pw'
+        config['mqtt_connections'][0]['url'] = 'mqtt://other.lan'
+        assert _password_of(config, mc.LEGACY_CONNECTION_ID) == ''  # kept with that broker
 
     def test_migrate_moves_a_password_still_in_the_config_block(self):
         """A password left in the block by an older version is moved and stripped."""
@@ -329,7 +435,7 @@ class TestLegacyMigration:
         mc.normalize_legacy_mqtt(config)
         assert mc.migrate_legacy_mqtt(config) is True
         assert 'password' not in config['connectors']['mqtt']
-        assert mc.connection_password(mc.LEGACY_CONNECTION_ID) == 'in-config'
+        assert _password_of(config, mc.LEGACY_CONNECTION_ID) == 'in-config'
 
     def test_migrate_never_overwrites_a_connection_password(self):
         """A connection that already has a password keeps it."""
@@ -338,7 +444,16 @@ class TestLegacyMigration:
         config = self._legacy()
         mc.normalize_legacy_mqtt(config)
         mc.migrate_legacy_mqtt(config)
-        assert mc.connection_password(mc.LEGACY_CONNECTION_ID) == 'current'
+        assert _password_of(config, mc.LEGACY_CONNECTION_ID) == 'current'
+
+    def test_migrate_replaces_the_password_of_another_broker(self):
+        """An old configuration brings the password of its own broker."""
+        secret = {'password': 'current', 'server': 'mqtt://elsewhere.lan:1883'}
+        save_secrets(f'mqtt_connection:{mc.LEGACY_CONNECTION_ID}', secret)
+        config = self._legacy(password='in-config')
+        mc.normalize_legacy_mqtt(config)
+        mc.migrate_legacy_mqtt(config)
+        assert _password_of(config, mc.LEGACY_CONNECTION_ID) == 'in-config'
 
     def test_migrate_keeps_the_password_when_it_cannot_be_stored(self, monkeypatch):
         """A store failure leaves the password where it was."""

@@ -24,6 +24,7 @@ from db import settings_store
 from db.engine import transaction
 from utils import _sanitize_for_json
 from utils.config_defaults import DEFAULT_CONFIG, DEFAULT_LOCATION, LOCATION_PRESET_EXTRA_FIELDS
+from utils.connector_secrets import without_address_credentials
 from utils.logging_config import get_logger
 from utils.mqtt_connections import normalize_legacy_mqtt
 
@@ -274,6 +275,8 @@ def _read_merged_config(raw: dict[str, Any]) -> dict[str, Any]:
         merged['astrodex']['map_private'] = False
     # MQTT connector blocks from 1.7.1 or earlier carried their own broker: read them as a connection
     normalize_legacy_mqtt(merged)
+    # Addresses saved with a user name and a password in them: every account can see an address
+    without_address_credentials(merged)
     # The AllSky Export file is no longer read (sensor data arrives over MQTT): drop its setting
     allsky_block = (merged.get('connectors') or {}).get('allsky')
     if isinstance(allsky_block, dict) and 'export_json_path' in allsky_block:

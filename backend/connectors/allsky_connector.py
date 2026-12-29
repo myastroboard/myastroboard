@@ -76,7 +76,7 @@ def _force_ipv4(url: str) -> str:
             netloc = f"{ipv4}:{parsed.port}" if parsed.port else ipv4
             return urlunparse(parsed._replace(netloc=netloc))
     except OSError as exc:
-        logger.debug("IPv4 resolution failed for %s: %s", url, exc)
+        logger.debug("IPv4 resolution failed for the camera host: %s", type(exc).__name__)
     return url
 
 

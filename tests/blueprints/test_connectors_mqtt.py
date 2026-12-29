@@ -68,6 +68,7 @@ class TestAccess:
         'method, path',
         [
             ('GET', '/api/connectors/mqtt/health'),
+            ('GET', '/api/connectors/mqtt/status'),
             ('POST', '/api/connectors/mqtt/publish'),
             ('POST', '/api/connectors/mqtt/remove'),
         ],
@@ -75,10 +76,6 @@ class TestAccess:
     def test_admin_only_routes(self, client, client_user, method, path):
         assert client.open(path, method=method, json={}).status_code == 401
         assert client_user.open(path, method=method, json={}).status_code == 403
-
-    def test_status_needs_login_only(self, client, client_user, saved):
-        assert client.get('/api/connectors/mqtt/status').status_code == 401
-        assert client_user.get('/api/connectors/mqtt/status').status_code == 200
 
 
 # ---------------------------------------------------------------------------

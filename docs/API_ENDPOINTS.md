@@ -201,7 +201,7 @@ A request larger than its route accepts is answered `413`
 - `GET /api/connectors/allsky/urls` - Return proxy URLs for all enabled AllSky modules; accepts `?date=YYYYMMDD`
 - `GET /api/connectors/allsky/proxy` - Proxy an AllSky picture or timelapse through the backend; params: `module=<slug>` and optional `date=YYYYMMDD`. `404` when AllSky has no such file, `502` for any other error or content, `504` timeout
 - `GET /api/connectors/mqtt/health` (admin) - One real MQTT connect against the saved connector's connection, with the module toggles (a connection picked on the card is tested through `POST /api/mqtt-connections/health`). A failed probe is a 200 with `reachable: false` and an `error` string
-- `GET /api/connectors/mqtt/status` - What the publisher thread is doing: `enabled`, `connected`, `broker`, `last_publish_at`, `last_error`, `devices[]`, `messages_total` (read from the status file the thread writes, so any worker can answer)
+- `GET /api/connectors/mqtt/status` (admin) - What the publisher thread is doing: `enabled`, `connected`, `broker`, `last_publish_at`, `last_error`, `devices[]`, `messages_total` (read from the status file the thread writes, so any worker can answer)
 - `POST /api/connectors/mqtt/publish` (admin) - Ask the publisher for a full republish (discovery + every state) on its next tick
 - `POST /api/connectors/mqtt/remove` (admin) - Switch the connector off and purge every retained MyAstroBoard topic from the broker (Home Assistant drops the devices)
 
@@ -211,9 +211,9 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 
 - `GET /api/mqtt-connections` (admin) - Every connection: `id`, `name`, `url`, `username`, `tls_insecure`, `password` (`********` when one is stored, nothing of it revealed), `has_password`, `used_by` (connector names)
 - `POST /api/mqtt-connections` (admin) - Create from `{name, url, username?, password?, tls_insecure?}`; 201, or 400 with the reason (name required or taken, invalid URL...)
-- `PUT /api/mqtt-connections/<connection_id>` (admin) - Edit; a blank or still-masked password keeps the stored one, a blank username drops it. 404 for an unknown id
+- `PUT /api/mqtt-connections/<connection_id>` (admin) - Edit; a blank or still-masked password keeps the stored one, a blank username drops it. 400 `password required for this broker` when the edit points to another broker without its password. 404 for an unknown id
 - `DELETE /api/mqtt-connections/<connection_id>` (admin) - Delete; 409 `{error, used_by}` while a connector uses it
-- `POST /api/mqtt-connections/health` (admin) - One real MQTT connect with `{url, username?, password?, tls_insecure?, id?}` as typed; a blank or masked password uses the stored one of connection `id` only when `url` is that connection's saved URL. `{id}` alone probes that saved connection (the connectors' picker). A failed probe is a 200 with `reachable: false` and an `error` string
+- `POST /api/mqtt-connections/health` (admin) - One real MQTT connect with `{url, username?, password?, tls_insecure?, id?}` as typed; a blank or masked password uses the stored one of connection `id` only when the form points to the broker it was typed for. `{id}` alone probes that saved connection (the connectors' picker). A failed probe is a 200 with `reachable: false` and an `error` string
 
 ## Object Lookup
 
@@ -257,7 +257,7 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 Every route answers 404 while the connector is off (its default).
 
 - `GET /api/myastrodisplay/v1/info` - **No session cookie.** Discovery: server and API versions, poll interval
-- `POST /api/myastrodisplay/v1/pair/start` - **No session cookie.** Open a pairing: 6-digit code to display and a pairing secret; 429 past 5 per minute per address, 503 when too many pairings are pending
+- `POST /api/myastrodisplay/v1/pair/start` - **No session cookie.** Open a pairing: 6-digit code to display and a pairing secret; 429 past 5 per minute per network, 503 when every pending pairing is claimed
 - `GET /api/myastrodisplay/v1/pair/poll` - **No session cookie.** `Authorization: Bearer <pairing secret>`: 202 pending, 200 with the device token once, 410 expired
 - `GET /api/myastrodisplay/v1/summary` - **No session cookie.** `Authorization: Bearer <device token>`: everything the screen shows; ETag / 304, 401 unknown or revoked token, 429 past one per 30 s per screen, 503 before the location's first cache run
 - `GET /api/myastrodisplay/devices` - The caller's screens, the locations they can show, the per-user cap and the server address to enter on a screen
@@ -276,7 +276,7 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `POST /api/astrodex/integration/handoff` - Mint a signed, single-use handoff token for one of the caller's own pictures; returns `{ handoff, myastroshine_url, open_url }`
 - `GET /api/astrodex/integration/source?handoff=<token>` - **No session cookie** (MyAstroShine container calls it). Source picture metadata for a valid handoff: how it was taken, without its location nor its notes
 - `GET /api/astrodex/integration/source/image?handoff=<token>` - **No session cookie.** Source image bytes
-- `POST /api/astrodex/integration/enhanced` - **No session cookie.** `multipart/form-data` (`handoff`, `payload`, `image`) + `X-Webhook-Signature: sha256=<hex>`. Creates a duplicated picture on the same item; `201` / `401` bad signature or handoff / `403` account deleted or read-only / `409` handoff already consumed / `404` item or picture gone / `413` image too large
+- `POST /api/astrodex/integration/enhanced` - **No session cookie.** `multipart/form-data` (`handoff`, `payload`, `image`) + `X-Webhook-Signature: v2=<hex>` (`sha256=<hex>` from earlier versions, [details](MYASTROSHINE.md#enhanced-upload-signature)). Creates a duplicated picture on the same item; `201` / `401` bad signature or handoff / `403` account deleted or read-only / `409` handoff already consumed / `404` item or picture gone / `413` image too large
 
 ## Plan My Night
 

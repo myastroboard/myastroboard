@@ -3217,6 +3217,8 @@
     "mqtt_connection_required": "Elige una conexión",
     "mqtt_connection_unknown": "Esta conexión MQTT ya no existe: elige otra",
     "client_id_conflict": "Otro conector ya usa este ID de cliente en la misma conexión: da a cada uno su propio ID de cliente",
+    "url_invalid": "Esta dirección no es válida",
+    "url_with_credentials": "Quita el usuario y la contraseña de la dirección: todas las cuentas pueden verla",
     "mqtt_status_disabled": "Publicación desactivada",
     "mqtt_status_connected": "Conectado",
     "mqtt_status_disconnected": "No conectado",
@@ -3268,7 +3270,7 @@
     "form_title_add": "Nueva conexión MQTT",
     "form_title_edit": "Editar la conexión MQTT",
     "name_field": "Nombre para mostrar",
-    "credentials_help": "Deja el usuario vacío para un broker que acepta conexiones anónimas. Deja la contraseña vacía para conservar la guardada.",
+    "credentials_help": "Deja el usuario vacío para un broker que acepta conexiones anónimas. Deja la contraseña vacía para conservar la guardada; se vuelve a pedir si cambia el broker.",
     "test": "Probar la conexión",
     "edit": "Editar",
     "delete": "Eliminar",
@@ -3286,7 +3288,8 @@
     "load_error": "No se pudieron cargar las conexiones MQTT",
     "error_name_required": "Introduce un nombre para mostrar",
     "error_name_taken": "Ya existe una conexión con este nombre",
-    "error_invalid_url": "URL del broker no válida: usa mqtt://host:1883 o mqtts://host:8883"
+    "error_invalid_url": "URL del broker no válida: usa mqtt://host:1883 o mqtts://host:8883",
+    "error_password_required": "La contraseña guardada solo sirve para el broker anterior: introduce la de este"
   },
   "sky_widget": {
     "loading": "Cargando...",

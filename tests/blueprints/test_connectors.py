@@ -10,6 +10,8 @@ import sys
 import types
 from unittest.mock import patch
 
+import pytest
+
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
@@ -183,6 +185,30 @@ class TestSaveConnectorConfig:
 
         assert resp.status_code == 400
         assert resp.get_json()['error'] == 'topic must not contain + or # (an exact topic, no wildcard)'
+        assert saved == {}
+
+    @pytest.mark.parametrize(
+        'body, error',
+        [
+            ({'url': 'http://admin:hunter2@shine.local'}, 'url must not contain a user name or a password'),
+            ({'url': 'http://admin@shine.local'}, 'url must not contain a user name or a password'),
+            ({'url': 'http://shine.local:port'}, 'url is not a valid address'),
+            (
+                {'url': 'http://shine.local', 'callback_url_override': 'https://u:hunter2@board.local'},
+                'url must not contain a user name or a password',
+            ),
+        ],
+    )
+    def test_an_address_with_credentials_is_a_400_and_is_not_saved(self, client_admin, monkeypatch, body, error):
+        """Every account can see the address of a connector: it is no place for a password."""
+        saved = {}
+        monkeypatch.setattr('blueprints.connectors.load_config', lambda: {'connectors': {}})
+        monkeypatch.setattr('blueprints.connectors.save_config', lambda cfg: saved.update(cfg) or True)
+
+        resp = client_admin.post('/api/connectors/myastroshine/config', json=body)
+
+        assert resp.status_code == 400
+        assert resp.get_json() == {'error': error}
         assert saved == {}
 
 

@@ -46,7 +46,7 @@ from utils.backup_files import (
     clear_working_dirs,
     stored_files,
 )
-from utils.connector_secrets import has_legacy_secrets, migrate_all_legacy_secrets
+from utils.connector_secrets import has_legacy_secrets, migrate_all_legacy_secrets, without_address_credentials
 from utils.file_lock import try_interprocess_lock
 from utils.logging_config import get_logger
 from utils.mqtt_connections import migrate_legacy_mqtt, normalize_legacy_mqtt
@@ -278,6 +278,7 @@ def _restored_setting(key: str, value: dict[str, Any]) -> dict[str, Any]:
 
     # Before 1.6 the configuration held the credentials of the connectors, which move out as they do
     # when the application starts. One this instance already has wins.
+    without_address_credentials(value)
     normalize_legacy_mqtt(value)
     migrate_all_legacy_secrets(value)
     migrate_legacy_mqtt(value)

@@ -93,7 +93,7 @@ Both versions work without reconfiguring:
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `url` | - | AllSky's web interface (images) |
+| `url` | - | AllSky's web interface (images), without a user name or a password in it |
 | `mqtt_connection_id` | - | The shared [MQTT connection](#mqtt-connections) the sensor data arrives on - the same broker as Home Assistant or another one |
 | `mqtt_topic` | `allsky` | *MQTT Topic* of the Publish Data module; an exact topic (no `+` / `#`) |
 | `image_path` (advanced) | `current` | Path to the live image directory, relative to the base URL (`current/tmp` before AllSky v2026.10 - both are detected automatically) |
@@ -310,9 +310,11 @@ enabled, then keeps a paho-mqtt client connected (last will = `offline` on `<bas
 runs a publish cycle every interval: `connectors/mqtt_payloads.py` builds the devices, discovery
 and state messages are published only when they changed, and topics that are no longer wanted
 (module off, user opted out, location deleted) receive an empty retained payload so Home
-Assistant drops them. A trigger file carries the card's *Publish now* / *Remove from Home
+Assistant drops them. A manifest (`data/cache/mqtt_publisher_manifest.json`) lists what is on the
+broker; a topic leaves it once the broker confirmed the deletion. The topics of the user devices are
+deleted when the connector is switched off and before it moves to another broker. A trigger file carries the card's *Publish now* / *Remove from Home
 Assistant* actions to the owning worker; a status file carries the publisher's state back to
-`GET /api/connectors/mqtt/status`.
+`GET /api/connectors/mqtt/status` (administrators only: it names the broker and the users).
 
 The three MQTT modules reach feature packages only through lazy imports: `connectors/` is
 imported at module level by `cache/` and `observation/`, so a module-level import back would be
@@ -444,6 +446,10 @@ field blank unless the admin types a new value. The merge happens server-side in
 `POST /api/connectors/<name>/config` (admin only), so a value the browser was never given cannot
 be echoed back and overwrite the real one.
 
+An address is no place for a credential: `http://user:password@host` is refused in every address field,
+and what an earlier version accepted is removed when the configuration is read, then from the stored
+one at startup and by a restore. No connector signs in that way.
+
 Credentials never sit in the configuration either (v1.6). They live in a separate database
 setting (`connectors_secrets`), written by `utils/connector_secrets.py` in one transaction, and
 deliberately absent from the backup ZIP and the config export - the same rule the session secret
@@ -472,7 +478,11 @@ Home Assistant sensor reader tomorrow - on the same broker or on separate ones.
   `cls(block, connection=connection_for(cls, block, config))`: the connection
   (`{id, name, url, username, tls_insecure}`) is kept apart from the block, so a connector keeps its
   own `url` next to the broker (AllSky: its web interface). The password is fetched with
-  `connection_password(id)` and passed explicitly, never held by the connector.
+  `connection_password(connection)` and passed explicitly, never held by the connector.
+- The password is stored with the server it was typed for (scheme, host, port, certificate check),
+  and `connection_password()` returns nothing for a connection that points elsewhere, whatever
+  changed its address. Editing the address without the password is a 400 (`password required for this
+  broker`); turning the certificate check on is not.
 - A connector that **reads** topics lists them in `mqtt_subscriptions()`;
   `connectors/mqtt_subscriber.py` (one background thread, like the publisher) keeps one client per
   connector and stores its last message, read back with `mqtt_subscriber.read_last_message(name)`.

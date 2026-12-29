@@ -556,6 +556,8 @@ if _AUTOSTART_SCHEDULERS:  # pragma: no cover - never true while imported under 
     # config file is never rewritten at import time.
     try:
         from utils.connector_secrets import migrate_all_legacy_secrets as _migrate_secrets
+        from utils.connector_secrets import without_address_credentials as _without_address_credentials
+        from utils.mqtt_connections import bind_passwords as _bind_passwords
         from utils.mqtt_connections import legacy_mqtt_pending as _legacy_mqtt_pending
         from utils.mqtt_connections import migrate_legacy_mqtt as _migrate_legacy_mqtt
         from utils.repo_config import load_config as _load_config_for_secrets
@@ -564,12 +566,18 @@ if _AUTOSTART_SCHEDULERS:  # pragma: no cover - never true while imported under 
 
         # The MQTT connector's broker became a shared connection (after 1.7.1): the config already
         # reads that way (repo_config normalizes it), this persists it and moves the password.
-        _legacy_mqtt = _legacy_mqtt_pending(_read_raw_config())
+        _stored_config = _read_raw_config()
+        _legacy_mqtt = _legacy_mqtt_pending(_stored_config)
+        # Same for the addresses that hold a user name and a password: read without them already
+        _addresses_cleaned = _without_address_credentials(dict(_stored_config or {}))
         _startup_config = _load_config_for_secrets()
         _secrets_moved = _migrate_secrets(_startup_config)
-        if _migrate_legacy_mqtt(_startup_config) or _secrets_moved or _legacy_mqtt:
+        if _migrate_legacy_mqtt(_startup_config) or _secrets_moved or _legacy_mqtt or _addresses_cleaned:
             _save_config_for_secrets(_startup_config)
             logger.info('Connector credentials and MQTT broker settings migrated out of the connector blocks')
+        if _addresses_cleaned:
+            logger.warning('A user name and a password were removed from the address of a connector')
+        _bind_passwords(_startup_config)
     except Exception as e:
         logger.error(f'Failed to migrate connector credentials on startup: {e}', exc_info=True)
 

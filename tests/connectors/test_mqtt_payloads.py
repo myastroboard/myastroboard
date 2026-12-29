@@ -868,7 +868,7 @@ class TestUserDevice:
         assert s["astrodex_objects"] == 0 and s["astrodex_last_picture_at"] is None
         assert s["active_equipment"] is None
         assert device.image_topic == "mab/user/u-1/astrodex/latest_image"
-        assert device.image_id is None and device.image_loader is None
+        assert device.image_id is None and device.image_loader is None and device.image_ids == frozenset()
         assert s["latest_picture_attributes"] == {}
         assert device.discovery["cmps"]["latest_picture"]["p"] == "image"
 
@@ -1134,6 +1134,7 @@ class TestUserDevice:
         assert device.entity_count == 1
         assert "astrodex_objects" not in device.state
         assert device.image_id == "p2"
+        assert device.image_ids == {"p1", "p2"}  # every picture still there, so a deleted one is noticed
         assert device.image_loader() == b"JPEGBYTES:/img/b.jpg"
         attrs = device.state["latest_picture_attributes"]
         assert attrs["object"] == "M31" and attrs["picture_id"] == "p2" and attrs["date"] == "2026-09-10"

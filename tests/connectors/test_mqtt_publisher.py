@@ -30,11 +30,17 @@ class _Reason:
 
 
 class _Info:
-    def __init__(self, rc=0):
+    """Paho's handle on a message; the broker confirms it at once unless told otherwise."""
+
+    def __init__(self, rc=0, confirmed=True):
         self.rc = rc
+        self.confirmed = confirmed
 
     def wait_for_publish(self, timeout=None):
         return None
+
+    def is_published(self):
+        return self.confirmed
 
 
 class FakeClient:
@@ -50,6 +56,7 @@ class FakeClient:
         self.loop_started = False
         self.disconnected = False
         self.publish_rc = 0
+        self.confirms = True
         self.on_connect = self.on_disconnect = self.on_message = None
         self.connect_timeout = None
 
@@ -85,11 +92,14 @@ class FakeClient:
 
     def publish(self, topic, payload=None, qos=0, retain=False):
         self.published.append((topic, payload, qos, retain))
-        return _Info(self.publish_rc)
+        return _Info(self.publish_rc, self.confirms)
 
     # helpers
     def topics(self):
         return [p[0] for p in self.published]
+
+    def cleared(self):
+        return {p[0] for p in self.published if p[1] is None}
 
     def last(self, topic):
         for entry in reversed(self.published):
@@ -101,7 +111,7 @@ class FakeClient:
         self.published = []
 
 
-def _device(kind, object_id, state, image_topic=None, image_id=None, image=None):
+def _device(kind, object_id, state, image_topic=None, image_id=None, image=None, image_ids=()):
     base = "mab"
     dev_id = f"{base}_board" if kind == "board" else f"{base}_{'loc' if kind == 'location' else 'user'}_{object_id}"
     state_topic = f"{base}/board/state" if kind == "board" else f"{base}/{kind}/{object_id}/state"
@@ -117,6 +127,7 @@ def _device(kind, object_id, state, image_topic=None, image_id=None, image=None)
         entity_count=len(state),
         image_topic=image_topic,
         image_id=image_id,
+        image_ids=frozenset(image_ids),
         image_loader=(lambda: image) if image_topic else None,
     )
 
@@ -304,6 +315,18 @@ class TestLifecycle:
         assert client.disconnected is True and client.loop_started is False
         assert env["publisher"]._client is None
         assert pub.read_status()["connected"] is False
+
+    def test_leaving_a_broker_that_confirms_nothing_does_not_wait_for_it(self, env):
+        """Paho's loop only stops once every message was confirmed, unless the client disconnects first."""
+        client = _connect(env)
+        order = []
+        client.disconnect = lambda: order.append("disconnect")
+        client.loop_stop = lambda: order.append("loop_stop")
+        client.confirms = False
+
+        env["publisher"]._disconnect(publish_offline=True)
+
+        assert order == ["disconnect", "loop_stop"]
 
     def test_disconnect_swallows_a_wait_for_publish_timeout(self, env):
         client = _connect(env)
@@ -744,6 +767,33 @@ class TestPublishCycle:
         fresh._tick()
         assert c2.last("ha/device/mab_loc_loc-1/config") == ("ha/device/mab_loc_loc-1/config", None, 1, True)
 
+    @pytest.mark.parametrize("failure", ["unconfirmed", "refused", "disconnected"])
+    def test_a_deletion_the_broker_did_not_confirm_is_tried_again(self, env, failure):
+        """The topic stays in the manifest, whatever happened to the message, until it is really gone."""
+        env["devices"] = [_device("user", "u-1", {"a": 1}), _device("board", "", {"v": 1})]
+        client = _connect(env)
+        publisher = env["publisher"]
+        publisher._tick()
+        env["devices"] = [_device("board", "", {"v": 1})]
+        if failure == "unconfirmed":
+            client.confirms = False
+        elif failure == "refused":
+            client.publish_rc = 4
+        else:
+            real, client.publish = client.publish, lambda *a, **k: (_ for _ in ()).throw(RuntimeError("socket gone"))
+        publisher._next_due = 0
+        publisher._tick()
+        assert "mab/user/u-1/state" in json.load(open(pub.MANIFEST_FILE))["state"]
+
+        client.confirms, client.publish_rc = True, 0
+        if failure == "disconnected":
+            client.publish = real
+        client.clear()
+        publisher._next_due = 0
+        publisher._tick()
+        assert client.cleared() == {"mab/user/u-1/state", "ha/device/mab_user_u-1/config"}
+        assert json.load(open(pub.MANIFEST_FILE))["state"] == ["mab/board/state"]
+
     def test_publish_error_is_recorded(self, env):
         env["devices"] = [_device("location", "loc-1", {"a": 1})]
         client = _connect(env)
@@ -806,11 +856,33 @@ class TestImages:
         publisher = env["publisher"]
         publisher._tick()
         client.clear()
-        env["devices"] = [_device("user", "u-1", {"x": 1}, image_topic=topic, image_id="p2", image=None)]
+        env["devices"] = [
+            _device("user", "u-1", {"x": 1}, image_topic=topic, image_id="p2", image=None, image_ids=("p1", "p2"))
+        ]
         publisher._next_due = 0
         publisher._tick()
         assert client.last(topic) is None  # neither republished nor cleared
         assert json.load(open(pub.MANIFEST_FILE))["image"] == [topic]
+
+    @pytest.mark.parametrize("force", [False, True])
+    def test_a_deleted_picture_leaves_the_broker_even_without_a_replacement(self, env, force):
+        """Its owner deleted it, and the next one cannot be encoded: the topic is cleared."""
+        topic = "mab/user/u-1/astrodex/latest_image"
+        env["devices"] = [
+            _device("user", "u-1", {"x": 1}, image_topic=topic, image_id="p1", image=b"JPG1", image_ids=("p0", "p1"))
+        ]
+        client = _connect(env)
+        publisher = env["publisher"]
+        publisher._tick()
+        client.clear()
+        env["devices"] = [
+            _device("user", "u-1", {"x": 1}, image_topic=topic, image_id="p0", image=None, image_ids=("p0",))
+        ]
+        publisher._force_full = force
+        publisher._next_due = 0
+        publisher._tick()
+        assert client.last(topic) == (topic, None, 1, True)
+        assert json.load(open(pub.MANIFEST_FILE))["image"] == []
 
     def test_first_ever_failed_encoding_leaves_the_topic_out_entirely(self, env):
         """Distinct from the case above: with no previous picture to keep, there is
@@ -860,6 +932,168 @@ class TestImages:
         assert client.last(topic)[1] == b"JPG1"
 
 
+IMAGE_TOPIC = "mab/user/u-1/astrodex/latest_image"
+USER_TOPICS = {"ha/device/mab_user_u-1/config", "mab/user/u-1/state", IMAGE_TOPIC}
+
+
+class TestUserDataLeavesTheBroker:
+    """What belongs to an account does not stay on a broker the publisher no longer updates."""
+
+    @pytest.fixture
+    def published(self, env):
+        """A location, an account with a picture and the board, all published."""
+        env["devices"] = [
+            _device("location", "loc-1", {"a": 1}),
+            _device("user", "u-1", {"x": 1}, image_topic=IMAGE_TOPIC, image_id="p1", image=b"JPG1", image_ids=("p1",)),
+            _device("board", "", {"v": 1}),
+        ]
+        client = _connect(env)
+        env["publisher"]._tick()
+        client.clear()
+        return client
+
+    def _change(self, env, **overrides):
+        env["config"] = _config(**overrides)
+        env["signature"] = (repr(overrides),)
+        env["publisher"]._tick()
+
+    def _topics_known(self):
+        manifest = json.load(open(pub.MANIFEST_FILE))
+        return {topic for kind in ("discovery", "state", "image") for topic in manifest[kind]}
+
+    def test_switching_the_connector_off_removes_the_accounts_only(self, env, published):
+        """The locations and the board stay as unavailable devices, as before."""
+        self._change(env, enabled=False)
+        assert published.cleared() == USER_TOPICS
+        assert published.last("mab/status") == ("mab/status", "offline", 1, True)
+        assert published.disconnected is True
+        assert self._topics_known() == {
+            "ha/device/mab_loc_loc-1/config",
+            "mab/location/loc-1/state",
+            "ha/device/mab_board/config",
+            "mab/board/state",
+        }
+        assert [d["kind"] for d in pub.read_status()["devices"]] == ["location", "board"]
+        env["publisher"]._tick()
+        assert len(env["clients"]) == 1  # nothing left to do: no new connection
+
+    def test_the_accounts_come_back_with_the_connector(self, env, published):
+        """Switched on again, everything is published as the first time, the picture included."""
+        self._change(env, enabled=False)
+        self._change(env, enabled=True)
+        client = env["clients"][-1]
+        client.on_connect(client, None, {}, _Reason())
+        env["publisher"]._tick()
+        assert client.last(IMAGE_TOPIC)[1] == b"JPG1"
+        assert USER_TOPICS <= self._topics_known()
+
+    def test_a_broker_away_at_that_moment_is_tried_again(self, env, published, monkeypatch):
+        """It connects only to delete, announces nothing, and waits between two attempts."""
+        monkeypatch.setattr(pub, "CONNECT_WAIT_SECONDS", 0)
+        publisher = env["publisher"]
+        published.on_disconnect(published, None, {}, _Reason())
+        self._change(env, enabled=False)
+        assert "still holds" in pub.read_status()["last_error"]
+        assert USER_TOPICS <= self._topics_known()
+        attempts = len(env["clients"])
+        publisher._tick()
+        assert len(env["clients"]) == attempts  # not at every tick
+
+        publisher._next_withdrawal = 0
+        monkeypatch.setattr(
+            publisher, "_wait_connected", lambda: publisher._client.on_connect(publisher._client, None, {}, _Reason())
+        )
+        publisher._tick()
+        client = env["clients"][-1]
+        assert client.cleared() == USER_TOPICS
+        assert ("mab/status", "online", 1, True) not in client.published
+        assert client.disconnected is True
+        assert not USER_TOPICS & self._topics_known()
+
+    def test_a_restart_finishes_the_work(self, env, published, monkeypatch):
+        """Switched off while the application was stopping: the next start removes the accounts."""
+        env["config"] = _config(enabled=False)
+        clients = []
+
+        def factory(client_id):
+            clients.append(FakeClient(client_id))
+            return clients[-1]
+
+        fresh = pub.MqttPublisher(client_factory=factory, config_loader=lambda: env["config"], clock=lambda: NOW)
+        fresh._current_source_signature = lambda: ("fresh",)
+        monkeypatch.setattr(fresh, "_wait_connected", lambda: clients[0].on_connect(clients[0], None, {}, _Reason()))
+        fresh._tick()
+        assert clients[0].cleared() == USER_TOPICS
+
+    def test_moving_to_another_broker_clears_the_previous_one_first(self, env, published):
+        """The deletion goes through the connection still open, before the new one replaces it."""
+        self._change(env, url="mqtt://other.lan:1883")
+        assert published.cleared() == USER_TOPICS
+        assert published.disconnected is True
+        client = env["clients"][-1]
+        assert client.connect_target == ("other.lan", 1883)
+        assert self._topics_known() == set()
+        client.on_connect(client, None, {}, _Reason())
+        env["publisher"]._tick()
+        assert client.cleared() == set()
+        assert client.last(IMAGE_TOPIC)[1] == b"JPG1"
+        assert USER_TOPICS <= self._topics_known()
+
+    def test_what_stayed_on_a_broker_is_cleaned_when_the_connector_comes_back(self, env, published, caplog):
+        """The previous broker was away: the log names it, and its topics are not forgotten."""
+        published.confirms = False
+        env["publisher"]._connected = False
+        self._change(env, url="mqtt://other.lan:1883")
+        assert "broker.lan:1883 could not be reached" in caplog.text
+        env["devices"] = [_device("board", "", {"v": 1})]  # the account opted out meanwhile
+
+        restarted = pub.MqttPublisher(
+            client_factory=lambda cid: FakeClient(cid), config_loader=lambda: env["config"], clock=lambda: NOW
+        )
+        restarted._current_source_signature = lambda: ("back",)
+        env["config"] = _config()
+        restarted._tick()
+        client = restarted._client
+        client.on_connect(client, None, {}, _Reason())
+        restarted._tick()
+        assert USER_TOPICS <= client.cleared()
+
+    def test_only_a_few_previous_brokers_are_remembered(self, env, published):
+        """The record does not grow with every change of address."""
+        for n in range(pub.MAX_BROKERS_LEFT + 3):
+            self._change(env, url=f"mqtt://broker-{n}.lan:1883")
+            client = env["clients"][-1]
+            client.on_connect(client, None, {}, _Reason())
+            env["publisher"]._tick()
+        left = json.load(open(pub.MANIFEST_FILE))["brokers_left"]
+        assert len(left) == pub.MAX_BROKERS_LEFT
+        assert "broker.lan:1883" not in left
+
+    def test_an_address_changed_while_switched_off_is_left_alone(self, env, published, monkeypatch):
+        """The accounts' topics are on the previous broker: nothing to delete on the new one."""
+        monkeypatch.setattr(pub, "CONNECT_WAIT_SECONDS", 0)
+        published.on_disconnect(published, None, {}, _Reason())
+        self._change(env, enabled=False)
+        attempts = len(env["clients"])
+        for url in ("mqtt://other.lan:1883", ""):
+            self._change(env, enabled=False, url=url)
+        assert len(env["clients"]) == attempts
+
+    def test_a_manifest_of_an_earlier_version_is_taken_as_the_current_broker(self, env):
+        """It did not name its broker; the accounts are recognized by their topics."""
+        known = {
+            "discovery": ["ha/device/mab_user_u-1/config"],
+            "state": ["mab/user/u-1/state"],
+            "image": [IMAGE_TOPIC],
+        }
+        pub._write_json(pub.MANIFEST_FILE, {**known, "image_ids": {IMAGE_TOPIC: "p1"}, "client_id": "board"})
+        env["publisher"]._load_manifest()
+        client = _connect(env)
+        env["publisher"]._tick()
+        assert client.cleared() == USER_TOPICS
+        assert json.load(open(pub.MANIFEST_FILE))["broker"] == "broker.lan:1883"
+
+
 class TestRemove:
     def test_remove_trigger_purges_everything_and_republishes_if_still_enabled(self, env):
         env["devices"] = [_device("location", "loc-1", {"a": 1})]
@@ -899,6 +1133,19 @@ class TestRemove:
         pub.request_action("remove")
         publisher._tick()  # connects, but no CONNACK ever arrives
         assert "not reachable" in pub.read_status()["last_error"]
+
+    def test_remove_keeps_what_the_broker_did_not_confirm(self, env):
+        """Nothing is reported as removed that may still be there."""
+        env["devices"] = [_device("location", "loc-1", {"a": 1})]
+        client = _connect(env)
+        env["publisher"]._tick()
+        client.confirms = False
+        env["config"] = _config(enabled=False)
+        env["signature"] = ("off",)
+        pub.request_action("remove")
+        env["publisher"]._tick()
+        assert "did not confirm" in pub.read_status()["last_error"]
+        assert json.load(open(pub.MANIFEST_FILE))["state"] == ["mab/location/loc-1/state"]
 
     def test_remove_without_connector_is_ignored(self, env):
         env["publisher"]._remove_all(None)  # no crash

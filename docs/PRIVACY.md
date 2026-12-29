@@ -48,7 +48,8 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Equipment profiles, Plan My Night plans, wishlist | database, `equipment_*`, `plans`/`plan_entries`, `wishlist_items` | |
 | Imaging projects: target, goals per filter, status, notes, saved framing | database, `imaging_projects` / `imaging_project_filter_goals` | Private to their owner; progress is computed from the log, never stored ([details](IMAGING_PROJECTS.md)). |
 | FITS import: camera id (`TELESCOP`, a per-device serial on smart telescopes) -> combination, its `FILTER` values -> equipment filter, file object name -> target | database, `user_documents` kind `fits_mappings` | Private; the equipment links are deletable one by one from the FITS badge in Equipment. The pictures are never uploaded; the browser reads their headers locally and never sends the observing site written in them ([details](OBSERVATION_LOG.md#import-from-fits-files)). |
-| MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting and are never backed up ([details](MYASTRODISPLAY.md)). |
+| MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting, with a digest of the network address the screen uses, and are never backed up ([details](MYASTRODISPLAY.md)). |
+| Pictures sent to MyAstroShine: ids of the account, object and picture | database, `myastroshine_issued_handoffs` setting | 12 hours at most; never backed up ([details](MYASTROSHINE.md#handoff-token)). |
 | Application log | `myastroboard.log*` | Contains usernames, client IP addresses (sign-ins, refused access) and location names. Exact coordinates are masked. See [Retention](#retention). |
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |
 
@@ -142,7 +143,9 @@ Optional integrations send data only when an administrator enables them:
 
 - **MQTT / Home Assistant** - to your own broker; a user's data is published only while that user's
   own switch is on, location devices carry no coordinates and pictures are sent without location
-  data ([details](HOME_ASSISTANT.md#privacy-and-security)).
+  data. The broker keeps the last messages until MyAstroBoard deletes them: when the user opts out,
+  when the picture or the account is deleted, and when the connector is switched off or changes broker
+  ([details](HOME_ASSISTANT.md#privacy-and-security)).
 - **MyAstroShine** - the chosen picture is sent to the MyAstroShine instance configured by the
   administrator, with the object's name and how it was taken, without its location nor its notes
   ([details](MYASTROSHINE.md)).

@@ -13,8 +13,12 @@ connected and runs a publish cycle every ``publish_interval_seconds``:
 3. every topic published is recorded in a manifest; topics the previous cycle published and
    this one no longer wants (module off, user opted out, location gone) receive an empty
    retained payload, which is how a retained message is deleted and how Home Assistant drops
-   a discovered device;
+   a discovered device. A topic leaves the manifest once the broker confirmed its deletion;
 4. a status file is written for ``GET /api/connectors/mqtt/status`` (any worker can read it).
+
+What belongs to an account does not stay on a broker the publisher left: its topics are deleted
+when the connector is switched off and before it moves to another broker (``_withdraw_users``,
+``_change_broker``). The locations and the board stay there as unavailable until a ``remove``.
 
 The routes talk to the thread through a trigger file (``publish`` / ``remove``), never
 in-process: the worker that serves the request is not necessarily the one owning the thread.
@@ -26,10 +30,11 @@ Feature packages are only reached through ``mqtt_payloads`` (lazy imports) - see
 import hashlib
 import json
 import os
+import re
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -54,6 +59,10 @@ logger = get_logger(__name__)
 
 TICK_SECONDS = 5
 CONNECT_WAIT_SECONDS = 10  # how long a synchronous "remove" waits for the broker
+CLEAR_WAIT_SECONDS = 5  # how long the broker has to confirm the topics being deleted
+# Between two attempts at a broker that was away when the connector was switched off
+WITHDRAW_RETRY_SECONDS = 3600
+MAX_BROKERS_LEFT = 5
 # How long stop() waits for a tick in progress before publishing "offline" and
 # disconnecting - kept short so a container stop fits its timeout (Docker / Home
 # Assistant: 10 s) alongside the other background jobs.
@@ -65,6 +74,9 @@ STATUS_FILE = os.path.join(DATA_DIR_CACHE, "mqtt_publisher_status.json")
 MANIFEST_FILE = os.path.join(DATA_DIR_CACHE, "mqtt_publisher_manifest.json")
 
 _ACTIONS = ("publish", "remove")
+
+# The state and the discovery message of an account's device (MqttConnector's topic layout)
+_USER_TOPIC = re.compile(r"/user/[^/]+/state$|/device/[^/]*_user_[^/]+/config$")
 
 
 def _now() -> datetime:
@@ -186,7 +198,10 @@ class MqttPublisher:
         self._last_full: float = 0.0
         self._published: dict[str, str] = {}
         self._image_ids: dict[str, str] = {}
-        self._manifest: dict[str, list[str]] = {"discovery": [], "state": [], "image": []}
+        self._manifest: dict[str, list[str]] = _empty_manifest()
+        self._broker: str | None = None  # where the topics of the manifest are
+        self._brokers_left: dict[str, dict[str, list[str]]] = {}  # what stayed on the previous ones
+        self._next_withdrawal: float = 0.0
         self._generated_client_id: str | None = None
         self._messages_total = 0
         self._last_publish: datetime | None = None
@@ -309,6 +324,9 @@ class MqttPublisher:
             self._remove_all(connector)
 
         if connector is None or not connector.is_enabled():
+            if changed:
+                self._next_withdrawal = 0.0
+            self._withdraw_users(connector)
             if self._client is not None:
                 self._disconnect(publish_offline=True)
             self._write_status()
@@ -349,8 +367,9 @@ class MqttPublisher:
         block = (config.get("connectors") or {}).get("mqtt") or {}
         # The broker comes from the shared connection the block picks (utils/mqtt_connections.py);
         # an edit to that connection bumps the same two revisions, so it is picked up here too.
-        connector = MqttConnector(block, connection=connection_for(MqttConnector, block, config))
-        password = connection_password(block.get(MqttConnector.CONNECTION_FIELD))
+        connection = connection_for(MqttConnector, block, config)
+        connector = MqttConnector(block, connection=connection)
+        password = connection_password(connection)
         previous, previous_password = self._connector, self._password
         self._config = config
         self._connector = connector
@@ -375,12 +394,14 @@ class MqttPublisher:
         return self._generated_client_id
 
     def _connect(self, connector: MqttConnector) -> None:
-        self._disconnect(publish_offline=True)
         try:
             host, port, tls = connector.broker()
         except ValueError as exc:
+            self._disconnect(publish_offline=True)
             self._note_error(str(exc))
             return
+        self._change_broker(_broker_name(host, port))  # still connected to the previous one
+        self._disconnect(publish_offline=True)
         client_id = self._effective_client_id(connector)
         try:
             client = self._client_factory(client_id)
@@ -412,6 +433,34 @@ class MqttPublisher:
         self._published = {}
         logger.info("MQTT publisher: connecting to %s:%s as %s", host, port, client_id)
 
+    def _wait_connected(self) -> bool:
+        deadline = time.monotonic() + CONNECT_WAIT_SECONDS
+        while not self._connected and time.monotonic() < deadline and self._client is not None:
+            if self._stop_event.wait(0.2):
+                break
+        return self._connected
+
+    def _change_broker(self, broker: str) -> None:
+        """Follow the connector to *broker*: take the accounts' data off the previous one, and
+        remember what stays there in case the connector comes back."""
+        if self._broker != broker and self._broker is not None:
+            self._clear(self._user_topics())
+            if self._user_topics():
+                logger.warning(
+                    "MQTT publisher: %s could not be reached before leaving it, delete the retained "
+                    "messages of the user devices there",
+                    self._broker,
+                )
+            self._brokers_left.pop(self._broker, None)
+            if any(self._manifest.values()):
+                self._brokers_left[self._broker] = self._manifest
+            self._manifest = self._brokers_left.pop(broker, _empty_manifest())
+            self._brokers_left = dict(list(self._brokers_left.items())[-MAX_BROKERS_LEFT:])
+            self._image_ids = {}
+        if self._broker != broker:
+            self._broker = broker  # also the first start on a manifest that did not name its broker
+            self._save_manifest()
+
     def _disconnect(self, publish_offline: bool) -> None:
         client, self._client = self._client, None
         if client is None:
@@ -423,8 +472,10 @@ class MqttPublisher:
                     info.wait_for_publish(timeout=2)
                 except Exception:
                     pass  # best effort: the will message covers an unclean exit
-            client.loop_stop()
+            # In this order: the loop does not stop on its own while a message waits for the
+            # broker's confirmation, which may never come
             client.disconnect()
+            client.loop_stop()
         except Exception as exc:
             logger.debug("MQTT publisher: disconnect error ignored: %s", exc)
         self._connected = False
@@ -447,7 +498,8 @@ class MqttPublisher:
         if connector is None:
             return
         try:
-            client.publish(connector.availability_topic(), payload="online", qos=1, retain=True)
+            if connector.is_enabled():  # not when switched off, and only here to delete topics
+                client.publish(connector.availability_topic(), payload="online", qos=1, retain=True)
             client.subscribe(connector.ha_status_topic(), qos=0)
         except Exception as exc:
             logger.debug("MQTT publisher: on_connect publish/subscribe failed: %s", exc)
@@ -484,20 +536,24 @@ class MqttPublisher:
     # ------------------------------------------------------------------
 
     def _publish(self, topic: str, payload: Any, qos: int, retain: bool) -> bool:
+        return self._send(topic, payload, qos, retain) is not None
+
+    def _send(self, topic: str, payload: Any, qos: int, retain: bool) -> Any:
+        """Hand a message to the client; paho's handle on it, or None when it was refused."""
         client = self._client
         if client is None:
-            return False
+            return None
         try:
             info = client.publish(topic, payload=payload, qos=qos, retain=retain)
             rc = getattr(info, "rc", 0)
             if rc not in (0, None):
                 self._note_error(f"publish {topic}: rc={rc}")
-                return False
+                return None
         except Exception as exc:
             self._note_error(f"publish {topic}: {exc}")
-            return False
+            return None
         self._messages_total += 1
-        return True
+        return info
 
     def _publish_if_changed(self, topic: str, payload: str, qos: int, retain: bool, force: bool) -> bool:
         digest = hashlib.sha1(payload.encode("utf-8")).hexdigest()
@@ -536,7 +592,8 @@ class MqttPublisher:
             )
 
         self._cleanup(desired)
-        self._manifest = {kind: sorted(topics) for kind, topics in desired.items()}
+        # What the cleanup left in the manifest is still on the broker: the next cycle tries again
+        self._manifest = {kind: sorted(topics.union(self._manifest[kind])) for kind, topics in desired.items()}
         self._save_manifest()
         self._devices_summary = summary
         self._last_publish = now
@@ -555,18 +612,65 @@ class MqttPublisher:
             if self._publish(topic, data, qos=1, retain=True):
                 self._image_ids[topic] = device.image_id
                 desired["image"].add(topic)
-        elif previously:
-            desired["image"].add(topic)  # keep the last good picture rather than clearing it
+        elif previously in device.image_ids:
+            desired["image"].add(topic)  # keep the last good picture, unless its owner deleted it
 
     def _cleanup(self, desired: dict[str, set[Any]]) -> None:
-        for kind, topics in self._manifest.items():
-            for topic in topics:
-                if topic in desired.get(kind, set()):
-                    continue
-                self._publish(topic, None, qos=1, retain=True)
-                self._published.pop(topic, None)
+        self._clear(
+            [topic for kind, topics in self._manifest.items() for topic in topics if topic not in desired[kind]]
+        )
+
+    def _clear(self, topics: Iterable[str]) -> None:
+        """Delete retained topics from the broker. One it did not confirm stays in the manifest."""
+        sent = {topic: self._send(topic, None, qos=1, retain=True) for topic in topics}
+        deadline = time.monotonic() + CLEAR_WAIT_SECONDS
+        cleared: set[str] = set()
+        for topic, info in sent.items():
+            self._published.pop(topic, None)
+            try:
+                info.wait_for_publish(timeout=max(0.0, deadline - time.monotonic()))
+                confirmed = info.is_published()
+            except Exception:  # refused, or the connection ended
+                confirmed = False
+            if confirmed:
+                cleared.add(topic)
                 self._image_ids.pop(topic, None)
                 logger.info("MQTT publisher: cleared retained topic %s", topic)
+        self._manifest = {kind: [t for t in known if t not in cleared] for kind, known in self._manifest.items()}
+
+    def _user_topics(self) -> list[str]:
+        """The topics of the manifest that carry the data of an account."""
+        named = [t for kind in ("discovery", "state") for t in self._manifest[kind] if _USER_TOPIC.search(t)]
+        return named + self._manifest["image"]
+
+    def _withdraw_users(self, connector: MqttConnector | None) -> None:
+        """Take the accounts' data off the broker once the connector is switched off.
+
+        Whoever opts out or deletes their account later has nothing left there, whatever becomes of
+        the connector. A broker that is away is tried again every ``WITHDRAW_RETRY_SECONDS``.
+        """
+        if not self._user_topics():
+            return
+        if not self._connected:
+            if connector is None or time.monotonic() < self._next_withdrawal:
+                return
+            try:
+                host, port, _tls = connector.broker()
+            except ValueError:
+                return
+            if self._broker not in (None, _broker_name(host, port)):
+                return  # the address changed since: no way back to that broker
+            self._next_withdrawal = time.monotonic() + WITHDRAW_RETRY_SECONDS
+            self._connect(connector)
+            self._wait_connected()
+        if self._connected:
+            self._clear(self._user_topics())
+            self._save_manifest()
+        if self._user_topics():
+            self._note_error("switched off, but the broker still holds messages of the user devices")
+        else:
+            self._devices_summary = [device for device in self._devices_summary if device["kind"] != "user"]
+            logger.info("MQTT publisher: switched off, user devices removed from the broker")
 
     def _remove_all(self, connector: MqttConnector | None) -> None:
         """Purge every topic the manifest knows about, connecting first if needed."""
@@ -575,20 +679,19 @@ class MqttPublisher:
         if self._client is None or not self._connected:
             if not self._client:
                 self._connect(connector)
-            deadline = time.monotonic() + CONNECT_WAIT_SECONDS
-            while not self._connected and time.monotonic() < deadline and self._client is not None:
-                time.sleep(0.2)
+            self._wait_connected()
         if not self._connected:
             self._note_error("remove: broker not reachable, retained topics not cleared")
             return
         self._cleanup({"discovery": set(), "state": set(), "image": set()})
-        self._manifest = {"discovery": [], "state": [], "image": []}
         self._published = {}
-        self._image_ids = {}
         self._devices_summary = []
         self._save_manifest()
         self._force_full = True  # if the connector stays enabled, the next cycle republishes
-        logger.info("MQTT publisher: all retained topics removed from the broker")
+        if any(self._manifest.values()):
+            self._note_error("remove: the broker did not confirm every deletion, try again")
+        else:
+            logger.info("MQTT publisher: all retained topics removed from the broker")
 
     # ------------------------------------------------------------------
     # Files
@@ -596,12 +699,11 @@ class MqttPublisher:
 
     def _load_manifest(self) -> None:
         data = _read_json(MANIFEST_FILE) or {}
-        manifest = {"discovery": [], "state": [], "image": []}
-        for kind in manifest:
-            values = data.get(kind)
-            if isinstance(values, list):
-                manifest[kind] = [str(t) for t in values if isinstance(t, str)]
-        self._manifest = manifest
+        self._manifest = _manifest_from(data)
+        broker = data.get("broker")
+        self._broker = broker if isinstance(broker, str) and broker else None
+        left = data.get("brokers_left")
+        self._brokers_left = {str(k): _manifest_from(v) for k, v in left.items()} if isinstance(left, dict) else {}
         ids = data.get("image_ids")
         self._image_ids = {str(k): str(v) for k, v in ids.items()} if isinstance(ids, dict) else {}
         cid = data.get("client_id")
@@ -609,6 +711,8 @@ class MqttPublisher:
 
     def _save_manifest(self) -> None:
         payload: dict[str, Any] = dict(self._manifest)
+        payload["broker"] = self._broker
+        payload["brokers_left"] = self._brokers_left
         payload["image_ids"] = dict(self._image_ids)
         payload["client_id"] = self._generated_client_id
         payload["updated_at"] = _iso(self._clock())
@@ -661,6 +765,24 @@ class MqttPublisher:
             return
         self._last_status_json = comparable
         _write_json(STATUS_FILE, status)
+
+
+def _broker_name(host: str, port: int) -> str:
+    return f"{host.lower()}:{port}"
+
+
+def _empty_manifest() -> dict[str, list[str]]:
+    return {"discovery": [], "state": [], "image": []}
+
+
+def _manifest_from(data: Any) -> dict[str, list[str]]:
+    """The topics of a stored manifest, by kind."""
+    manifest = _empty_manifest()
+    for kind in manifest:
+        values = data.get(kind) if isinstance(data, dict) else None
+        if isinstance(values, list):
+            manifest[kind] = [topic for topic in values if isinstance(topic, str)]
+    return manifest
 
 
 def _relevant_config(connector: MqttConnector, password: str) -> str:

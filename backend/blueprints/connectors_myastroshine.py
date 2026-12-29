@@ -226,7 +226,8 @@ def integration_enhanced_api():
     if _rate_limited(_client_key()):
         return jsonify({'error': 'Too many requests'}), 429
 
-    cfg, claims = _verify_handoff_or_none(request.form.get('handoff', ''))
+    handoff = request.form.get('handoff', '')
+    cfg, claims = _verify_handoff_or_none(handoff)
     if not claims:
         return jsonify({'error': 'Invalid or expired handoff'}), 401
 
@@ -253,7 +254,7 @@ def integration_enhanced_api():
     try:
         with image_decode.picture_memory(2 * image_size):  # the file as received, and cleaned
             image_bytes = upload.read()
-            if not integration.verify_return_signature(cfg, payload_obj, image_bytes, signature):
+            if not integration.verify_return_signature(cfg, handoff, payload_obj, image_bytes, signature):
                 return jsonify({'error': 'Invalid signature'}), 401
             result = integration.create_enhanced_duplicate(claims, image_bytes, payload_obj)
         return jsonify(result), 201

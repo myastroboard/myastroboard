@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import tempfile
+import threading
 import time
 import uuid
 
@@ -142,6 +143,78 @@ def test_mint_and_verify_handoff_roundtrip():
     assert claims["exp"] - claims["iat"] == integration.MyAstroShineConnector.HANDOFF_TTL_SECONDS
 
 
+def _forge(cfg=None, **claims):
+    """A handoff signed with the shared key, as MyAstroShine could make one."""
+    cfg = cfg or _cfg()
+    now = int(time.time())
+    body = {"kid": cfg["token"][:12], "user_id": _UID, "item_id": _IID, "picture_id": _PID, "iat": now}
+    body.update({"exp": now + 600, "jti": str(uuid.uuid4()), **claims})
+    return _sign_body(cfg, integration._b64url_encode(integration.canonical_json(body).encode()))
+
+
+def test_verify_handoff_needs_one_issued_here():
+    """The signature alone is not enough: MyAstroShine holds the key too."""
+    assert integration.verify_handoff(_cfg(), _forge()) is None
+
+
+@pytest.mark.parametrize("claim", ["user_id", "item_id", "picture_id", "exp"])
+def test_verify_handoff_refuses_an_issued_one_whose_claims_changed(claim):
+    """A handoff is worth what it was issued for: that account, that picture, until that time."""
+    claims = integration.verify_handoff(_cfg(), _mint())
+    changed = claims["exp"] + 86400 if claim == "exp" else str(uuid.uuid4())
+    assert integration.verify_handoff(_cfg(), _forge(**claims)) is not None
+    assert integration.verify_handoff(_cfg(), _forge(**{**claims, claim: changed})) is None
+
+
+@pytest.mark.parametrize("stored", [None, ["junk"], {"other": "junk"}])
+def test_verify_handoff_without_a_usable_record_refuses(stored):
+    """A handoff opened before the board kept a record, or a damaged record: send the picture again."""
+    token = _mint()
+    settings_store.put_setting(integration.ISSUED_HANDOFFS_KEY, stored or {})
+    assert integration.verify_handoff(_cfg(), token) is None
+    assert integration.verify_handoff(_cfg(), _mint()) is not None
+
+
+def test_issued_handoffs_are_bounded_for_each_account(monkeypatch):
+    """One more than the limit ends the oldest of the same account, never those of another one."""
+    monkeypatch.setattr(integration, "MAX_HANDOFFS_PER_ACCOUNT", 3)
+    other = _mint(user_id=str(uuid.uuid4()))
+    start = time.time()
+    tokens = []
+    for second in range(4):
+        monkeypatch.setattr(integration.time, "time", lambda second=second: start + second)
+        tokens.append(_mint())
+    assert [integration.verify_handoff(_cfg(), token) is not None for token in tokens] == [False, True, True, True]
+    assert integration.verify_handoff(_cfg(), other) is not None
+
+
+def test_issued_handoffs_leave_the_record_once_expired(monkeypatch):
+    """The record holds no more than what is still valid."""
+    _mint()
+    later = time.time() + integration.MyAstroShineConnector.HANDOFF_TTL_SECONDS + 10
+    monkeypatch.setattr(integration.time, "time", lambda: later)
+    _mint()
+    assert len(settings_store.get_setting(integration.ISSUED_HANDOFFS_KEY)) == 1
+
+
+def test_concurrent_handoffs_are_all_recorded():
+    """Several members sending a picture at once: none of the handoffs is lost."""
+    barrier = threading.Barrier(6)
+    tokens = []
+
+    def _send():
+        barrier.wait()
+        tokens.append(_mint())
+
+    threads = [threading.Thread(target=_send) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(tokens) == 6
+    assert all(integration.verify_handoff(_cfg(), token) for token in tokens)
+
+
 def test_verify_handoff_rejects_tampered_signature():
     token = _mint()
     body, _, sig = token.partition(".")
@@ -195,11 +268,56 @@ def test_verify_return_signature_ok_and_tampered():
     signing_input = f"{integration.canonical_json(payload)}\n{hashlib.sha256(image).hexdigest()}".encode()
     good = "sha256=" + hmac.new(_SECRET.encode(), signing_input, hashlib.sha256).hexdigest()
 
-    assert integration.verify_return_signature(cfg, payload, image, good) is True
-    assert integration.verify_return_signature(cfg, payload, b"other-bytes", good) is False
-    assert integration.verify_return_signature(cfg, {"parameters": {}}, image, good) is False
-    assert integration.verify_return_signature(cfg, payload, image, "sha256=deadbeef") is False
-    assert integration.verify_return_signature(_cfg(signing_secret=""), payload, image, good) is False
+    assert integration.verify_return_signature(cfg, "TOK", payload, image, good) is True
+    assert integration.verify_return_signature(cfg, "TOK", payload, b"other-bytes", good) is False
+    assert integration.verify_return_signature(cfg, "TOK", {"parameters": {}}, image, good) is False
+    assert integration.verify_return_signature(cfg, "TOK", payload, image, "sha256=deadbeef") is False
+    assert integration.verify_return_signature(cfg, "TOK", payload, image, "sha256=\u00e9") is False
+    assert integration.verify_return_signature(cfg, "TOK", payload, image, "") is False
+    assert integration.verify_return_signature(_cfg(signing_secret=""), "TOK", payload, image, good) is False
+
+
+def _return_signature(handoff, payload, image, version):
+    signed = f"{integration.canonical_json(payload)}\n{hashlib.sha256(image).hexdigest()}"
+    if version == 2:
+        signed = f"v2\n{hashlib.sha256(handoff.encode()).hexdigest()}\n{signed}"
+    digest = hmac.new(_SECRET.encode(), signed.encode(), hashlib.sha256).hexdigest()
+    return f"{'v2' if version == 2 else 'sha256'}={digest}"
+
+
+def test_return_signature_of_one_exchange_is_refused_for_another():
+    """The second version covers the handoff: what was signed for one is worth nothing with another."""
+    payload, image = {"parameters": {}}, b"processed"
+    signature = _return_signature("FIRST", payload, image, 2)
+    assert integration.verify_return_signature(_cfg(), "SECOND", payload, image, signature) is False
+    assert integration.verify_return_signature(_cfg(), "FIRST", payload, b"other", signature) is False
+    assert integration.verify_return_signature(_cfg(), "FIRST", payload, image, signature) is True
+
+
+def test_first_version_is_refused_once_the_second_was_used():
+    """An updated MyAstroShine signs the second way: from then on, only that one is accepted."""
+    payload, image = {"parameters": {}}, b"processed"
+    former = _return_signature("TOK", payload, image, 1)
+    assert integration.verify_return_signature(_cfg(), "TOK", payload, image, former) is True
+
+    # A second version that does not match says nothing about MyAstroShine
+    wrong = _return_signature("OTHER", payload, image, 2)
+    assert integration.verify_return_signature(_cfg(), "TOK", payload, image, wrong) is False
+    assert integration.verify_return_signature(_cfg(), "TOK", payload, image, former) is True
+
+    current = _return_signature("TOK", payload, image, 2)
+    assert integration.verify_return_signature(_cfg(), "TOK", payload, image, current) is True
+    assert integration.verify_return_signature(_cfg(), "TOK", payload, image, former) is False
+    assert integration.verify_return_signature(_cfg(), "TOK", payload, image, current) is True
+
+    # A new token may come from another MyAstroShine, not updated yet
+    renewed = _cfg(token="mas_another-token")
+    assert integration.verify_return_signature(renewed, "TOK", payload, image, former) is True
+
+
+def test_a_handoff_says_which_signature_is_understood():
+    """MyAstroShine signs the second way only for a board that announces it."""
+    assert integration.verify_handoff(_cfg(), _mint())["sig"] == 2
 
 
 # ---------------------------------------------------------------------------
@@ -477,8 +595,6 @@ def test_release_handoff_removes_jti(temp_data_dir):
 
 
 def test_concurrent_claims_of_one_jti_let_exactly_one_through(temp_data_dir):
-    import threading
-
     results = []
     threads = [
         threading.Thread(target=lambda: results.append(integration.claim_handoff("jti-race", time.time() + 300)))

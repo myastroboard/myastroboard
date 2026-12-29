@@ -10,8 +10,8 @@ from typing import Any
 from flask import Blueprint, jsonify, request
 
 from utils.auth import admin_required, login_required
+from utils.connector_secrets import address_error, merge_secrets, migrate_legacy_secrets, save_secrets
 from utils.connector_secrets import mask_secret as _mask_secret
-from utils.connector_secrets import merge_secrets, migrate_legacy_secrets, save_secrets
 from utils.logging_config import get_logger
 from utils.mqtt_connections import client_id_conflict, connection_for, get_connection, list_connections
 from utils.repo_config import load_config, save_config
@@ -137,7 +137,8 @@ def save_connector_config_api(name: str):
         else:
             current[field] = str(raw or "").strip() or default
 
-    invalid = cls.validate_config(current)
+    addresses = [str(current.get(field) or '') for field in ('url', *cls.URL_FIELDS)]
+    invalid = next(filter(None, map(address_error, addresses)), None) or cls.validate_config(current)
     if invalid:
         return jsonify({"error": invalid}), 400
 

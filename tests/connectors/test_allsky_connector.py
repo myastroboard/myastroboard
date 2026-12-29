@@ -214,6 +214,16 @@ class TestForceIpv4:
             result = _force_ipv4("http://allsky.local/image.jpg")
         assert result == "http://allsky.local/image.jpg"
 
+    def test_the_address_is_not_logged(self):
+        """The log says that the lookup failed, not which address: it may hold a password."""
+        with (
+            patch("socket.getaddrinfo", side_effect=OSError("no route")),
+            patch("connectors.allsky_connector.logger") as log,
+        ):
+            _force_ipv4("http://admin:hunter2@allsky.local/image.jpg")
+        assert log.debug.called
+        assert "allsky.local" not in str(log.mock_calls) and "hunter2" not in str(log.mock_calls)
+
 
 # ---------------------------------------------------------------------------
 # _head()

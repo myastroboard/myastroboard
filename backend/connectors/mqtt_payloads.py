@@ -72,6 +72,7 @@ class Device:
     entity_count: int = 0
     image_topic: str | None = None
     image_id: str | None = None  # the picture id behind image_topic, for change detection
+    image_ids: frozenset[str] = frozenset()  # every picture the user still has
     image_loader: Callable[[], bytes | None] | None = field(default=None, repr=False)
 
 
@@ -966,7 +967,11 @@ def _astrodex_state(user_id: str, username: str, state: dict[str, Any]) -> dict[
         "rating": num(pic.get("rating"), 1),
         "integration_minutes": num(pic.get("integration_minutes"), 1),
     }
-    return {"picture": pic, "item": item}
+    return {"picture": pic, "item": item, "picture_ids": frozenset(_picture_id(entry[1]) for entry in pictures)}
+
+
+def _picture_id(picture: dict[str, Any]) -> str:
+    return str(picture.get("id") or picture.get("filename") or "")
 
 
 def _plan_state(user_id: str, username: str, config: dict[str, Any], state: dict[str, Any]) -> str | None:
@@ -1186,7 +1191,7 @@ def build_user_device(
         state["latest_picture_attributes"] = {}
         if latest:
             pic = latest["picture"]
-            image_id = str(pic.get("id") or pic.get("filename") or "")
+            image_id = _picture_id(pic)
             loader = _image_loader(connector, user_id, pic)
             state["latest_picture_attributes"] = {
                 "object": text(latest["item"].get("name")),
@@ -1222,6 +1227,7 @@ def build_user_device(
     if image_wanted:
         device.image_topic = image_topic
         device.image_id = image_id or None
+        device.image_ids = latest["picture_ids"] if latest else frozenset()
         device.image_loader = loader
     return device
 

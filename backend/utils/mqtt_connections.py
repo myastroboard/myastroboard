@@ -10,7 +10,9 @@ broker (topics, discovery, client id, modules) stays in the connector's own bloc
 The password follows the rule of every other connector credential (utils/connector_secrets.py):
 it is kept in the ``connectors_secrets`` setting, under ``mqtt_connection:<id>``, never in the
 config. So it stays out of the backup ZIP and ``/api/config/export``, and no API returns it
-unmasked.
+unmasked. It is kept with the broker it was typed for (``_server_of``) and goes to no other one:
+``connection_password`` answers for a connection as it is now, whatever changed its address - a
+form, a restored backup, an edited configuration.
 
 Two connectors may share a connection (one broker for Home Assistant and AllSky) - each one
 then opens its own client, so their client ids must differ (``client_id_conflict``).
@@ -24,7 +26,7 @@ restored later is converted the same way, and every gunicorn worker converges on
 import uuid
 from typing import Any
 
-from utils.connector_secrets import load_secrets, save_secrets
+from utils.connector_secrets import address_error, load_secrets, save_secrets
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -47,6 +49,12 @@ _SECRET_PREFIX = 'mqtt_connection:'
 # What the browser sees for a stored password: a fixed mask that reveals nothing of it - not
 # even its last characters or its length (unlike the token tails of mask_secret()).
 PASSWORD_MASK = '********'
+
+# Why an edit is refused when the stored password may not follow it
+PASSWORD_REQUIRED = 'password required for this broker'
+
+# Follows the server of a password that may be sent without checking the certificate
+_UNVERIFIED = ' unverified'
 
 
 def _secret_name(connection_id: str) -> str:
@@ -90,20 +98,50 @@ def get_connection(config: dict[str, Any], connection_id: str | None) -> dict[st
     return next((c for c in list_connections(config) if c['id'] == wanted), None)
 
 
-def connection_password(connection_id: str | None) -> str:
-    """The stored password of a connection (``''`` when none).
+def _server_of(connection: dict[str, Any]) -> str:
+    """The broker of a connection and how it is reached (never blank, even for an unusable address)."""
+    # Lazy: connectors/ is not imported by utils/ at module level.
+    from connectors.mqtt_connector import parse_broker_url
+
+    host, port, tls, error = parse_broker_url(str(connection.get('url') or ''))
+    if error or not host:
+        return 'none'
+    unverified = _UNVERIFIED if tls and connection.get('tls_insecure') else ''
+    return f"{'mqtts' if tls else 'mqtt'}://{host.lower()}:{port}{unverified}"
+
+
+def connection_password(connection: dict[str, Any] | None) -> str:
+    """The stored password of a connection, ``''`` when there is none for the broker it points to.
+
+    The certificate check may be turned on without typing the password again, not off.
 
     The migrated Home Assistant connection falls back to the password the connector kept before
     connections existed, so a config read before ``migrate_legacy_mqtt`` ran (or an old backup
     restored on an install that still holds that password) keeps working.
     """
-    wanted = str(connection_id or '').strip()
-    if not wanted:
+    if not connection:
         return ''
-    password = load_secrets(_secret_name(wanted)).get('password', '')
-    if not password and wanted == LEGACY_CONNECTION_ID:
-        password = load_secrets('mqtt').get('password', '')
-    return password
+    if connection['id'] == LEGACY_CONNECTION_ID and not load_secrets(_secret_name(LEGACY_CONNECTION_ID)):
+        return load_secrets('mqtt').get('password', '')
+    return _stored_password(connection)
+
+
+def _stored_password(connection: dict[str, Any]) -> str:
+    stored = load_secrets(_secret_name(connection['id']))
+    # None: stored before passwords were kept with their broker (see bind_passwords)
+    typed_for = stored.get('server')
+    if typed_for is not None and _server_of(connection) not in (typed_for, typed_for.removesuffix(_UNVERIFIED)):
+        return ''
+    return stored.get('password', '')
+
+
+def bind_passwords(config: dict[str, Any]) -> None:
+    """Keep each password stored by an earlier version with the broker it is used for (at startup)."""
+    for connection in list_connections(config):
+        name = _secret_name(connection['id'])
+        stored = load_secrets(name)
+        if stored.get('password') and 'server' not in stored:
+            save_secrets(name, {'server': _server_of(connection)})
 
 
 def _connection_connectors() -> dict[str, Any]:
@@ -130,7 +168,7 @@ def used_by(config: dict[str, Any], connection_id: str) -> list[str]:
 def public_connection(config: dict[str, Any], connection: dict[str, Any]) -> dict[str, Any]:
     """A connection as the browser may see it: password masked, plus the connectors using it."""
     public = dict(connection)
-    password = connection_password(connection['id'])
+    password = connection_password(connection)
     public['password'] = PASSWORD_MASK if password else ''
     public['has_password'] = bool(password)
     public['used_by'] = used_by(config, connection['id'])
@@ -209,6 +247,7 @@ def _validate(
     if not base['url']:
         return base, 'url required'
     _host, _port, _tls, error = parse_broker_url(base['url'])
+    error = error or address_error(base['url'])
     if error:
         return base, error
     if len(base['username']) > USERNAME_MAX_LENGTH:
@@ -216,19 +255,24 @@ def _validate(
     return base, None
 
 
-def _password_update(connection_id: str, data: dict[str, Any], username: str) -> bool:
+def _submitted_password(data: dict[str, Any]) -> str:
+    """The password typed in the form, ``''`` for one left blank or still masked (``****...``)."""
+    incoming = str(data.get('password') or '').strip()
+    return '' if incoming.startswith('****') else incoming
+
+
+def _password_update(connection: dict[str, Any], data: dict[str, Any]) -> bool:
     """Apply the submitted password; True on success.
 
-    Blank or still masked (``****...`` as handed out by the list) means "keep the stored one".
+    Blank or still masked (as handed out by the list) means "keep the stored one".
     A connection without a username has no use for a password, so clearing the username
     drops it.
     """
-    if not username:
-        return save_secrets(_secret_name(connection_id), {'password': ''})
-    incoming = str(data.get('password') or '').strip()
-    if not incoming or incoming.startswith('****'):
-        return True
-    return save_secrets(_secret_name(connection_id), {'password': incoming})
+    name = _secret_name(connection['id'])
+    if not connection['username']:
+        return save_secrets(name, {'password': '', 'server': ''})
+    password = _submitted_password(data) or connection_password(connection)
+    return save_secrets(name, {'password': password, 'server': _server_of(connection)}) if password else True
 
 
 def create_connection(config: dict[str, Any], data: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
@@ -237,7 +281,7 @@ def create_connection(config: dict[str, Any], data: dict[str, Any]) -> tuple[dic
     if error:
         return None, error
     connection = {'id': uuid.uuid4().hex, **fields}
-    if not _password_update(connection['id'], data, connection['username']):
+    if not _password_update(connection, data):
         return None, 'could not store the password'
     raw = config.get(CONNECTIONS_KEY)
     config[CONNECTIONS_KEY] = [*(raw if isinstance(raw, list) else []), connection]
@@ -255,7 +299,10 @@ def update_connection(
     fields, error = _validate(config, data, current)
     if error:
         return None, error
-    if not _password_update(current['id'], data, fields['username']):
+    lost = connection_password(current) and not connection_password(fields)
+    if lost and fields['username'] and not _submitted_password(data):
+        return None, PASSWORD_REQUIRED
+    if not _password_update(fields, data):
         return None, 'could not store the password'
     config[CONNECTIONS_KEY] = [fields if c['id'] == current['id'] else c for c in list_connections(config)]
     logger.info(f"MQTT connection '{fields['name']}' updated ({current['id']})")
@@ -274,7 +321,7 @@ def delete_connection(config: dict[str, Any], connection_id: str) -> tuple[list[
     if users:
         return users, 'connection in use'
     config[CONNECTIONS_KEY] = [c for c in list_connections(config) if c['id'] != current['id']]
-    save_secrets(_secret_name(current['id']), {'password': ''})
+    save_secrets(_secret_name(current['id']), {'password': '', 'server': ''})
     logger.info(f"MQTT connection '{current['name']}' deleted ({current['id']})")
     return [], None
 
@@ -346,9 +393,12 @@ def migrate_legacy_mqtt(config: dict[str, Any]) -> bool:
 
     changed = False
     legacy_password = str(block.get('password') or '').strip() or load_secrets('mqtt').get('password', '')
-    if legacy_password and block.get('mqtt_connection_id') == LEGACY_CONNECTION_ID:
+    connection = get_connection(config, LEGACY_CONNECTION_ID)
+    if legacy_password and connection and block.get('mqtt_connection_id') == LEGACY_CONNECTION_ID:
         secret = _secret_name(LEGACY_CONNECTION_ID)
-        if not load_secrets(secret).get('password') and not save_secrets(secret, {'password': legacy_password}):
+        values = {'password': legacy_password, 'server': _server_of(connection)}
+        # One stored for another broker is of no use here: a restored configuration brings its own
+        if not _stored_password(connection) and not save_secrets(secret, values):
             return False
         save_secrets('mqtt', {'password': ''})
         logger.info('MQTT connector password moved to the Home Assistant connection')
