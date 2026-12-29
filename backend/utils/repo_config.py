@@ -13,6 +13,7 @@ This module owns:
 - helpers to look up / list presets for a given user or for the cache scheduler.
 """
 
+import re
 import sys
 import uuid
 from copy import deepcopy
@@ -32,6 +33,10 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 CONFIG_KEY = 'config'
+
+# The id of a preset also names folders and cache slots: one plain name, whoever wrote the
+# configuration (a restored backup, a file edited by hand)
+_LOCATION_ID = re.compile(r'(?!\.+$)[^/\\:\x00-\x1f]{1,128}')
 
 
 def _merge_defaults(config: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
@@ -92,7 +97,7 @@ def _ensure_locations(config: dict[str, Any], seeded_location_ids: list[Any] | N
     Invariants enforced:
     - ``locations`` is a non-empty list (seeded from the legacy singular
       ``location`` dict, or from DEFAULT_LOCATION on brand-new installs),
-    - every preset has an ``id`` and the preset extra fields,
+    - every preset has an ``id`` that is a plain name, and the preset extra fields,
     - exactly one preset carries ``is_install_default: True``,
     - the legacy ``location`` key and legacy global
       ``skytonight.constraints.horizon_profile`` are migrated then removed.
@@ -145,9 +150,12 @@ def _ensure_locations(config: dict[str, Any], seeded_location_ids: list[Any] | N
     else:
         # Backfill preset fields on existing entries (defensive - e.g. hand-edited config)
         for preset in locations:
-            if not preset.get("id"):
+            location_id = preset.get("id")
+            if not isinstance(location_id, str) or not _LOCATION_ID.fullmatch(location_id):
                 preset["id"] = str(uuid.uuid4())
                 changed = True
+                if location_id:
+                    logger.warning("A location had an unusable id and was given a new one: check who it is assigned to")
             for key, default_value in LOCATION_PRESET_EXTRA_FIELDS.items():
                 if key not in preset:
                     preset[key] = deepcopy(default_value)

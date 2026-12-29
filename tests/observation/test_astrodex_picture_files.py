@@ -239,9 +239,9 @@ class TestRead:
 
     def test_personal_export_leaves_out_a_file_of_another_user(self, images_dir):
         _record(ALICE, _upload(images_dir, BOB))
-        assert user_data._legacy_astrodex_pictures(ALICE) == []
+        assert user_data.legacy_astrodex_pictures(ALICE) == []
         _record(ALICE, _store(images_dir, 'alice_m31.jpg'))
-        assert [name for name, _path in user_data._legacy_astrodex_pictures(ALICE)] == ['alice_m31.jpg']
+        assert [name for name, _path in user_data.legacy_astrodex_pictures(ALICE)] == ['alice_m31.jpg']
 
 
 def test_collection_card_encodes_the_file_name_in_its_url(monkeypatch):

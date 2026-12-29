@@ -56,7 +56,9 @@ to delete; only the files the import wrote are removed, anything else you put in
 **App settings -> Backup / Restore** still produces a ZIP with the same layout as in 1.6
 (`config.json`, `users.json`, `astrodex/`, `equipments/`, ...), readable with any text
 editor, and restores both 1.7 and 1.6 backups. As before, the security settings, connector
-secrets, VAPID keys and session key are not in it.
+secrets, VAPID keys and session key are not in it. A restore writes the database in one transaction,
+together with the pictures: if anything fails, both stay as they were
+([CONFIGURATION.md](CONFIGURATION.md#restore-backup)).
 
 For a file-level copy of the whole database, stop the container first, or copy
 `myastroboard.db` together with its `-wal` and `-shm` companions.

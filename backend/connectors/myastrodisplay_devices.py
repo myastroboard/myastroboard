@@ -13,7 +13,8 @@ Two stores, both in the database so every gunicorn worker sees the same state:
 - **Devices** (one ``myastrodisplay`` document per user, ``{"devices": [...]}``). Per-user
   data: deleted with the account (``db.documents.delete_user_documents``), exported by
   "Download my data" without the token hashes (``export_document()``), shipped by the admin
-  backup with them, so a restored instance keeps its screens paired.
+  backup with them, so an instance restored on a new host keeps its screens paired. Restored on the
+  same instance, a screen disconnected since the backup stays disconnected (``only_paired()``).
 
 Nothing here knows about HTTP; the routes are in blueprints/connectors_myastrodisplay.py.
 """
@@ -253,6 +254,22 @@ def list_all_devices() -> list[tuple[str, dict[str, Any]]]:
     for user_id, _key, document in documents.list_documents(DOCUMENT_KIND):
         result.extend((user_id, d) for d in (document.get('devices') or []) if isinstance(d, dict))
     return result
+
+
+def paired_tokens() -> dict[str, set[str]]:
+    """The token hashes of the screens paired now, by user."""
+    paired: dict[str, set[str]] = {}
+    for user_id, device in list_all_devices():
+        paired.setdefault(user_id, set()).add(str(device.get('token_hash')))
+    return paired
+
+
+def only_paired(data: dict[str, Any], tokens: set[str]) -> tuple[dict[str, Any], int]:
+    """A user's document from a backup without the screens whose token is not in ``tokens``, and how
+    many there were: a screen disconnected since the backup must not work again."""
+    devices = [d for d in (data.get('devices') or []) if isinstance(d, dict)]
+    kept = [device for device in devices if device.get('token_hash') in tokens]
+    return {**data, 'devices': kept}, len(devices) - len(kept)
 
 
 def _modify_device(user_id: str, device_id: str, change: Any) -> dict[str, Any] | None:

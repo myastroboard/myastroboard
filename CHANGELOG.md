@@ -28,7 +28,12 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#serving-under-a-sub-path)).
 - App settings: the HTTPS-only session cookie applies at once whatever the number of workers, also behind a proxy whose
   headers are not trusted ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#settings-reference)).
-- Backup: one archive is prepared at a time ([CONFIGURATION.md](docs/CONFIGURATION.md#download-backup)).
+- Backup: one backup or restore runs at a time, and a picture deleted meanwhile no longer stops the download
+  ([CONFIGURATION.md](docs/CONFIGURATION.md#download-backup)).
+- Restore: a failure changes nothing, pictures included; the page lists the accounts whose access is an earlier one, and
+  screens disconnected since the backup stay so ([CONFIGURATION.md](docs/CONFIGURATION.md#restore-backup)).
+- Restore: pictures lose their location, files of removed accounts are deleted, and *Trust proxy headers* stays as set on
+  the host ([PRIVACY.md](docs/PRIVACY.md#photo-metadata)).
 - Locations: an account only sees, and can only select, the locations an administrator gave it; the SkyTonight
   calculation log is now for administrators ([LOCATIONS.md](docs/LOCATIONS.md#what-an-account-sees)).
 - Locations: after a location is moved or deleted, no result computed for its previous position is shown or kept

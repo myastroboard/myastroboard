@@ -449,7 +449,9 @@ setting (`connectors_secrets`), written by `utils/connector_secrets.py` in one t
 deliberately absent from the backup ZIP and the config export - the same rule the session secret
 key and the VAPID keys already follow. Consequences:
 
-- a backup restored on a fresh host needs each connector's credentials re-entered once;
+- a backup restored on a fresh host needs each connector's credentials re-entered once. A backup of
+  version 1.5 or earlier may still hold them in its configuration: the restore moves them to the
+  secrets store, where the ones already there win;
 - a connector is always constructed from `merge_secrets(name, config_block, cls.SECRET_FIELDS)`,
   the config block overlaid with the stored secrets (`blueprints/connectors.py`,
   `observation/myastroshine_integration.get_integration_config`, `connectors/mqtt_publisher.py`);

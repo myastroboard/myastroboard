@@ -88,8 +88,8 @@ A request larger than its route accepts is answered `413`
 
 ## Backup & Restore
 
-- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/, fits_import/), built from the database; `409` while another archive is being prepared
-- `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`)
+- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/, fits_import/), built from the database; `409` while another backup or restore is running
+- `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`); a failure changes nothing; `409` while another backup or restore is running. Returns `restored`, `skipped`, `accounts` (`username` and `changes`: `returned`, `role`, `password`, `two_factor`, `networks`), `screens_left_out`, `pictures_not_cleaned`, `proxy_trust_left_out`
 - `POST /api/admin/database/integrity-check` (admin) - Run SQLite's integrity and foreign key checks (`{ok, problems}`)
 - `GET /api/admin/migration-backups` (admin) - What the 1.7 upgrade left in `data/backups/` (archive, reports, files set aside, size)
 - `GET /api/admin/migration-backups/report` (admin) - Download the newest import report

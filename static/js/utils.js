@@ -424,15 +424,6 @@ function escapeHtml(str) {
         .replace(/'/g, "&#39;");
 }
 
-// Helper function to escape text for JavaScript string context
-function escapeForJs(text) {
-    return text.replace(/\\/g, '\\\\')
-        .replace(/'/g, "\\'")
-        .replace(/"/g, '\\"')
-        .replace(/\n/g, '\\n')
-        .replace(/\r/g, '\\r');
-}
-
 /**
  * Build a standardized data-source footer paragraph for data-driven sections.
  * Pass plain text plus optional links to avoid unsafe HTML insertion.

@@ -158,7 +158,7 @@ def strip_image_metadata(data: bytes) -> bytes:
 # Pictures stored before the upload stripping existed (before 1.6.4)
 # ---------------------------------------------------------------------------
 
-_PICTURE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.webp')
+PICTURE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.webp')
 
 
 def _decodes(data: bytes) -> bool:
@@ -188,7 +188,7 @@ def strip_stored_pictures(directories: list[str], dry_run: bool = False) -> dict
         if not os.path.isdir(base_dir):
             continue
         for filename in sorted(os.listdir(base_dir)):
-            if not filename.lower().endswith(_PICTURE_EXTENSIONS):
+            if not filename.lower().endswith(PICTURE_EXTENSIONS):
                 continue
             path = os.path.realpath(os.path.join(base_dir, filename))
             if not path.startswith(base_dir + os.sep) or not os.path.isfile(path):

@@ -213,7 +213,8 @@ trust it to **allow** a step - but they are otherwise unrelated checks.
   [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md).
 - **Not included in backups**: the security settings are excluded from both
   `/api/backup/download` and `/api/config/export`, for the same reason as `trust_proxy_headers` -
-  see [docs/CONFIGURATION.md](CONFIGURATION.md#backup-and-restore).
+  see [docs/CONFIGURATION.md](CONFIGURATION.md#backup-and-restore). A restore lists the accounts
+  whose role, password, two-factor authentication or choice of networks is an earlier one.
 
 Managed in **App settings -> Users**, in the "Trusted networks and two-factor authentication" panel
 (admin only), or via `GET/POST /api/auth/security-settings`.

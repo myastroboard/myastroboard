@@ -147,6 +147,22 @@ def migrate_legacy_secrets(name: str, secret_fields: Iterable[str], config: dict
     return True
 
 
+def has_legacy_secrets(config: dict[str, Any]) -> bool:
+    """Whether a connector block of *config* still holds a credential (the MQTT password included)."""
+    # Lazy: utils/ must not depend on the connectors package at import time.
+    from connectors import REGISTRY
+
+    blocks = config.get('connectors')
+    if not isinstance(blocks, dict):
+        return False
+    return any(
+        block.get(field)
+        for name, block in blocks.items()
+        if isinstance(block, dict)
+        for field in (*getattr(REGISTRY.get(name), 'SECRET_FIELDS', ()), 'password')
+    )
+
+
 def migrate_all_legacy_secrets(config: dict[str, Any], registry: dict[str, Any] | None = None) -> bool:
     """Run ``migrate_legacy_secrets`` for every registered connector; True when *config* changed.
 

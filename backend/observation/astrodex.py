@@ -20,6 +20,7 @@ from skytonight import skytonight_targets
 from utils.constants import DATA_DIR
 from utils.json_values import finite_number, text_error, text_or_empty
 from utils.logging_config import get_logger
+from utils.user_data import file_account_id
 
 logger = get_logger(__name__)
 
@@ -39,7 +40,6 @@ UNUSED_ITEM_FIELDS = {'ra', 'dec', 'magnitude', 'size'}
 # accounts had a UUID, started with the login name instead.
 _UUID_PATTERN = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 _UPLOAD_SUFFIX = re.compile(rf'_{_UUID_PATTERN}\.(?:png|jpg|jpeg|gif|webp)')
-_ACCOUNT_PREFIX = re.compile(rf'{_UUID_PATTERN}_', re.IGNORECASE)
 
 MAX_EXTERNAL_ALIASES = 20
 MAX_EXTERNAL_ALIAS_STRING_LENGTH = 80
@@ -938,7 +938,7 @@ def owns_picture_file(user_id: str, filename: Any) -> bool:
         return False
     if filename.startswith(f'{user_id}_'):
         return True
-    if _ACCOUNT_PREFIX.match(filename):
+    if file_account_id(filename):
         return False
     return not queries.astrodex_picture_used_by_others(filename, user_id)
 

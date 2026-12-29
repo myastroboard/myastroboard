@@ -220,7 +220,7 @@ class TestExport:
             raise OSError('database locked')
 
         monkeypatch.setattr('observation.astrodex.load_user_astrodex', failing_load)
-        assert user_data._legacy_astrodex_pictures(str(uuid.uuid4())) == []
+        assert user_data.legacy_astrodex_pictures(str(uuid.uuid4())) == []
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +259,7 @@ _SHARED_DIRS = {
     ('space/css_passes.py', 'SKYFIELD_CACHE_DIR'): 'ephemeris cache',
     ('space/iss_passes.py', 'SKYFIELD_CACHE_DIR'): 'ephemeris cache',
     ('space/spaceflight_tracker.py', '_SPACEFLIGHT_IMAGES_DIR'): 'launch images cache',
+    ('utils/backup_files.py', 'WORKING_DIR'): 'name of a folder a restore makes in a covered one, and removes',
 }
 
 # Modules allowed to build ``<user_id>_...`` file names (all write into _PER_USER_DIRS)

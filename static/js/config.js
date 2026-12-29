@@ -378,7 +378,10 @@ async function restoreBackup() {
         });
         const data = await resp.json();
 
-        if (resp.ok && data.status === 'success') {
+        const notices = resp.ok ? _restoreNotices(data) : [];
+        if (resp.ok && data.status === 'success' && notices.length) {
+            _showRestoreNotices(msgEl, notices);
+        } else if (resp.ok && data.status === 'success') {
             _showInlineMessage(msgEl, 'success', (data.message || i18n.t('settings.restore_success')) + ' ' + i18n.t('settings.restore_reloading'));
             setTimeout(() => window.location.reload(), 2000);
         } else {
@@ -390,6 +393,43 @@ async function restoreBackup() {
         _showInlineMessage(msgEl, 'danger', i18n.t('settings.restore_failed'));
         if (btn) btn.disabled = false;
     }
+}
+
+// What the administrator should look at after a restore, one sentence each
+function _restoreNotices(data) {
+    const notices = (data.accounts || []).map(account => i18n.t('settings.restore_notice_account', {
+        username: account.username,
+        changes: account.changes.map(change => i18n.t(`settings.restore_change_${change}`)).join(', ')
+    }));
+    if (data.screens_left_out) {
+        notices.push(i18n.t('settings.restore_notice_screens', { count: data.screens_left_out }));
+    }
+    if (data.pictures_not_cleaned) {
+        notices.push(i18n.t('settings.restore_notice_pictures', { count: data.pictures_not_cleaned }));
+    }
+    if (data.proxy_trust_left_out) {
+        notices.push(i18n.t('settings.restore_notice_proxy', { setting: i18n.t('settings.app_settings_trust_proxy_label') }));
+    }
+    return notices;
+}
+
+// The page stays until the administrator has read them
+function _showRestoreNotices(el, notices) {
+    if (!el) return;
+    _showInlineMessage(el, 'warning', `${i18n.t('settings.restore_success')} ${i18n.t('settings.restore_check')}`);
+    const list = document.createElement('ul');
+    list.className = 'my-2';
+    notices.forEach(text => {
+        const item = document.createElement('li');
+        item.textContent = text;
+        list.appendChild(item);
+    });
+    const reload = document.createElement('button');
+    reload.type = 'button';
+    reload.className = 'btn btn-sm btn-warning';
+    reload.textContent = i18n.t('settings.restore_reload');
+    reload.addEventListener('click', () => window.location.reload());
+    el.append(list, reload);
 }
 
 function _showInlineMessage(el, type, text) {

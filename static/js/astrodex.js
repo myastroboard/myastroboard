@@ -277,7 +277,7 @@ function _buildPictureCombinationOptions(forceIncludeId, selectedId) {
         const label = combo.owner_username
             ? `${escapeHtml(combo.name)} ${i18n.t('equipment.shared_fov_suffix', { username: escapeHtml(combo.owner_username) })}`
             : escapeHtml(combo.name);
-        return `<option value="${combo.id}" ${combo.id === selectedId ? 'selected' : ''}>${label}</option>`;
+        return `<option value="${escapeHtml(combo.id)}" ${combo.id === selectedId ? 'selected' : ''}>${label}</option>`;
     }).join('');
 }
 
@@ -1445,8 +1445,8 @@ function renderCatalogueAliasesSection(item) {
                         type="button"
                         class="btn btn-sm btn-outline-primary"
                         data-action="switch-catalogue-name"
-                        data-item-id="${escapeForJs(item.id)}"
-                        data-catalogue="${escapeForJs(catalogueName)}"
+                        data-item-id="${escapeHtml(item.id)}"
+                        data-catalogue="${escapeHtml(catalogueName)}"
                         ${isCurrent ? 'disabled' : ''}
                         title="${i18n.t('astrodex.use_this_name')}"
                     ><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
@@ -1598,7 +1598,7 @@ function renderPicturesGrid(item) {
                 <div class="card h-100">
                     <div class="card-body text-center">
                         <p>${i18n.t('astrodex.no_personal_photos_yet')}</p>
-                        <button class="btn btn-primary" data-action="add-picture" data-item-id="${item.id}">${i18n.t('astrodex.add_first_picture')}</button>
+                        <button class="btn btn-primary" data-action="add-picture" data-item-id="${escapeHtml(item.id)}">${i18n.t('astrodex.add_first_picture')}</button>
                     </div>
                 </div>
             </div>
@@ -1633,12 +1633,12 @@ function renderPicturesGrid(item) {
                         </p>
                     </div>
                     <div class="card-footer astrodex-picture-actions">
-                        ${picture.observation_session ? `<button class="btn btn-outline-secondary" data-action="view-observation-session" data-session-id="${escapeForJs(picture.observation_session.session_id)}" title="${i18n.t('astrodex.observation_log_picture_tooltip', { date: escapeHtml(picture.observation_session.session_date || '') })}"><i class="bi bi-journal-text" aria-hidden="true"></i></button>` : ''}
-                        ${!picture.is_main ? `<button class="btn btn-outline-secondary" data-action="set-main-picture" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('astrodex.set_as_main')}"><i class="bi bi-star text-warning" aria-hidden="true"></i></button>` : ''}
-                        ${_myAstroShineEnabled ? `<button class="btn btn-outline-secondary" data-action="send-to-myastroshine" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('astrodex.send_to_myastroshine')}"><i class="bi bi-stars text-info" aria-hidden="true"></i></button>` : ''}
-                        <button class="btn btn-outline-secondary" data-action="share-picture" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('share.open')}" aria-label="${i18n.t('share.open')}"><i class="bi bi-share" aria-hidden="true"></i></button>
-                        <button class="btn btn-outline-secondary" data-action="edit-picture" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('astrodex.edit')}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
-                        <button class="btn btn-danger" data-action="delete-picture" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('astrodex.delete')}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        ${picture.observation_session ? `<button class="btn btn-outline-secondary" data-action="view-observation-session" data-session-id="${escapeHtml(picture.observation_session.session_id)}" title="${i18n.t('astrodex.observation_log_picture_tooltip', { date: escapeHtml(picture.observation_session.session_date || '') })}"><i class="bi bi-journal-text" aria-hidden="true"></i></button>` : ''}
+                        ${!picture.is_main ? `<button class="btn btn-outline-secondary" data-action="set-main-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.set_as_main')}"><i class="bi bi-star text-warning" aria-hidden="true"></i></button>` : ''}
+                        ${_myAstroShineEnabled ? `<button class="btn btn-outline-secondary" data-action="send-to-myastroshine" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.send_to_myastroshine')}"><i class="bi bi-stars text-info" aria-hidden="true"></i></button>` : ''}
+                        <button class="btn btn-outline-secondary" data-action="share-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('share.open')}" aria-label="${i18n.t('share.open')}"><i class="bi bi-share" aria-hidden="true"></i></button>
+                        <button class="btn btn-outline-secondary" data-action="edit-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.edit')}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
+                        <button class="btn btn-danger" data-action="delete-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.delete')}"><i class="bi bi-trash" aria-hidden="true"></i></button>
                     </div>
                 </div>
             </div>

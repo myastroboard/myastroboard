@@ -214,20 +214,39 @@ layout as 1.6 backups:
 | `equipments/` | All equipment profiles (one JSON per user per equipment type) |
 | `observation_sessions/` | All observation logs (one JSON per user + `attachments/` subdirectory) |
 | `wishlist/` | All wishlists (one JSON per user) |
+| `imaging_projects/` | All imaging projects (one JSON per user) |
+| `fits_import/` | Names matched during FITS imports (one JSON per user) |
 | `myastrodisplay/` | MyAstroDisplay screens (one JSON per user) |
 
-The archive is named `myastroboard_backup_<timestamp>.zip`. One archive is prepared at a time: a
-second request made meanwhile is answered `409`.
+The archive is named `myastroboard_backup_<timestamp>.zip`. One backup or restore runs at a time: a
+request made meanwhile is answered `409`. A picture deleted while the archive is prepared is left out
+of it.
 
-**Not included**: Plan My Night plans (they last one night), the connector secrets, the session secret key and the VAPID keys (host-specific or secret), and the security settings (trusted networks, instance-wide 2FA switch) are
-deliberately excluded from both the backup ZIP and `/api/config/export`, for the same reason as
-`trust_proxy_headers`: a LAN CIDR block from one install is meaningless - or actively wrong - on a
-restored host. Re-configure trusted networks by hand after a restore on a different machine. See
-also [docs/AUTHENTICATION.md](AUTHENTICATION.md).
+**Not included**: Plan My Night plans (they last one night), profile pictures, the connector secrets,
+the session secret key and the VAPID keys (host-specific or secret). The security settings (trusted
+networks, instance-wide 2FA switch) and *Trust proxy headers* are not included either: they describe
+the network around one host, and would be meaningless, or actively wrong, on another one. Set them by
+hand after a restore on a different machine. See also [docs/AUTHENTICATION.md](AUTHENTICATION.md).
 
 ### Restore backup
 
-`POST /api/backup/restore` (multipart form, field `file`) accepts a backup ZIP (from 1.7 or 1.6) and restores its contents. Every entry is validated before anything is written, then the database is updated in one transaction: each folder present in the archive replaces that kind of data, and `users.json` replaces the account list (accounts absent from it are deleted with their data). Documents of accounts that are not in the database are skipped.
+`POST /api/backup/restore` (multipart form, field `file`) accepts a backup ZIP (from 1.6 or later) and restores its contents. Every entry is validated before anything is written, then the database is updated in one transaction: each folder present in the archive replaces that kind of data, and `users.json` replaces the account list (accounts absent from it are deleted with their data, pictures and attachments included). Documents and files of accounts that are not in the database are skipped.
+
+- **A restore that fails changes nothing.** The files are unpacked next to the current ones, which are
+  only replaced once everything is ready. This takes the free disk space of the pictures that differ
+  from the current ones; the restore says so when there is not enough.
+- **Pictures lose their metadata**, as when they are uploaded ([PRIVACY.md](PRIVACY.md#photo-metadata)).
+- **Settings of the host stay as they are**: *Trust proxy headers*, trusted networks and connector
+  secrets are the ones of the instance that restores. Credentials that a configuration of version 1.5
+  or earlier still holds go to the connector secrets, unless the instance already has its own.
+- **Screens**: on the instance that made the backup, a MyAstroDisplay screen disconnected since then
+  stays disconnected. On a new host, the screens of the backup work again.
+
+A backup brings accounts back as they were. When something deserves a look, the page lists it instead
+of reloading by itself: accounts that had been deleted, accounts whose role, password, two-factor
+authentication or choice of networks is an earlier one, screens left out, pictures whose metadata could
+not be removed, and *Trust proxy headers* if the backup had it on. If a password was changed because
+someone else knew it, change it again.
 
 > **After a restore**: the application picks the restored data up on its next request. When the archive holds the accounts, everyone signs in again, except the administrator restoring it if their account is in the archive; notifications resume in each browser at its next visit. A page reload is required to reflect restored user accounts.
 

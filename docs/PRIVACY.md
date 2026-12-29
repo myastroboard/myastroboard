@@ -69,6 +69,9 @@ Astrodex pictures and session attachments can be seen by other users of the inst
   the ICC colour profile and the orientation;
 - GIF files are stored as sent (the format carries no EXIF/GPS).
 
+The pictures of a restored backup are cleaned the same way; one that cannot be is restored as it is,
+and the administrator is told how many.
+
 Pictures uploaded before this protection existed (before 1.6.4) may still carry their original
 metadata. *App settings -> Configuration -> Privacy & search engines -> Check and clean older pictures*
 removes it the same lossless way: it first counts the pictures concerned and asks before changing
@@ -163,7 +166,7 @@ receives the IP of a user who opens a launch whose webcast is live. Mention them
 | Signed-out sessions | 31 days after the sign-out, at the account's next one; all at once when its password changes. |
 | Locations | An administrator deletes them. |
 | Application log | 90 days by default: older lines are removed once a day (*App settings -> Logs*, 0 to 3650 days; 0 keeps only the size limit of 10 MB x 6 files). |
-| Backups downloaded from *Configuration* | Under your control, outside the application: they contain everything listed above. |
+| Backups downloaded from *Backup / Restore* | Under your control, outside the application: they contain everything listed above. Restoring one brings back the accounts deleted since, which the page then lists: delete them again. |
 
 ---
 

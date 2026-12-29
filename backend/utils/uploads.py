@@ -24,6 +24,8 @@ logger = get_logger(__name__)
 MAX_UPLOAD_BYTES = 100 * 1024 * 1024
 # What multipart framing and the other form fields add to a file
 MULTIPART_MARGIN_BYTES = 1024 * 1024
+# Files next to the user files that are none: an upload being received, a file being rewritten
+WORKING_SUFFIXES = ('.lock', '.part', '.tmp')
 
 
 class FileTooLargeError(ValueError):

@@ -377,7 +377,8 @@ Things to check:
   to load.
 - **Backups.** The **Backup / Restore** ZIP still includes every picture, and is built in memory: with
   a large library it becomes very large and needs a lot of memory. Back the pictures up with the
-  NAS's own tools instead.
+  NAS's own tools instead. A restore unpacks the pictures on the share itself, in a `.restore` folder
+  removed at the end, so the share needs the free space for them.
 - **Other picture folders.** The same pattern works for observation log attachments
   (`/app/data/observation_sessions/attachments`) and profile pictures (`/app/data/avatars`).
 

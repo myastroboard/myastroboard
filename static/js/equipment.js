@@ -1842,14 +1842,14 @@ async function showCombinationModal(id = null) {
                 <label for="combination-telescope" class="form-label">${i18n.t('equipment.form_telescope')}</label>
                 <select class="form-select" id="combination-telescope" name="telescope_id">
                     <option value="">${i18n.t('equipment.none')}</option>
-                    ${telescopes.map(t => `<option value="${t.id}" ${combination?.telescope_id === t.id ? 'selected' : ''}>${escapeHtml(t.name)}${escapeHtml(sharedSuffix(t))}</option>`).join('')}
+                    ${telescopes.map(t => `<option value="${escapeHtml(t.id)}" ${combination?.telescope_id === t.id ? 'selected' : ''}>${escapeHtml(t.name)}${escapeHtml(sharedSuffix(t))}</option>`).join('')}
                 </select>
             </div>
             <div class="mb-3">
                 <label for="combination-camera" class="form-label">${i18n.t('equipment.form_camera')}</label>
                 <select class="form-select" id="combination-camera" name="camera_id">
                     <option value="">${i18n.t('equipment.none')}</option>
-                    ${cameras.map(c => `<option value="${c.id}" ${combination?.camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
+                    ${cameras.map(c => `<option value="${escapeHtml(c.id)}" ${combination?.camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
                 </select>
             </div>
             <div class="row mb-3">
@@ -1867,14 +1867,14 @@ async function showCombinationModal(id = null) {
                 <label for="combination-guide-camera" class="form-label">${i18n.t('equipment.form_guide_camera')}</label>
                 <select class="form-select" id="combination-guide-camera" name="guide_camera_id">
                     <option value="">${i18n.t('equipment.none')}</option>
-                    ${cameras.map(c => `<option value="${c.id}" ${combination?.guide_camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
+                    ${cameras.map(c => `<option value="${escapeHtml(c.id)}" ${combination?.guide_camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
                 </select>
             </div>
             <div class="mb-3">
                 <label for="combination-mount" class="form-label">${i18n.t('equipment.form_mount')}</label>
                 <select class="form-select" id="combination-mount" name="mount_id">
                     <option value="">${i18n.t('equipment.none')}</option>
-                    ${mounts.map(m => `<option value="${m.id}" ${combination?.mount_id === m.id ? 'selected' : ''}>${escapeHtml(m.name)}${escapeHtml(sharedSuffix(m))}</option>`).join('')}
+                    ${mounts.map(m => `<option value="${escapeHtml(m.id)}" ${combination?.mount_id === m.id ? 'selected' : ''}>${escapeHtml(m.name)}${escapeHtml(sharedSuffix(m))}</option>`).join('')}
                 </select>
             </div>
             <div class="mb-3">
@@ -1883,7 +1883,7 @@ async function showCombinationModal(id = null) {
                     ${filters.length === 0 ? `<div class="alert alert-info fw-light">${i18n.t('equipment.form_no_filters_created')}</div>` : ''}
                     ${filters.map(f => `
                         <div class="form-check">
-                            <input class="form-check-input filter-checkbox" type="checkbox" value="${f.id}"
+                            <input class="form-check-input filter-checkbox" type="checkbox" value="${escapeHtml(f.id)}"
                                 ${_combinationIds(combination, 'filter_ids').includes(f.id) ? 'checked' : ''}>
                             <label class="form-check-label">${escapeHtml(f.name)}${escapeHtml(sharedSuffix(f))}</label>
                         </div>
@@ -1896,7 +1896,7 @@ async function showCombinationModal(id = null) {
                     ${accessories.length === 0 ? `<div class="alert alert-info fw-light">${i18n.t('equipment.form_no_accessories_created')}</div>` : ''}
                     ${accessories.map(a => `
                         <div class="form-check">
-                            <input class="form-check-input accessory-checkbox" type="checkbox" value="${a.id}"
+                            <input class="form-check-input accessory-checkbox" type="checkbox" value="${escapeHtml(a.id)}"
                                 ${_combinationIds(combination, 'accessory_ids').includes(a.id) ? 'checked' : ''}>
                             <label class="form-check-label">${escapeHtml(a.name)}${escapeHtml(sharedSuffix(a))}</label>
                         </div>

@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from typing import IO, TYPE_CHECKING, Any
 
 from utils.logging_config import get_logger
+from utils.uploads import WORKING_SUFFIXES
 
 if TYPE_CHECKING:
     from utils.auth import User
@@ -32,8 +33,7 @@ logger = get_logger(__name__)
 
 _USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9-]+$")
 _SAFE_FILENAME_PATTERN = re.compile(r"^[a-zA-Z0-9_.-]+$")
-# Working files that are not user data
-_SKIPPED_SUFFIXES = ('.lock', '.tmp')
+_ACCOUNT_PREFIX = re.compile(r'([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_', re.IGNORECASE)
 # Already-compressed formats are stored as is in the ZIP
 _STORED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf', '.docx', '.zip'}
 
@@ -102,8 +102,15 @@ def _user_documents(user_id: str) -> list[tuple[str, dict[str, Any]]]:
     return exported
 
 
-def _is_valid_user_id(user_id: str) -> bool:
-    return bool(_USER_ID_PATTERN.match(user_id))
+def is_valid_user_id(user_id: str) -> bool:
+    """Whether ``user_id`` can start a file name: letters, digits and dashes only."""
+    return bool(_USER_ID_PATTERN.fullmatch(user_id))
+
+
+def file_account_id(filename: str) -> str | None:
+    """The account a file name starts with, None for a name from before accounts had a UUID."""
+    match = _ACCOUNT_PREFIX.match(filename)
+    return match.group(1) if match else None
 
 
 def _iter_user_files(user_id: str, include_working_files: bool):
@@ -116,7 +123,7 @@ def _iter_user_files(user_id: str, include_working_files: bool):
         for filename in sorted(os.listdir(base_dir)):
             if not filename.startswith(prefix):
                 continue
-            if not include_working_files and filename.endswith(_SKIPPED_SUFFIXES):
+            if not include_working_files and filename.endswith(WORKING_SUFFIXES):
                 continue
             file_path = os.path.realpath(os.path.join(base_dir, filename))
             if file_path.startswith(base_dir + os.sep) and os.path.isfile(file_path):
@@ -132,7 +139,7 @@ def purge_user_files(user_id: str) -> int:
     never leaves the rest of the user's data behind.
     """
     user_id = str(user_id)
-    if not _is_valid_user_id(user_id):
+    if not is_valid_user_id(user_id):
         logger.warning(f"Refusing to purge files for malformed user id {user_id!r}")
         return 0
 
@@ -146,7 +153,7 @@ def purge_user_files(user_id: str) -> int:
     return removed
 
 
-def _legacy_astrodex_pictures(user_id: str) -> list[tuple[str, str]]:
+def legacy_astrodex_pictures(user_id: str) -> list[tuple[str, str]]:
     """The user's own pictures without the ``<user_id>_`` prefix (older uploads)."""
     from observation import astrodex
 
@@ -154,7 +161,7 @@ def _legacy_astrodex_pictures(user_id: str) -> list[tuple[str, str]]:
     try:
         data = astrodex.load_user_astrodex(user_id)
     except Exception as error:
-        logger.warning(f"Export: could not read astrodex of {user_id}: {error}")
+        logger.warning(f"Could not read the astrodex of {user_id}: {error}")
         return pictures
     for item in data.get('items', []):
         for picture in item.get('pictures', []):
@@ -206,7 +213,7 @@ def build_user_export(user: User) -> tuple[IO[bytes], str]:
     The archive goes to a temporary file rather than memory, since pictures can be
     large; the caller streams it and closing it deletes it.
     """
-    if not _is_valid_user_id(str(user.user_id)):
+    if not is_valid_user_id(str(user.user_id)):
         raise ValueError('Invalid user id')
 
     exported_at = datetime.now(UTC)
@@ -225,7 +232,7 @@ def build_user_export(user: User) -> tuple[IO[bytes], str]:
             _write_json(archive, archive_path, document)
         for folder, filename, file_path in _iter_user_files(str(user.user_id), include_working_files=False):
             archive.write(file_path, f"{folder}/{filename}", compress_type=_compression_for(filename))
-        for filename, file_path in _legacy_astrodex_pictures(str(user.user_id)):
+        for filename, file_path in legacy_astrodex_pictures(str(user.user_id)):
             archive.write(file_path, f"astrodex/images/{filename}", compress_type=_compression_for(filename))
 
     archive_file.seek(0)

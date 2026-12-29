@@ -573,6 +573,13 @@ if _AUTOSTART_SCHEDULERS:  # pragma: no cover - never true while imported under 
     except Exception as e:
         logger.error(f'Failed to migrate connector credentials on startup: {e}', exc_info=True)
 
+    try:
+        from utils.backup_archive import clear_interrupted_restore as _clear_interrupted_restore
+
+        _clear_interrupted_restore()
+    except Exception as e:
+        logger.error(f'Failed to remove the working files of an interrupted restore: {e}', exc_info=True)
+
     # Public demo on a fresh install: the demo location, before the first calculations
     if demo_mode.is_demo_mode():
         try:
