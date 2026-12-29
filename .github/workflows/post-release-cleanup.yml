@@ -14,7 +14,13 @@ on:
 
 jobs:
   archive-changelog:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # workflow_run follows every run of a workflow of that name, also one a pull request started with
+    # its own version of the file: only a tag pushed to this repository is a release.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     # Everything is written with the MyAstroBot token, GITHUB_TOKEN is not used: the pull request
     # is signed myastrobot[bot], and it starts the CI checks, which one opened with GITHUB_TOKEN

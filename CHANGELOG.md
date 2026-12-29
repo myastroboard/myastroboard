@@ -108,6 +108,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([COMMUNITY.md](docs/COMMUNITY.md#the-profile-my-settings---profile)).
 - Configuration: saving a part of the settings leaves the Astrodex and Community sharing switches as they are
   ([CONFIGURATION.md](docs/CONFIGURATION.md#configuration-api)).
+- CI: the changelog is archived only after a release of this repository
+  ([4.RELEASE.md](docs/4.RELEASE.md#step-3-automated-build-and-release)).
 
 ### Breaking changes
 
