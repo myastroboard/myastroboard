@@ -123,7 +123,8 @@ refresh cadence reliably lands on each photo instead of mostly skipping between 
   already stripped for the shared/merged Astrodex view, and the same applies here: the rendering
   pipeline re-encodes every frame through Pillow without forwarding the source file's EXIF block,
   so the served JPEG carries no metadata beyond what the banner already shows on its face
-  (object name, date, and - shared feed only - the owner's display name).
+  (object name, date, and - shared feed only - the owner's display name). The orientation it held is
+  applied to the pixels first, so a phone picture is shown upright.
 
 ---
 

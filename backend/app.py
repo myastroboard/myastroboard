@@ -77,7 +77,7 @@ from space import (
     css_passes,  # noqa: F401
     iss_passes,  # noqa: F401
 )
-from utils import account_sessions, demo_mode, request_origin
+from utils import account_sessions, demo_mode, request_limits, request_origin
 
 # Authentication
 # user_manager is unused directly by this module but kept as a test-patching seam,
@@ -264,14 +264,13 @@ def block_demo_writes():
     if demo_mode.blocked_demo_write(request.method, request.endpoint):
         logger.debug(f"Demo mode: blocked {request.method} {request.path}")
         return demo_mode.demo_read_only_response()
-    limit = demo_mode.demo_write_body_limit(request.method, request.endpoint)
-    if limit is not None:
-        if (request.content_length or 0) > limit:
-            logger.info(f"Demo mode: refused a {request.content_length}-byte {request.method} {request.path}")
-            return demo_mode.demo_too_large_response()
-        # A body sent without its length: Werkzeug stops reading it at the cap
-        request.max_content_length = limit
     return None
+
+
+@app.before_request
+def refuse_large_bodies():
+    """Bound the size of every request body before it is read (see utils/request_limits.py)."""
+    return request_limits.refuse_large_body()
 
 
 @app.before_request

@@ -642,6 +642,24 @@ class TestFilterBreakdown:
         assert updated_row['filter_id'] == 'flt-1'
         assert updated['frame_count'] == 30
 
+    def test_pdf_shows_a_placeholder_for_a_picture_too_costly_to_decode(self, tmp_path):
+        """The export goes on with "No photo" in the place of that one picture."""
+        from matplotlib.figure import Figure
+        from PIL import Image
+
+        from tests.utils.picture_files import png_announcing
+
+        costly = tmp_path / 'huge.png'
+        costly.write_bytes(png_announcing(20_000, 20_000))
+        ok = tmp_path / 'ok.png'
+        Image.new('RGB', (2000, 1000), 'navy').save(ok)
+        figure = Figure()
+        for path, images, texts in ((costly, [], ['No photo']), (ok, [(450, 900, 3)], [])):
+            axes = figure.add_subplot()
+            observation_sessions._pdf_draw_thumbnail(axes, str(path), lambda _key, **_values: '')
+            assert [image.get_array().shape for image in axes.images] == images
+            assert [text.get_text() for text in axes.texts] == texts
+
     def test_pdf_lists_the_breakdown(self, monkeypatch):
         """The session PDF writes one "filter frames x sub-exposure" item per row."""
         import matplotlib

@@ -193,10 +193,12 @@ independent upload paths into two different places, on purpose.
 
 - **Allowed types**: `jpg`, `jpeg`, `png`, `webp`, `pdf`, `txt`, `doc`, `docx` - extension-only
   validation via `secure_filename()`, the same allow-list mechanism as Astrodex's own image upload
-  (just a different, wider set of extensions). No MIME sniffing, no size cap - matches Astrodex's own
-  upload route, which has neither either. Image attachments (`jpg`/`jpeg`/`png`/`webp`) are the
-  exception: they must be real images (`400` otherwise) and lose their EXIF/GPS metadata on upload,
-  like Astrodex pictures - see [Privacy & GDPR](PRIVACY.md#photo-metadata).
+  (just a different, wider set of extensions), without MIME sniffing. Image attachments
+  (`jpg`/`jpeg`/`png`/`webp`) must also be real images (`400` otherwise) and lose their EXIF/GPS
+  metadata on upload, like Astrodex pictures - see [Privacy & GDPR](PRIVACY.md#photo-metadata).
+- **Size**: 100 MB per file (`413` past it), and the
+  [picture size limits](ASTRODEX.md#picture-size-limits) of the Astrodex for images. A file appears
+  once it is complete; an upload that fails leaves nothing behind.
 - **Storage**: `data/observation_sessions/attachments/` (flat, mirroring `data/astrodex/images/`),
   filenames regenerated as `{user_id}_{uuid4()}.{ext}`, never the original name. The directory path is
   computed by `observation_sessions.attachments_dir()` - a function, not a module-level constant, so

@@ -19,6 +19,7 @@ import pytest
 from db import settings_store, users_store
 from observation import astrodex
 from observation import myastroshine_integration as integration
+from tests.utils.picture_files import png_announcing
 from utils import auth
 
 _TOKEN = "mas_abcdef123456extrachars"
@@ -603,3 +604,16 @@ def test_save_enhanced_image_refuses_a_path_resolving_outside_the_images_folder(
     assert integration._save_enhanced_image(_UID, b"jpeg") is None
     assert list(outside.iterdir()) == []
     assert os.listdir(astrodex.ASTRODEX_IMAGES_DIR) == []
+
+
+def test_create_enhanced_duplicate_refuses_a_picture_it_could_never_show(temp_data_dir):
+    """The answer is 413, no file is written, and the handoff can be used again."""
+    item, source = _seed_item_with_picture()
+    claims = _claims_for(item, source)
+    images_before = os.listdir(astrodex.ASTRODEX_IMAGES_DIR)
+    with pytest.raises(integration.EnhancedDuplicateError) as raised:
+        integration.create_enhanced_duplicate(claims, png_announcing(20_000, 20_000), {"parameters": {}})
+    assert raised.value.status == 413
+    assert os.listdir(astrodex.ASTRODEX_IMAGES_DIR) == images_before
+    result = integration.create_enhanced_duplicate(claims, b"enhanced-jpeg", {"parameters": {}})
+    assert result["status"] == "created"

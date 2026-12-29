@@ -53,6 +53,11 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-services)).
 - Spaceflight: every picture, those of the events included, is stored and served by the server
   ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#image-caching)).
+- Pictures: showing them now takes a bounded amount of memory; an upload over 100 MB, or with more pixels than the server
+  can show, is refused with the reason ([ASTRODEX.md](docs/ASTRODEX.md#picture-size-limits)).
+- Requests: each one has a size limit. Behind NGINX, set `client_max_body_size` to upload pictures above 1 MB
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#size-of-the-requests)).
+- Astrodex Stream: phone pictures are shown upright ([ASTRODEX_STREAM.md](docs/ASTRODEX_STREAM.md)).
 
 ### Breaking changes
 

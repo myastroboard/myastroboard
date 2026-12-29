@@ -1405,6 +1405,7 @@ _PDF_INFO_PANEL_H_COMPACT = 0.20  # multi-night session panel: no per-night fiel
 _PDF_NIGHT_HEADER_H = 0.11
 _PDF_ENTRY_ROW_H = 0.19
 _PDF_ENTRY_IMG_W = 0.20
+_PDF_IMAGE_MAX_SIDE = 900  # pixels
 _PDF_SUMMARY_ROW_H = 0.028
 _PDF_SUMMARY_ROWS_PER_PAGE = 28
 
@@ -1539,13 +1540,9 @@ def _pdf_draw_thumbnail(ax_img: Axes, image_path: str | None, t: Callable[..., A
     ax_img.axis('off')
     if image_path:
         try:
-            from PIL import Image, ImageOps
+            from utils import image_decode
 
-            with Image.open(image_path) as raw:
-                img = ImageOps.exif_transpose(raw)
-                img = img.convert('RGB')
-                img.thumbnail((900, 900))
-                ax_img.imshow(img)
+            ax_img.imshow(image_decode.fit_inside(image_path, _PDF_IMAGE_MAX_SIDE))
             return
         except Exception as error:
             logger.warning(f'Observation Log PDF: failed to load image {image_path}: {error}')

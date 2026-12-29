@@ -1,5 +1,6 @@
 """API tests for Astrodex catalogue alias switching."""
 
+import io
 import os
 import sys
 import tempfile
@@ -18,6 +19,7 @@ if 'psutil' not in sys.modules:
 from app import app
 from blueprints import astrodex as astrodex_bp_module
 from tests.session_helpers import fill_session
+from tests.utils.picture_files import png_announcing
 
 
 @pytest.fixture
@@ -747,3 +749,34 @@ class TestFieldChecks:
         assert client.put(url, json=updates).status_code == 200
         picture = astrodex.get_astrodex_item(item['user_id'], item['item_id'])['pictures'][0]
         assert {field: picture[field] for field in updates} == updates
+
+
+def test_upload_says_why_a_picture_is_refused(client, picture_store, monkeypatch):
+    """Too many pixels, too large a file and no picture at all each have their own answer; nothing stays."""
+    from utils import uploads
+
+    def _send(data):
+        return client.post('/api/astrodex/upload', data={'file': (io.BytesIO(data), 'photo.png')})
+
+    costly = _send(png_announcing(20_000, 20_000))
+    assert (costly.status_code, costly.get_json()['error_key']) == (413, 'upload.error_picture_too_large')
+    other = _send(b'not a picture')
+    assert (other.status_code, other.get_json()['error_key']) == (400, 'upload.error_picture_invalid')
+    monkeypatch.setattr(uploads, 'MAX_UPLOAD_BYTES', 10)
+    large = _send(_png_bytes().getvalue())
+    assert (large.status_code, large.get_json()['error_key']) == (413, 'upload.error_file_too_large')
+    assert os.listdir(picture_store) == []
+
+
+def test_a_stored_picture_too_costly_to_preview_is_served_whole(client, picture_store):
+    """One uploaded before the limit existed stays visible: the original file takes the preview's place."""
+    admin = user_manager.get_user_by_username('admin')
+    item = astrodex.create_astrodex_item(admin.user_id, {'name': f'Old {uuid.uuid4().hex[:6]}'})
+    filename = client.post('/api/astrodex/upload', data={'file': (_png_bytes(), 'old.png')}).get_json()['filename']
+    assert client.post(f"/api/astrodex/items/{item['id']}/pictures", json={'filename': filename}).status_code == 200
+    costly = png_announcing(20_000, 20_000)
+    with open(os.path.join(picture_store, filename), 'wb') as handle:
+        handle.write(costly)
+    shown = client.get(f'/api/astrodex/images/{filename}?size=thumb')
+    assert (shown.status_code, shown.data) == (200, costly)
+    shown.close()

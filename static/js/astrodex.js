@@ -2050,6 +2050,11 @@ async function uploadPicture(itemId) {
         showMessage('error', i18n.t('astrodex.please_select_image'));
         return;
     }
+    const tooLarge = fileTooLargeText(file);
+    if (tooLarge) {
+        showMessage('error', tooLarge);
+        return;
+    }
 
     // Find the submit button and disable it to prevent multiple submissions
     const submitButton = document.querySelector('#add-picture-form button[type="submit"]');
@@ -2074,7 +2079,9 @@ async function uploadPicture(itemId) {
         });
 
         if (!uploadResponse.ok) {
-            throw new Error('Upload failed');
+            const refused = new Error('Upload failed');
+            refused.data = await uploadResponse.json().catch(() => null);
+            throw refused;
         }
 
         const uploadResult = await uploadResponse.json();
@@ -2111,7 +2118,7 @@ async function uploadPicture(itemId) {
         }
     } catch (error) {
         console.error('Error uploading picture:', error);
-        showMessage('error', i18n.t('astrodex.failed_to_upload_photo'));
+        showMessage('error', uploadRefusalText(error.data, 'astrodex.failed_to_upload_photo'));
         // Re-enable button on error so user can retry
         submitButton.disabled = false;
         submitButton.textContent = originalButtonText;

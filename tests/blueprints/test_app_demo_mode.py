@@ -256,24 +256,14 @@ def test_skytonight_export_runs_for_the_demo_session(demo_visitor):
 
 def test_an_allowed_demo_write_has_a_body_size_cap(demo_visitor, monkeypatch):
     """Past the cap, the request is refused before its body is read (every visitor is signed in)."""
-    from utils import demo_mode
+    from utils import request_limits
 
-    monkeypatch.setattr(demo_mode, 'DEMO_MAX_WRITE_BODY_BYTES', 2000)
+    monkeypatch.setitem(request_limits._ENDPOINT_MAX_BYTES, 'observation_sessions.preview_fits_import', 2000)
     frames = [_fits_record() for _ in range(40)]
     response = demo_visitor.post('/api/observation-sessions/import/preview', json={'frames': frames})
     assert response.status_code == 413
     small = demo_visitor.post('/api/observation-sessions/import/preview', json={'frames': frames[:1]})
     assert small.status_code == 200
-
-
-def test_the_body_cap_is_only_for_the_demo_session(owner_client, monkeypatch):
-    """Another account on a demo instance keeps the normal limits."""
-    from utils import demo_mode
-
-    monkeypatch.setattr(demo_mode, 'DEMO_MAX_WRITE_BODY_BYTES', 2000)
-    frames = [_fits_record() for _ in range(40)]
-    response = owner_client.post('/api/observation-sessions/import/preview', json={'frames': frames})
-    assert response.status_code == 200
 
 
 def test_writes_from_another_account_are_not_blocked(owner_client):

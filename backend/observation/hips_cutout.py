@@ -28,7 +28,7 @@ import numpy as np
 import requests
 from PIL import Image
 
-from utils import outbound
+from utils import image_decode, outbound
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -182,8 +182,8 @@ def _fetch_tile(base_url: str, order: int, npix: int, timeout: outbound.Timeout)
         return None
     resp.raise_for_status()
     try:
-        return np.asarray(Image.open(io.BytesIO(resp.content)).convert('RGB'))
-    except OSError as exc:
+        return np.asarray(image_decode.fit_inside(resp.content, TILE_WIDTH))
+    except (OSError, ValueError) as exc:
         raise requests.RequestException(f'undecodable tile Norder{order}/Npix{npix}: {exc}') from exc
 
 

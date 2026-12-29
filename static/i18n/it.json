@@ -4082,5 +4082,10 @@
     "badge_hint": "File FITS collegati a questa attrezzatura dall'importazione",
     "badge_intro_equipment": "L'importazione FITS assegna i file di queste camere a questa combinazione. Dimenticane una e la prossima importazione chiederà di nuovo.",
     "badge_intro_filter": "L'importazione FITS collega questi valori FILTER a questo filtro. Dimenticane uno e la prossima importazione chiederà di nuovo."
+  },
+  "upload": {
+    "error_file_too_large": "Questo file è troppo grande: al massimo {max_mb} MB.",
+    "error_picture_too_large": "Questa immagine ha troppi pixel per il server. Salvala come JPEG standard (non progressivo) o riducine le dimensioni, poi riprova.",
+    "error_picture_invalid": "Questo file non è un'immagine che il server sa leggere. Usa un JPEG, PNG, WebP o GIF."
   }
 }

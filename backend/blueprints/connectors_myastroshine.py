@@ -24,6 +24,7 @@ from flask import Blueprint, jsonify, request, send_file
 from connectors.myastroshine_connector import MyAstroShineConnector
 from observation import astrodex
 from observation import myastroshine_integration as integration
+from utils import image_decode, uploads
 from utils.auth import admin_required, get_current_user, login_required, user_required
 from utils.ingress import external_base_url
 from utils.json_values import loads_strict
@@ -229,17 +230,13 @@ def integration_enhanced_api():
     if not claims:
         return jsonify({'error': 'Invalid or expired handoff'}), 401
 
-    content_length = request.content_length or 0
-    if content_length and content_length > MyAstroShineConnector.MAX_IMAGE_BYTES + 1024 * 1024:
-        return jsonify({'error': 'Payload too large'}), 413
-
     upload = request.files.get('image')
     if upload is None or not upload.filename:
         return jsonify({'error': 'image part is required'}), 400
-    image_bytes = upload.read()
-    if not image_bytes:
+    image_size = uploads.upload_size(upload)
+    if not image_size:
         return jsonify({'error': 'image part is empty'}), 400
-    if len(image_bytes) > MyAstroShineConnector.MAX_IMAGE_BYTES:
+    if image_size > MyAstroShineConnector.MAX_IMAGE_BYTES:
         return jsonify({'error': 'Image too large'}), 413
 
     payload_text = request.form.get('payload', '') or '{}'
@@ -253,11 +250,12 @@ def integration_enhanced_api():
         return jsonify({'error': 'payload must be valid JSON'}), 400
 
     signature = request.headers.get('X-Webhook-Signature', '')
-    if not integration.verify_return_signature(cfg, payload_obj, image_bytes, signature):
-        return jsonify({'error': 'Invalid signature'}), 401
-
     try:
-        result = integration.create_enhanced_duplicate(claims, image_bytes, payload_obj)
+        with image_decode.picture_memory(2 * image_size):  # the file as received, and cleaned
+            image_bytes = upload.read()
+            if not integration.verify_return_signature(cfg, payload_obj, image_bytes, signature):
+                return jsonify({'error': 'Invalid signature'}), 401
+            result = integration.create_enhanced_duplicate(claims, image_bytes, payload_obj)
         return jsonify(result), 201
     except integration.EnhancedDuplicateError as exc:
         return jsonify({'error': exc.message}), exc.status

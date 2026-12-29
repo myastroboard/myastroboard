@@ -4082,5 +4082,10 @@
     "badge_hint": "Archivos FITS vinculados a este equipo por la importación",
     "badge_intro_equipment": "La importación FITS asigna los archivos de estas cámaras a esta combinación. Olvida una y la próxima importación volverá a preguntar.",
     "badge_intro_filter": "La importación FITS vincula estos valores FILTER a este filtro. Olvida uno y la próxima importación volverá a preguntar."
+  },
+  "upload": {
+    "error_file_too_large": "Este archivo es demasiado grande: {max_mb} MB como máximo.",
+    "error_picture_too_large": "Esta imagen tiene demasiados píxeles para el servidor. Guárdala como JPEG estándar (no progresivo) o reduce su tamaño e inténtalo de nuevo.",
+    "error_picture_invalid": "Este archivo no es una imagen que el servidor pueda leer. Usa un JPEG, PNG, WebP o GIF."
   }
 }

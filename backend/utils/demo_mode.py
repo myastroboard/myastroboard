@@ -63,15 +63,8 @@ DEMO_ALLOWED_WRITE_ENDPOINTS = frozenset(
     }
 )
 
-# Body size cap of the writes a demo visitor may still make: every visitor is signed in, so
-# an unbounded JSON body would let anyone fill the server's memory. The FITS review sends at
-# most 20,000 header records (fits_import.MAX_FRAMES): about 6 MB usually, 15 MB at most
-# (every header value at the FITS limit of 68 characters), so a real folder is never refused.
-DEMO_MAX_WRITE_BODY_BYTES = 16 * 1024 * 1024
-
 DEMO_READ_ONLY_ERROR = 'demo_read_only'
 DEMO_READ_ONLY_ERROR_KEY = 'demo.read_only'
-DEMO_TOO_LARGE_ERROR = 'request_too_large'
 
 
 def is_demo_mode() -> bool:
@@ -164,23 +157,11 @@ def demo_read_only_response():
     )
 
 
-def demo_too_large_response():
-    """The 413 an allowed demo write receives past ``DEMO_MAX_WRITE_BODY_BYTES``."""
-    return jsonify({'error': DEMO_TOO_LARGE_ERROR, 'max_bytes': DEMO_MAX_WRITE_BODY_BYTES}), 413
-
-
 def blocked_demo_write(method: str, endpoint: str | None) -> bool:
     """True when a request must be refused because it would write from the demo session."""
     if method in SAFE_METHODS or endpoint in DEMO_ALLOWED_WRITE_ENDPOINTS:
         return False
     return is_demo_session()
-
-
-def demo_write_body_limit(method: str, endpoint: str | None) -> int | None:
-    """The body size cap of a write the demo session may make, None when it has none."""
-    if method in SAFE_METHODS or endpoint not in DEMO_ALLOWED_WRITE_ENDPOINTS or not is_demo_session():
-        return None
-    return DEMO_MAX_WRITE_BODY_BYTES
 
 
 def session_preferences() -> dict[str, Any]:

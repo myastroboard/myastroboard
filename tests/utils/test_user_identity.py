@@ -6,6 +6,7 @@ import types
 import pytest
 from PIL import Image
 
+from tests.utils.picture_files import png_announcing
 from utils import user_identity
 from utils.user_identity import ProfileError
 
@@ -146,9 +147,8 @@ class TestAvatarProcessing:
             user_identity.process_avatar(_image_bytes())
         assert raised.value.key == 'profile.error_avatar_too_large'
         monkeypatch.setattr(user_identity, 'AVATAR_MAX_UPLOAD_BYTES', 10_000_000)
-        monkeypatch.setattr(user_identity, 'AVATAR_MAX_PIXELS', 100)
         with pytest.raises(ProfileError) as raised:
-            user_identity.process_avatar(_image_bytes())
+            user_identity.process_avatar(png_announcing(20_000, 20_000))
         assert raised.value.key == 'profile.error_avatar_too_large'
 
 

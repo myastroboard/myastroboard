@@ -4082,5 +4082,10 @@
     "badge_hint": "Fitxers FITS enllaçats a aquest equipament per la importació",
     "badge_intro_equipment": "La importació FITS posa els fitxers d'aquestes càmeres en aquesta combinació. Oblida'n un i la propera importació ho tornarà a preguntar.",
     "badge_intro_filter": "La importació FITS enllaça aquests valors de FILTER amb aquest filtre. Oblida'n un i la propera importació ho tornarà a preguntar."
+  },
+  "upload": {
+    "error_file_too_large": "Aquest fitxer és massa gran: {max_mb} MB com a màxim.",
+    "error_picture_too_large": "Aquesta imatge té massa píxels per al servidor. Desa-la com a JPEG estàndard (no progressiu) o redueix-ne la mida i torna-ho a provar.",
+    "error_picture_invalid": "Aquest fitxer no és una imatge que el servidor pugui llegir. Fes servir un JPEG, PNG, WebP o GIF."
   }
 }

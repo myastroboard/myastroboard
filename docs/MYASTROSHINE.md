@@ -141,7 +141,9 @@ These are **not** editable - they are absent from `update_picture()`'s allowed f
 ## Security summary
 
 - `source` / `source/image` / `enhanced`: no session cookie; handoff signature checked first, in
-  constant time; rate-limited; upload size capped at `MyAstroShineConnector.MAX_IMAGE_BYTES` (50 MB).
+  constant time; rate-limited; upload size capped at `MyAstroShineConnector.MAX_IMAGE_BYTES` (50 MB),
+  and the picture at what the board can show ([ASTRODEX.md](ASTRODEX.md#picture-size-limits)), `413`
+  past either.
 - `callback_base` is board-set and re-verified against MyAstroShine's allowlist.
 - The handoff pins `user_id` + `item_id` + `picture_id`, so a return can only ever write into that
   user's Astrodex, on that item. All three are re-checked to a strict uuid shape at every entry

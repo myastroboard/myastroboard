@@ -186,3 +186,16 @@ lead. Pick the function after where the address comes from:
 A refused address raises `outbound.AddressRefused`, a `requests.RequestException` like any other
 failed request. `tests/utils/test_outbound.py` fails when another module calls `requests` directly.
 The one exception is Skyfield, whose own loader downloads the `de421.bsp` ephemeris from JPL when the file is missing.
+
+## Pictures, uploads and large requests
+
+- **Opening a picture** goes through `backend/utils/image_decode.py`: `fit_inside()` for a reduced
+  copy, `fill_frame()` for a cropped one, `check_picture()` to accept or refuse a file without decoding
+  it. The module knows what each format costs and keeps the pictures of the whole process within
+  450 MB. Never call `Image.open` elsewhere on a file the application did not make itself.
+- **Receiving a file** goes through `store_upload()` in `backend/utils/uploads.py`: size, image check,
+  metadata removal, and a file that only appears once it is complete.
+- **A route that receives more than 2 MB** is listed with its own limit in
+  `backend/utils/request_limits.py`; otherwise it answers `413`.
+- **A result that is costly to make** and kept in a cache is computed once, however many requests ask
+  for it together: `StripedLocks` in `backend/utils/striped_locks.py`.

@@ -14,6 +14,7 @@ import pytest
 
 from connectors import mqtt_payloads as mp
 from connectors.mqtt_connector import MqttConnector
+from tests.utils.picture_files import png_announcing
 
 NOW = datetime(2026, 9, 17, 20, 30, tzinfo=UTC)
 LOCATION = {"id": "loc-1", "name": "Backyard", "timezone": "Europe/Paris", "latitude": 48.8, "longitude": 2.3}
@@ -1204,6 +1205,13 @@ class TestEncodeThumbnail:
 
     def test_unreadable_file_is_none(self, tmp_path):
         assert mp.encode_thumbnail(str(tmp_path / "missing.jpg"), 1280, 1_000_000, 82) is None
+
+    def test_a_picture_too_costly_to_decode_is_not_published(self, tmp_path):
+        """The publisher goes on without it, and the stored file is left as it is."""
+        costly = tmp_path / "huge.png"
+        costly.write_bytes(png_announcing(20_000, 20_000))
+        assert mp.encode_thumbnail(str(costly), 1280, 1_000_000, 82) is None
+        assert costly.exists()
 
 
 # ---------------------------------------------------------------------------

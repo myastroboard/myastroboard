@@ -35,8 +35,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 from connectors.astrodex_stream_connector import AstrodexStreamConnector
 from observation import astrodex
+from utils import image_decode
 from utils.connector_secrets import load_secrets, save_secrets
 from utils.logging_config import get_logger
+from utils.striped_locks import StripedLocks
 
 logger = get_logger(__name__)
 
@@ -53,6 +55,7 @@ _FRAME_CACHE_TTL_SECONDS = 2
 _FRAME_CACHE_MAX_ENTRIES = 256
 # Request threads share the cache; eviction walks the dict, which must not change meanwhile.
 _FRAME_CACHE_LOCK = threading.Lock()
+_FRAME_MAKING = StripedLocks()
 
 ASPECT_RATIOS: dict[str, tuple[int, int]] = {
     "16:9": (16, 9),
@@ -259,30 +262,14 @@ def _target_size(aspect_ratio: str) -> tuple[int, int]:
     return max(1, width), max(1, height)
 
 
-def _center_crop_resize(image: Image.Image, target_w: int, target_h: int) -> Image.Image:
-    src_w, src_h = image.size
-    target_ratio = target_w / target_h
-    src_ratio = src_w / src_h
-    if src_ratio > target_ratio:
-        new_w = round(src_h * target_ratio)
-        left = (src_w - new_w) // 2
-        box = (left, 0, left + new_w, src_h)
-    else:
-        new_h = round(src_w / target_ratio)
-        top = (src_h - new_h) // 2
-        box = (0, top, src_w, top + new_h)
-    return image.resize((target_w, target_h), Image.Resampling.LANCZOS, box=box)
-
-
-def _load_source_image(filename: str) -> Image.Image | None:
+def _source_frame(filename: str, target_w: int, target_h: int) -> Image.Image | None:
+    """The centre of the picture filling the frame, or None when it cannot be opened."""
     # Whose file it is was checked when the picture was listed (_eligible_pictures_*).
     path = astrodex._resolve_image_file_path(filename)
     if not path or not os.path.isfile(path):
         return None
     try:
-        with Image.open(path) as img:
-            img.load()
-            return img.convert("RGB")
+        return image_decode.fill_frame(path, target_w, target_h)
     except Exception as exc:
         logger.warning("Astrodex Stream: could not open picture %r: %s", filename, exc)
         return None
@@ -391,11 +378,10 @@ def render_current_frame(pictures: list[dict[str, Any]], config: dict[str, Any],
     idx = _slot_to_picture_index(seed, slot, len(pictures))
     current = pictures[idx]
 
-    base_img = _load_source_image(current["filename"])
-    if base_img is None:
+    frame = _source_frame(current["filename"], target_w, target_h)
+    if frame is None:
         return _encode_jpeg(_placeholder_image(target_w, target_h))
     try:
-        frame = _center_crop_resize(base_img, target_w, target_h)
         return _encode_jpeg(_draw_banner(frame, _banner_lines(current)))
     except Exception as exc:
         # The feed goes on: one picture that cannot be drawn costs its own turn only
@@ -417,9 +403,14 @@ def _render_cached(feed_key: str, pictures: list[dict[str, Any]], config: dict[s
         cached = _FRAME_CACHE.get(cache_key)
     if cached is not None:
         return cached
-    data = render_current_frame(pictures, config, seed=feed_key)
-    with _FRAME_CACHE_LOCK:
-        _remember_frame(cache_key, bucket, data)
+    with _FRAME_MAKING(cache_key):
+        with _FRAME_CACHE_LOCK:
+            cached = _FRAME_CACHE.get(cache_key)  # drawn for another viewer while this one waited
+        if cached is not None:
+            return cached
+        data = render_current_frame(pictures, config, seed=feed_key)
+        with _FRAME_CACHE_LOCK:
+            _remember_frame(cache_key, bucket, data)
     return data
 
 

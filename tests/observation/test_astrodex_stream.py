@@ -13,6 +13,7 @@ import pytest
 from PIL import Image
 
 from observation import astrodex, astrodex_stream
+from tests.utils.picture_files import png_announcing
 
 
 @pytest.fixture
@@ -396,3 +397,44 @@ class TestPicturesThatCannotBeDrawn:
     def test_banner_texts_are_cut(self):
         lines = astrodex_stream._banner_lines({'item_name': 'M' * 5000, 'owner_username': 'o' * 5000})
         assert lines and all(len(line) <= 80 for line in lines)
+
+    def test_a_picture_too_costly_to_decode_gives_the_placeholder(self, temp_data_dir):
+        """One stored before the limit existed costs its own turn, not the memory of the server."""
+        _seed_picture('user-a')
+        pictures = astrodex_stream._eligible_pictures_personal('user-a')
+        path = astrodex_stream.astrodex._resolve_image_file_path(pictures[0]['filename'])
+        with open(path, 'wb') as handle:
+            handle.write(png_announcing(20_000, 20_000))
+        frame = astrodex_stream.render_current_frame(pictures, _cfg(), 'token')
+        width, height = astrodex_stream._target_size('16:9')
+        assert frame == astrodex_stream._encode_jpeg(astrodex_stream._placeholder_image(width, height))
+
+    def test_viewers_asking_at_the_same_time_share_one_frame(self, monkeypatch):
+        """Many screens on one feed draw each of its frames once."""
+        import threading
+
+        astrodex_stream._FRAME_CACHE.clear()
+        drawn = []
+
+        def _slow_frame(pictures, config, seed):
+            drawn.append(seed)
+            time.sleep(0.05)
+            return b'frame'
+
+        monkeypatch.setattr(astrodex_stream, 'render_current_frame', _slow_frame)
+        monkeypatch.setattr(astrodex_stream.time, 'time', lambda: 1_000_000.0)
+        start = threading.Barrier(8)
+        frames = []
+
+        def _watch():
+            start.wait()
+            frames.append(astrodex_stream._render_cached('shared', [], _cfg()))
+
+        threads = [threading.Thread(target=_watch) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        astrodex_stream._FRAME_CACHE.clear()
+        assert frames == [b'frame'] * 8
+        assert drawn == ['shared']

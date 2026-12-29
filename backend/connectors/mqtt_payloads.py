@@ -1128,20 +1128,19 @@ def encode_thumbnail(path: str, max_edge: int, max_bytes: int, quality: int) -> 
     try:
         import io
 
-        from PIL import Image, ImageOps  # lazy, like the Observation Log PDF export
+        from utils import image_decode  # lazy, like the Observation Log PDF export (loads Pillow)
 
-        with Image.open(path) as raw:
-            img = ImageOps.exif_transpose(raw).convert("RGB")
-            for edge in (max_edge, 1024, 800, 640):
-                if edge > max_edge:
-                    continue
-                work = img.copy()
-                work.thumbnail((edge, edge))
-                buffer = io.BytesIO()
-                work.save(buffer, format="JPEG", quality=quality, optimize=True)
-                data = buffer.getvalue()
-                if len(data) <= max_bytes:
-                    return data
+        img = image_decode.fit_inside(path, max_edge)
+        for edge in (max_edge, 1024, 800, 640):
+            if edge > max_edge:
+                continue
+            work = img.copy()
+            work.thumbnail((edge, edge))
+            buffer = io.BytesIO()
+            work.save(buffer, format="JPEG", quality=quality, optimize=True)
+            data = buffer.getvalue()
+            if len(data) <= max_bytes:
+                return data
         logger.warning("MQTT: picture %s exceeds %d bytes even at 640 px, not published", path, max_bytes)
     except Exception as exc:
         logger.warning("MQTT: could not encode picture %s: %s", path, exc)

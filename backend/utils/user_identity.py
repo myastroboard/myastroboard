@@ -25,8 +25,7 @@ import unicodedata
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
-from PIL import Image, ImageOps
-
+from utils import image_decode
 from utils.constants import DATA_DIR
 from utils.image_privacy import strip_image_metadata
 from utils.logging_config import get_logger
@@ -40,8 +39,6 @@ BIO_MAX_LENGTH = 280
 # Avatars are re-encoded to one small square: enough for a profile header on a phone.
 AVATAR_SIZE = 256
 AVATAR_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
-# Refuse decompression bombs before decoding: a 4000 x 4000 phone photo is 16 Mpx.
-AVATAR_MAX_PIXELS = 50_000_000
 AVATAR_EXTENSIONS = frozenset({'png', 'jpg', 'jpeg', 'webp', 'gif'})
 
 # The profile blocks a member can show to the others, once they join the Community.
@@ -266,21 +263,12 @@ def process_avatar(data: bytes) -> bytes:
     if len(data) > AVATAR_MAX_UPLOAD_BYTES:
         raise ProfileError('Picture is too large', 'profile.error_avatar_too_large')
     try:
-        cleaned = strip_image_metadata(data)
-        with Image.open(io.BytesIO(cleaned)) as probe:
-            width, height = probe.size
-            if width <= 0 or height <= 0 or width * height > AVATAR_MAX_PIXELS:
-                raise ProfileError('Picture is too large', 'profile.error_avatar_too_large')
-            probe.seek(0)
-            image = ImageOps.exif_transpose(probe) or probe
-            image.load()
-            image = image.convert('RGBA') if image.mode in ('RGBA', 'LA', 'P') else image.convert('RGB')
-    except ProfileError:
-        raise
+        square = image_decode.fill_frame(strip_image_metadata(data), AVATAR_SIZE, AVATAR_SIZE, alpha=True)
+    except image_decode.PictureTooLargeError as error:
+        raise ProfileError('Picture is too large', 'profile.error_avatar_too_large') from error
     except Exception as error:
         raise ProfileError(f'Not a readable picture: {error}', 'profile.error_avatar_invalid') from error
 
-    square = ImageOps.fit(image, (AVATAR_SIZE, AVATAR_SIZE), method=Image.Resampling.LANCZOS)
     output = io.BytesIO()
     square.save(output, format='WEBP', quality=86, method=4)
     return output.getvalue()

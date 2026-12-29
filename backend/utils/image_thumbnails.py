@@ -9,17 +9,23 @@ to load and jerky to scroll. A preview is a WebP whose long side is at most one 
 Previews are kept in memory only, in a cache bounded in bytes and keyed by the file's
 path, size and modification time. Nothing is written to disk, so a preview never outlives
 its picture: deleting the picture (or the account) leaves nothing behind to erase or export.
+
+A preview asked for by several requests at once is made once, and a picture that cannot be
+previewed (damaged, or too costly to decode: ``utils/image_decode.py``) is not tried again for a
+while.
 """
 
 import io
 import os
 import threading
+import time
 from collections import OrderedDict
 from typing import Any
 
-from PIL import Image, ImageOps
-
+from utils import image_decode
 from utils.logging_config import get_logger
+from utils.lru_cache import LruCache
+from utils.striped_locks import StripedLocks
 
 logger = get_logger(__name__)
 
@@ -34,10 +40,14 @@ THUMBNAIL_MIMETYPE = 'image/webp'
 # Memory held by the cache of each worker process (a thumb is about 10-40 KB, a medium
 # preview about 50-200 KB).
 _CACHE_MAX_BYTES = 16 * 1024 * 1024
+# How long a picture that could not be previewed is left alone
+_RETRY_AFTER_SECONDS = 600
 
 _cache: OrderedDict[tuple[Any, ...], bytes] = OrderedDict()
 _cache_bytes = 0
 _lock = threading.Lock()
+_failed = LruCache(1000)  # key -> when it failed (monotonic clock)
+_making = StripedLocks()
 
 
 def _cache_key(path: str, max_side: int) -> tuple[Any, ...] | None:
@@ -49,16 +59,22 @@ def _cache_key(path: str, max_side: int) -> tuple[Any, ...] | None:
 
 
 def _render(path: str, max_side: int) -> bytes:
-    with Image.open(path) as image:
-        # A JPEG can be decoded straight at a fraction of its size: much faster on a 16 MP file.
-        image.draft('RGB', (max_side * 2, max_side * 2))
-        image = ImageOps.exif_transpose(image)
-        has_alpha = image.mode in ('RGBA', 'LA') or (image.mode == 'P' and 'transparency' in image.info)
-        image = image.convert('RGBA' if has_alpha else 'RGB')
-        image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS, reducing_gap=2.0)
-        output = io.BytesIO()
-        image.save(output, format='WEBP', quality=THUMBNAIL_QUALITY, method=4)
-        return output.getvalue()
+    output = io.BytesIO()
+    image_decode.fit_inside(path, max_side, alpha=True).save(output, format='WEBP', quality=THUMBNAIL_QUALITY, method=4)
+    return output.getvalue()
+
+
+def _cached(key: tuple[Any, ...]) -> bytes | None:
+    with _lock:
+        data = _cache.get(key)
+        if data is not None:
+            _cache.move_to_end(key)
+        return data
+
+
+def _failed_recently(key: tuple[Any, ...]) -> bool:
+    failed_at = _failed.get(key)
+    return failed_at is not None and time.monotonic() - failed_at < _RETRY_AFTER_SECONDS
 
 
 def _remember(key: tuple[Any, ...], data: bytes) -> None:
@@ -77,22 +93,26 @@ def thumbnail_bytes(path: str, max_side: int = THUMBNAIL_MAX_SIDE) -> bytes | No
     """The WebP preview of the picture at ``path``, or None when it cannot be made.
 
     The caller checks that the requester may see the picture, and serves the original file
-    when this returns None (a format Pillow cannot read, a damaged file).
+    when this returns None (a format Pillow cannot read, a damaged file, a picture too costly to
+    decode).
     """
     key = _cache_key(path, max_side)
     if key is None:
         return None
-    with _lock:
-        cached = _cache.get(key)
-        if cached is not None:
-            _cache.move_to_end(key)
+    cached = _cached(key)
+    if cached is not None:
+        return cached
+    with _making(key):
+        cached = _cached(key)  # made by another request while this one waited
+        if cached is not None or _failed_recently(key):
             return cached
-    try:
-        data = _render(path, max_side)
-    except Exception as error:
-        logger.warning(f'Could not make a preview of {os.path.basename(path)}: {error}')
-        return None
-    _remember(key, data)
+        try:
+            data = _render(path, max_side)
+        except Exception as error:
+            logger.warning(f'Could not make a preview of {os.path.basename(path)}: {error}')
+            _failed.put(key, time.monotonic())
+            return None
+        _remember(key, data)
     return data
 
 
@@ -102,3 +122,4 @@ def clear_cache() -> None:
     with _lock:
         _cache.clear()
         _cache_bytes = 0
+    _failed.clear()

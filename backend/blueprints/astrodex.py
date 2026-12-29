@@ -13,11 +13,10 @@ from equipment import equipment_profiles
 from observation import astrodex, beginner_catalog, catalogue_collection, record_fields, wishlist
 from skytonight import skytonight_targets
 from skytonight.skytonight_storage import get_dso_results_file, has_dso_results
-from utils import load_json_file
+from utils import load_json_file, uploads
 from utils import normalize_catalogue_key as _normalize_catalogue_key_for_difficulty
 from utils.auth import get_current_user, login_required, user_manager, user_required
 from utils.constellation_names import full_constellation_name
-from utils.image_privacy import strip_image_metadata
 from utils.image_thumbnails import PREVIEW_SIZES, THUMBNAIL_MIMETYPE, thumbnail_bytes
 from utils.logging_config import get_logger
 from utils.repo_config import get_location_by_id, get_locations_for_user, load_config
@@ -685,13 +684,6 @@ def upload_astrodex_image():
             logger.warning("Invalid user ID")
             return jsonify({'error': 'Invalid user ID'}), 400
 
-        # Strip EXIF/GPS and other metadata: the picture is visible to other users.
-        try:
-            image_bytes = strip_image_metadata(file.read())
-        except ValueError as error:
-            logger.warning(f"Rejected astrodex upload that is not a valid image: {error}")
-            return jsonify({'error': 'Invalid image file'}), 400
-
         # Generate safe unique filename
         unique_filename = f"{user_id}_{uuid.uuid4()}.{file_ext}"
 
@@ -708,8 +700,13 @@ def upload_astrodex_image():
             logger.warning(f"Attempted path traversal attack: {file_path}")
             return jsonify({'error': 'Invalid file path'}), 400
 
-        with open(file_path, 'wb') as handle:
-            handle.write(image_bytes)
+        # EXIF/GPS and other metadata are taken out: the picture is visible to other users.
+        try:
+            uploads.store_upload(file, file_path, picture=True)
+        except ValueError as error:
+            logger.warning(f"Rejected astrodex upload: {type(error).__name__}: {error}")
+            body, status = uploads.refusal(error)
+            return jsonify(body), status
 
         return jsonify({'status': 'success', 'filename': unique_filename})
 

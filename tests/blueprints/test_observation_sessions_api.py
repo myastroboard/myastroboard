@@ -21,6 +21,7 @@ if 'psutil' not in sys.modules:
 from app import app
 from blueprints import observation_sessions as observation_sessions_bp_module
 from tests.session_helpers import fill_session
+from tests.utils.picture_files import png_announcing
 
 
 def _jpeg_bytes():
@@ -1199,6 +1200,30 @@ class TestAttachments:
             content_type='multipart/form-data',
         )
         assert upload.status_code == 400
+        assert client.get(f"/api/observation-sessions/{session['id']}").get_json().get('attachments', []) == []
+
+    def test_upload_says_why_a_file_is_refused(self, client, monkeypatch):
+        """Too large, or a picture with too many pixels: a translated reason, and nothing is stored."""
+        from utils import uploads
+
+        session = _create_session(client)
+        folder = observation_sessions.attachments_dir()
+        os.makedirs(folder, exist_ok=True)
+        before = os.listdir(folder)
+
+        def _send(data, name):
+            return client.post(
+                f"/api/observation-sessions/{session['id']}/attachments",
+                data={'file': (io.BytesIO(data), name)},
+                content_type='multipart/form-data',
+            )
+
+        costly = _send(png_announcing(20_000, 20_000), 'graph.png')
+        assert (costly.status_code, costly.get_json()['error_key']) == (413, 'upload.error_picture_too_large')
+        monkeypatch.setattr(uploads, 'MAX_UPLOAD_BYTES', 100)
+        large = _send(b'x' * 101, 'notes.pdf')
+        assert (large.status_code, large.get_json()['error_key']) == (413, 'upload.error_file_too_large')
+        assert os.listdir(folder) == before
         assert client.get(f"/api/observation-sessions/{session['id']}").get_json().get('attachments', []) == []
 
     def test_upload_accepts_pdf_txt_and_word(self, client):

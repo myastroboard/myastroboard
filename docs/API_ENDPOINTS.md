@@ -10,6 +10,10 @@ origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#r
 Request and response bodies are plain JSON: `NaN`, infinite numbers and values nested more than 32
 levels deep are not accepted, and a number that cannot be written in JSON is answered as `null`.
 
+A request larger than its route accepts is answered `413`
+`{"error": "request_too_large", "max_bytes": ...}` without being read: see
+[6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#size-of-the-requests).
+
 ## Web & PWA Routes
 
 - `GET /`
@@ -233,7 +237,7 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 - `PUT /api/astrodex/items/<item_id>/pictures/<picture_id>`
 - `DELETE /api/astrodex/items/<item_id>/pictures/<picture_id>`
 - `POST /api/astrodex/items/<item_id>/pictures/<picture_id>/main`
-- `POST /api/astrodex/upload`
+- `POST /api/astrodex/upload` - Multipart `file` (PNG, JPEG, WebP, GIF); returns its stored `filename`. `400` not a picture, `413` over 100 MB or [too many pixels](ASTRODEX.md#picture-size-limits), with a translated `error_key`
 - `GET /api/astrodex/images/<filename>` (`?size=thumb` / `?size=medium`: a WebP preview, at most 400 / 1080 px; any other value serves the original)
 - `GET /api/astrodex/check/<item_name>`
 - `GET /api/astrodex/constellations`
@@ -310,7 +314,7 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `PUT /api/observation-sessions/<session_id>/entries/<entry_id>` - Same auto-registration whenever `frame_count` newly becomes `> 0`
 - `DELETE /api/observation-sessions/<session_id>/entries/<entry_id>`
 - `POST /api/observation-sessions/<session_id>/entries/<entry_id>/astrodex-picture` - Manual attach of an image already uploaded through `POST /api/astrodex/upload`
-- `POST /api/observation-sessions/<session_id>/attachments` - Upload + record a generic session attachment (image/PDF/text/Word) in one step (v1.3.1)
+- `POST /api/observation-sessions/<session_id>/attachments` - Upload + record a generic session attachment (image/PDF/text/Word) in one step (v1.3.1); same `400` / `413` answers as `POST /api/astrodex/upload`
 - `GET /api/observation-sessions/attachments/<filename>` - Serve an attachment file, ownership-checked (v1.3.1)
 - `PUT /api/observation-sessions/<session_id>/attachments/<attachment_id>` - Set/clear an attachment's custom display name (v1.3.1)
 - `DELETE /api/observation-sessions/<session_id>/attachments/<attachment_id>` - Remove an attachment's record and file (v1.3.1)

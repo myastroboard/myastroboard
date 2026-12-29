@@ -59,6 +59,8 @@ The object editor allows updating:
 - On upload, EXIF/XMP/IPTC metadata (GPS position, camera serial numbers...) is stripped without
   re-encoding the pixels; the file must be a real JPEG, PNG, WebP or GIF, otherwise the upload is
   rejected with `400`. See [Privacy & GDPR](PRIVACY.md#photo-metadata).
+- A file may be 100 MB, and the picture as large as the server can show: see
+  [Picture size limits](#picture-size-limits).
 - Reorder pictures; set one as the main (cover) picture.
 - Delete individual pictures.
 - Pages that show many pictures at once (the Astrodex grid, the Community feed, montages) ask for a
@@ -68,6 +70,28 @@ The object editor allows updating:
   produces your best results (average rating shown on the combination's card in the Equipment tab).
 - Add/edit picture modal is organized into four sections: File, Date & Location, Equipment, and
   Photo information.
+
+### Picture size limits
+
+Showing a picture takes memory for each of its pixels, whatever the size of the file, and the amount
+depends on the format. The server gives its pictures 450 MB in each worker process, enough on the
+smallest supported host (1 GB), and refuses an upload it could never show (`413`; the page says why):
+
+| Format | Largest picture |
+|---|---|
+| JPEG, standard | 178 megapixels |
+| JPEG, progressive | 70 to 140 megapixels, depending on its colour sampling |
+| PNG | 110 megapixels |
+| WebP | 28 megapixels |
+
+For a large mosaic, **save it as a standard JPEG** (untick "progressive" in the export dialog): the
+server reads that format directly at a reduced size. No side may be longer than 65,535 pixels.
+
+A picture stored before these limits existed stays as it is: it is shown and downloaded whole, without
+a preview, and is left out of the PDF export, Astrodex Stream and MQTT. The same rules apply to the
+images attached to an observation session, to profile pictures (8 MB) and to what MyAstroShine sends
+back. For developers: every picture is opened by `backend/utils/image_decode.py`, never with
+`Image.open` directly, and every upload is written by `backend/utils/uploads.py`.
 
 ### Re-processing with MyAstroShine
 

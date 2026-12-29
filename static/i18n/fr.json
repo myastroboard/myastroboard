@@ -4082,5 +4082,10 @@
     "badge_hint": "Fichiers FITS liés à ce matériel par l'import",
     "badge_intro_equipment": "L'import FITS range les fichiers de ces appareils sur cette combinaison. Oubliez-en un et le prochain import redemandera.",
     "badge_intro_filter": "L'import FITS lie ces valeurs FILTER à ce filtre. Oubliez-en une et le prochain import redemandera."
+  },
+  "upload": {
+    "error_file_too_large": "Ce fichier est trop volumineux : {max_mb} Mo au maximum.",
+    "error_picture_too_large": "Cette image a trop de pixels pour le serveur. Enregistrez-la en JPEG standard (non progressif), ou réduisez sa taille, puis réessayez.",
+    "error_picture_invalid": "Ce fichier n'est pas une image que le serveur sait lire. Utilisez un JPEG, PNG, WebP ou GIF."
   }
 }

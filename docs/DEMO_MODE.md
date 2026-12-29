@@ -18,7 +18,7 @@ separate instance with its own data, never your personal one.
   calculator, coordinate conversion, the equipment recommendations for a target, the SkyTonight
   export, and the review step of the FITS import (the browser sends header records, never a file;
   the import itself is refused) (`DEMO_ALLOWED_WRITE_ENDPOINTS` in `backend/utils/demo_mode.py`).
-  Their body is capped at 16 MB (above the largest folder the review accepts) (`413` past it), since every visitor is signed in.
+  Their body has the same [size limit](6.REVERSE_PROXY.md#size-of-the-requests) as on any instance.
 - **No upload reaches the server.** Pictures, avatars, attachments and backups are `POST`
   requests: the guard refuses them before the file is read.
 - **Own preferences.** Theme, language, density and other UI preferences are kept in the

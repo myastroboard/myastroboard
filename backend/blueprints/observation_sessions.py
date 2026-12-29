@@ -23,9 +23,9 @@ from astroweather.moon_planner import moon_illumination_percent
 from blueprints.plan_my_night import _resolve_requested_language
 from equipment import equipment_profiles, equipment_snapshot
 from observation import astrodex, fits_import, imaging_projects, observation_sessions, plan_my_night, record_fields
+from utils import uploads
 from utils.auth import get_current_user, login_required, user_required
 from utils.i18n_utils import I18nManager
-from utils.image_privacy import strip_image_metadata
 from utils.logging_config import get_logger
 from utils.repo_config import get_location_by_id, get_locations_for_user, load_config
 from utils.route_helpers import json_object_body
@@ -1163,15 +1163,6 @@ def upload_observation_session_attachment(session_id: str):
         if file_ext not in ATTACHMENT_ALLOWED_EXTENSIONS:
             return jsonify({'error': 'Invalid file type'}), 400
 
-        # Image attachments lose their EXIF/GPS metadata before being stored.
-        image_bytes: bytes | None = None
-        if file_ext in ATTACHMENT_IMAGE_EXTENSIONS:
-            try:
-                image_bytes = strip_image_metadata(file.read())
-            except ValueError as error:
-                logger.warning(f'Rejected session attachment that is not a valid image: {error}')
-                return jsonify({'error': 'Invalid image file'}), 400
-
         unique_filename = f'{user.user_id}_{uuid.uuid4()}.{file_ext}'
 
         observation_sessions.ensure_observation_sessions_directories()
@@ -1181,11 +1172,13 @@ def upload_observation_session_attachment(session_id: str):
             logger.warning(f'Attempted path traversal attack: {file_path}')
             return jsonify({'error': 'Invalid file path'}), 400
 
-        if image_bytes is None:
-            file.save(file_path)
-        else:
-            with open(file_path, 'wb') as handle:
-                handle.write(image_bytes)
+        # Image attachments lose their EXIF/GPS metadata before being stored.
+        try:
+            uploads.store_upload(file, file_path, picture=file_ext in ATTACHMENT_IMAGE_EXTENSIONS)
+        except ValueError as error:
+            logger.warning(f'Rejected session attachment: {type(error).__name__}: {error}')
+            body, status = uploads.refusal(error)
+            return jsonify(body), status
 
         attachment = observation_sessions.add_attachment(
             user.user_id, session_id, unique_filename, original_filename, file.mimetype or ''
@@ -1193,11 +1186,7 @@ def upload_observation_session_attachment(session_id: str):
         if not attachment:
             # Session vanished between the check above and the save (race) or the
             # write failed - don't leave an orphaned file behind.
-            try:
-                os.remove(file_path)
-            except OSError:
-                # Best-effort cleanup; the 500 below is returned either way.
-                pass
+            uploads.remove_quietly(file_path)
             return jsonify({'error': 'Failed to attach file'}), 500
 
         return jsonify({'status': 'success', 'data': attachment}), 201

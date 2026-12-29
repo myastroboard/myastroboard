@@ -32,6 +32,7 @@ from typing import Any
 from connectors.myastroshine_connector import MyAstroShineConnector
 from db import settings_store
 from observation import astrodex
+from utils import image_decode, uploads
 from utils.auth import user_manager
 from utils.connector_secrets import merge_secrets
 from utils.image_privacy import strip_image_metadata
@@ -428,10 +429,17 @@ def _save_enhanced_image(user_id: str, image_bytes: bytes) -> str | None:
     Mirrors upload_astrodex_image()'s ``<user_id>_<uuid>.<ext>`` naming and
     realpath containment barrier. MyAstroShine renders JPEG. Metadata is stripped like
     a direct upload; a body that is not a parseable image is kept as sent, since it
-    comes from the signed peer rather than a browser.
+    comes from the signed peer rather than a browser. A picture the server could never
+    show is refused.
     """
     if not _is_handoff_id(user_id):
         return None
+    try:
+        image_decode.check_picture(image_bytes)
+    except image_decode.PictureTooLargeError as error:
+        raise EnhancedDuplicateError(413, 'the enhanced picture is too large') from error
+    except ValueError:
+        pass  # not a picture this server knows: see below
     try:
         image_bytes = strip_image_metadata(image_bytes)
     except ValueError as error:
@@ -443,7 +451,7 @@ def _save_enhanced_image(user_id: str, image_bytes: bytes) -> str | None:
     if not file_path.startswith(base_dir + os.sep):
         logger.warning("MyAstroShine enhanced image path escaped images dir")
         return None
-    with open(file_path, 'wb') as handle:
+    with uploads.complete_file(file_path) as handle:
         handle.write(image_bytes)
     return filename
 
