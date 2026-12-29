@@ -334,6 +334,64 @@ def test_get_astrodex_image_private_mode_blocks_other_user_images(client, monkey
         assert other_response.status_code == 403
 
 
+@pytest.fixture
+def picture_store(tmp_path, monkeypatch):
+    """Isolated Astrodex directories; returns the images directory."""
+    monkeypatch.setattr(astrodex, 'ASTRODEX_DIR', str(tmp_path / 'astrodex'))
+    monkeypatch.setattr(astrodex, 'ASTRODEX_IMAGES_DIR', str(tmp_path / 'astrodex' / 'images'))
+    astrodex.ensure_astrodex_directories()
+    return tmp_path / 'astrodex' / 'images'
+
+
+def _png_bytes():
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new('RGB', (20, 10), 'blue').save(buffer, 'PNG')
+    buffer.seek(0)
+    return buffer
+
+
+def test_uploaded_picture_can_be_added_viewed_and_deleted(client, picture_store):
+    """The normal flow: upload a file, add it to an item, view it, delete the picture and its file."""
+    admin = user_manager.get_user_by_username('admin')
+    item = astrodex.create_astrodex_item(admin.user_id, {'name': f'Flow {uuid.uuid4().hex[:6]}'})
+
+    upload = client.post('/api/astrodex/upload', data={'file': (_png_bytes(), 'My photo.PNG')})
+    assert upload.status_code == 200
+    filename = upload.get_json()['filename']
+
+    added = client.post(f"/api/astrodex/items/{item['id']}/pictures", json={'filename': filename})
+    assert added.status_code == 200
+    picture = added.get_json()['picture']
+    assert picture['filename'] == filename
+
+    viewed = client.get(f'/api/astrodex/images/{filename}')
+    viewed.close()
+    assert viewed.status_code == 200
+
+    assert client.delete(f"/api/astrodex/items/{item['id']}/pictures/{picture['id']}").status_code == 200
+    assert os.listdir(picture_store) == []
+
+
+def test_add_picture_rejects_a_file_the_user_did_not_upload(client, picture_store):
+    """The file of another member, a made-up name or a value that is not text is a 400, and adds nothing."""
+    admin = user_manager.get_user_by_username('admin')
+    other = user_manager.create_user(f'user_{uuid.uuid4().hex[:8]}', 'test123', 'user')
+    foreign = f'{other.user_id}_{uuid.uuid4()}.jpg'
+    (picture_store / foreign).write_bytes(b'jpeg')
+    item = astrodex.create_astrodex_item(admin.user_id, {'name': f'Own {uuid.uuid4().hex[:6]}'})
+
+    for filename in (foreign, f'../images/{foreign}', '../../backup/download?', 'photo.jpg', ['a.jpg'], 12):
+        response = client.post(f"/api/astrodex/items/{item['id']}/pictures", json={'filename': filename})
+        assert response.status_code == 400, filename
+
+    assert astrodex.get_astrodex_item(admin.user_id, item['id'])['pictures'] == []
+    assert (picture_store / foreign).exists()
+
+
 def _own_picture(monkeypatch, tmpdir, filename, content, private=False):
     """Store *content* as a picture of the admin's Astrodex, in a temporary images directory."""
     monkeypatch.setenv('DATA_DIR', tmpdir)

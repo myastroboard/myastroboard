@@ -256,6 +256,12 @@ from `update_picture()`'s allowed fields.
 
 Images are stored in `data/astrodex/images/` and served by `GET /api/astrodex/images/<filename>`.
 
+All accounts share that folder, and the server names each upload `<user_id>_<uuid>.<extension>`. When
+a picture is added, `filename` must be a file the same account uploaded (`400` otherwise). A stored
+record that names the file of another account never deletes or exports it, and does not show it in
+private mode. A file from before this naming (no account id) belongs to the account whose Astrodex
+lists it.
+
 ### Equipment on a picture
 
 The Add/Edit Picture modal's Equipment section is a single select: your enabled combinations (own +

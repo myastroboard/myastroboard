@@ -404,22 +404,15 @@ def build_source_payload(claims: dict[str, Any], token: str = '') -> dict[str, A
 def resolve_source_image_path(claims: dict[str, Any]) -> str | None:
     """Resolve the source picture's image to an absolute path inside the images dir.
 
-    Returns None when the picture is gone or the stored filename escapes the
-    images directory (defensive - same containment check the upload path uses).
+    Returns None when the picture is gone, or when its file is missing or is not a file
+    of the handoff's user (astrodex.picture_file_path).
     """
-    _, picture = _find_item_and_picture(
-        claims.get('user_id', ''), claims.get('item_id', ''), claims.get('picture_id', '')
-    )
+    user_id = claims.get('user_id', '')
+    _, picture = _find_item_and_picture(user_id, claims.get('item_id', ''), claims.get('picture_id', ''))
     if not picture:
         return None
-    filename = picture.get('filename') or ''
-    if not filename:
-        return None
-    base_dir = os.path.realpath(astrodex.ASTRODEX_IMAGES_DIR)
-    file_path = os.path.realpath(os.path.join(base_dir, filename))
-    if not file_path.startswith(base_dir + os.sep) or not os.path.isfile(file_path):
-        return None
-    return file_path
+    file_path = astrodex.picture_file_path(user_id, picture.get('filename'))
+    return file_path if file_path and os.path.isfile(file_path) else None
 
 
 # ---------------------------------------------------------------------------

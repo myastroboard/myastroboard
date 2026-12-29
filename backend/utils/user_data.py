@@ -147,7 +147,7 @@ def purge_user_files(user_id: str) -> int:
 
 
 def _legacy_astrodex_pictures(user_id: str) -> list[tuple[str, str]]:
-    """Pictures the user's Astrodex references without the ``<user_id>_`` prefix (older uploads)."""
+    """The user's own pictures without the ``<user_id>_`` prefix (older uploads)."""
     from observation import astrodex
 
     pictures: list[tuple[str, str]] = []
@@ -156,14 +156,13 @@ def _legacy_astrodex_pictures(user_id: str) -> list[tuple[str, str]]:
     except Exception as error:
         logger.warning(f"Export: could not read astrodex of {user_id}: {error}")
         return pictures
-    base_dir = os.path.realpath(astrodex.ASTRODEX_IMAGES_DIR)
     for item in data.get('items', []):
         for picture in item.get('pictures', []):
             filename = picture.get('filename') or ''
             if filename.startswith(f"{user_id}_") or not _SAFE_FILENAME_PATTERN.match(filename):
                 continue
-            file_path = os.path.realpath(os.path.join(base_dir, filename))
-            if file_path.startswith(base_dir + os.sep) and os.path.isfile(file_path):
+            file_path = astrodex.picture_file_path(user_id, filename)
+            if file_path and os.path.isfile(file_path):
                 pictures.append((filename, file_path))
     return pictures
 

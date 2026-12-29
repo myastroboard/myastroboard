@@ -128,7 +128,7 @@ def _eligible_pictures_personal(user_id: str) -> list[dict[str, Any]]:
         item_name = item.get("name", "")
         for picture in item.get("pictures", []) or []:
             filename = picture.get("filename")
-            if not filename:
+            if not astrodex.owns_picture_file(user_id, filename):
                 continue
             pictures.append(
                 {
@@ -162,7 +162,7 @@ def _eligible_pictures_shared() -> list[dict[str, Any]]:
         item_name = item.get("name", "")
         for picture in item.get("pictures", []) or []:
             filename = picture.get("filename")
-            if not filename:
+            if not astrodex.owns_picture_file(picture.get("owner_user_id") or "", filename):
                 continue
             pictures.append(
                 {
@@ -275,6 +275,7 @@ def _center_crop_resize(image: Image.Image, target_w: int, target_h: int) -> Ima
 
 
 def _load_source_image(filename: str) -> Image.Image | None:
+    # Whose file it is was checked when the picture was listed (_eligible_pictures_*).
     path = astrodex._resolve_image_file_path(filename)
     if not path or not os.path.isfile(path):
         return None

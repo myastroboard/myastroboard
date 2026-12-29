@@ -941,7 +941,7 @@ function shareAstrodexPicture(item, picture, labels = {}) {
         kicker: _shT('share.kicker_astrodex', 'Astrodex'),
         heading: item.name,
         subheading: [labels.type, labels.constellation].filter(Boolean).join(' - '),
-        imageUrl: appUrl(`/api/astrodex/images/${picture.filename}`),
+        imageUrl: appUrl(`/api/astrodex/images/${encodeURIComponent(picture.filename)}`),
         facts: [
             { id: 'date', label: _shT('share.fact_date', 'Date'), value: labels.date || '' },
             { id: 'equipment', label: _shT('share.fact_equipment', 'Equipment'), value: labels.equipment || '' },

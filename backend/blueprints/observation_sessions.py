@@ -1106,6 +1106,8 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
         filename = str(payload.get('filename') or '').strip()
         if not filename:
             return jsonify({'error': 'filename is required'}), 400
+        if not astrodex.is_own_upload(user.user_id, filename):
+            return jsonify({'error': 'Invalid filename'}), 400
 
         # Covers the case where the photo is attached before frame_count was ever set -
         # a processed image is capture evidence in its own right.
@@ -1349,7 +1351,7 @@ def delete_observation_session_attachment(session_id: str, attachment_id: str):
 
 def _resolve_entry_image_path(user: User, entry: dict[str, Any]) -> str | None:
     """Absolute path to an entry's attached Astrodex photo, or None when it has no photo,
-    the linked item/picture no longer resolves, or the file is missing on disk.
+    the linked item/picture no longer resolves, or the file is not the user's or is missing.
 
     ``observation/observation_sessions.py`` never imports astrodex (see its module
     docstring), so this resolution - the only place a PDF page needs the actual image
@@ -1366,15 +1368,8 @@ def _resolve_entry_image_path(user: User, entry: dict[str, Any]) -> str | None:
     picture = next(
         (pic for pic in item.get('pictures', []) if isinstance(pic, dict) and pic.get('id') == picture_id), None
     )
-    filename = (picture or {}).get('filename')
-    if not filename:
-        return None
-
-    base_dir = os.path.realpath(astrodex.ASTRODEX_IMAGES_DIR)
-    file_path = os.path.realpath(os.path.join(base_dir, filename))
-    if not file_path.startswith(base_dir + os.sep) or not os.path.isfile(file_path):
-        return None
-    return file_path
+    file_path = astrodex.picture_file_path(user.user_id, (picture or {}).get('filename'))
+    return file_path if file_path and os.path.isfile(file_path) else None
 
 
 def _collect_image_paths(user: User, sessions: list[dict[str, Any]]) -> dict[str, str]:

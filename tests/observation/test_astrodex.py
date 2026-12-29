@@ -1221,8 +1221,11 @@ class TestAstrodexMissingBranches:
         containment-check era, or a corrupted record) is still removed from the item's
         metadata; the file-removal step is just silently skipped."""
         item = astrodex.create_astrodex_item('user1', {'name': 'M42'}, username='alice')
-        pic = astrodex.add_picture_to_item('user1', item['id'], {'filename': '../../etc/passwd'})
-        result = astrodex.delete_picture('user1', item['id'], pic['id'])
+        assert astrodex.add_picture_to_item('user1', item['id'], {'filename': '../../etc/passwd'}) is None
+        data = astrodex.load_user_astrodex('user1')
+        data['items'][0]['pictures'] = [{'id': 'p1', 'filename': '../../etc/passwd'}]
+        assert astrodex.save_user_astrodex('user1', data) is True
+        result = astrodex.delete_picture('user1', item['id'], 'p1')
         assert result is True
         reloaded = astrodex.get_astrodex_item('user1', item['id'])
         assert reloaded['pictures'] == []

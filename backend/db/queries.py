@@ -46,6 +46,16 @@ def astrodex_picture_exists(filename: str, user_id: str | None = None) -> bool:
     return _count(query) > 0
 
 
+def astrodex_picture_used_by_others(filename: str, user_id: str) -> bool:
+    """Whether an Astrodex picture of any account but ``user_id`` has this file name."""
+    query = (
+        select(func.count())
+        .select_from(_pictures)
+        .where(_pictures.c.filename == filename, _pictures.c.user_id != user_id)
+    )
+    return _count(query) > 0
+
+
 # --- Observation log ---------------------------------------------------------------------
 
 

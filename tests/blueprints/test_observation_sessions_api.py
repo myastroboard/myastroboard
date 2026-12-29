@@ -9,6 +9,7 @@ import uuid
 
 import pytest
 
+from db import documents
 from equipment import equipment_profiles
 from observation import astrodex, observation_sessions
 from utils.auth import user_manager
@@ -68,6 +69,18 @@ def admin_user_id():
     user = user_manager.get_user_by_username('admin')
     assert user is not None
     return user.user_id
+
+
+def _uploaded_picture():
+    """The name of a picture the admin has uploaded, stored the way the upload route does."""
+    from PIL import Image
+
+    user = user_manager.get_user_by_username('admin')
+    assert user is not None
+    os.makedirs(astrodex.ASTRODEX_IMAGES_DIR, exist_ok=True)
+    filename = f'{user.user_id}_{uuid.uuid4()}.jpg'
+    Image.new('RGB', (80, 60), color='red').save(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, filename))
+    return filename
 
 
 def _create_session(client, **overrides):
@@ -997,10 +1010,11 @@ class TestAttachPicture:
         entry = _add_entry(
             client, session['id'], frame_count=20, sub_exposure_seconds=180, integration_minutes=60
         ).get_json()['data']
+        filename = _uploaded_picture()
 
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': filename},
         )
         assert response.status_code == 200
         payload = response.get_json()
@@ -1009,7 +1023,7 @@ class TestAttachPicture:
 
         item = astrodex.get_astrodex_item(admin_user_id, payload['astrodex_item_id'])
         picture = item['pictures'][0]
-        assert picture['filename'] == 'photo.jpg'
+        assert picture['filename'] == filename
         assert picture['date'] == '2026-07-14'
         # frames/exposition_time/integration_minutes are plain numbers (v1.3+), carried
         # straight over from the entry's own frame_count/sub_exposure_seconds/integration_minutes.
@@ -1029,7 +1043,7 @@ class TestAttachPicture:
 
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 200
         assert response.get_json()['astrodex_item_id']
@@ -1042,6 +1056,25 @@ class TestAttachPicture:
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture", json={}
         )
         assert response.status_code == 400
+
+    def test_attach_picture_rejects_a_file_the_user_did_not_upload(self, client, admin_user_id):
+        """The file of another member is a 400, and no Astrodex item is created for it."""
+        os.makedirs(astrodex.ASTRODEX_IMAGES_DIR, exist_ok=True)
+        foreign = f'{uuid.uuid4()}_{uuid.uuid4()}.jpg'
+        with open(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, foreign), 'wb') as handle:
+            handle.write(b'jpeg')
+        session = _create_session(client)
+        entry = _add_entry(client, session['id'], name='NGC 7331').get_json()['data']
+
+        for filename in (foreign, f' {foreign} ', f'../images/{foreign}', 'photo.jpg'):
+            response = client.post(
+                f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
+                json={'filename': filename},
+            )
+            assert response.status_code == 400, filename
+
+        names = [item['name'] for item in astrodex.load_user_astrodex(admin_user_id)['items']]
+        assert 'NGC 7331' not in names
 
     def test_attach_picture_unknown_targets(self, client):
         """Unknown session or entry ids are 404s."""
@@ -1066,7 +1099,7 @@ class TestAttachPicture:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'rating': 42},
+            json={'filename': _uploaded_picture(), 'rating': 42},
         )
         assert response.status_code == 400
 
@@ -1086,7 +1119,7 @@ class TestAttachPicture:
 
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 200
         item = astrodex.get_astrodex_item(admin_user_id, response.get_json()['astrodex_item_id'])
@@ -1374,7 +1407,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         attach = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         ).get_json()
 
         items = client.get('/api/astrodex').get_json()['items']
@@ -1403,7 +1436,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'exposition_time': '120x30s'},
+            json={'filename': _uploaded_picture(), 'exposition_time': '120x30s'},
         )
         assert response.status_code == 400
 
@@ -1412,7 +1445,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'exposition_time': -5},
+            json={'filename': _uploaded_picture(), 'exposition_time': -5},
         )
         assert response.status_code == 400
 
@@ -1421,7 +1454,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'frames': 'many'},
+            json={'filename': _uploaded_picture(), 'frames': 'many'},
         )
         assert response.status_code == 400
 
@@ -1430,7 +1463,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'frames': -3},
+            json={'filename': _uploaded_picture(), 'frames': -3},
         )
         assert response.status_code == 400
 
@@ -1439,7 +1472,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'integration_minutes': 'a lot'},
+            json={'filename': _uploaded_picture(), 'integration_minutes': 'a lot'},
         )
         assert response.status_code == 400
 
@@ -1448,7 +1481,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'integration_minutes': -10},
+            json={'filename': _uploaded_picture(), 'integration_minutes': -10},
         )
         assert response.status_code == 400
 
@@ -1460,7 +1493,7 @@ class TestAstrodexBacklink:
         monkeypatch.setattr(observation_sessions_bp_module, '_ensure_astrodex_item_for_entry', lambda user, entry: None)
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 500
 
@@ -1470,7 +1503,7 @@ class TestAstrodexBacklink:
         monkeypatch.setattr(observation_sessions_bp_module.astrodex, 'add_picture_to_item', lambda *a, **k: None)
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 500
 
@@ -1499,16 +1532,11 @@ class TestExportPdf:
 
     def test_per_session_pdf_with_attached_photo(self, client):
         """The entry's attached Astrodex photo is resolved to a real file and embedded."""
-        from PIL import Image
-
         session = _create_session(client)
         entry = _add_entry(client, session['id'], frame_count=20).get_json()['data']
-
-        os.makedirs(astrodex.ASTRODEX_IMAGES_DIR, exist_ok=True)
-        Image.new('RGB', (80, 60), color='red').save(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, 'photo.jpg'))
         attach = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert attach.status_code == 200
 
@@ -1516,14 +1544,33 @@ class TestExportPdf:
         assert response.status_code == 200
         assert response.data.startswith(b'%PDF')
 
+    def test_pdf_image_lookup_ignores_a_file_of_another_user(self, client, admin_user_id):
+        """A stored record that names the file of another member resolves to no image."""
+        os.makedirs(astrodex.ASTRODEX_IMAGES_DIR, exist_ok=True)
+        user = user_manager.get_user_by_id(admin_user_id)
+        entry = {'astrodex_item_id': 'i', 'astrodex_picture_id': 'p'}
+        foreign, own = f'{uuid.uuid4()}_{uuid.uuid4()}.jpg', _uploaded_picture()
+        with open(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, foreign), 'wb') as handle:
+            handle.write(b'jpeg')
+
+        resolved = []
+        for filename in (foreign, own):
+            item = {'id': 'i', 'name': 'M 31', 'pictures': [{'id': 'p', 'filename': filename}]}
+            documents.put_document(admin_user_id, 'astrodex', {'items': [item]})
+            resolved.append(observation_sessions_bp_module._resolve_entry_image_path(user, entry))
+        assert resolved == [None, os.path.realpath(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, own))]
+
     def test_per_session_pdf_ignores_missing_image_file(self, client):
         """A picture record whose file vanished from disk degrades to a placeholder, not a 500."""
         session = _create_session(client)
         entry = _add_entry(client, session['id']).get_json()['data']
-        client.post(
+        filename = _uploaded_picture()
+        attach = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'never-written.jpg'},
+            json={'filename': filename},
         )
+        assert attach.status_code == 200
+        os.remove(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, filename))
 
         response = client.get(f"/api/observation-sessions/{session['id']}/export.pdf")
         assert response.status_code == 200
@@ -1739,7 +1786,7 @@ class TestExceptionHandling:
         monkeypatch.setattr(observation_sessions_bp_module.observation_sessions, 'get_session', self._raise)
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 500
 

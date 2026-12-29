@@ -753,7 +753,7 @@ function renderAstrodexGrid(items, isAllowedAstrodex) {
         const isOwnedByCurrentUser = item.is_owned_by_current_user !== false;
         const mainPicture = getCardMainPicture(item);
         const imageUrl = mainPicture
-            ? appUrl(`/api/astrodex/images/${mainPicture.filename}?size=medium`)
+            ? appUrl(`/api/astrodex/images/${encodeURIComponent(mainPicture.filename)}?size=medium`)
             : appUrl('/static/img/default_astro_object.svg');
 
         const photoCount = Number(item.total_pictures ?? (item.pictures ? item.pictures.length : 0));
@@ -1609,7 +1609,7 @@ function renderPicturesGrid(item) {
 
     return editablePictures.map(picture => {
         // A card preview; the slideshow shows the original.
-        const imageUrl = appUrl(`/api/astrodex/images/${picture.filename}?size=medium`);
+        const imageUrl = appUrl(`/api/astrodex/images/${encodeURIComponent(picture.filename)}?size=medium`);
         const escapedImageUrl = escapeHtml(imageUrl);
 
         // Equipment line: a linked combination wins over the free-text device
@@ -2482,7 +2482,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
 
     function updateModalContent() {
         const picture = slideshowPictures[currentIndex];
-        const imageUrl = appUrl(`/api/astrodex/images/${picture.filename}`);
+        const imageUrl = appUrl(`/api/astrodex/images/${encodeURIComponent(picture.filename)}`);
         const ownerUsername = picture.owner_username || '';
         const showOwner = !!ownerUsername && picture.is_owned_by_current_user === false;
 

@@ -1102,14 +1102,14 @@ def _sessions_state(user_id: str, state: dict[str, Any]) -> None:
     state["last_session_date"] = to_date(last_date)
 
 
-def _image_loader(connector: MqttConnector, picture: dict[str, Any]) -> Callable[[], bytes | None]:
+def _image_loader(connector: MqttConnector, user_id: str, picture: dict[str, Any]) -> Callable[[], bytes | None]:
     """Encode the picture as a bounded JPEG when (and only when) the publisher asks for it."""
 
     def _load() -> bytes | None:
         try:
             from observation import astrodex  # lazy: observation/ imports connectors/ at module level
 
-            path = astrodex._resolve_image_file_path(picture.get("filename"))
+            path = astrodex.picture_file_path(user_id, picture.get("filename"))
         except Exception as exc:
             logger.debug("MQTT: picture path unavailable: %s", exc)
             return None
@@ -1187,7 +1187,7 @@ def build_user_device(
         if latest:
             pic = latest["picture"]
             image_id = str(pic.get("id") or pic.get("filename") or "")
-            loader = _image_loader(connector, pic)
+            loader = _image_loader(connector, user_id, pic)
             state["latest_picture_attributes"] = {
                 "object": text(latest["item"].get("name")),
                 "catalogue": latest["item"].get("catalogue"),

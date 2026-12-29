@@ -552,6 +552,11 @@ def add_picture_to_astrodex_item(item_id: str):
 
         picture_data = request.json
 
+        # The file must be one this account uploaded; a picture without a file has no name.
+        filename = picture_data.get('filename')
+        if filename and not astrodex.is_own_upload(user_id, filename):
+            return jsonify({'error': 'Invalid filename'}), 400
+
         rating_error = _validate_and_coerce_picture_rating(picture_data)
         if rating_error:
             return jsonify({'error': rating_error}), 400

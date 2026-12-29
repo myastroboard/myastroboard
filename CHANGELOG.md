@@ -12,7 +12,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixes
 
-- None.
+- Astrodex: a picture can only use an image file uploaded by the same account, and never deletes, exports or, in private
+  mode, shows the file of another one ([ASTRODEX.md](docs/ASTRODEX.md#picture-data-model)).
 
 ### Breaking changes
 

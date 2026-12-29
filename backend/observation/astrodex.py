@@ -32,6 +32,12 @@ DEFAULT_IMAGE = 'default_astro_object.png'
 TRANSIENT_ITEM_FIELDS = {'catalogue_aliases', 'catalogue_group_id'}
 UNUSED_ITEM_FIELDS = {'ra', 'dec', 'magnitude', 'size'}
 
+# The upload route names a picture <user_id>_<uuid4>.<extension>. The first uploads, before
+# accounts had a UUID, started with the login name instead.
+_UUID_PATTERN = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+_UPLOAD_SUFFIX = re.compile(rf'_{_UUID_PATTERN}\.(?:png|jpg|jpeg|gif|webp)')
+_ACCOUNT_PREFIX = re.compile(rf'{_UUID_PATTERN}_', re.IGNORECASE)
+
 MAX_EXTERNAL_ALIASES = 20
 MAX_EXTERNAL_ALIAS_STRING_LENGTH = 80
 
@@ -460,6 +466,8 @@ def can_user_view_image(
     if not filename:
         return False
 
+    if private_mode and not owns_picture_file(user_id, filename):
+        return False
     return queries.astrodex_picture_exists(filename, user_id if private_mode else None)
 
 
@@ -762,14 +770,50 @@ def update_astrodex_item(user_id: str, item_id: str, updates: dict[str, Any]) ->
     return None
 
 
+def owns_picture_file(user_id: str, filename: Any) -> bool:
+    """Whether the picture file a record of ``user_id`` names belongs to that account.
+
+    All accounts share one images directory, so a record alone does not prove whose file it
+    names: every read or deletion of a file through a record checks this first. An uploaded
+    file carries the id of its account. An older name without an account id belongs to the
+    account that records it, unless another account records it too: it is then left alone.
+    """
+    if not user_id or not isinstance(filename, str) or not filename or '/' in filename or '\\' in filename:
+        return False
+    if filename.startswith(f'{user_id}_'):
+        return True
+    if _ACCOUNT_PREFIX.match(filename):
+        return False
+    return not queries.astrodex_picture_used_by_others(filename, user_id)
+
+
+def picture_file_path(user_id: str, filename: Any) -> str | None:
+    """Absolute path of a picture file of ``user_id``, or None when it is not theirs.
+
+    The only way from a picture record to its file. The file itself may be missing.
+    """
+    return _resolve_image_file_path(filename) if owns_picture_file(user_id, filename) else None
+
+
+def is_own_upload(user_id: str | None, filename: Any) -> bool:
+    """Whether ``filename`` is a picture ``user_id`` sent through the upload route.
+
+    The check for a file name received from a client: exactly the name the server gave to
+    the upload, and a file that exists.
+    """
+    if not user_id or not isinstance(filename, str) or not filename.startswith(user_id):
+        return False
+    if not _UPLOAD_SUFFIX.fullmatch(filename[len(user_id) :]):
+        return False
+    file_path = _resolve_image_file_path(filename)
+    return file_path is not None and os.path.isfile(file_path)
+
+
 def _resolve_image_file_path(filename: str | None) -> str | None:
     """Resolve a stored picture filename to an absolute path inside ASTRODEX_IMAGES_DIR,
     or None if it escapes that directory.
 
-    picture_data['filename'] is never restricted to the upload naming convention (only
-    the read side - get_astrodex_image / the PDF export's image resolution - enforces
-    this same containment check), so a traversal filename (e.g. '../../etc/passwd')
-    slipped into a picture record must still be blocked here before deletion.
+    Containment only: use picture_file_path(), which also checks whose file it is.
     """
     if not filename:
         return None
@@ -795,7 +839,7 @@ def delete_astrodex_item(user_id: str, item_id: str) -> bool:
     if item_to_delete and 'pictures' in item_to_delete:
         for picture in item_to_delete['pictures']:
             filename = picture.get('filename')
-            file_path = _resolve_image_file_path(filename)
+            file_path = picture_file_path(user_id, filename)
             if file_path:
                 try:
                     if os.path.exists(file_path):
@@ -823,7 +867,9 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
         user_id: User's UUID
         item_id: Item ID
         picture_data: Dictionary containing:
-            - filename: Image filename
+            - filename: Image filename. Refused when the file belongs to another
+              account (owns_picture_file); a name sent by a client is checked more
+              strictly before, with is_own_upload().
             - date: Observation date
             - exposition_time: Sub-exposure length in whole seconds, or None (v1.3+;
               validated server-side in blueprints/astrodex.py - a pre-v1.3 picture may
@@ -861,6 +907,11 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
     Returns:
         Created picture with ID, or None on error
     """
+    filename = picture_data.get('filename') or ''
+    if filename and not owns_picture_file(user_id, filename):
+        logger.warning(f"Refused a picture of user {user_id}: its file belongs to another account")
+        return None
+
     astrodex = load_user_astrodex(user_id)
 
     for item in astrodex['items']:
@@ -871,7 +922,7 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
             # than inheriting the item's (first-logged) location.
             new_picture = {
                 'id': str(uuid.uuid4()),
-                'filename': picture_data.get('filename', ''),
+                'filename': filename,
                 'date': picture_data.get('date', ''),
                 'exposition_time': picture_data.get('exposition_time'),
                 'device': picture_data.get('device', ''),
@@ -993,7 +1044,7 @@ def delete_picture(user_id: str, item_id: str, picture_id: str) -> bool:
 
                 # Delete the physical file if it exists
                 if deleted_filename:
-                    file_path = _resolve_image_file_path(deleted_filename)
+                    file_path = picture_file_path(user_id, deleted_filename)
                     if file_path:
                         try:
                             if os.path.exists(file_path):

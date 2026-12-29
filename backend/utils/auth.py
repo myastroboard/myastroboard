@@ -395,15 +395,20 @@ def _same_username(first: str | None, second: str):
 
 
 def _astrodex_picture_filenames(user_id: str) -> set[Any]:
-    """Safe file names of every picture in the user's Astrodex (empty on any read error)."""
+    """Safe file names of the user's own Astrodex pictures (empty on any read error).
+
+    A picture whose file belongs to another account is left out: it must outlive this one.
+    """
     filenames = set()
     try:
-        from observation.astrodex import load_user_astrodex
+        from observation.astrodex import load_user_astrodex, owns_picture_file
 
         for item in load_user_astrodex(user_id).get("items", []):
             for picture in item.get("pictures", []) if isinstance(item, dict) else []:
                 filename = picture.get("filename") if isinstance(picture, dict) else None
-                if filename and re.match(r"^[a-zA-Z0-9_.-]+$", filename):
+                if not filename or not re.match(r"^[a-zA-Z0-9_.-]+$", filename):
+                    continue
+                if owns_picture_file(user_id, filename):
                     filenames.add(filename)
     except Exception as read_error:
         logger.warning(f"Failed to read astrodex for cleanup: {read_error}")

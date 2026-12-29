@@ -4102,11 +4102,7 @@ class TestAstrodexPictureLocation:
         return resp.get_json()['location']
 
     def _add_picture(self, client_admin, item_id, **extra):
-        import uuid as _uuid
-
-        payload = {'filename': f'{_uuid.uuid4().hex}.jpg'}
-        payload.update(extra)
-        resp = client_admin.post(f'/api/astrodex/items/{item_id}/pictures', json=payload)
+        resp = client_admin.post(f'/api/astrodex/items/{item_id}/pictures', json=extra)
         assert resp.status_code == 200, resp.get_json()
         return resp.get_json()['picture']
 
@@ -4274,11 +4270,7 @@ class TestAstrodexPictureEquipment:
         return resp.get_json()['item']['id']
 
     def _add_picture(self, client_admin, item_id, **extra):
-        import uuid as _uuid
-
-        payload = {'filename': f'{_uuid.uuid4().hex}.jpg'}
-        payload.update(extra)
-        return client_admin.post(f'/api/astrodex/items/{item_id}/pictures', json=payload)
+        return client_admin.post(f'/api/astrodex/items/{item_id}/pictures', json=extra)
 
     def _create_combination(self, client_admin):
         scope = client_admin.post('/api/equipment/telescopes', json=_TELESCOPE_DATA).get_json()['data']
@@ -5700,11 +5692,11 @@ class TestEquipmentApiRoutes:
         ).get_json()['item']
         client_admin.post(
             f"/api/astrodex/items/{item['id']}/pictures",
-            json={'filename': 'a.jpg', 'combination_id': combo['id'], 'rating': 4.0},
+            json={'combination_id': combo['id'], 'rating': 4.0},
         )
         client_admin.post(
             f"/api/astrodex/items/{item['id']}/pictures",
-            json={'filename': 'b.jpg', 'combination_id': combo['id'], 'rating': 2.0},
+            json={'combination_id': combo['id'], 'rating': 2.0},
         )
 
         resp = client_admin.get('/api/equipment/combinations')
@@ -5730,7 +5722,7 @@ class TestEquipmentApiRoutes:
         ).get_json()['item']
         client_admin.post(
             f"/api/astrodex/items/{item['id']}/pictures",
-            json={'filename': 'a.jpg', 'combination_id': combo['id'], 'rating': 4.0},
+            json={'combination_id': combo['id'], 'rating': 4.0},
         )
 
         resp = client_admin.get('/api/equipment/combinations')
@@ -5749,7 +5741,7 @@ class TestEquipmentApiRoutes:
         ).get_json()['item']
         client_admin.post(
             f"/api/astrodex/items/{item['id']}/pictures",
-            json={'filename': 'a.jpg', 'combination_id': combo['id']},
+            json={'combination_id': combo['id']},
         )
 
         resp = client_admin.delete(f"/api/equipment/combinations/{combo['id']}")

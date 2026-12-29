@@ -1352,6 +1352,32 @@ class TestDeleteUserAstrodexCleanup:
         assert not img_file.exists()
         assert not img_file2.exists()
 
+    def test_delete_user_keeps_the_picture_files_of_other_users(self, isolated_user_manager, tmp_path, monkeypatch):
+        """Records that name another member's file do not take that file with the account; an
+        older picture without an account prefix still goes with the only account that records it."""
+        manager = isolated_user_manager
+        admin = manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME)
+        alice = manager.create_user('alice', 'pass', auth.ROLE_USER)
+        bob = manager.create_user('bob', 'pass', auth.ROLE_USER)
+        monkeypatch.setattr('observation.astrodex.ASTRODEX_IMAGES_DIR', str(tmp_path))
+
+        names = {'bob': f'{bob.user_id}_m31.jpg', 'bob_older': 'bob_m31.jpg', 'alice_older': 'alice_m42.jpg'}
+        for name in names.values():
+            (tmp_path / name).write_bytes(b'jpeg')
+        pictures = [{'id': name, 'filename': filename} for name, filename in names.items()]
+        documents.put_document(
+            alice.user_id, 'astrodex', {'items': [{'id': 'a', 'name': 'M 31', 'pictures': pictures}]}
+        )
+        documents.put_document(
+            bob.user_id, 'astrodex', {'items': [{'id': 'b', 'name': 'M 31', 'pictures': pictures[:2]}]}
+        )
+
+        manager.delete_user(alice.user_id, current_user_id=admin.user_id)
+
+        assert (tmp_path / names['bob']).exists()
+        assert (tmp_path / names['bob_older']).exists()
+        assert not (tmp_path / names['alice_older']).exists()
+
     def test_delete_user_astrodex_read_error_logged(self, isolated_user_manager, tmp_path, monkeypatch):
         """An Astrodex that cannot be read does not block the account deletion (no picture to remove)."""
         manager = isolated_user_manager

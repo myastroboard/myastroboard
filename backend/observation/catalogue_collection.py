@@ -13,6 +13,7 @@ server-side because the largest catalogues (OpenNGC ~13k, OpenIC ~5.5k, Abell cl
 import re
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import quote
 
 from observation import object_info
 from observation.astrodex import _extract_name_candidates
@@ -277,7 +278,7 @@ def _annotate(
         filename = _main_picture_filename(matched)
         if filename:
             # A small preview: the card is 90 px high, the original often several MB.
-            image_url = f'/api/astrodex/images/{filename}?size=thumb'
+            image_url = f"/api/astrodex/images/{quote(filename, safe='')}?size=thumb"
             image_source = 'astrodex'
 
     if image_url is None:

@@ -869,7 +869,7 @@ function renderObservationSessionDetail(sessionId) {
                 .map(value => formatStringToDate(value))
                 .join(' - '),
             equipment: _obsCombinationLabel(session),
-            imageUrl: sessionPictures.length ? appUrl(`/api/astrodex/images/${sessionPictures[0].filename}`) : '',
+            imageUrl: sessionPictures.length ? appUrl(`/api/astrodex/images/${encodeURIComponent(sessionPictures[0].filename)}`) : '',
         })));
     }
 
@@ -1181,7 +1181,7 @@ function _obsBuildEntryRow(session, entry) {
         thumbButton.className = 'observation-log-entry-thumb btn p-0 border-0';
         thumbButton.title = i18n.t('observation_log.view_photo');
         const thumbImg = document.createElement('img');
-        thumbImg.src = appUrl(`/api/astrodex/images/${resolvedPicture.picture.filename}?size=thumb`);
+        thumbImg.src = appUrl(`/api/astrodex/images/${encodeURIComponent(resolvedPicture.picture.filename)}?size=thumb`);
         thumbImg.alt = entry.name || '';
         thumbImg.loading = 'lazy';
         thumbButton.appendChild(thumbImg);
