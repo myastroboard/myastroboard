@@ -8,6 +8,7 @@ cache_store.update_location_cache keyed by the preset id).
 import ast
 import inspect
 import sys
+import time
 import types
 from datetime import UTC
 from pathlib import Path
@@ -1538,6 +1539,144 @@ class TestUpdateSeeingForecastCache:
 
         with patch.dict(sys.modules, {"astroweather.seeing_forecast_7timer": broken_module}):
             update_seeing_forecast_cache()  # Should not raise
+
+
+class TestSpaceflightWaitingPeriod:
+    """While the launch API has asked to wait, the refreshes keep their data and stay quiet."""
+
+    @pytest.mark.parametrize('kind', ['launches', 'astronauts', 'events'])
+    def test_waiting_for_the_api_logs_no_warning(self, kind, monkeypatch):
+        """Nothing is requested, stored or reported as a problem until the waiting period ends."""
+        from cache import cache_updater
+        from space import spaceflight_tracker
+
+        waiting = {spaceflight_tracker._WHOLE_API: time.time() + 600}
+        monkeypatch.setattr(spaceflight_tracker, '_backoff_until', dict(waiting))
+        monkeypatch.setattr(spaceflight_tracker, '_load_backoff_state', lambda: dict(waiting))
+        request = MagicMock()
+        monkeypatch.setattr(spaceflight_tracker.outbound, 'get', request)
+        store, updater_logger, tracker_logger = MagicMock(), MagicMock(), MagicMock()
+        monkeypatch.setattr(cache_updater, 'cache_store', store)
+        monkeypatch.setattr(cache_updater, 'logger', updater_logger)
+        monkeypatch.setattr(spaceflight_tracker, 'logger', tracker_logger)
+
+        getattr(cache_updater, f'update_spaceflight_{kind}_cache')()
+
+        request.assert_not_called()
+        store.update_shared_cache_entry.assert_not_called()
+        for logger in (updater_logger, tracker_logger):
+            logger.warning.assert_not_called()
+            logger.error.assert_not_called()
+            logger.debug.assert_called()
+
+
+class TestSpaceflightPartlyRefused:
+    """A refresh makes several requests; what the refused ones would have given stays as it was."""
+
+    REFUSED = HttpAnswer(b'', status_code=429, headers={'Retry-After': '900'})
+    BROKEN = HttpAnswer(b'', status_code=500)
+
+    @pytest.fixture(autouse=True)
+    def api(self, tmp_path, monkeypatch):
+        """The launch API: a dict of the answer to each path, to fill in the test. The caches are in a new folder."""
+        from cache import cache_store
+        from space import spaceflight_tracker
+
+        monkeypatch.setattr(cache_store, '_SHARED_CACHE_FILE', str(tmp_path / 'astro_cache.json'))
+        for name in ('launches', 'astronauts'):
+            monkeypatch.setattr(cache_store, f'_spaceflight_{name}_cache', {'timestamp': 0, 'data': None})
+        monkeypatch.setattr(spaceflight_tracker, '_SPACEFLIGHT_BACKOFF_FILE', str(tmp_path / 'backoff.json'))
+        monkeypatch.setattr(spaceflight_tracker, '_backoff_until', {})
+        answers = {}
+
+        def get(url, *, hooks=None, **_options):
+            return answers[url.removeprefix(spaceflight_tracker._LL2_BASE)].deliver(url, hooks)
+
+        monkeypatch.setattr('requests.get', get)
+        return answers
+
+    @staticmethod
+    def _listing(*names, **fields):
+        return HttpAnswer({'count': len(names), 'results': [{'id': 7, 'name': name, **fields} for name in names]})
+
+    @staticmethod
+    def _refresh(kind):
+        """Refresh one cache and return what is stored for the pages."""
+        from cache import cache_store, cache_updater
+
+        getattr(cache_updater, f'update_spaceflight_{kind}_cache')()
+        return cache_store.load_shared_cache_entry(f'spaceflight_{kind}')['data']
+
+    @staticmethod
+    def _names(records):
+        return [record['name'] for record in records]
+
+    def test_refused_past_launches_stay(self, api):
+        """The API asks to wait between the two requests: the upcoming launches change, the past ones stay."""
+        api['/launch/upcoming/'], api['/launch/previous/'] = self._listing('Ariane 6'), self._listing('Vega C')
+        self._refresh('launches')
+        api['/launch/upcoming/'], api['/launch/previous/'] = self._listing('Falcon 9'), self.REFUSED
+        data = self._refresh('launches')
+        assert self._names(data['upcoming']['results']) == ['Falcon 9']
+        assert self._names(data['past']['results']) == ['Vega C']
+
+    def test_upcoming_launches_that_fail_stay(self, api):
+        """A failure of the first request only does not empty its list either."""
+        api['/launch/upcoming/'], api['/launch/previous/'] = self._listing('Ariane 6'), self._listing('Vega C')
+        self._refresh('launches')
+        api['/launch/upcoming/'], api['/launch/previous/'] = self.BROKEN, self._listing('Ariane 6', 'Vega C')
+        data = self._refresh('launches')
+        assert self._names(data['upcoming']['results']) == ['Ariane 6']
+        assert self._names(data['past']['results']) == ['Ariane 6', 'Vega C']
+
+    def test_a_list_that_is_really_empty_replaces_the_stored_one(self, api):
+        """An answer without launches is an answer: nothing old is shown in its place."""
+        api['/launch/upcoming/'], api['/launch/previous/'] = self._listing('Ariane 6'), self._listing('Vega C')
+        self._refresh('launches')
+        api['/launch/upcoming/'] = self._listing()
+        assert self._refresh('launches')['upcoming']['results'] == []
+
+    def _first_astronauts(self, api):
+        crew = [{'astronaut': {'id': 1, 'name': 'Sophie'}, 'role': {'role': 'Commander'}}]
+        api['/expedition/'] = self._listing('Expedition 75', spacestation={'name': 'International Space Station'})
+        api['/expedition/7/'] = HttpAnswer(
+            {'id': 7, 'name': 'Expedition 75', 'spacestation': {'name': 'International Space Station'}, 'crew': crew}
+        )
+        api['/astronaut/'] = self._listing('Sophie')
+        data = self._refresh('astronauts')
+        assert self._names(data['iss_crew']['expeditions'][0]['crew']) == ['Sophie']
+        assert data['astronauts_in_space']['results'][0]['station_abbrev'] == 'ISS'
+
+    def test_a_refused_crew_stays_with_its_station(self, api):
+        """The crew of a station has its own request: refused, it leaves the station with the crew it had."""
+        self._first_astronauts(api)
+        api['/expedition/7/'] = self.BROKEN
+        data = self._refresh('astronauts')
+        expedition = data['iss_crew']['expeditions'][0]
+        assert self._names(expedition['crew']) == ['Sophie']
+        assert expedition['crew_count'] == 1
+        assert data['astronauts_in_space']['results'][0]['station_abbrev'] == 'ISS'
+
+    def test_refused_expeditions_stay(self, api):
+        """Without the stations, the astronauts are renewed and still placed on the station they were on."""
+        self._first_astronauts(api)
+        api['/expedition/'], api['/astronaut/'] = self.BROKEN, self._listing('Sophie', 'Wang')
+        data = self._refresh('astronauts')
+        assert self._names(data['iss_crew']['expeditions']) == ['Expedition 75']
+        assert [record['station_abbrev'] for record in data['astronauts_in_space']['results']] == ['ISS', None]
+
+    def test_refused_astronauts_stay(self, api):
+        """The list of astronauts, asked last, is the first one refused when the quota runs out."""
+        self._first_astronauts(api)
+        api['/astronaut/'] = self.REFUSED
+        assert self._names(self._refresh('astronauts')['astronauts_in_space']['results']) == ['Sophie']
+
+    def test_a_new_expedition_does_not_get_the_crew_of_another(self, api):
+        """Only the expedition a crew belongs to can keep it."""
+        self._first_astronauts(api)
+        api['/expedition/'] = HttpAnswer({'count': 1, 'results': [{'id': 8, 'name': 'Expedition 76'}]})
+        api['/expedition/8/'] = self.BROKEN
+        assert self._refresh('astronauts')['iss_crew']['expeditions'][0]['crew'] == []
 
 
 class TestUpdateSpaceflightLaunchesCache:

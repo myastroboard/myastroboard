@@ -943,6 +943,37 @@ def update_seeing_forecast_cache(config: dict[str, Any] | None = None, location:
         logger.error(f"Failed to update Seeing forecast cache: {e}", exc_info=True)
 
 
+def _log_spaceflight_not_refreshed(what: str) -> None:
+    """Trace a refresh that brought no new data.
+
+    Not a warning: a failed call has already logged one, with its cause, and no call is made while
+    the API has asked to wait.
+    """
+    logger.debug(f"Spaceflight {what} not refreshed, the API gave no data or asked to wait: existing cache kept")
+
+
+def _stored_spaceflight_part(name: str, part: str) -> dict[str, Any]:
+    """One part of a stored spaceflight cache, to keep it when its own request fails; empty without one."""
+    entry = cache_store.load_shared_cache_entry(name)
+    data = entry.get("data") if isinstance(entry, dict) else None
+    stored = data.get(part) if isinstance(data, dict) else None
+    return stored if isinstance(stored, dict) else {}
+
+
+def _with_known_crews(iss_crew: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """*iss_crew* where an expedition without crew, its own request having failed, has the *stored* one."""
+    known = {
+        exp.get("id"): exp["crew"]
+        for exp in stored.get("expeditions") or []
+        if isinstance(exp, dict) and exp.get("crew")
+    }
+    expeditions = []
+    for exp in iss_crew.get("expeditions", []):
+        crew = exp.get("crew") or known.get(exp.get("id")) or []
+        expeditions.append({**exp, "crew": crew, "crew_count": len(crew)})
+    return {**iss_crew, "expeditions": expeditions}
+
+
 def update_spaceflight_launches_cache():
     """Fetch upcoming and recent launches from Launch Library 2 and cache results."""
     try:
@@ -953,9 +984,12 @@ def update_spaceflight_launches_cache():
         past = get_past_launches(limit=10)
 
         if upcoming is None and past is None:
-            logger.warning("Spaceflight launches fetch returned no data (kept existing cache)")
+            _log_spaceflight_not_refreshed("launches")
             return
 
+        # A list whose request failed stays as it was, instead of being emptied by the success of the other one
+        upcoming = upcoming or _stored_spaceflight_part("spaceflight_launches", "upcoming")
+        past = past or _stored_spaceflight_part("spaceflight_launches", "past")
         response = {
             "upcoming": upcoming or {"count": 0, "results": []},
             "past": past or {"count": 0, "results": []},
@@ -983,26 +1017,30 @@ def update_spaceflight_astronauts_cache():
         astronauts = get_astronauts_in_space()
 
         if iss_crew is None and astronauts is None:
-            logger.warning("Spaceflight astronauts fetch returned no data (kept existing cache)")
+            _log_spaceflight_not_refreshed("astronauts")
             return
+
+        # What a failed request did not give stays as it was
+        stored_crew = _stored_spaceflight_part("spaceflight_astronauts", "iss_crew")
+        iss_crew = _with_known_crews(iss_crew, stored_crew) if iss_crew else stored_crew
+        astronauts = astronauts or _stored_spaceflight_part("spaceflight_astronauts", "astronauts_in_space")
 
         # Build name → station map from active expeditions and annotate each astronaut
         station_by_name = {}
-        for exp in (iss_crew or {}).get("expeditions", []):
+        for exp in iss_crew.get("expeditions", []):
             for member in exp.get("crew", []):
                 if member.get("name"):
                     station_by_name[member["name"]] = {
                         "station_name": exp.get("station_name"),
                         "station_abbrev": exp.get("station_abbrev"),
                     }
-        if astronauts:
-            for ast in astronauts.get("results", []):
-                station = station_by_name.get(ast.get("name") or "")
-                ast["station_name"] = station["station_name"] if station else None
-                ast["station_abbrev"] = station["station_abbrev"] if station else None
+        for ast in astronauts.get("results", []):
+            station = station_by_name.get(ast.get("name") or "")
+            ast["station_name"] = station["station_name"] if station else None
+            ast["station_abbrev"] = station["station_abbrev"] if station else None
 
         response = {
-            "iss_crew": iss_crew or {},
+            "iss_crew": iss_crew,
             "astronauts_in_space": astronauts or {"count": 0, "results": []},
         }
 
@@ -1027,7 +1065,7 @@ def update_spaceflight_events_cache():
         events = get_upcoming_space_events(limit=15)
 
         if events is None:
-            logger.warning("Spaceflight events fetch returned no data (kept existing cache)")
+            _log_spaceflight_not_refreshed("events")
             return
 
         response = events
