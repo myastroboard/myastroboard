@@ -156,7 +156,7 @@ class IngressMiddleware:
         if host:
             environ['HTTP_HOST'] = host
 
-        # Consumed here: a ProxyFix further in (trust_proxy_headers) must not re-apply them
+        # Consumed here: ProxyHeadersMiddleware further in (trust_proxy_headers) must not re-apply them
         # and replace the client address with the HA core hop.
         for key in _FORWARDED_KEYS:
             environ.pop(key, None)

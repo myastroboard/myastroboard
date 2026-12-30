@@ -22,7 +22,6 @@ from flask import (
     url_for,
 )
 from flask_compress import Compress
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Add backend to path for imports
 sys.path.insert(0, os.path.dirname(__file__))
@@ -120,7 +119,7 @@ from utils.request_activity import RequestActivityMiddleware
 
 app.wsgi_app = RequestActivityMiddleware(app.wsgi_app)
 
-# Closest to Flask, so it checks the sub-path whatever layer set it (ProxyFix, ingress, gunicorn)
+# Closest to Flask, so it checks the sub-path whatever layer set it (proxy headers, ingress, gunicorn)
 from utils import ingress as _ingress
 
 app.wsgi_app = _ingress.SubPathMiddleware(app.wsgi_app)
@@ -141,17 +140,15 @@ set_log_level_provider(_app_settings.get_log_levels)
 
 # Configure reverse proxy support - configurable via App settings -> Configuration -> Reverse proxy
 if _startup_settings['trust_proxy_headers']:  # pragma: no cover
-    app.wsgi_app = ProxyFix(
-        app.wsgi_app,
-        x_for=1,
-        x_proto=1,
-        x_host=1,
-        x_port=1,
-        x_prefix=1,
-    )
-    logger.info("ProxyFix middleware enabled (Trust proxy headers is on)")
+    from utils.proxy_headers import ProxyHeadersMiddleware
 
-# Home Assistant ingress: outermost, so it consumes the Supervisor's X-Forwarded-* before ProxyFix
+    app.wsgi_app = ProxyHeadersMiddleware(app.wsgi_app, _startup_settings['proxy_addresses'])
+    logger.info(
+        "Proxy headers trusted (Trust proxy headers is on), "
+        f"from {', '.join(app.wsgi_app.addresses) or ('any address' if app.wsgi_app.from_anywhere else 'nobody')}"
+    )
+
+# Home Assistant ingress: outermost, so it consumes the Supervisor's X-Forwarded-* before the others
 if _ingress.ingress_enabled():  # pragma: no cover - env flag set by the HA app only
     app.wsgi_app = _ingress.IngressMiddleware(app.wsgi_app)
     logger.info("Home Assistant ingress enabled")

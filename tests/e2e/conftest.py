@@ -10,18 +10,21 @@ test client. They are excluded from the default `pytest` run - see the
 Requires `playwright install chromium` once, after `pip install -r requirements-dev.txt`.
 """
 
-import socket
-import threading
-
 import pytest
-from werkzeug.serving import make_server
+
+from tests.e2e.live_server import serve
 
 
-def _free_port():
-    """Ask the OS for an unused TCP port on localhost."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+@pytest.fixture(autouse=True)
+def default_account(isolated_database):
+    """Create the default account in the fresh database of the test before any request, as a start of the app does.
+
+    Otherwise the first request creates it, which may be one the page of the previous test left
+    behind, and a sign-in that arrives meanwhile finds no account.
+    """
+    from utils.auth import user_manager
+
+    user_manager.ensure_default_admin()
 
 
 @pytest.fixture(scope="session")
@@ -34,15 +37,8 @@ def live_server_url():
     """
     from app import app as flask_app
 
-    port = _free_port()
-    server = make_server("127.0.0.1", port, flask_app, threaded=True)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-
-    yield f"http://127.0.0.1:{port}"
-
-    server.shutdown()
-    thread.join(timeout=5)
+    with serve(flask_app) as port:
+        yield f"http://127.0.0.1:{port}"
 
 
 _STARTUP_READY_EXPR = "window.__myastroboardStartupApplied === true"

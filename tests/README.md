@@ -125,7 +125,10 @@ pytest tests/ -m ""
 `tests/e2e/conftest.py` boots the real Flask app (`backend/app.py`) on a background
 thread bound to an OS-assigned localhost port (`live_server_url` fixture) - it reuses
 the same DATA_DIR isolation as the rest of the suite (see `tests/conftest.py`), so no
-real user data is touched. The `login` / `logged_in_page` fixtures authenticate as the
+real user data is touched. A test that needs another server uses `serve()` from
+`tests/e2e/live_server.py`, which keeps the connections open. werkzeug's own server closes them
+after each answer: a single run then used up the local ports of Windows, and random tests failed.
+The `login` / `logged_in_page` fixtures authenticate as the
 default `admin`/`admin` user via the API directly (faster and avoids racing login.js's
 own post-login redirect timer) and pre-complete the Guided Setup Wizard so it doesn't
 pop up over tab content mid-test; the real login `<form>` itself (fill/submit,

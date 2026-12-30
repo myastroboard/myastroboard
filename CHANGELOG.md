@@ -8,7 +8,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Features
 
-- None.
+- Reverse proxy: App settings -> Configuration takes the address of your proxy, and its headers are then the only ones
+  trusted, without a change to the compose file ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)).
 
 ### Fixes
 
@@ -52,6 +53,10 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([SKYTONIGHT.md](docs/SKYTONIGHT.md#sky-image)).
 - External services: the server follows a redirect on the same server only
   ([EXTENDING.md](docs/EXTENDING.md#the-other-hard-rule-one-way-out-to-the-network)).
+- AllSky: the web address typed on the connector card is saved again; since 1.7.2 it was dropped, so a new install could
+  not turn the connector on ([CONNECTORS.md](docs/CONNECTORS.md#settings)).
+- App settings: the restart notice of the reverse proxy section shows only when a restart is needed, and its button is
+  readable on a phone.
 - Connectors: the test button of AllSky and MyAstroShine is for administrators and uses the port you typed; an AllSky
   that redirects to another server is reported by its health check ([CONNECTORS.md](docs/CONNECTORS.md#health-check)).
 - Notifications: background alerts are sent through the push services of Apple, Google, Microsoft and Mozilla only
@@ -114,8 +119,6 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   password is reported whatever the account is called ([AUTHENTICATION.md](docs/AUTHENTICATION.md#security-notes)).
 - Home Assistant panel: remote access through a proxy, a tunnel or Home Assistant Cloud no longer counts as a trusted
   network, so it asks for the code ([AUTHENTICATION.md](docs/AUTHENTICATION.md#trusted-networks)).
-- Reverse proxy: the guide shows how to keep the port for the proxy
-  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#step-3-keep-the-port-for-the-proxy)).
 - Notifications: signing out stops them in that browser until you sign in there again, and a browser used by several
   members only shows those of the one signed in ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-subscription-flow)).
 - Logs: each event is one line, tracebacks are marked with `| `, and very long messages are cut

@@ -117,6 +117,7 @@ class MqttConnector(BaseConnector):
     # id: see utils/mqtt_connections.py. Callers hand it to the constructor (connection_for())
     # and pass the password explicitly, so it never sits in this connector's config.
     CONNECTION_FIELD = "mqtt_connection_id"
+    URL_FROM_CONNECTION = True
 
     CONFIG_FIELDS: dict[str, Any] = {
         "mqtt_connection_id": "",

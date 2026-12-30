@@ -101,8 +101,7 @@ def save_connector_config_api(name: str):
 
     if "label" in payload:
         current["label"] = str(payload.get("label") or "").strip()
-    # A connector on a shared MQTT connection has no URL of its own: the connection carries it.
-    if "url" in payload and not cls.CONNECTION_FIELD:
+    if "url" in payload and not cls.URL_FROM_CONNECTION:
         current["url"] = str(payload.get("url") or "").strip().rstrip("/")
     if "enabled" in payload:
         current["enabled"] = bool(payload.get("enabled"))

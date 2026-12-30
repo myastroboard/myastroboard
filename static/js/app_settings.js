@@ -1,5 +1,8 @@
 // Admin app settings: VAPID contact email, privacy, log levels, reverse-proxy flags, container restart
 
+// The proxy this page came through, as the server sees it ({ address, listed }), address null without one
+let _proxySeen = null;
+
 async function loadAppSettings() {
     try {
         const settings = await fetchJSON('/api/admin/app-settings');
@@ -13,6 +16,10 @@ async function loadAppSettings() {
         if (secureEl) secureEl.checked = !!settings.session_cookie_secure;
         if (indexingEl) indexingEl.checked = !!settings.search_engine_indexing;
         if (externalUrlEl) externalUrlEl.value = settings.external_base_url || '';
+        const proxyAddressesEl = document.getElementById('app-setting-proxy-addresses');
+        if (proxyAddressesEl) proxyAddressesEl.value = [].concat(settings.proxy_addresses || []).join(', ');
+        _proxySeen = { address: settings.proxy_address, listed: settings.proxy_address_listed };
+        _renderProxySeen();
         const privacyUrlEl = document.getElementById('app-setting-privacy-url');
         const privacyTextEl = document.getElementById('app-setting-privacy-text');
         if (privacyUrlEl) privacyUrlEl.value = settings.privacy_notice_url || '';
@@ -89,12 +96,45 @@ async function saveAppSettingsLogs() {
     if (retentionEl) loadLogLevels(); // show the value the server kept (clamped to 0-3650)
 }
 
+function _proxyAddresses() {
+    const text = document.getElementById('app-setting-proxy-addresses')?.value || '';
+    return text.split(/[\s,;]+/).filter(Boolean);
+}
+
+/** Say which proxy this page came through, with a button that adds it to the field when it is missing. */
+function _renderProxySeen() {
+    const line = document.getElementById('app-setting-proxy-seen');
+    if (!line) return;
+    DOMUtils.clear(line);
+    if (!_proxySeen?.address) return;
+    const address = _proxySeen.address;
+    line.append(i18n.t('settings.app_settings_proxy_seen', { address }));
+    if (_proxySeen.listed || _proxyAddresses().includes(address)) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'app-setting-proxy-use-seen';
+    button.className = 'btn btn-link btn-sm p-0 ms-2 align-baseline';
+    button.textContent = i18n.t('settings.app_settings_proxy_use_seen');
+    button.addEventListener('click', () => {
+        const field = document.getElementById('app-setting-proxy-addresses');
+        if (field) field.value = [..._proxyAddresses(), address].join(', ');
+        _renderProxySeen();
+        field?.focus();
+    });
+    line.append(button);
+}
+
 async function saveAppSettingsProxy() {
     const trust = document.getElementById('app-setting-trust-proxy')?.checked ?? false;
     const secure = document.getElementById('app-setting-session-secure')?.checked ?? false;
     const externalBaseUrl = (document.getElementById('app-setting-external-base-url')?.value || '').trim();
     await _saveAppSettings(
-        { trust_proxy_headers: trust, session_cookie_secure: secure, external_base_url: externalBaseUrl },
+        {
+            trust_proxy_headers: trust,
+            proxy_addresses: _proxyAddresses(),
+            session_cookie_secure: secure,
+            external_base_url: externalBaseUrl,
+        },
         'proxy',
     );
 }
@@ -121,6 +161,8 @@ async function _saveAppSettings(partial, section) {
             _refreshVapidWarning();
         }
 
+        if (section === 'proxy') loadAppSettings(); // show the addresses as the server keeps them
+
         if (result.requires_restart) {
             showRestartBanner();
         }
@@ -132,7 +174,7 @@ async function _saveAppSettings(partial, section) {
                 ? errorKey
                 : 'settings.app_settings_external_base_url_invalid'));
             // A refused HTTPS-only cookie switch: show the setting as it really is (still off)
-            loadAppSettings();
+            if (errorKey === 'settings.app_settings_session_secure_needs_https') loadAppSettings();
         } else if (err.status === 400 && section === 'privacy') {
             const errorKey = err.data?.error_key;
             showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'settings.privacy_notice_url_invalid'));
@@ -192,8 +234,7 @@ async function stripPictureMetadata() {
 }
 
 function showRestartBanner() {
-    const banner = document.getElementById('restart-required-banner');
-    if (banner) banner.style.display = 'flex';
+    document.getElementById('restart-required-banner')?.classList.replace('d-none', 'd-flex');
 }
 
 function _showFeedback(elementId) {
@@ -241,9 +282,14 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('save-app-settings-proxy')
         ?.addEventListener('click', saveAppSettingsProxy);
 
+    document.getElementById('app-setting-proxy-addresses')
+        ?.addEventListener('input', _renderProxySeen);
+
     document.getElementById('save-app-settings-logs')
         ?.addEventListener('click', saveAppSettingsLogs);
 
     document.getElementById('btn-restart-app')
         ?.addEventListener('click', restartApp);
 });
+
+window.addEventListener('i18nLanguageChanged', _renderProxySeen);

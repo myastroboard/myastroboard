@@ -173,6 +173,45 @@ class TestSaveConnectorConfig:
         assert stored['image_path'] == 'custom/path'
         assert stored['image_filename'] == 'image.jpg'  # blank falls back to the field's default
 
+    @pytest.mark.parametrize(
+        'stored, submitted, expected',
+        [
+            ({}, 'http://allsky.local', 'http://allsky.local'),
+            ({'url': 'http://old.local'}, ' http://192.168.1.20:8080/ ', 'http://192.168.1.20:8080'),
+            ({'url': 'http://old.local'}, '', ''),
+        ],
+        ids=['first address', 'changed', 'cleared'],
+    )
+    def test_allsky_keeps_its_own_address_next_to_the_mqtt_connection(
+        self, client_admin, monkeypatch, stored, submitted, expected
+    ):
+        """AllSky reads its sensors from a shared connection, and its pictures from the address typed on the card."""
+        saved = {}
+        monkeypatch.setattr('blueprints.connectors.load_config', lambda: {'connectors': {'allsky': dict(stored)}})
+        monkeypatch.setattr('blueprints.connectors.save_config', lambda cfg: saved.update(cfg) or True)
+
+        resp = client_admin.post('/api/connectors/allsky/config', json={'url': submitted, 'enabled': True})
+
+        assert resp.status_code == 200
+        assert resp.get_json() == {'status': 'success', 'enabled': bool(expected), 'installed': bool(expected)}
+        assert saved['connectors']['allsky']['url'] == expected
+
+    def test_only_the_mqtt_connector_takes_its_address_from_the_connection(self, client_admin, monkeypatch):
+        """Every other connector stores the address submitted for it."""
+        from connectors import REGISTRY
+
+        stored = {}
+        for name in REGISTRY:
+            saved = {}
+            monkeypatch.setattr('blueprints.connectors.load_config', lambda: {'connectors': {}})
+            monkeypatch.setattr('blueprints.connectors.save_config', lambda cfg, saved=saved: saved.update(cfg) or True)
+            resp = client_admin.post(f'/api/connectors/{name}/config', json={'url': 'http://service.local'})
+            assert resp.status_code == 200, name
+            stored[name] = saved['connectors'][name].get('url')
+
+        assert stored.pop('mqtt') is None
+        assert set(stored.values()) == {'http://service.local'}
+
     def test_config_the_connector_rejects_is_a_400_and_is_not_saved(self, client_admin, monkeypatch):
         """The connector's own validation (an MQTT wildcard topic for AllSky) refuses the save."""
         saved = {}
@@ -188,24 +227,31 @@ class TestSaveConnectorConfig:
         assert saved == {}
 
     @pytest.mark.parametrize(
-        'body, error',
+        'name, body, error',
         [
-            ({'url': 'http://admin:hunter2@shine.local'}, 'url must not contain a user name or a password'),
-            ({'url': 'http://admin@shine.local'}, 'url must not contain a user name or a password'),
-            ({'url': 'http://shine.local:port'}, 'url is not a valid address'),
             (
+                'myastroshine',
+                {'url': 'http://admin:hunter2@shine.local'},
+                'url must not contain a user name or a password',
+            ),
+            ('myastroshine', {'url': 'http://admin@shine.local'}, 'url must not contain a user name or a password'),
+            ('myastroshine', {'url': 'http://shine.local:port'}, 'url is not a valid address'),
+            ('allsky', {'url': 'http://admin:hunter2@allsky.local'}, 'url must not contain a user name or a password'),
+            ('allsky', {'url': 'http://allsky.local:port'}, 'url is not a valid address'),
+            (
+                'myastroshine',
                 {'url': 'http://shine.local', 'callback_url_override': 'https://u:hunter2@board.local'},
                 'url must not contain a user name or a password',
             ),
         ],
     )
-    def test_an_address_with_credentials_is_a_400_and_is_not_saved(self, client_admin, monkeypatch, body, error):
+    def test_an_address_with_credentials_is_a_400_and_is_not_saved(self, client_admin, monkeypatch, name, body, error):
         """Every account can see the address of a connector: it is no place for a password."""
         saved = {}
         monkeypatch.setattr('blueprints.connectors.load_config', lambda: {'connectors': {}})
         monkeypatch.setattr('blueprints.connectors.save_config', lambda cfg: saved.update(cfg) or True)
 
-        resp = client_admin.post('/api/connectors/myastroshine/config', json=body)
+        resp = client_admin.post(f'/api/connectors/{name}/config', json=body)
 
         assert resp.status_code == 400
         assert resp.get_json() == {'error': error}
@@ -346,6 +392,7 @@ def _connection_registry():
         description = ''
         MODULES = []
         CONNECTION_FIELD = 'mqtt_connection_id'
+        URL_FROM_CONNECTION = True
         CONFIG_FIELDS = {'mqtt_connection_id': '', 'client_id': ''}
 
         def is_configured(self):
