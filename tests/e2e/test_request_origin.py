@@ -4,12 +4,10 @@ What a browser really sends (Sec-Fetch-Site, Origin, the session cookie on anoth
 host) is the subject here, which Flask's test client can only imitate.
 """
 
-import threading
-from contextlib import contextmanager
-
 import pytest
-from werkzeug.serving import make_server
 from werkzeug.wrappers import Response
+
+from tests.e2e.live_server import serve
 
 pytestmark = pytest.mark.e2e
 
@@ -18,23 +16,10 @@ pytestmark = pytest.mark.e2e
 LAN_HOST = 'nas.board.test'
 
 
-@contextmanager
-def _serve(wsgi_app):
-    """Serve ``wsgi_app`` on a free local port, and yield the port."""
-    server = make_server('127.0.0.1', 0, wsgi_app, threaded=True)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield server.server_port
-    finally:
-        server.shutdown()
-        thread.join(timeout=5)
-
-
 @pytest.fixture(scope='module')
 def other_service_port():
     """Another service of the same machine, serving an ordinary page."""
-    with _serve(Response('<!DOCTYPE html><title>Other service</title>', mimetype='text/html')) as port:
+    with serve(Response('<!DOCTYPE html><title>Other service</title>', mimetype='text/html')) as port:
         yield port
 
 
@@ -112,7 +97,7 @@ def test_plain_http_proxy_that_rewrites_the_host(lan_page):
         environ['HTTP_HOST'] = 'myastroboard:5000'
         return flask_app.wsgi_app(environ, start_response)
 
-    with _serve(rewriting_proxy) as port:
+    with serve(rewriting_proxy) as port:
         board_url = f'http://{LAN_HOST}:{port}'
         _sign_in_with_the_form(lan_page, board_url)
         assert _is_signed_in(lan_page, board_url)
