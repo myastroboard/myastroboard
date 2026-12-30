@@ -52,6 +52,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([SKYTONIGHT.md](docs/SKYTONIGHT.md#sky-image)).
 - External services: the server follows a redirect on the same server only
   ([EXTENDING.md](docs/EXTENDING.md#the-other-hard-rule-one-way-out-to-the-network)).
+- AllSky: the web address typed on the connector card is saved again; since 1.7.2 it was dropped, so a new install could
+  not turn the connector on ([CONNECTORS.md](docs/CONNECTORS.md#settings)).
 - Connectors: the test button of AllSky and MyAstroShine is for administrators and uses the port you typed; an AllSky
   that redirects to another server is reported by its health check ([CONNECTORS.md](docs/CONNECTORS.md#health-check)).
 - Notifications: background alerts are sent through the push services of Apple, Google, Microsoft and Mozilla only

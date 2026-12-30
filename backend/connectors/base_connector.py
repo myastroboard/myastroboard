@@ -55,6 +55,10 @@ class BaseConnector(ABC):
     # connection cannot be deleted while this connector points at it.
     CONNECTION_FIELD: str = ""
 
+    # True when that connection is the connector's only address: the card then shows no `url`
+    # field, and a submitted one is not stored.
+    URL_FROM_CONNECTION: bool = False
+
     def __init__(self, config: dict[str, Any], connection: dict[str, Any] | None = None):
         """
         Args:

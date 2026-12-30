@@ -130,7 +130,7 @@ const _CONNECTOR_UI = {
     mqtt: {
         icon: 'bi bi-broadcast me-2 text-info',
         // The broker is a shared MQTT connection (Parameters -> Configuration), picked here
-        // in place of a URL - the backend's CONNECTION_FIELD.
+        // in place of a URL - the backend's CONNECTION_FIELD and URL_FROM_CONNECTION.
         connectionField: 'mqtt_connection_id',
         connectionReplacesUrl: true,
         unreachableHintKey: 'mqtt_test_offline_hint',

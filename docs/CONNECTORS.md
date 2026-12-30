@@ -428,6 +428,7 @@ special-casing:
 | `SECRET_FIELDS` | Keys holding credentials. Stored in the secrets sidecar, masked by `GET /api/connectors`; a blank or still-masked submission means "keep the stored value" |
 | `URL_FIELDS` | Keys among `CONFIG_FIELDS` holding a URL, so the save strips their trailing slash |
 | `CONNECTION_FIELD` | Config key holding the id of the shared MQTT connection the connector uses (`""` = none). See [MQTT connections](#mqtt-connections) |
+| `URL_FROM_CONNECTION` | `True` when that connection is the connector's only address (Home Assistant): a submitted `url` is then not stored. `False` by default, also for a connector that has both (AllSky) |
 
 A connector's own tuning knobs (cache TTLs, size caps, rate limits) are class attributes too,
 not entries in `utils/constants.py` - adding a connector should not mean editing a shared file.
