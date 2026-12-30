@@ -600,7 +600,7 @@ The factor is `1 - sensitivity x (1 - base)`, with `base = normalise(SQM, 17, 22
 - **Minor Planet Center comet elements**: [minorplanetcenter.net](https://minorplanetcenter.net/)
 - **JPL Small-Body Database**: [NASA JPL](https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html)
 - **Skyfield ephemeris**: DE421 / DE430 via [Skyfield](https://rhodesmill.org/skyfield/)
-- **Astropy / Astroplan**: coordinate transforms, moon illumination
+- **Astropy**: coordinate transforms, moon illumination
 
 ---
 

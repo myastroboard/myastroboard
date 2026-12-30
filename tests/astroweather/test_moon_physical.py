@@ -1,8 +1,9 @@
-"""Tests for astroweather.moon_physical: colongitude, libration, terminator features, Lunar X.
+"""Tests for astroweather.moon_physical: illumination, colongitude, libration, terminator features, Lunar X.
 
 Reference values:
 - JPL Horizons, target 301 (Moon), geocentric (500@399), quantities 14 (ObsSub-LON/LAT) and
   15 (SunSub-LON/LAT), MOON_ME frame, east longitude positive, 00:00 UT; fetched 2026-12-13.
+- JPL Horizons, same target and centre, quantity 10 (illuminated percentage); fetched 2026-12-30.
 - ALPO Lunar Section, The Lunar Observer: Lunar X and V on 2025-07-03 00:15 UT (August 2025
   issue, quoting its prediction table) and on 2025-12-26 at 8:15 pm New York time, i.e.
   2025-12-27 01:15 UT (January 2026 issue), when it was imaged from the Sarasota area (Florida)
@@ -32,12 +33,35 @@ HORIZONS_2026 = [
     ('2026-10-24', 354.063697, -3.740035, 22.343899, -1.375430),
     ('2026-11-30', 6.091614, -0.236717, 292.219304, -1.477058),
 ]
+# UTC time, illuminated percentage
+HORIZONS_ILLUMINATION = [
+    ('2026-01-01 00:00', 91.39877),
+    ('2026-02-07 00:00', 73.55217),
+    ('2026-03-16 00:00', 10.71515),
+    ('2026-04-22 00:00', 26.96214),
+    ('2026-05-29 00:00', 94.81482),
+    ('2026-07-05 00:00', 77.97735),
+    ('2026-08-11 00:00', 4.28600),
+    ('2026-08-12 17:37', 0.00614),  # New Moon, solar eclipse
+    ('2026-08-28 04:19', 99.99835),  # Full Moon, lunar eclipse
+    ('2026-09-17 00:00', 32.72270),
+    ('2026-10-24 00:00', 94.00391),
+    ('2026-11-30 00:00', 63.88954),
+]
 # Two hundredths of a degree: about two minutes of colongitude motion.
 TOLERANCE_DEG = 0.02
 
 
 def _angle_diff(a: float, b: float) -> float:
     return float((a - b + 180.0) % 360.0 - 180.0)
+
+
+@pytest.mark.parametrize(('moment', 'percent'), HORIZONS_ILLUMINATION)
+def test_moon_illumination_matches_jpl_horizons(moment, percent):
+    """The illuminated fraction agrees with JPL Horizons to a hundredth of a percent."""
+    fraction = mp.moon_illumination(Time(moment))
+    assert isinstance(fraction, float)
+    assert fraction * 100.0 == pytest.approx(percent, abs=0.01)
 
 
 @pytest.mark.parametrize(('date', 'obs_lon', 'obs_lat', 'sun_lon', 'sun_lat'), HORIZONS_2026)

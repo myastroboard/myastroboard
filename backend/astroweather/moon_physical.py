@@ -1,4 +1,4 @@
-"""Physical ephemeris of the Moon: colongitude, libration, terminator features, Lunar X and V.
+"""Physical ephemeris of the Moon: illumination, colongitude, libration, terminator features, Lunar X and V.
 
 Orientation of the Moon: IAU 2009 rotation model (Archinal et al. 2011, Celest. Mech. Dyn. Astr.
 109, 101-135), with the coefficients as published by NAIF in the generic text kernel
@@ -10,6 +10,8 @@ Results agree with JPL Horizons (target 301, quantities 14 and 15, ``MOON_ME`` f
 hundredths of a degree; see ``tests/astroweather/test_moon_physical.py``.
 
 Definitions (Meeus, Astronomical Algorithms, 2nd ed., ch. 53):
+- the illuminated fraction of the disc is ``k = (1 + cos i) / 2`` (ch. 48), ``i`` being the phase
+  angle, i.e. the angle between the Sun and the Earth seen from the Moon;
 - selenographic longitudes are counted positive towards the east (Mare Crisium side);
 - the Sun's selenographic colongitude is ``c0 = 90 - l0`` (mod 360), ``l0`` being the
   selenographic longitude of the sub-solar point: the morning terminator lies at longitude
@@ -96,6 +98,15 @@ _features_cache: list[dict[str, Any]] | None = None
 def _wrap180(angle: Any) -> Any:
     """Wrap degrees to [-180, 180)."""
     return (np.asarray(angle) + 180.0) % 360.0 - 180.0
+
+
+def moon_illumination(time: Time) -> float:
+    """Illuminated fraction of the Moon's disc seen from the Earth's centre, from 0 (new) to 1 (full)."""
+    sun: Any = get_sun(time)
+    moon: Any = get_body('moon', time)
+    elongation = sun.separation(moon)
+    phase_angle = np.arctan2(sun.distance * np.sin(elongation), moon.distance - sun.distance * np.cos(elongation))
+    return float((1.0 + np.cos(phase_angle)) / 2.0)
 
 
 def moon_orientation(times: Time) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

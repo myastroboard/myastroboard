@@ -1640,7 +1640,7 @@
     "astroscore_average": "Promedio",
     "astroscore_poor": "Deficiente",
     "astroscore_composition_hint": "AstroScore combina la altura y el tiempo que el objetivo pasa en el cielo, su distancia a la Luna, y su propio brillo y tamaño, con una pequeña bonificación para planetas cerca de la oposición y objetos Messier.",
-    "footer_source": "Fuente de datos: cálculos locales de SkyTonight usando tus catálogos configurados y restricciones de observación (motor Astropy/Astroplan).",
+    "footer_source": "Fuente de datos: cálculos locales de SkyTonight usando tus catálogos configurados y restricciones de observación (motor Astropy).",
     "target_debug": "¿Objeto no encontrado?",
     "target_debug_intro": "Busca cualquier objeto para ver si cumple las restricciones de SkyTonight esta noche - y por qué podría ser filtrado.",
     "target_debug_search_placeholder": "Nombre del objetivo (ej. M 31, NGC 224, Júpiter)...",

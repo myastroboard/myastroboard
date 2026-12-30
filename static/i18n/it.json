@@ -1640,7 +1640,7 @@
     "astroscore_average": "Nella media",
     "astroscore_poor": "Scarso",
     "astroscore_composition_hint": "L'AstroScore combina l'altezza e la durata di visibilità dell'obiettivo nel cielo, la sua distanza dalla Luna e la sua luminosità e dimensione, con un piccolo bonus per i pianeti vicini all'opposizione e gli oggetti Messier.",
-    "footer_source": "Fonte dati: calcoli locali SkyTonight usando i tuoi cataloghi configurati e i vincoli osservativi (motore Astropy/Astroplan).",
+    "footer_source": "Fonte dati: calcoli locali SkyTonight usando i tuoi cataloghi configurati e i vincoli osservativi (motore Astropy).",
     "target_debug": "Oggetto non trovato?",
     "target_debug_intro": "Cerca qualsiasi oggetto per vedere se supera i vincoli di SkyTonight di stanotte - e perché potrebbe essere filtrato.",
     "target_debug_search_placeholder": "Nome del bersaglio (es. M 31, NGC 224, Giove)...",
