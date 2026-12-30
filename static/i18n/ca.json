@@ -1640,7 +1640,7 @@
     "astroscore_average": "Mitjana",
     "astroscore_poor": "Pobra",
     "astroscore_composition_hint": "AstroScore combina l'altitud i el temps que l'objectiu passa al cel, la seva distància de la Lluna i la seva pròpia brillantor i mida, amb un petit bonus per als planetes prop de l'oposició i els objectes Messier.",
-    "footer_source": "Font de dades: càlculs locals de SkyTonight utilitzant els teus catàlegs i restriccions d'observació configurats (motor Astropy/Astroplan).",
+    "footer_source": "Font de dades: càlculs locals de SkyTonight utilitzant els teus catàlegs i restriccions d'observació configurats (motor Astropy).",
     "target_debug": "No trobes el DSO?",
     "target_debug_intro": "Cerca qualsevol objecte per veure si supera les restriccions de SkyTonight d'aquesta nit - i per què podria quedar filtrat.",
     "target_debug_search_placeholder": "Nom de l'objectiu (p. ex. M 31, NGC 224, Júpiter)...",

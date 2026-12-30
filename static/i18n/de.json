@@ -1640,7 +1640,7 @@
     "astroscore_average": "Mittel",
     "astroscore_poor": "Schwach",
     "astroscore_composition_hint": "Der AstroScore kombiniert Höhe und Sichtbarkeitsdauer des Ziels, seinen Abstand zum Mond sowie seine eigene Helligkeit und Größe, mit einem kleinen Bonus für Planeten nahe der Opposition und Messier-Objekte.",
-    "footer_source": "Datenquelle: lokale SkyTonight-Berechnungen mit Ihren konfigurierten Katalogen und Beobachtungsbedingungen (Astropy/Astroplan-Engine).",
+    "footer_source": "Datenquelle: lokale SkyTonight-Berechnungen mit Ihren konfigurierten Katalogen und Beobachtungsbedingungen (Astropy-Engine).",
     "target_debug": "Objekt nicht gefunden?",
     "target_debug_intro": "Suchen Sie ein Objekt, um zu sehen, ob es die heutigen SkyTonight-Bedingungen erfüllt - und warum es gefiltert werden könnte.",
     "target_debug_search_placeholder": "Zielname (z. B. M 31, NGC 224, Jupiter)...",

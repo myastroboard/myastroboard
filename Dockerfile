@@ -16,7 +16,7 @@ WORKDIR /build
 ARG TARGETARCH
 
 # Build dependencies: all production wheels ship prebuilt (sgp4, cryptography,
-# psutil, astropy, numpy, pandas, matplotlib, qh3/jh2 all publish cp314/abi3 wheels).
+# psutil, astropy, numpy, pandas, matplotlib all publish cp314/abi3 wheels).
 # The C/C++ compiler is only for the amd64 NumPy rebuild below.
 RUN apt-get update && apt-get upgrade -y \
     && if [ "$TARGETARCH" = "amd64" ]; then \

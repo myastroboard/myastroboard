@@ -56,7 +56,7 @@ class TestMoonPlannerInit:
 
 
 class TestMoonIllumination:
-    """The thin wrapper delegating to the shared astroplan illumination helper."""
+    """The thin wrapper delegating to the shared illumination helper."""
 
     def test_moon_illumination_delegates_and_returns_percent(self):
         import datetime

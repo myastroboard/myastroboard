@@ -19,7 +19,7 @@ MyAstroBoard is a web-based astronomy observation planning system with a fully b
 ### Core Concept
 
 - Users configure their location via web dashboard
-- **SkyTonight** internally computes all targets from international catalogues (OpenNGC, Messier, Caldwell, Herschel400, Pensack500, LBN, GaryImm, Arp, Sharpless, Barnard, vdB, comets, planets) using Astropy/Astroplan
+- **SkyTonight** internally computes all targets from international catalogues (OpenNGC, Messier, Caldwell, Herschel400, Pensack500, LBN, GaryImm, Arp, Sharpless, Barnard, vdB, comets, planets) using Astropy
 - Scheduler runs at 1 hour after nautical dawn local time + 1 hour before nautical dusk (falls back to every 6 hours when clock is untrusted)
 - Results (DSO, bodies, comets, sky map, altitude-time data) are cached as JSON and served through a REST API
 - **Plan My Night** lets users build a private observation timeline from SkyTonight targets
@@ -30,7 +30,7 @@ MyAstroBoard is a web-based astronomy observation planning system with a fully b
 
 - **Backend**: Python 3.15 + Flask
 - **Frontend**: Vanilla HTML/CSS/JavaScript
-- **Astronomy**: Astropy + Astroplan for calculations; Skyfield (`de421.bsp`) for planet/body ephemeris
+- **Astronomy**: Astropy for calculations; Skyfield (`de421.bsp`) for planet/body ephemeris
 - **Catalogues**: PyOngc (OpenNGC/OpenIC/Messier/Caldwell), Herschel 400 (static cross-ref), Pensack 500 (JSON cross-ref), LBN (JSON cross-ref), Minor Planet Center / JPL SBDB (comets), built-in solar system bodies
 - **Visualization**: Chart.js (interactive, browser-side)
 - **Containerization**: Docker + Docker Compose
@@ -238,7 +238,8 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
 - A temporary file name must be unique per call, not just per process: add
   `uuid.uuid4().hex[:8]` next to `os.getpid()` before `os.replace`.
 - No `matplotlib.pyplot` in request code: draw on `matplotlib.figure.Figure` objects (pyplot's
-  figure registry is global state).
+  figure registry is global state). Import matplotlib inside the function that draws, never at
+  module level: it costs about 30 MB per process, and most of them never draw.
 - Large read-mostly files (SkyTonight results) go through `utils.json_file_cache.load_shared_json`
   and are never modified by the caller; build new rows from them.
 - Keep the cross-process mechanisms (file locks, shared status files): larger hosts run two
@@ -1375,7 +1376,6 @@ The background cache is **selective-refresh**: the scheduler polls every 5 min b
 ## Resources & References
 
 - [Astropy Documentation](https://docs.astropy.org/)
-- [Astroplan Documentation](https://astroplan.readthedocs.io/)
 - [Coordinate Systems](https://docs.astropy.org/en/stable/coordinates/)
 - [Time Handling](https://docs.astropy.org/en/stable/time/)
 - [Skyfield Documentation](https://rhodesmill.org/skyfield/)

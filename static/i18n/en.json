@@ -1640,7 +1640,7 @@
     "astroscore_average": "Average",
     "astroscore_poor": "Poor",
     "astroscore_composition_hint": "AstroScore combines how high and how long the target is in the sky, its distance from the Moon, and its own brightness and size, with a small bonus for planets near opposition and Messier objects.",
-    "footer_source": "Data source: local SkyTonight calculations using your configured catalogues and observing constraints (Astropy/Astroplan engine).",
+    "footer_source": "Data source: local SkyTonight calculations using your configured catalogues and observing constraints (Astropy engine).",
     "target_debug": "DSO not found?",
     "target_debug_intro": "Search any object to see whether it passes tonight's SkyTonight constraints - and why it may be filtered out.",
     "target_debug_search_placeholder": "Target name (e.g. M 31, NGC 224, Jupiter)...",

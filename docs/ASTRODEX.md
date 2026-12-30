@@ -34,7 +34,7 @@ For names the local SkyTonight dataset doesn't know (mostly stars, e.g. "Vega", 
 
 The Astrodex grid shows all your objects with cover picture thumbnails. Items without pictures use a default placeholder image. Sort by name, type, date added or photo count, ascending or descending. Name and type sorts are numeric-aware, so catalogue identifiers order the way they read (`M 3` before `M 31` before `M 100`, not as plain strings).
 
-**Constellation filter**: Objects are grouped by constellation, from the IAU list of the `constellation-enum` package (`observation/astrodex.get_constellations_list()`); abbreviations are expanded to full names by `utils/constellation_names.py`. You can filter to show only objects in a specific constellation.
+**Constellation filter**: Objects are grouped by constellation, from the list of the 88 IAU constellations in `utils/constellation_names.py`, which also expands abbreviations to full names. You can filter to show only objects in a specific constellation.
 
 **Type filter**: Filter by object type (Galaxy, Nebula, Cluster...).
 
@@ -109,7 +109,7 @@ disclosure.
 
 ### Constellation list
 
-`GET /api/astrodex/constellations` returns the full IAU constellation list (from the `constellation-enum` package), used to build the constellation dropdowns.
+`GET /api/astrodex/constellations` returns the names of the 88 IAU constellations (`utils/constellation_names.py`), used to build the constellation dropdowns.
 
 ### Photo Map
 

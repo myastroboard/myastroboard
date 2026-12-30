@@ -21,10 +21,10 @@ from zoneinfo import ZoneInfo
 
 import astropy.units as u
 import numpy as np
-from astroplan.moon import moon_illumination
 from astropy.coordinates import AltAz, EarthLocation, SkyCoord, get_body
 from astropy.time import Time
 
+from astroweather.moon_physical import moon_illumination
 from astroweather.sun_phases import SunService
 from skytonight.skytonight_models import SkyTonightTarget
 from skytonight.skytonight_storage import (

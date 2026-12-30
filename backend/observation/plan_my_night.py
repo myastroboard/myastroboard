@@ -12,7 +12,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from matplotlib.axes import Axes
 
 from db import documents, queries
 from observation.observation_sessions import _pdf_text
@@ -29,6 +28,8 @@ from utils.json_values import text_or_empty
 from utils.logging_config import get_logger
 
 if TYPE_CHECKING:
+    from matplotlib.axes import Axes
+
     from utils.i18n_utils import I18nManager
 
 logger = get_logger(__name__)

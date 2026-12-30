@@ -437,7 +437,7 @@ def _read_body(response: requests.Response, deadline: float, max_bytes: int) -> 
         response.close()
         raise
     except Exception as exc:
-        # niquests installs urllib3-future in place of urllib3: some of its errors are unknown to requests
+        # requests does not wrap every error of the libraries that read the body
         response.close()
         raise requests.ConnectionError(f'the answer of {_host_label(response.url)} was interrupted') from exc
     response._content = bytes(body)

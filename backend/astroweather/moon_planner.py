@@ -36,9 +36,10 @@ from zoneinfo import ZoneInfo
 
 import astropy.units as u
 import numpy as np
-from astroplan.moon import moon_illumination
 from astropy.coordinates import AltAz, EarthLocation, get_body, get_sun
 from astropy.time import Time
+
+from astroweather.moon_physical import moon_illumination
 
 # Local hour at which a night's Moon illumination is reported. Solidly night-time
 # and deliberately identical to the monthly phase calendar's sample hour
@@ -201,7 +202,7 @@ class MoonPlanner:
         }
 
     # ============================================================
-    # Moon illumination (official astroplan)
+    # Moon illumination
     # ============================================================
 
     def _moon_illumination(self, dt_local: datetime.datetime):

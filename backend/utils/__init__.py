@@ -14,8 +14,6 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-import yaml
-
 from utils.constants import DATA_DIR
 from utils.logging_config import get_logger
 
@@ -72,14 +70,6 @@ def _sanitize_for_json(obj: object) -> object:
     if isinstance(obj, (list, tuple)):
         return [_sanitize_for_json(x) for x in obj]
     return obj
-
-
-# Custom YAML Dumper for proper indentation
-class IndentDumper(yaml.Dumper):
-    """Custom YAML dumper that ensures proper indentation for lists"""
-
-    def increase_indent(self, flow: bool = False, indentless: bool = False):
-        return super().increase_indent(flow, False)
 
 
 def ensure_directory_exists(path: str) -> None:

@@ -31,9 +31,10 @@ from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import astropy.units as u
-from astroplan.moon import moon_illumination
 from astropy.coordinates import AltAz, EarthLocation, get_body, get_sun
 from astropy.time import Time
+
+from astroweather.moon_physical import moon_illumination
 
 # ============================================================
 # Data structure

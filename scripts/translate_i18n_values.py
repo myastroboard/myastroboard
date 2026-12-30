@@ -14,11 +14,15 @@ import time
 from pathlib import Path
 from typing import Any
 
-import translators as ts
+import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 I18N_DIR = ROOT / "static" / "i18n"
 SOURCE_FILE = I18N_DIR / "en.json"
+
+# Public endpoint of Google Translate: no key and no package needed.
+TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
+TRANSLATE_TIMEOUT_SECONDS = 15
 
 # Keep domain-specific terms stable across locales.
 PROTECTED_TERMS = [
@@ -292,14 +296,28 @@ def needs_translation(value: str, target_lang: str) -> bool:
     return True
 
 
+def google_translate(text: str, target_lang: str) -> str:
+    """Translate English text with Google Translate; raises when the service gives no translation."""
+    response = requests.post(
+        TRANSLATE_URL,
+        params={"client": "gtx", "sl": "en", "tl": target_lang, "dt": "t"},
+        data={"q": text},
+        timeout=TRANSLATE_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    # The first element lists the sentences, each one starting with its translation.
+    translated = "".join(sentence[0] for sentence in response.json()[0] if sentence[0])
+    if not translated:
+        raise ValueError("Google Translate returned an empty translation")
+    return translated
+
+
 def translate_value(value: str, target_lang: str) -> str:
     if not needs_translation(value, target_lang):
         return value
 
     protected, mapping = protect_segments(value)
-    translated = ts.translate_text(protected, translator="google", from_language="en", to_language=target_lang)
-    assert isinstance(translated, str)
-    translated = restore_segments(translated, mapping)
+    translated = restore_segments(google_translate(protected, target_lang), mapping)
 
     # Cleanup occasional spacing issues around placeholders.
     translated = re.sub(r"\s+([:;,.!?])", r"\1", translated)
