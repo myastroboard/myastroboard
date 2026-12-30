@@ -11,13 +11,12 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from constellation import Constellation
-
 from db import documents, queries
 from observation import catalogue_aliases
 from observation.record_fields import clean_used_components
 from skytonight import skytonight_targets
 from utils.constants import DATA_DIR
+from utils.constellation_names import IAU_CONSTELLATIONS
 from utils.json_values import finite_number, text_error, text_or_empty
 from utils.logging_config import get_logger
 from utils.user_data import file_account_id
@@ -1471,10 +1470,5 @@ def get_astrodex_stats(user_id: str) -> dict[str, Any]:
 
 
 def get_constellations_list() -> list[str]:
-    """Get a human-readable list of constellation names from the Constellation enum"""
-
-    def humanize(name: str) -> str:
-        # Add a space before each capital letter (except the first one) to humanize the name
-        return re.sub(r'(?<!^)(?=[A-Z])', ' ', name)
-
-    return [humanize(constellation.name) for constellation in Constellation]
+    """Get the full names of the 88 IAU constellations, in alphabetical order"""
+    return list(IAU_CONSTELLATIONS.values())

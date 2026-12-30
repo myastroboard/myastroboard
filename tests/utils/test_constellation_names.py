@@ -4,7 +4,14 @@ Covers the behaviour the three former private copies (beginner_catalog,
 catalogue_collection, skytonight_api) each relied on, now that they all delegate here.
 """
 
-from utils.constellation_names import ABBREVIATION_TO_NAME, full_constellation_name
+import json
+from pathlib import Path
+
+import pytest
+
+from utils.constellation_names import ABBREVIATION_TO_NAME, IAU_CONSTELLATIONS, full_constellation_name
+
+I18N_DIR = Path(__file__).resolve().parents[2] / 'static' / 'i18n'
 
 
 class TestFullConstellationName:
@@ -15,14 +22,14 @@ class TestFullConstellationName:
         assert full_constellation_name('And') == 'Andromeda'
         assert full_constellation_name('Cyg') == 'Cygnus'
 
-    def test_camel_case_enum_names_are_split(self):
-        """Multi-word constellations come out of the enum concatenated."""
+    def test_multi_word_names_keep_their_space(self):
+        """Names made of several words are spelled as separate words."""
         assert full_constellation_name('CMa') == 'Canis Major'
         assert full_constellation_name('CVn') == 'Canes Venatici'
         assert full_constellation_name('PsA') == 'Piscis Austrinus'
 
     def test_pyongc_serpens_halves_are_expanded(self):
-        """Se1/Se2 are PyOngc-only codes absent from the IAU enum."""
+        """Se1/Se2 are PyOngc-only codes absent from the IAU list."""
         assert full_constellation_name('Se1') == 'Serpens Caput'
         assert full_constellation_name('Se2') == 'Serpens Cauda'
 
@@ -62,3 +69,17 @@ class TestAbbreviationTable:
 
     def test_every_entry_maps_to_a_non_empty_name(self):
         assert all(key and value for key, value in ABBREVIATION_TO_NAME.items())
+
+    def test_iau_list_has_88_distinct_names_in_alphabetical_order(self):
+        """The dropdowns show the list in the order of the table."""
+        names = list(IAU_CONSTELLATIONS.values())
+        assert len(names) == len(set(names)) == 88
+        assert names == sorted(names)
+        assert all(len(abbreviation) == 3 for abbreviation in IAU_CONSTELLATIONS)
+
+    @pytest.mark.parametrize('path', sorted(I18N_DIR.glob('*.json')), ids=lambda path: path.stem)
+    def test_every_name_is_translated(self, path):
+        """Each name leads to a key of the ``constellations`` translations, in every language."""
+        translations = json.loads(path.read_text(encoding='utf-8'))['constellations']
+        keys = {name.lower().replace(' ', '_') for name in ABBREVIATION_TO_NAME.values()}
+        assert keys <= translations.keys()

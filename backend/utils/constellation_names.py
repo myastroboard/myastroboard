@@ -12,29 +12,107 @@ exactly why the table used to exist as separate copies in ``observation/beginner
 and ``blueprints/skytonight_api.py``, each with a comment about dodging a circular import.
 """
 
-import re
 from typing import Any
 
-from constellation import Constellation as _Constellation
+# The 88 constellations of the International Astronomical Union, in alphabetical order.
+IAU_CONSTELLATIONS: dict[str, str] = {
+    'And': 'Andromeda',
+    'Ant': 'Antlia',
+    'Aps': 'Apus',
+    'Aqr': 'Aquarius',
+    'Aql': 'Aquila',
+    'Ara': 'Ara',
+    'Ari': 'Aries',
+    'Aur': 'Auriga',
+    'Boo': 'Bootes',
+    'Cae': 'Caelum',
+    'Cam': 'Camelopardalis',
+    'Cnc': 'Cancer',
+    'CVn': 'Canes Venatici',
+    'CMa': 'Canis Major',
+    'CMi': 'Canis Minor',
+    'Cap': 'Capricornus',
+    'Car': 'Carina',
+    'Cas': 'Cassiopeia',
+    'Cen': 'Centaurus',
+    'Cep': 'Cepheus',
+    'Cet': 'Cetus',
+    'Cha': 'Chamaeleon',
+    'Cir': 'Circinus',
+    'Col': 'Columba',
+    'Com': 'Coma Berenices',
+    'CrA': 'Corona Australis',
+    'CrB': 'Corona Borealis',
+    'Crv': 'Corvus',
+    'Crt': 'Crater',
+    'Cru': 'Crux',
+    'Cyg': 'Cygnus',
+    'Del': 'Delphinus',
+    'Dor': 'Dorado',
+    'Dra': 'Draco',
+    'Equ': 'Equuleus',
+    'Eri': 'Eridanus',
+    'For': 'Fornax',
+    'Gem': 'Gemini',
+    'Gru': 'Grus',
+    'Her': 'Hercules',
+    'Hor': 'Horologium',
+    'Hya': 'Hydra',
+    'Hyi': 'Hydrus',
+    'Ind': 'Indus',
+    'Lac': 'Lacerta',
+    'Leo': 'Leo',
+    'LMi': 'Leo Minor',
+    'Lep': 'Lepus',
+    'Lib': 'Libra',
+    'Lup': 'Lupus',
+    'Lyn': 'Lynx',
+    'Lyr': 'Lyra',
+    'Men': 'Mensa',
+    'Mic': 'Microscopium',
+    'Mon': 'Monoceros',
+    'Mus': 'Musca',
+    'Nor': 'Norma',
+    'Oct': 'Octans',
+    'Oph': 'Ophiuchus',
+    'Ori': 'Orion',
+    'Pav': 'Pavo',
+    'Peg': 'Pegasus',
+    'Per': 'Perseus',
+    'Phe': 'Phoenix',
+    'Pic': 'Pictor',
+    'Psc': 'Pisces',
+    'PsA': 'Piscis Austrinus',
+    'Pup': 'Puppis',
+    'Pyx': 'Pyxis',
+    'Ret': 'Reticulum',
+    'Sge': 'Sagitta',
+    'Sgr': 'Sagittarius',
+    'Sco': 'Scorpius',
+    'Scl': 'Sculptor',
+    'Sct': 'Scutum',
+    'Ser': 'Serpens',
+    'Sex': 'Sextans',
+    'Tau': 'Taurus',
+    'Tel': 'Telescopium',
+    'Tri': 'Triangulum',
+    'TrA': 'Triangulum Australe',
+    'Tuc': 'Tucana',
+    'UMa': 'Ursa Major',
+    'UMi': 'Ursa Minor',
+    'Vel': 'Vela',
+    'Vir': 'Virgo',
+    'Vol': 'Volans',
+    'Vul': 'Vulpecula',
+}
 
-# "CanesVenatici" -> "Canes Venatici": the enum member names are concatenated words.
-_CAMEL_BOUNDARY = re.compile(r'(?<!^)(?=[A-Z])')
-
-
-def _humanize(name: str) -> str:
-    return _CAMEL_BOUNDARY.sub(' ', name)
-
-
-def _build_abbreviation_map() -> dict[str, str]:
-    mapping = {str(item.abbr): _humanize(item.name) for item in _Constellation if item.abbr is not None}
-    # Serpens is the one constellation split into two disjoint areas; the dataset
-    # distinguishes them, the enum does not.
-    mapping['Se1'] = 'Serpens Caput'
-    mapping['Se2'] = 'Serpens Cauda'
-    return mapping
-
-
-ABBREVIATION_TO_NAME: dict[str, str] = _build_abbreviation_map()
+# Serpens is the one constellation split into two disjoint areas; the dataset distinguishes
+# them, the IAU list does not.
+ABBREVIATION_TO_NAME: dict[str, str] = {
+    **IAU_CONSTELLATIONS,
+    'Se1': 'Serpens Caput',
+    'Se2': 'Serpens Cauda',
+}
 
 # Lowercased full name -> canonical full name, so an already-expanded value in any casing
 # ("cygnus", "CYGNUS") normalizes to the exact spelling the i18n keys use.
