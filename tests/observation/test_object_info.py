@@ -1016,7 +1016,7 @@ class TestSimbadBackoff:
 
 
 class TestSimbadMirrors:
-    """_simbad_query: CDS SIMBAD first, then the CfA and IDIA mirrors."""
+    """_simbad_query: CDS SIMBAD first, then the IDIA and CfA mirrors."""
 
     PAYLOAD = {"metadata": [], "data": [["M  31", 10.68, 41.27, "AGN"]]}
 
@@ -1050,17 +1050,17 @@ class TestSimbadMirrors:
         assert urls == [oi.SIMBAD_TAP_ENDPOINTS[0][1]]
 
     def test_cds_failure_falls_back_to_first_mirror(self):
-        """A CDS failure is backed off and the same query goes to the CfA mirror."""
-        cds, cfa = oi.SIMBAD_TAP_ENDPOINTS[0][1], oi.SIMBAD_TAP_ENDPOINTS[1][1]
+        """A CDS failure is backed off and the same query goes to the IDIA mirror."""
+        cds, idia = oi.SIMBAD_TAP_ENDPOINTS[0][1], oi.SIMBAD_TAP_ENDPOINTS[1][1]
         urls, fake_get = self._fake_get(failing={cds})
         with patch("observation.object_info.requests.get", side_effect=fake_get):
             assert oi._simbad_query("SELECT 1") == self.PAYLOAD
-            assert urls == [cds, cfa]
+            assert urls == [cds, idia]
             urls.clear()
             assert oi._simbad_query("SELECT 2") == self.PAYLOAD
-        assert urls == [cfa]
+        assert urls == [idia]
         assert oi._is_backed_off("simbad")
-        assert not oi._is_backed_off("simbad:cfa")
+        assert not oi._is_backed_off("simbad:idia")
 
     def test_non_json_answer_moves_to_next_mirror(self):
         """A 200 that is not JSON (a maintenance page) counts as a failure of that endpoint."""
@@ -1069,7 +1069,7 @@ class TestSimbadMirrors:
         with patch("observation.object_info.requests.get", side_effect=fake_get):
             assert oi._simbad_query("SELECT 1") == self.PAYLOAD
         assert urls == endpoints
-        assert oi._is_backed_off("simbad:cfa")
+        assert oi._is_backed_off("simbad:idia")
 
     def test_all_endpoints_failing_returns_none(self):
         """With CDS and both mirrors down the query yields None and all are backed off."""
@@ -1554,17 +1554,29 @@ def _http_error(status):
 class TestWhatStartsABackoff:
     """A backoff stops the lookups of every user: only a service in trouble starts one."""
 
-    @pytest.mark.parametrize('status', [400, 404, 414])
+    @pytest.mark.parametrize('status', [400, 414])
     def test_a_refused_query_does_not(self, status):
         with patch("observation.object_info.requests.get", side_effect=_http_error(status)):
             assert oi._simbad_query("SELECT * FROM basic") is None
         assert oi._backoff_until == {}
 
-    @pytest.mark.parametrize('status', [403, 429, 500, 503])
-    def test_a_service_that_is_down_or_closed_does(self, status):
+    @pytest.mark.parametrize('status', [403, 404, 410, 429, 500, 503])
+    def test_a_service_that_is_down_closed_or_gone_does(self, status):
+        """404 included: the address is fixed, and an unknown name is an empty answer, not a 404."""
         with patch("observation.object_info.requests.get", side_effect=_http_error(status)):
             assert oi._simbad_query("SELECT * FROM basic") is None
         assert 'simbad' in oi._backoff_until
+
+    def test_the_sky_image_service_gone_from_its_address_does(self, tmp_path):
+        with patch("observation.object_info.requests.get", side_effect=_http_error(404)):
+            assert oi.download_hips2fits_image('https://hips.example/', str(tmp_path / 'm31.jpg'), 'M 31') is False
+        assert 'hips2fits' in oi._backoff_until
+
+    def test_a_page_wikipedia_does_not_have_does_not(self):
+        """There the address holds the name: a 404 answers that name only."""
+        with patch("observation.object_info.requests.get", return_value=MagicMock(status_code=404)):
+            assert oi._get_wikipedia_summary("No such object") is None
+        assert oi._backoff_until == {}
 
     def test_wikipedia_follows_the_same_rule(self):
         with patch("observation.object_info.requests.get", side_effect=_http_error(400)):

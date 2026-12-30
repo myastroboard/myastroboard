@@ -105,12 +105,13 @@ _WIKIPEDIA_BASES: dict[str, str] = {
     ]
 }
 # SIMBAD TAP endpoints, tried in this order: CDS itself, then the mirrors CDS lists at
-# https://cds.unistra.fr/ (CfA Harvard, IDIA South Africa). Each id is also its backoff
-# key; the CDS one keeps the historical 'simbad' key.
+# https://cds.unistra.fr/ (IDIA South Africa, CfA Harvard). IDIA comes first: in December
+# 2026 the CfA one left many requests without an answer, a full read timeout each time. Each
+# id is also its backoff key; the CDS one keeps the historical 'simbad' key.
 SIMBAD_TAP_ENDPOINTS: tuple[tuple[str, str], ...] = (
     ('simbad', 'https://simbad.cds.unistra.fr/simbad/sim-tap/sync'),
-    ('simbad:cfa', 'https://simbad.cfa.harvard.edu/simbad/sim-tap/sync'),
     ('simbad:idia', 'https://simbad.idia.ac.za/simbad/sim-tap/sync'),
+    ('simbad:cfa', 'https://simbad.cfa.harvard.edu/simbad/sim-tap/sync'),
 )
 HIPS2FITS_URL = 'https://alasky.cds.unistra.fr/hips-image-services/hips2fits'
 
@@ -255,8 +256,11 @@ def _trigger_backoff(service: str) -> None:
     _save_backoff_state()
 
 
-# Statuses that answer one request ("this address or this query is wrong"), not the state of the service
-_REQUEST_REFUSED_STATUSES = frozenset({400, 404, 406, 410, 413, 414, 422})
+# Statuses that answer one request ("this query is wrong"), not the state of the service. 404 is not
+# one of them: the addresses are fixed, so it means that the service is gone from there (every SIMBAD
+# address of CDS during its incident). Where it does answer one request - a Wikipedia page, a sky
+# tile - it is handled before it becomes an error.
+_REQUEST_REFUSED_STATUSES = frozenset({400, 406, 413, 414, 422})
 
 
 def _is_outage(error: Exception) -> bool:
