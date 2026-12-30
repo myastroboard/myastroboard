@@ -92,6 +92,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   asked ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#tle-data)).
 - Logs: while the launch data service asks MyAstroBoard to wait, a warning is no longer written every five minutes
   ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#rate-limiting)).
+- Spaceflight: when the launch data service refuses part of a refresh, the lists and crews it did not send stay as they
+  were instead of being emptied for hours ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#rate-limiting)).
 - Spaceflight: one incomplete record no longer empties a list, and live videos no longer use up the quota of the launch
   service ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#video-urls)).
 - SkyTonight: a calculation that fails is tried again after 5 minutes, then less and less often, instead of at once
