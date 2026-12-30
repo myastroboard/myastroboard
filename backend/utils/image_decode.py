@@ -106,6 +106,16 @@ def picture_memory(amount: int):
 
 
 @dataclass(frozen=True)
+class PictureFile:
+    """A picture stored on the server, by its path.
+
+    A type of its own next to ``bytes``: what somebody sent is always content, never a path.
+    """
+
+    path: str
+
+
+@dataclass(frozen=True)
 class _Picture:
     """What the header of a file says, and what decoding it costs."""
 
@@ -214,8 +224,11 @@ def _reduced_copy(image: Image.Image, factor: int, mode: str) -> Image.Image:
 _Framing = Callable[[int, int], tuple[tuple[int, int], tuple[float, float, float, float]]]
 
 
-def _load(source: str | bytes, framing: _Framing, alpha: bool) -> Image.Image:
-    picture = _picture_at(source) if isinstance(source, str) else _picture(source[:64], len(source), lambda: source)
+def _load(source: PictureFile | bytes, framing: _Framing, alpha: bool) -> Image.Image:
+    if isinstance(source, PictureFile):
+        picture, opened = _picture_at(source.path), source.path
+    else:
+        picture, opened = _picture(source[:64], len(source), lambda: source), io.BytesIO(source)
 
     # Which way up the picture is comes with the opened file: allow for both
     gaps: list[float] = []
@@ -232,7 +245,7 @@ def _load(source: str | bytes, framing: _Framing, alpha: bool) -> Image.Image:
 
     with (
         picture_memory(picture.cost(factor, wanted)),
-        Image.open(source if isinstance(source, str) else io.BytesIO(source), formats=[picture.format]) as image,
+        Image.open(opened, formats=[picture.format]) as image,
     ):
         if image.size != (picture.width, picture.height):
             raise ValueError('The picture is not the size its header says')
@@ -262,8 +275,8 @@ def _load(source: str | bytes, framing: _Framing, alpha: bool) -> Image.Image:
     return result
 
 
-def fit_inside(source: str | bytes, max_side: int, alpha: bool = False) -> Image.Image:
-    """The whole picture (a path, or the bytes of a file), upright, at most ``max_side`` pixels long.
+def fit_inside(source: PictureFile | bytes, max_side: int, alpha: bool = False) -> Image.Image:
+    """The whole picture (stored, or the bytes of a file), upright, at most ``max_side`` pixels long.
 
     Never enlarged. In RGB, or RGBA with ``alpha`` when the picture has transparent parts.
     Raises ``ValueError`` (``PictureTooLargeError``) or ``OSError`` when it cannot be decoded.
@@ -276,7 +289,7 @@ def fit_inside(source: str | bytes, max_side: int, alpha: bool = False) -> Image
     return _load(source, _whole, alpha)
 
 
-def fill_frame(source: str | bytes, frame_width: int, frame_height: int, alpha: bool = False) -> Image.Image:
+def fill_frame(source: PictureFile | bytes, frame_width: int, frame_height: int, alpha: bool = False) -> Image.Image:
     """The centre of the picture, upright, cropped and resized to exactly the frame.
 
     Same source, modes and errors as ``fit_inside``.

@@ -214,7 +214,7 @@ first, then moved into place. In a test, `tests/http_answers.py` gives answers t
 
 - **Opening a picture** goes through `backend/utils/image_decode.py`: `fit_inside()` for a reduced
   copy, `fill_frame()` for a cropped one, `check_picture()` to accept or refuse a file without decoding
-  it. The module knows what each format costs and keeps the pictures of the whole process within
+  it. They take the bytes of a picture, or `PictureFile(path)` for one already stored. The module knows what each format costs and keeps the pictures of the whole process within
   450 MB. Never call `Image.open` elsewhere on a file the application did not make itself.
 - **Receiving a file** goes through `store_upload()` in `backend/utils/uploads.py`: size, image check,
   metadata removal, and a file that only appears once it is complete.

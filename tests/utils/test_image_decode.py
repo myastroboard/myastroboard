@@ -13,7 +13,7 @@ from PIL import Image, ImageOps
 
 from tests.utils.picture_files import encoded, jpeg_announcing, png_announcing, webp_announcing
 from utils import image_decode
-from utils.image_decode import PictureTooLargeError
+from utils.image_decode import PictureFile, PictureTooLargeError
 
 _BACKEND = Path(image_decode.__file__).resolve().parents[1]
 _ORIENTATION = 0x0112
@@ -99,8 +99,17 @@ class TestLimits:
         stored = tmp_path / 'stored.jpg'
         stored.write_bytes(data)
         with pytest.raises(PictureTooLargeError):
-            image_decode.fill_frame(str(stored), 320, 180)
+            image_decode.fill_frame(PictureFile(str(stored)), 320, 180)
         assert stored.read_bytes() == data
+
+    @pytest.mark.parametrize('kind', [str, str.encode])
+    def test_a_stored_file_is_only_opened_when_it_is_said_to_be_one(self, kind, tmp_path):
+        """The path of a picture, given as its content, is content that is no picture."""
+        stored = tmp_path / 'stored.png'
+        stored.write_bytes(encoded(_gradient(40, 26), 'PNG'))
+        assert image_decode.fit_inside(PictureFile(str(stored)), 20).size == (20, 13)
+        with pytest.raises((TypeError, ValueError)):
+            image_decode.fit_inside(kind(str(stored)), 20)
 
     @pytest.mark.parametrize(
         'data', [b'', b'%PDF-1.4', b'II*\x00' + b'\x00' * 60, png_announcing(0, 10), jpeg_announcing(10, 0)]

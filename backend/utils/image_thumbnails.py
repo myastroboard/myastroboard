@@ -60,7 +60,8 @@ def _cache_key(path: str, max_side: int) -> tuple[Any, ...] | None:
 
 def _render(path: str, max_side: int) -> bytes:
     output = io.BytesIO()
-    image_decode.fit_inside(path, max_side, alpha=True).save(output, format='WEBP', quality=THUMBNAIL_QUALITY, method=4)
+    thumbnail = image_decode.fit_inside(image_decode.PictureFile(path), max_side, alpha=True)
+    thumbnail.save(output, format='WEBP', quality=THUMBNAIL_QUALITY, method=4)
     return output.getvalue()
 
 

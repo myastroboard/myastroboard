@@ -268,7 +268,7 @@ def _source_frame(filename: str, target_w: int, target_h: int) -> Image.Image | 
     if not path or not os.path.isfile(path):
         return None
     try:
-        return image_decode.fill_frame(path, target_w, target_h)
+        return image_decode.fill_frame(image_decode.PictureFile(path), target_w, target_h)
     except Exception as exc:
         logger.warning("Astrodex Stream: could not open picture %r: %s", filename, exc)
         return None

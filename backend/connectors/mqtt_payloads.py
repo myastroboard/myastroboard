@@ -1135,7 +1135,7 @@ def encode_thumbnail(path: str, max_edge: int, max_bytes: int, quality: int) -> 
 
         from utils import image_decode  # lazy, like the Observation Log PDF export (loads Pillow)
 
-        img = image_decode.fit_inside(path, max_edge)
+        img = image_decode.fit_inside(image_decode.PictureFile(path), max_edge)
         for edge in (max_edge, 1024, 800, 640):
             if edge > max_edge:
                 continue

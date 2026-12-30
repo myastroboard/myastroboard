@@ -1568,7 +1568,7 @@ def _pdf_draw_thumbnail(ax_img: Axes, image_path: str | None, t: Callable[..., A
         try:
             from utils import image_decode
 
-            ax_img.imshow(image_decode.fit_inside(image_path, _PDF_IMAGE_MAX_SIDE))
+            ax_img.imshow(image_decode.fit_inside(image_decode.PictureFile(image_path), _PDF_IMAGE_MAX_SIDE))
             return
         except Exception as error:
             logger.warning(f'Observation Log PDF: failed to load image {image_path}: {error}')

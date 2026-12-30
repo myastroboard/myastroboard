@@ -1168,9 +1168,8 @@ class TestResolveSchedulePastCandidates:
     def test_all_candidates_in_past_uses_fallback(self):
         """Covers fallback mode when all dawn/dusk candidates are ≤ current_time."""
         config = _base_config()
-        # Use a fixed reference time to keep this test deterministic while ensuring
-        # schedule candidates are treated as past for this scenario.
-        far_future = datetime(2026, 12, 31, 23, 59, tzinfo=ZoneInfo('Europe/Paris'))
+        # The twilight times are those of today and tomorrow: a month later, all of them are past
+        far_future = datetime.now(ZoneInfo('Europe/Paris')) + timedelta(days=30)
         schedule = resolve_schedule(config, now=far_future)
         assert schedule.mode == 'fallback-6h'
 
