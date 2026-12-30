@@ -142,7 +142,7 @@ set_log_level_provider(_app_settings.get_log_levels)
 if _startup_settings['trust_proxy_headers']:  # pragma: no cover
     from utils.proxy_headers import ProxyHeadersMiddleware
 
-    app.wsgi_app = ProxyHeadersMiddleware(app.wsgi_app, _startup_settings['trusted_proxy_addresses'])
+    app.wsgi_app = ProxyHeadersMiddleware(app.wsgi_app, _startup_settings['proxy_addresses'])
     logger.info(
         "Proxy headers trusted (Trust proxy headers is on), "
         f"from {', '.join(app.wsgi_app.addresses) or ('any address' if app.wsgi_app.from_anywhere else 'nobody')}"

@@ -131,7 +131,7 @@ Stored separately (database setting `app_settings`, see [AUTHENTICATION.md](AUTH
 |---------|---------|-------------|
 | `vapid_contact_email` | `""` | Contact email for Web Push VAPID tokens (required for iOS push) |
 | `trust_proxy_headers` | `false` | Enable `X-Forwarded-For` / `X-Forwarded-Proto` forwarding (reverse proxy deployments) |
-| `trusted_proxy_addresses` | `[]` | Up to 20 IP addresses or CIDR networks the proxy headers are trusted from; empty = any address. Set in *App settings -> Configuration -> Reverse proxy* ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)) |
+| `proxy_addresses` | `[]` | Up to 20 IP addresses or CIDR networks the proxy headers are trusted from; empty = any address. Set in *App settings -> Configuration -> Reverse proxy* ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)) |
 | `session_cookie_secure` | `false` | Require HTTPS for session cookie |
 | `external_base_url` | `""` | `http(s)://` address other software reaches this instance at: Astrodex stream URLs and the MyAstroShine return address (whose own `callback_url_override` still wins). Empty = the address of the current request. Required under the Home Assistant sidebar panel (ingress), whose URL needs an HA login. Set in *App settings -> Configuration -> Reverse proxy* |
 | `search_engine_indexing` | `false` | Allow search engines to crawl and index the login page. Off by default for privacy: `/robots.txt` returns `Disallow: /` and the login page is served with `noindex, nofollow`. When enabled, `/robots.txt` allows `/login` and the login page adds Open Graph/JSON-LD metadata pointing to myastroboard.org |
@@ -318,7 +318,7 @@ The metrics tab is the first place to check if a cache job is repeatedly failing
 
 ## App restart
 
-`POST /api/admin/restart` (admin only) triggers a graceful application restart. This is needed after changing `trust_proxy_headers` or `trusted_proxy_addresses`; every other app setting, `session_cookie_secure` included, applies without a restart.
+`POST /api/admin/restart` (admin only) triggers a graceful application restart. This is needed after changing `trust_proxy_headers` or `proxy_addresses`; every other app setting, `session_cookie_secure` included, applies without a restart.
 
 ---
 

@@ -35,36 +35,36 @@ def _store(**settings):
 
 
 def test_the_addresses_are_saved_in_one_form(client):
-    response = client.post(URL, json={'trusted_proxy_addresses': [' 192.168.1.10', '172.18.0.1/16', PROXY]})
+    response = client.post(URL, json={'proxy_addresses': [' 192.168.1.10', '172.18.0.1/16', PROXY]})
     assert response.status_code == 200
-    assert client.get(URL).get_json()['trusted_proxy_addresses'] == [PROXY, '172.18.0.0/16']
+    assert client.get(URL).get_json()['proxy_addresses'] == [PROXY, '172.18.0.0/16']
 
 
 @pytest.mark.parametrize('submitted', ['192.168.1.10', None, ['proxy.lan'], [PROXY, '']])
 def test_an_invalid_list_is_a_400_and_changes_nothing(client, submitted):
-    _store(trusted_proxy_addresses=[PROXY], log_retention_days=30)
-    response = client.post(URL, json={'trusted_proxy_addresses': submitted, 'log_retention_days': 60})
+    _store(proxy_addresses=[PROXY], log_retention_days=30)
+    response = client.post(URL, json={'proxy_addresses': submitted, 'log_retention_days': 60})
     assert response.status_code == 400
     assert response.get_json()['error_key'] == INVALID_KEY
     settings = app_settings.get_app_settings()
-    assert (settings['trusted_proxy_addresses'], settings['log_retention_days']) == ([PROXY], 30)
+    assert (settings['proxy_addresses'], settings['log_retention_days']) == ([PROXY], 30)
 
 
 def test_other_settings_keep_the_addresses(client):
-    _store(trusted_proxy_addresses=[PROXY])
+    _store(proxy_addresses=[PROXY])
     assert client.post(URL, json={'search_engine_indexing': False}).status_code == 200
-    assert app_settings.get_app_settings()['trusted_proxy_addresses'] == [PROXY]
+    assert app_settings.get_app_settings()['proxy_addresses'] == [PROXY]
 
 
 @pytest.mark.parametrize('stored', ['nonsense', ['nonsense'], None])
 def test_saving_another_section_never_opens_an_unreadable_list(client, stored):
     """The page sends every setting back: an unreadable list must not become "any address"."""
-    _store(trusted_proxy_addresses=stored)
+    _store(proxy_addresses=stored)
     page = client.get(URL).get_json()
-    assert page['trusted_proxy_addresses'] == stored
+    assert page['proxy_addresses'] == stored
     response = client.post(URL, json={**page, 'log_retention_days': 45})
     assert response.status_code == 400
-    assert app_settings.get_app_settings()['trusted_proxy_addresses'] == stored
+    assert app_settings.get_app_settings()['proxy_addresses'] == stored
 
 
 @pytest.mark.parametrize(
@@ -80,14 +80,14 @@ def test_saving_another_section_never_opens_an_unreadable_list(client, stored):
     ],
 )
 def test_a_restart_is_asked_when_it_changes_who_is_trusted(client, before, after, restart):
-    _store(trust_proxy_headers=before[0], trusted_proxy_addresses=before[1])
-    body = {'trust_proxy_headers': after[0], 'trusted_proxy_addresses': after[1]}
+    _store(trust_proxy_headers=before[0], proxy_addresses=before[1])
+    body = {'trust_proxy_headers': after[0], 'proxy_addresses': after[1]}
     assert client.post(URL, json=body).get_json() == {'status': 'success', 'requires_restart': restart}
 
 
 def test_the_page_learns_which_proxy_it_came_through(client):
     """The address of the connection, whatever the headers say."""
-    _store(trusted_proxy_addresses=['172.18.0.0/16'])
+    _store(proxy_addresses=['172.18.0.0/16'])
 
     def proxy_seen(peer, **headers):
         page = client.get(URL, environ_overrides={'REMOTE_ADDR': peer}, headers=headers).get_json()

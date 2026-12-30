@@ -17,7 +17,7 @@ async function loadAppSettings() {
         if (indexingEl) indexingEl.checked = !!settings.search_engine_indexing;
         if (externalUrlEl) externalUrlEl.value = settings.external_base_url || '';
         const proxyAddressesEl = document.getElementById('app-setting-proxy-addresses');
-        if (proxyAddressesEl) proxyAddressesEl.value = [].concat(settings.trusted_proxy_addresses || []).join(', ');
+        if (proxyAddressesEl) proxyAddressesEl.value = [].concat(settings.proxy_addresses || []).join(', ');
         _proxySeen = { address: settings.proxy_address, listed: settings.proxy_address_listed };
         _renderProxySeen();
         const privacyUrlEl = document.getElementById('app-setting-privacy-url');
@@ -131,7 +131,7 @@ async function saveAppSettingsProxy() {
     await _saveAppSettings(
         {
             trust_proxy_headers: trust,
-            trusted_proxy_addresses: _proxyAddresses(),
+            proxy_addresses: _proxyAddresses(),
             session_cookie_secure: secure,
             external_base_url: externalBaseUrl,
         },
