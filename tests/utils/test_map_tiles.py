@@ -155,8 +155,8 @@ class TestGetResource:
         assert not os.path.exists(map_tiles.cache_path(map_tiles.RASTER, 2, 1, '1.png'))
 
     def test_stream_read_error_outside_requests_becomes_tile_unavailable(self, tile_env):
-        """An error raised while reading the body that requests does not wrap (urllib3-future's
-        UnavailableTraffic is a queue.Empty) is reported as an unavailable tile, not a server error."""
+        """An error raised while reading the body that requests does not wrap is reported as an
+        unavailable tile, not a server error."""
         response = HttpAnswer(content=queue.Empty('No connection matches the traffic indicator'))
         tile_env['state']['response'] = response
         with pytest.raises(map_tiles.TileUnavailable):

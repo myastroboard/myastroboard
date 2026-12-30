@@ -113,11 +113,12 @@ def web(monkeypatch):
 def raw_server():
     """``start(head, piece)``: a server that sends *head*, then *piece* again and again, on each connection.
 
-    The object it returns has the ``url``, the number of ``connections``, and ``stop()``.
+    The object it returns has the ``url``, the number of ``connections``, and ``stop()``: the server
+    then sends *end* and closes the connections.
     """
     started = []
 
-    def start(head, piece, pause=0.02):
+    def start(head, piece, pause=0.02, end=b''):
         stop = threading.Event()
         listener = socket.create_server(('127.0.0.1', 0))
         server = SimpleNamespace(
@@ -132,6 +133,7 @@ def raw_server():
                     connection.sendall(head)
                     while not stop.wait(pause):
                         connection.sendall(piece)
+                    connection.sendall(end)
                 except OSError:
                     pass  # the client left
 
@@ -583,15 +585,14 @@ class TestLimits:
 
     def test_unfinished_requests_do_not_pile_up(self, raw_server):
         """A server that never finishes is asked again only once it is done with the earlier requests."""
-        server = raw_server(*ENDLESS['headers'])
+        server = raw_server(*ENDLESS['headers'], end=b'Content-Length: 2\r\n\r\nok')
         for _attempt in range(5):
             with pytest.raises(requests.Timeout):
                 outbound.get(server.url, timeout=5, seconds=0.2)
         assert server.connections == outbound.MAX_LEFT_RUNNING
         server.stop()
         wait_until(lambda: not outbound._left_running)
-        with pytest.raises(requests.RequestException):
-            outbound.get(server.url, timeout=5, seconds=0.2)
+        assert outbound.get(server.url, timeout=5).content == b'ok'
         assert server.connections == outbound.MAX_LEFT_RUNNING + 1
 
     def test_other_servers_stay_available(self, raw_server, servers):

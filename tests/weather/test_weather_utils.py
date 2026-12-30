@@ -6,14 +6,16 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
-import openmeteo_requests
+import flatbuffers
 import pytest
 
 from utils import outbound
 from utils.constants import WEATHER_CACHE_TTL
+from utils.request_errors import describe_request_error
 from weather import weather_utils
-from weather.weather_openmeteo import _is_openmeteo_transient_error
+from weather.weather_openmeteo import _is_openmeteo_concurrency_error, _is_openmeteo_transient_error
 
 CLIENTS = [weather_utils.create_weather_client, weather_utils.create_fresh_weather_client]
 
@@ -65,7 +67,7 @@ class TestWeatherClientCreation:
     def test_returns_an_open_meteo_client(self, create):
         """The session it is given limits every exchange"""
         client = create()
-        assert isinstance(client, openmeteo_requests.Client)
+        assert isinstance(client, weather_utils.OpenMeteoClient)
         assert isinstance(client._session, outbound.LibrarySession)
 
     @pytest.mark.parametrize('create', CLIENTS)
@@ -80,7 +82,7 @@ class TestWeatherClientCreation:
     def test_service_that_stays_down(self, service, create, status):
         """The error is one the callers know as temporary"""
         service.answers = [(status, b'')]
-        with pytest.raises(openmeteo_requests.OpenMeteoRequestsError) as failed:
+        with pytest.raises(weather_utils.OpenMeteoError) as failed:
             create().weather_api(service.url, params={'latitude': 1})
         assert _is_openmeteo_transient_error(failed.value)
         assert len(service.paths) == 3
@@ -91,10 +93,78 @@ class TestWeatherClientCreation:
         monkeypatch.setattr(weather_utils, '_EXCHANGE_SECONDS', 0.3)
         service.drip = True
         started = time.monotonic()
-        with pytest.raises(openmeteo_requests.OpenMeteoRequestsError) as failed:
+        with pytest.raises(weather_utils.OpenMeteoError) as failed:
             create().weather_api(service.url, params={'latitude': 1})
         assert time.monotonic() - started < 3
         assert _is_openmeteo_transient_error(failed.value)
+
+
+def _forecast(latitude):
+    """One forecast as Open-Meteo sends it: its size, then the FlatBuffers message.
+
+    The SDK only reads: the latitude, first field of the message, is written with the library it uses.
+    """
+    builder = flatbuffers.Builder(0)
+    builder.StartObject(1)
+    builder.PrependFloat32Slot(0, latitude, 0.0)
+    builder.Finish(builder.EndObject())
+    message = bytes(builder.Output())
+    return len(message).to_bytes(4, 'little') + message
+
+
+class TestAnswers:
+    """What the client makes of an answer"""
+
+    @staticmethod
+    def _ask(service):
+        return weather_utils.create_fresh_weather_client().weather_api(service.url, params={'latitude': 1})
+
+    def test_the_binary_format_is_asked_for(self, service):
+        """In addition to the parameters of the caller, which stay as they were"""
+        params = {'latitude': 48.5, 'hourly': ['temperature_2m', 'cloud_cover']}
+        weather_utils.create_fresh_weather_client().weather_api(service.url, params=params)
+        assert parse_qs(urlsplit(service.paths[0]).query) == {
+            'latitude': ['48.5'],
+            'hourly': ['temperature_2m', 'cloud_cover'],
+            'format': ['flatbuffers'],
+        }
+        assert 'format' not in params
+
+    def test_every_forecast_is_read(self, service):
+        """One for each place, in order"""
+        service.answers = [(200, _forecast(48.5) + _forecast(-33.25))]
+        assert [forecast.Latitude() for forecast in self._ask(service)] == [48.5, -33.25]
+
+    @pytest.mark.parametrize('missing', [1, 10, len(_forecast(1.0)) - 2])
+    def test_an_incomplete_answer_is_an_error(self, service, missing):
+        """Not a forecast with some values missing"""
+        service.answers = [(200, _forecast(48.5) + _forecast(1.0)[:-missing])]
+        with pytest.raises(weather_utils.OpenMeteoError, match='incomplete'):
+            self._ask(service)
+
+    def test_a_failure_in_the_middle_of_an_answer(self, service):
+        """Open-Meteo then sends its message in place of the next forecast"""
+        service.answers = [(200, _forecast(48.5) + b'Unexpected error while streaming data: timeoutReached')]
+        with pytest.raises(weather_utils.OpenMeteoError, match='Unexpected error while streaming') as failed:
+            self._ask(service)
+        assert _is_openmeteo_transient_error(failed.value)
+
+    @pytest.mark.parametrize('status', [400, 429])
+    def test_the_reason_of_a_refusal_is_kept(self, service, status):
+        """The callers slow down on it, and the log names it"""
+        service.answers = [(status, b'{"error": true, "reason": "Too many concurrent requests"}')]
+        with pytest.raises(weather_utils.OpenMeteoError) as failed:
+            self._ask(service)
+        assert _is_openmeteo_concurrency_error(failed.value)
+        assert describe_request_error(failed.value) == 'OpenMeteoError, Too many concurrent requests'
+        assert len(service.paths) == 1
+
+    def test_a_refusal_without_a_reason(self, service):
+        """The page of a proxy, for example: the log has the status"""
+        service.answers = [(429, b'<html>slow down</html>')]
+        with pytest.raises(weather_utils.OpenMeteoError) as failed:
+            self._ask(service)
+        assert describe_request_error(failed.value) == 'OpenMeteoError <- HTTPError, HTTP 429'
 
 
 class TestAnswerCache:

@@ -179,8 +179,7 @@ def _fetch_upstream(kind: MapResourceKind, url: str) -> bytes:
             max_bytes=kind.max_bytes,
         )
     except Exception as exc:
-        # Not only RequestException: niquests installs urllib3-future in place of urllib3, and some
-        # of its errors are not wrapped by requests
+        # Not only RequestException: whatever fails, the tile is unavailable and an older copy may do
         raise TileUnavailable(f'Upstream request failed: {exc!r}') from exc
     finally:
         _UPSTREAM_SLOTS.release()

@@ -20,7 +20,9 @@ pandas===3.1.2
 
 # HTTP and API
 requests===2.34.2
-openmeteo-requests===1.7.6
+# Only the classes that read the binary answers. Not openmeteo-requests: it brings niquests, whose
+# urllib3-future takes the place of urllib3 for every request of the application
+openmeteo-sdk===1.31.2
 requests-cache===1.4.0
 
 # System monitoring
