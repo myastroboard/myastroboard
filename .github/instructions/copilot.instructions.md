@@ -238,7 +238,8 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
 - A temporary file name must be unique per call, not just per process: add
   `uuid.uuid4().hex[:8]` next to `os.getpid()` before `os.replace`.
 - No `matplotlib.pyplot` in request code: draw on `matplotlib.figure.Figure` objects (pyplot's
-  figure registry is global state).
+  figure registry is global state). Import matplotlib inside the function that draws, never at
+  module level: it costs about 30 MB per process, and most of them never draw.
 - Large read-mostly files (SkyTonight results) go through `utils.json_file_cache.load_shared_json`
   and are never modified by the caller; build new rows from them.
 - Keep the cross-process mechanisms (file locks, shared status files): larger hosts run two

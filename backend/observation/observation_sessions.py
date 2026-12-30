@@ -29,10 +29,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from matplotlib.axes import Axes
-from matplotlib.backends.backend_pdf import PdfPages
-from matplotlib.figure import Figure
-
 from db import documents, queries
 from observation.record_fields import (
     MAX_FRAMES,
@@ -46,6 +42,11 @@ from utils.constants import DATA_DIR
 from utils.logging_config import get_logger
 
 if TYPE_CHECKING:
+    # matplotlib takes tens of MB of memory: the functions that draw load it, not the start of the application
+    from matplotlib.axes import Axes
+    from matplotlib.backends.backend_pdf import PdfPages
+    from matplotlib.figure import Figure
+
     from utils.i18n_utils import I18nManager
 
 logger = get_logger(__name__)
