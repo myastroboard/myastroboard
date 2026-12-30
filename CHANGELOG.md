@@ -10,6 +10,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Reverse proxy: App settings -> Configuration takes the address of your proxy, and its headers are then the only ones
   trusted, without a change to the compose file ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)).
+- Lighter server: ten fewer Python packages and about 40 MB less memory per process at start-up. matplotlib is now
+  loaded with the first PDF, which takes a moment longer than the next ones.
 
 ### Fixes
 
