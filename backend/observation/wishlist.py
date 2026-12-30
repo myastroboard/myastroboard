@@ -26,6 +26,7 @@ from typing import Any
 
 from db import documents
 from observation import target_coordinates
+from observation.record_fields import clean_aliases
 from utils import normalize_catalogue_key as _normalize_key
 from utils.constants import MAX_WISHLIST_ITEMS
 from utils.logging_config import get_logger
@@ -112,6 +113,9 @@ def load_user_wishlist(user_id: str, username: str | None = None) -> dict[str, A
     if not isinstance(data.get('items'), list):
         data['items'] = []
     data['items'] = [item for item in data['items'] if isinstance(item, dict)]
+    for item in data['items']:
+        if 'catalogue_aliases' in item:
+            item['catalogue_aliases'] = clean_aliases(item['catalogue_aliases'])
     data.setdefault('username', username or 'unknown')
     return data
 
@@ -236,7 +240,6 @@ def _build_item(target: dict[str, Any]) -> dict[str, Any] | None:
     if source not in SOURCES:
         source = DEFAULT_SOURCE
 
-    aliases = target.get('catalogue_aliases')
     now = _now_iso()
 
     # A moving target keeps its wish but never a frozen position: storing one would make
@@ -252,7 +255,7 @@ def _build_item(target: dict[str, Any]) -> dict[str, Any] | None:
         'type': _clean_text(target.get('type') or identity['object_type'], 80),
         'constellation': _clean_text(target.get('constellation') or identity['constellation'], 80),
         'catalogue_group_id': _clean_text(target.get('catalogue_group_id') or identity['group_id'], 120),
-        'catalogue_aliases': aliases if isinstance(aliases, dict) else {},
+        'catalogue_aliases': clean_aliases(target.get('catalogue_aliases')),
         'target_id': _optional_text(identity['target_id'], 120),
         'ra_deg': ra_deg,
         'dec_deg': dec_deg,
@@ -342,7 +345,7 @@ def update_item(user_id: str, item_id: str, updates: dict[str, Any]) -> dict[str
             if field == 'priority':
                 priority = str(updates[field] or '').strip().lower()
                 if priority not in PRIORITIES:
-                    logger.warning(f'Rejected invalid wishlist priority: {updates[field]!r}')
+                    logger.warning('Wishlist update refused: unknown priority')
                     return None
                 item['priority'] = priority
             else:

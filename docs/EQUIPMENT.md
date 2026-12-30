@@ -41,6 +41,10 @@ doesn't:
 
 A combination is flagged **Shared** only when **every component** in it is individually shared. If one component is later made private, the combination shows a ⚠ warning.
 
+A combination is made of your own equipment and of what the others share with you; anything else is
+refused (`400`, `equipment.component_not_available`). A component that stops being shared stays in the
+combinations that already have it, so these can still be edited.
+
 ### Photo badges
 
 Each combination card carries two badges sourced from Astrodex:
@@ -55,9 +59,10 @@ Both respect the same visibility as the rest of Astrodex: with `config['astrodex
 
 ### Deletion
 
-A combination can't be deleted while it's still referenced by any Astrodex picture (any user), pinned to
-any Plan My Night plan (any user), or referenced by any Observation Log session (any user) - the
-delete-guard mirrors the one on individual equipment items. This is checked in addition to the
+A combination can't be deleted while it's still referenced by an Astrodex picture, pinned to a Plan My
+Night plan, or referenced by an Observation Log session - the delete-guard mirrors the one on individual
+equipment items. The records of the other members count as long as the combination is shared with them:
+stop sharing one of its components to be able to delete it. This is checked in addition to the
 component-level guard: deleting the *equipment inside* a combination is blocked separately (see
 [Disabling equipment](#disabling-equipment)) while deleting the *combination itself* is blocked by its
 pictures, plans or sessions (see [OBSERVATION_LOG.md](OBSERVATION_LOG.md#deletion-and-reference-counting)).
@@ -119,7 +124,8 @@ Default seeing used for the classification: **2.0 arcsec** (typical suburban sky
 Any telescope, camera, mount, filter, or accessory can be marked **"Share with all users"** in its edit form. Shared items are immediately visible to every user on the instance:
 
 - Shared items appear under a *"Shared by Others"* section labelled with the owner's name.
-- Non-owners can **read** but not edit or delete.
+- Non-owners can **read** but not edit or delete: for them the item is not found (`404`).
+- The **notes** of an item or a combination stay with its owner.
 - Your own shared items show a **Shared** badge.
 
 Shared equipment flows through the whole app:
@@ -132,6 +138,11 @@ Shared equipment flows through the whole app:
 | Plan My Night | Shared combinations appear in the combination selector |
 | Exposure Calculator | Shared cameras appear in the camera selector |
 
+Because an item can end up on everyone's pages, its fields are checked on save: names, brands and
+notes are texts of a bounded length, figures are finite numbers within the range of the form, and a
+combination lists at most 100 filters and 100 accessories (`400` otherwise). A stored field that does
+not have its type reads as empty until the owner edits the item.
+
 ---
 
 ## Disabling equipment
@@ -140,9 +151,11 @@ Every gear type (Telescope, Camera, Mount, Filter, Accessory) and every Combinat
 flag, set from its own edit form.
 
 - **Deletion is blocked while an item is still referenced by a combination** (your own, or another user's
-  if the item is shared) - the delete request returns the combination name(s) so you know what to unlink
-  first. Disabling is the alternative when you don't want to fully delete something that's still tied to
-  a combination.
+  while the item is shared) - the delete request answers `409` with the names of your own combinations
+  (`combinations`), so you know what to unlink first, and the number of those of other members
+  (`other_members`). Stop sharing the item to take it back: their combinations no longer block the
+  deletion, and show a ⚠ warning. Disabling is the alternative when you don't want to fully delete
+  something that's still tied to a combination.
 - Disabled items are excluded from every combination editor's dropdowns/checkboxes, **unless** they are
   already selected on the combination currently being edited - an existing combination never silently
   loses a component from the editor UI just because that component got disabled later.

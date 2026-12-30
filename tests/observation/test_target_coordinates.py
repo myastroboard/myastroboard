@@ -317,3 +317,10 @@ class TestLookupDatasetEntry:
 
     def test_empty_name_short_circuits(self):
         assert target_coordinates.lookup_dataset_entry('') == {}
+
+
+@pytest.mark.parametrize('text', ['nan', 'inf', '-inf', '1e999'])
+def test_words_python_reads_as_numbers_are_no_coordinates(text):
+    """ "nan" compares false with every bound, so it is refused before the range check."""
+    assert target_coordinates.parse_ra_to_degrees(text) is None
+    assert target_coordinates.parse_dec_to_degrees(text) is None

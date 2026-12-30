@@ -35,8 +35,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 from connectors.astrodex_stream_connector import AstrodexStreamConnector
 from observation import astrodex
+from utils import image_decode, user_identity
 from utils.connector_secrets import load_secrets, save_secrets
 from utils.logging_config import get_logger
+from utils.striped_locks import StripedLocks
 
 logger = get_logger(__name__)
 
@@ -53,6 +55,7 @@ _FRAME_CACHE_TTL_SECONDS = 2
 _FRAME_CACHE_MAX_ENTRIES = 256
 # Request threads share the cache; eviction walks the dict, which must not change meanwhile.
 _FRAME_CACHE_LOCK = threading.Lock()
+_FRAME_MAKING = StripedLocks()
 
 ASPECT_RATIOS: dict[str, tuple[int, int]] = {
     "16:9": (16, 9),
@@ -128,7 +131,7 @@ def _eligible_pictures_personal(user_id: str) -> list[dict[str, Any]]:
         item_name = item.get("name", "")
         for picture in item.get("pictures", []) or []:
             filename = picture.get("filename")
-            if not filename:
+            if not astrodex.owns_picture_file(user_id, filename):
                 continue
             pictures.append(
                 {
@@ -143,33 +146,32 @@ def _eligible_pictures_personal(user_id: str) -> list[dict[str, Any]]:
 
 
 def _eligible_pictures_shared() -> list[dict[str, Any]]:
-    """Every user's pictures in the merged (non-private) view, owner attached, GPS stripped.
+    """Every user's pictures in the merged (non-private) view, owner attached, private fields left out.
 
-    current_user_id="" never matches a real owner, so get_visible_astrodex()'s existing
-    per-picture GPS-stripping (private to the picture's owner) applies to every picture here -
-    nothing in this feed is treated as "owned by the viewer", which is correct: there is no
-    single viewer behind the shared feed.
+    current_user_id="" never matches a real owner, so get_visible_astrodex() shows every
+    picture here as it shows those of other members - nothing in this feed is treated as
+    "owned by the viewer", which is correct: there is no single viewer behind the shared feed.
     """
     # utils.auth loads the account store; imported here so this module stays light to import
     from utils.auth import user_manager
 
-    # The banner names each picture's owner by their display name, never their login name
-    visible = astrodex.get_visible_astrodex(
-        current_user_id="", private_mode=False, usernames_by_id=user_manager.display_names_by_id()
-    )
+    # Anyone with the address sees the banner: an owner is named by the display name they chose,
+    # never by their login name, and not at all without one
+    names = {user.user_id: user_identity.chosen_name_of(user) for user in user_manager.all_users()}
+    visible = astrodex.get_visible_astrodex(current_user_id="", private_mode=False)
     pictures: list[dict[str, Any]] = []
     for item in visible.get("items", []) or []:
         item_name = item.get("name", "")
         for picture in item.get("pictures", []) or []:
             filename = picture.get("filename")
-            if not filename:
+            if not astrodex.owns_picture_file(picture.get("owner_user_id") or "", filename):
                 continue
             pictures.append(
                 {
                     "filename": filename,
                     "date": picture.get("date"),
                     "item_name": item_name,
-                    "owner_username": picture.get("owner_username"),
+                    "owner_username": names.get(picture.get("owner_user_id") or ""),
                 }
             )
     pictures.sort(key=lambda p: (p["item_name"], p["filename"]))
@@ -259,29 +261,14 @@ def _target_size(aspect_ratio: str) -> tuple[int, int]:
     return max(1, width), max(1, height)
 
 
-def _center_crop_resize(image: Image.Image, target_w: int, target_h: int) -> Image.Image:
-    src_w, src_h = image.size
-    target_ratio = target_w / target_h
-    src_ratio = src_w / src_h
-    if src_ratio > target_ratio:
-        new_w = round(src_h * target_ratio)
-        left = (src_w - new_w) // 2
-        box = (left, 0, left + new_w, src_h)
-    else:
-        new_h = round(src_w / target_ratio)
-        top = (src_h - new_h) // 2
-        box = (0, top, src_w, top + new_h)
-    return image.resize((target_w, target_h), Image.Resampling.LANCZOS, box=box)
-
-
-def _load_source_image(filename: str) -> Image.Image | None:
+def _source_frame(filename: str, target_w: int, target_h: int) -> Image.Image | None:
+    """The centre of the picture filling the frame, or None when it cannot be opened."""
+    # Whose file it is was checked when the picture was listed (_eligible_pictures_*).
     path = astrodex._resolve_image_file_path(filename)
     if not path or not os.path.isfile(path):
         return None
     try:
-        with Image.open(path) as img:
-            img.load()
-            return img.convert("RGB")
+        return image_decode.fill_frame(image_decode.PictureFile(path), target_w, target_h)
     except Exception as exc:
         logger.warning("Astrodex Stream: could not open picture %r: %s", filename, exc)
         return None
@@ -315,6 +302,10 @@ def _format_date(value: Any) -> str:
     return str(value).split("T", 1)[0]
 
 
+# Longest text of the banner, per part: beyond that it would not fit the frame
+_BANNER_PART_LENGTH = 80
+
+
 def _banner_lines(picture: dict[str, Any]) -> list[str]:
     lines = []
     name = picture.get("item_name")
@@ -326,7 +317,7 @@ def _banner_lines(picture: dict[str, Any]) -> list[str]:
     owner = picture.get("owner_username")
     if owner:
         lines.append(str(owner))
-    return lines
+    return [line[:_BANNER_PART_LENGTH] for line in lines]
 
 
 def _draw_banner(image: Image.Image, lines: list[str]) -> Image.Image:
@@ -386,12 +377,15 @@ def render_current_frame(pictures: list[dict[str, Any]], config: dict[str, Any],
     idx = _slot_to_picture_index(seed, slot, len(pictures))
     current = pictures[idx]
 
-    base_img = _load_source_image(current["filename"])
-    if base_img is None:
+    frame = _source_frame(current["filename"], target_w, target_h)
+    if frame is None:
         return _encode_jpeg(_placeholder_image(target_w, target_h))
-    frame = _center_crop_resize(base_img, target_w, target_h)
-    frame = _draw_banner(frame, _banner_lines(current))
-    return _encode_jpeg(frame)
+    try:
+        return _encode_jpeg(_draw_banner(frame, _banner_lines(current)))
+    except Exception as exc:
+        # The feed goes on: one picture that cannot be drawn costs its own turn only
+        logger.warning("Astrodex Stream: could not draw picture %r: %s", current["filename"], type(exc).__name__)
+        return _encode_jpeg(_placeholder_image(target_w, target_h))
 
 
 def _config_fingerprint(config: dict[str, Any]) -> str:
@@ -408,9 +402,14 @@ def _render_cached(feed_key: str, pictures: list[dict[str, Any]], config: dict[s
         cached = _FRAME_CACHE.get(cache_key)
     if cached is not None:
         return cached
-    data = render_current_frame(pictures, config, seed=feed_key)
-    with _FRAME_CACHE_LOCK:
-        _remember_frame(cache_key, bucket, data)
+    with _FRAME_MAKING(cache_key):
+        with _FRAME_CACHE_LOCK:
+            cached = _FRAME_CACHE.get(cache_key)  # drawn for another viewer while this one waited
+        if cached is not None:
+            return cached
+        data = render_current_frame(pictures, config, seed=feed_key)
+        with _FRAME_CACHE_LOCK:
+            _remember_frame(cache_key, bucket, data)
     return data
 
 

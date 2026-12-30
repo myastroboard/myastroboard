@@ -3,14 +3,19 @@
 import json
 import sys
 import types
+from types import SimpleNamespace
 
 import pytest
+import requests
 
 from db import settings_store
 from tests.db_helpers import delete_setting
 
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
+
+
+FCM = 'https://fcm.googleapis.com/fcm/send'
 
 
 @pytest.fixture(autouse=True)
@@ -131,7 +136,7 @@ def test_send_push_returns_true_on_success(monkeypatch):
     fake_pywebpush.webpush = lambda **kw: webpush_calls.append(kw)
     monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
 
-    sub = {'endpoint': 'https://push.example.com/v1/abc', 'keys': {'p256dh': 'X', 'auth': 'Y'}}
+    sub = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {'p256dh': 'X', 'auth': 'Y'}}
     result = push_manager.send_push(sub, {'title': 'Hello'})
 
     assert result is True
@@ -169,10 +174,188 @@ def test_send_push_returns_false_on_delivery_error(monkeypatch):
     fake_pywebpush.webpush = _raise_subscription_expired
     monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
 
-    sub = {'endpoint': 'https://push.example.com/v1/dead', 'keys': {}}
+    sub = {'endpoint': 'https://fcm.googleapis.com/fcm/send/dead', 'keys': {}}
     result = push_manager.send_push(sub, {'title': 'Test'})
 
     assert result is False
+
+
+@pytest.mark.parametrize('endpoint', [12, None, ['https://fcm.googleapis.com/a'], {}])
+def test_send_push_returns_false_for_an_endpoint_that_is_not_text(monkeypatch, endpoint):
+    """A subscription whose endpoint is not text counts as a failed delivery, never as an error."""
+    from utils import push_manager
+
+    monkeypatch.setattr(push_manager, 'load_or_generate_vapid_keys', lambda: {'private_key': 'k', 'public_key': 'p'})
+
+    assert push_manager.send_push({'endpoint': endpoint, 'keys': {}}, {'title': 'Test'}) is False
+
+
+def test_send_push_contacts_only_a_known_push_service(monkeypatch):
+    """A stored endpoint of any other server is a failed delivery: nothing is sent to it."""
+    from utils import push_manager
+
+    push_manager._vapid_keys = {'private_key': 'PRIV', 'public_key': 'PUB'}
+    calls = []
+    fake_pywebpush = types.ModuleType('pywebpush')
+    fake_pywebpush.webpush = lambda **kw: calls.append(kw)
+    monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
+
+    for endpoint in ('https://push.example.com/a', 'https://192.168.1.1/a', 'http://fcm.googleapis.com/a'):
+        assert push_manager.send_push({'endpoint': endpoint, 'keys': {}}, {'title': 'Hello'}) is False
+    assert calls == []
+
+
+def _answering(monkeypatch, error):
+    """Make every delivery end with *error*."""
+    from utils import push_manager
+
+    push_manager._vapid_keys = {'private_key': 'PRIV', 'public_key': 'PUB'}
+
+    def webpush(**_options):
+        raise error
+
+    fake_pywebpush = types.ModuleType('pywebpush')
+    fake_pywebpush.webpush = webpush
+    monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
+
+
+@pytest.mark.parametrize(
+    ('status', 'expected'),
+    [(404, False), (410, False), (400, False), (403, False), (429, None), (413, None), (500, None), (503, None)],
+)
+def test_send_push_tells_a_dead_subscription_from_a_service_in_trouble(monkeypatch, status, expected):
+    """False means that the subscription can be removed: not when the service is only unavailable."""
+    from utils import push_manager
+
+    error = RuntimeError('Push failed')
+    error.response = SimpleNamespace(status_code=status)
+    _answering(monkeypatch, error)
+
+    result = push_manager.send_push({'endpoint': f'{FCM}/a', 'keys': {}}, {'title': 'Test'})
+    assert result is expected
+
+
+@pytest.mark.parametrize('error', [requests.Timeout('slow'), requests.ConnectionError('no network')])
+def test_send_push_keeps_the_subscription_when_nothing_answers(monkeypatch, error):
+    from utils import push_manager
+
+    _answering(monkeypatch, error)
+    assert push_manager.send_push({'endpoint': f'{FCM}/a', 'keys': {}}, {'title': 'Test'}) is None
+
+
+def test_send_push_logs_the_push_service_and_not_the_address_of_the_browser(monkeypatch, caplog):
+    from utils import push_manager
+
+    _answering(monkeypatch, RuntimeError('Push failed'))
+    push_manager.send_push({'endpoint': f'{FCM}/private-address', 'keys': {}}, {'title': 'Test'})
+    assert 'Push delivery failed [google]: Push failed' in caplog.text
+    assert 'private-address' not in caplog.text
+
+
+class TestDeliveryRound:
+    """One slow push service, or one account, does not hold the notifications of the others."""
+
+    @pytest.fixture
+    def service(self, monkeypatch):
+        """A clock and a push service: ``answers`` maps a host to (result, seconds it takes)."""
+        from utils import push_manager
+
+        state = SimpleNamespace(now=100.0, asked=[], answers={})
+
+        def send_push(subscription, _payload, ttl, urgency):
+            endpoint = subscription['endpoint']
+            state.asked.append(endpoint)
+            result, seconds = state.answers.get(endpoint.split('/')[2], (True, 0.1))
+            state.now += seconds
+            return result
+
+        monkeypatch.setattr(push_manager, 'send_push', send_push)
+        monkeypatch.setattr(push_manager, 'time', SimpleNamespace(monotonic=lambda: state.now))
+        return state
+
+    @staticmethod
+    def _devices(*endpoints):
+        return [{'endpoint': endpoint, 'keys': {}} for endpoint in endpoints]
+
+    def test_counts_the_devices_and_names_the_dead_ones(self, service):
+        from utils.push_manager import DeliveryRound
+
+        service.answers = {'web.push.apple.com': (False, 0.1), 'a.notify.windows.com': (None, 0.1)}
+        devices = self._devices(f'{FCM}/1', 'https://web.push.apple.com/2', 'https://a.notify.windows.com/3')
+
+        assert DeliveryRound().send('u', devices, {}, 60, 'high') == (1, ['https://web.push.apple.com/2'])
+
+    def test_a_host_that_does_not_answer_is_contacted_once_in_the_round(self, service):
+        from utils.push_manager import DeliveryRound
+
+        service.answers = {'web.push.apple.com': (None, 10)}
+        this_round = DeliveryRound()
+        for account in ('a', 'b', 'c'):
+            devices = self._devices(f'https://web.push.apple.com/{account}', f'{FCM}/{account}')
+            assert this_round.send(account, devices, {}, 60, 'high') == (1, [])
+
+        assert [url for url in service.asked if 'apple' in url] == ['https://web.push.apple.com/a']
+
+    def test_a_slow_host_does_not_stop_another_host_of_the_same_vendor(self, service):
+        """The address comes from the browser: a host nobody else uses must not silence the others."""
+        from utils.push_manager import DeliveryRound
+
+        service.answers = {'nothing-here.notify.windows.com': (None, 10)}
+        this_round = DeliveryRound()
+        this_round.send('a', self._devices('https://nothing-here.notify.windows.com/x'), {}, 60, 'high')
+
+        assert this_round.send('b', self._devices('https://db5.notify.windows.com/x'), {}, 60, 'high') == (1, [])
+
+    def test_an_account_has_a_limited_time_for_all_its_notifications(self, service):
+        from utils.push_manager import DeliveryRound
+
+        hosts = [f'h{number}.notify.windows.com' for number in range(10)]
+        service.answers = dict.fromkeys(hosts, (None, 10))
+        this_round = DeliveryRound()
+        for _notification in range(5):
+            this_round.send('a', self._devices(*(f'https://{host}/x' for host in hosts)), {}, 60, 'high')
+
+        assert len(service.asked) == 2
+        assert this_round.send('b', self._devices(f'{FCM}/b'), {}, 60, 'high') == (1, [])
+
+    def test_only_the_most_recent_devices_are_contacted(self, service):
+        """An older version stored any number of them."""
+        from utils.push_manager import DeliveryRound
+        from utils.push_subscriptions import MAX_SUBSCRIPTIONS
+
+        endpoints = [f'{FCM}/{number}' for number in range(MAX_SUBSCRIPTIONS + 5)]
+        delivered, _dead = DeliveryRound().send('a', self._devices(*endpoints), {}, 60, 'high')
+
+        assert delivered == MAX_SUBSCRIPTIONS
+        assert service.asked == endpoints[5:]
+
+
+def test_send_push_limits_the_whole_exchange(monkeypatch):
+    """The library sends through a session that limits the time and the size of the answer."""
+    from utils import outbound, push_manager
+
+    push_manager._vapid_keys = {'private_key': 'PRIV', 'public_key': 'PUB'}
+    sessions = []
+    fake_pywebpush = types.ModuleType('pywebpush')
+    fake_pywebpush.webpush = lambda **kw: sessions.append(kw['requests_session'])
+    monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
+
+    assert push_manager.send_push({'endpoint': f'{FCM}/a', 'keys': {}}, {'title': 'Hello'}) is True
+    assert isinstance(sessions[0], outbound.BriefSession)
+
+
+def test_send_push_follows_no_redirect(monkeypatch):
+    """The library sends through a session that fails on a redirect instead of following it."""
+    from utils import push_manager
+
+    push_manager._vapid_keys = {'private_key': 'PRIV', 'public_key': 'PUB'}
+    limits = []
+    fake_pywebpush = types.ModuleType('pywebpush')
+    fake_pywebpush.webpush = lambda **kw: limits.append(kw['requests_session'].max_redirects)
+    monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
+
+    assert push_manager.send_push({'endpoint': 'https://web.push.apple.com/a', 'keys': {}}, {'title': 'Hello'}) is True
+    assert limits == [0]
 
 
 def test_send_push_serializes_payload_as_json(monkeypatch):
@@ -186,7 +369,7 @@ def test_send_push_serializes_payload_as_json(monkeypatch):
     monkeypatch.setitem(sys.modules, 'pywebpush', fake_pywebpush)
 
     payload = {'title': 'Aurora Alert', 'body': 'Kp 7.0'}
-    sub = {'endpoint': 'https://push.example.com/abc', 'keys': {}}
+    sub = {'endpoint': 'https://fcm.googleapis.com/fcm/send/abc', 'keys': {}}
     push_manager.send_push(sub, payload)
 
     sent_data = json.loads(calls[0]['data'])

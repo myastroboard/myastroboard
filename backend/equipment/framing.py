@@ -46,7 +46,7 @@ def _positive_float(value: Any) -> float | None:
     """Return *value* as a finite float greater than zero, else None."""
     try:
         number = float(value)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return None
     return number if math.isfinite(number) and number > 0 else None
 

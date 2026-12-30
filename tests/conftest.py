@@ -84,6 +84,8 @@ import shutil
 
 import pytest
 
+from tests.session_helpers import fill_session
+
 # Add backend to Python path
 backend_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'backend')
 sys.path.insert(0, backend_path)
@@ -182,7 +184,7 @@ def setup_test_environment():
 
 @pytest.fixture(autouse=True)
 def reset_login_throttle():
-    """Clear the in-memory password sign-in failure counters around each test.
+    """Clear the in-memory sign-in failure counters (passwords, two-factor codes) around each test.
 
     They are process-wide and keyed by client IP, so failed logins from earlier tests
     (all from the test client's address) would otherwise throttle later ones.
@@ -192,11 +194,17 @@ def reset_login_throttle():
     except ImportError:
         yield
         return
-    auth_bp_module._login_failures_by_account.clear()
-    auth_bp_module._login_failures_by_ip.clear()
+    counters = (
+        auth_bp_module._login_failures_by_account,
+        auth_bp_module._login_failures_by_ip,
+        auth_bp_module._otp_failures_by_client,
+        auth_bp_module._otp_failures_by_user,
+    )
+    for counter in counters:
+        counter.clear()
     yield
-    auth_bp_module._login_failures_by_account.clear()
-    auth_bp_module._login_failures_by_ip.clear()
+    for counter in counters:
+        counter.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -427,9 +435,7 @@ def client_admin():
             user = _um.get_user_by_username('admin')
             assert user is not None
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c
 
 
@@ -446,7 +452,5 @@ def client_user():
             user = _um.get_user_by_username('testuser') or _um.create_user('testuser', 'testuser-pw', 'user')
             assert user is not None
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c

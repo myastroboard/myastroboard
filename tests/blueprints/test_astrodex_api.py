@@ -1,5 +1,6 @@
 """API tests for Astrodex catalogue alias switching."""
 
+import io
 import os
 import sys
 import tempfile
@@ -17,6 +18,8 @@ if 'psutil' not in sys.modules:
 
 from app import app
 from blueprints import astrodex as astrodex_bp_module
+from tests.session_helpers import fill_session
+from tests.utils.picture_files import png_announcing
 
 
 @pytest.fixture
@@ -26,9 +29,7 @@ def client():
         user = user_manager.get_user_by_username('admin')
         assert user is not None
         with client.session_transaction() as session:
-            session['user_id'] = user.user_id
-            session['username'] = user.username
-            session['role'] = user.role
+            fill_session(session, user)
         yield client
 
 
@@ -334,6 +335,64 @@ def test_get_astrodex_image_private_mode_blocks_other_user_images(client, monkey
         assert other_response.status_code == 403
 
 
+@pytest.fixture
+def picture_store(tmp_path, monkeypatch):
+    """Isolated Astrodex directories; returns the images directory."""
+    monkeypatch.setattr(astrodex, 'ASTRODEX_DIR', str(tmp_path / 'astrodex'))
+    monkeypatch.setattr(astrodex, 'ASTRODEX_IMAGES_DIR', str(tmp_path / 'astrodex' / 'images'))
+    astrodex.ensure_astrodex_directories()
+    return tmp_path / 'astrodex' / 'images'
+
+
+def _png_bytes():
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new('RGB', (20, 10), 'blue').save(buffer, 'PNG')
+    buffer.seek(0)
+    return buffer
+
+
+def test_uploaded_picture_can_be_added_viewed_and_deleted(client, picture_store):
+    """The normal flow: upload a file, add it to an item, view it, delete the picture and its file."""
+    admin = user_manager.get_user_by_username('admin')
+    item = astrodex.create_astrodex_item(admin.user_id, {'name': f'Flow {uuid.uuid4().hex[:6]}'})
+
+    upload = client.post('/api/astrodex/upload', data={'file': (_png_bytes(), 'My photo.PNG')})
+    assert upload.status_code == 200
+    filename = upload.get_json()['filename']
+
+    added = client.post(f"/api/astrodex/items/{item['id']}/pictures", json={'filename': filename})
+    assert added.status_code == 200
+    picture = added.get_json()['picture']
+    assert picture['filename'] == filename
+
+    viewed = client.get(f'/api/astrodex/images/{filename}')
+    viewed.close()
+    assert viewed.status_code == 200
+
+    assert client.delete(f"/api/astrodex/items/{item['id']}/pictures/{picture['id']}").status_code == 200
+    assert os.listdir(picture_store) == []
+
+
+def test_add_picture_rejects_a_file_the_user_did_not_upload(client, picture_store):
+    """The file of another member, a made-up name or a value that is not text is a 400, and adds nothing."""
+    admin = user_manager.get_user_by_username('admin')
+    other = user_manager.create_user(f'user_{uuid.uuid4().hex[:8]}', 'test123', 'user')
+    foreign = f'{other.user_id}_{uuid.uuid4()}.jpg'
+    (picture_store / foreign).write_bytes(b'jpeg')
+    item = astrodex.create_astrodex_item(admin.user_id, {'name': f'Own {uuid.uuid4().hex[:6]}'})
+
+    for filename in (foreign, f'../images/{foreign}', '../../backup/download?', 'photo.jpg', ['a.jpg'], 12):
+        response = client.post(f"/api/astrodex/items/{item['id']}/pictures", json={'filename': filename})
+        assert response.status_code == 400, filename
+
+    assert astrodex.get_astrodex_item(admin.user_id, item['id'])['pictures'] == []
+    assert (picture_store / foreign).exists()
+
+
 def _own_picture(monkeypatch, tmpdir, filename, content, private=False):
     """Store *content* as a picture of the admin's Astrodex, in a temporary images directory."""
     monkeypatch.setenv('DATA_DIR', tmpdir)
@@ -626,3 +685,98 @@ def test_collection_page_api_internal_error_returns_500(client, monkeypatch):
     response = client.get('/api/astrodex/collection?catalogue=Messier')
     assert response.status_code == 500
     assert response.get_json()['error'] == 'Internal server error'
+
+
+class TestFieldChecks:
+    """What the write routes accept: plain texts and plausible figures, 400 otherwise."""
+
+    @pytest.fixture
+    def item(self, client, monkeypatch, tmp_path):
+        monkeypatch.setattr(astrodex, 'ASTRODEX_DIR', str(tmp_path / 'astrodex'))
+        monkeypatch.setattr(astrodex, 'ASTRODEX_IMAGES_DIR', str(tmp_path / 'astrodex' / 'images'))
+        user = user_manager.get_user_by_username('admin')
+        created = astrodex.create_astrodex_item(user.user_id, {'name': f'Target {uuid.uuid4().hex[:6]}'})
+        filename = f'{user.user_id}_{uuid.uuid4()}.jpg'
+        picture = astrodex.add_picture_to_item(user.user_id, created['id'], {'filename': filename})
+        yield {'user_id': user.user_id, 'item_id': created['id'], 'picture_id': picture['id']}
+        astrodex.delete_astrodex_item(user.user_id, created['id'])
+
+    @pytest.mark.parametrize('body', [['M 31'], 'M 31', 5, None])
+    def test_a_body_that_is_no_object_is_refused(self, client, item, body):
+        base = f"/api/astrodex/items/{item['item_id']}"
+        assert client.post('/api/astrodex/items', json=body).status_code == 400
+        assert client.put(base, json=body).status_code == 400
+        assert client.post(f'{base}/pictures', json=body).status_code == 400
+        assert client.put(f"{base}/pictures/{item['picture_id']}", json=body).status_code == 400
+
+    @pytest.mark.parametrize('field', ['name', 'type', 'catalogue', 'constellation', 'notes'])
+    def test_item_texts_are_texts(self, client, item, field):
+        body = {'name': 'M 31', field: ['x']}
+        response = client.post('/api/astrodex/items', json=body)
+        assert response.status_code == 400
+        assert field in response.get_json()['error']
+
+    @pytest.mark.parametrize(
+        'updates',
+        [
+            {'date': ['2026-01-01']},
+            {'filters': {'Ha': 1}},
+            {'location_name': 'x' * 5000},
+            {'rating': 1e300},
+            {'frames': 10**12},
+            {'exposition_time': 10**12},
+            {'integration_minutes': 1e300},
+            {'integration_minutes': 'nan'},
+        ],
+    )
+    def test_picture_updates_that_are_refused(self, client, item, updates):
+        url = f"/api/astrodex/items/{item['item_id']}/pictures/{item['picture_id']}"
+        before = astrodex.get_astrodex_item(item['user_id'], item['item_id'])
+        assert client.put(url, json=updates).status_code == 400
+        assert astrodex.get_astrodex_item(item['user_id'], item['item_id']) == before
+
+    def test_usual_picture_updates_are_stored(self, client, item):
+        url = f"/api/astrodex/items/{item['item_id']}/pictures/{item['picture_id']}"
+        updates = {
+            'date': '2026-01-01',
+            'filters': 'Ha, OIII',
+            'iso': 800,
+            'rating': 4.5,
+            'frames': 120,
+            'exposition_time': 300,
+            'integration_minutes': 600,
+        }
+        assert client.put(url, json=updates).status_code == 200
+        picture = astrodex.get_astrodex_item(item['user_id'], item['item_id'])['pictures'][0]
+        assert {field: picture[field] for field in updates} == updates
+
+
+def test_upload_says_why_a_picture_is_refused(client, picture_store, monkeypatch):
+    """Too many pixels, too large a file and no picture at all each have their own answer; nothing stays."""
+    from utils import uploads
+
+    def _send(data):
+        return client.post('/api/astrodex/upload', data={'file': (io.BytesIO(data), 'photo.png')})
+
+    costly = _send(png_announcing(20_000, 20_000))
+    assert (costly.status_code, costly.get_json()['error_key']) == (413, 'upload.error_picture_too_large')
+    other = _send(b'not a picture')
+    assert (other.status_code, other.get_json()['error_key']) == (400, 'upload.error_picture_invalid')
+    monkeypatch.setattr(uploads, 'MAX_UPLOAD_BYTES', 10)
+    large = _send(_png_bytes().getvalue())
+    assert (large.status_code, large.get_json()['error_key']) == (413, 'upload.error_file_too_large')
+    assert os.listdir(picture_store) == []
+
+
+def test_a_stored_picture_too_costly_to_preview_is_served_whole(client, picture_store):
+    """One uploaded before the limit existed stays visible: the original file takes the preview's place."""
+    admin = user_manager.get_user_by_username('admin')
+    item = astrodex.create_astrodex_item(admin.user_id, {'name': f'Old {uuid.uuid4().hex[:6]}'})
+    filename = client.post('/api/astrodex/upload', data={'file': (_png_bytes(), 'old.png')}).get_json()['filename']
+    assert client.post(f"/api/astrodex/items/{item['id']}/pictures", json={'filename': filename}).status_code == 200
+    costly = png_announcing(20_000, 20_000)
+    with open(os.path.join(picture_store, filename), 'wb') as handle:
+        handle.write(costly)
+    shown = client.get(f'/api/astrodex/images/{filename}?size=thumb')
+    assert (shown.status_code, shown.data) == (200, costly)
+    shown.close()

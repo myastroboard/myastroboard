@@ -6,9 +6,11 @@ import sys
 import tempfile
 import types
 import uuid
+from unittest.mock import MagicMock
 
 import pytest
 
+from db import documents
 from equipment import equipment_profiles
 from observation import astrodex, observation_sessions
 from utils.auth import user_manager
@@ -18,6 +20,8 @@ if 'psutil' not in sys.modules:
 
 from app import app
 from blueprints import observation_sessions as observation_sessions_bp_module
+from tests.session_helpers import fill_session
+from tests.utils.picture_files import png_announcing
 
 
 def _jpeg_bytes():
@@ -57,9 +61,7 @@ def client(isolated_storage):
         user = user_manager.get_user_by_username('admin')
         assert user is not None
         with test_client.session_transaction() as session:
-            session['user_id'] = user.user_id
-            session['username'] = user.username
-            session['role'] = user.role
+            fill_session(session, user)
         yield test_client
 
 
@@ -68,6 +70,18 @@ def admin_user_id():
     user = user_manager.get_user_by_username('admin')
     assert user is not None
     return user.user_id
+
+
+def _uploaded_picture():
+    """The name of a picture the admin has uploaded, stored the way the upload route does."""
+    from PIL import Image
+
+    user = user_manager.get_user_by_username('admin')
+    assert user is not None
+    os.makedirs(astrodex.ASTRODEX_IMAGES_DIR, exist_ok=True)
+    filename = f'{user.user_id}_{uuid.uuid4()}.jpg'
+    Image.new('RGB', (80, 60), color='red').save(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, filename))
+    return filename
 
 
 def _create_session(client, **overrides):
@@ -104,8 +118,7 @@ class TestAuth:
 
         with app.test_client() as read_only:
             with read_only.session_transaction() as session:
-                session['username'] = username
-                session['role'] = 'read-only'
+                fill_session(session, user_manager.get_user_by_username(username))
 
             assert read_only.get('/api/observation-sessions').status_code == 200
             assert read_only.post('/api/observation-sessions', json={'date': '2026-01-01'}).status_code == 403
@@ -407,12 +420,18 @@ class TestPrivateHelpersDirect:
     the API (edge cases the routes structurally can't produce)."""
 
     def test_location_preset_sqm_without_location_id(self):
-        assert observation_sessions_bp_module._location_preset_sqm(None) is None
-        assert observation_sessions_bp_module._location_preset_sqm('') is None
+        assert observation_sessions_bp_module._location_preset_sqm(None, MagicMock()) is None
+        assert observation_sessions_bp_module._location_preset_sqm('', MagicMock()) is None
 
-    def test_location_preset_sqm_unknown_location(self, monkeypatch):
-        monkeypatch.setattr(observation_sessions_bp_module, 'get_location_by_id', lambda config, location_id: None)
-        assert observation_sessions_bp_module._location_preset_sqm('missing') is None
+    def test_location_preset_sqm_only_reads_the_presets_of_the_user(self, monkeypatch):
+        """A preset the user cannot use gives no SQM, as an unknown one."""
+        presets = [{'id': 'mine', 'sqm': 21.0}, {'id': 'other', 'sqm': 21.9}]
+        monkeypatch.setattr(observation_sessions_bp_module, 'load_config', lambda: {'locations': presets})
+        monkeypatch.setattr(observation_sessions_bp_module, 'get_locations_for_user', lambda config, user: presets[:1])
+        user = MagicMock()
+        assert observation_sessions_bp_module._location_preset_sqm('mine', user) == pytest.approx(21.0)
+        assert observation_sessions_bp_module._location_preset_sqm('other', user) is None
+        assert observation_sessions_bp_module._location_preset_sqm('missing', user) is None
 
     def test_location_preset_sqm_survives_a_config_read_failure(self, monkeypatch):
         """No SQM prefill when the configuration cannot be read; the session is still created."""
@@ -421,7 +440,7 @@ class TestPrivateHelpersDirect:
             raise OSError('database locked')
 
         monkeypatch.setattr(observation_sessions_bp_module, 'load_config', _boom)
-        assert observation_sessions_bp_module._location_preset_sqm('loc-1') is None
+        assert observation_sessions_bp_module._location_preset_sqm('loc-1', MagicMock()) is None
 
     def test_moon_illumination_survives_an_ephemeris_failure(self, monkeypatch):
         """An ephemeris error leaves the illumination empty instead of failing the session."""
@@ -480,11 +499,11 @@ class TestPrivateHelpersDirect:
 
     def test_attachment_download_name_keeps_display_name_that_already_has_the_extension(self):
         attachment = {'original_name': 'photo.jpg', 'display_name': 'My Photo.jpg'}
-        assert observation_sessions_bp_module._attachment_download_name(attachment) == 'My Photo.jpg'
+        assert observation_sessions_bp_module._attachment_download_name(attachment, 'jpg') == 'My Photo.jpg'
 
     def test_attachment_download_name_keeps_display_name_when_original_has_no_extension(self):
         attachment = {'original_name': 'README', 'display_name': 'Notes'}
-        assert observation_sessions_bp_module._attachment_download_name(attachment) == 'Notes'
+        assert observation_sessions_bp_module._attachment_download_name(attachment, '') == 'Notes'
 
     def test_session_overlaps_date_range_skips_non_dict_nights(self):
         """A corrupt (non-dict) night entry surviving in storage is skipped rather than
@@ -997,10 +1016,11 @@ class TestAttachPicture:
         entry = _add_entry(
             client, session['id'], frame_count=20, sub_exposure_seconds=180, integration_minutes=60
         ).get_json()['data']
+        filename = _uploaded_picture()
 
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': filename},
         )
         assert response.status_code == 200
         payload = response.get_json()
@@ -1009,7 +1029,7 @@ class TestAttachPicture:
 
         item = astrodex.get_astrodex_item(admin_user_id, payload['astrodex_item_id'])
         picture = item['pictures'][0]
-        assert picture['filename'] == 'photo.jpg'
+        assert picture['filename'] == filename
         assert picture['date'] == '2026-07-14'
         # frames/exposition_time/integration_minutes are plain numbers (v1.3+), carried
         # straight over from the entry's own frame_count/sub_exposure_seconds/integration_minutes.
@@ -1021,6 +1041,18 @@ class TestAttachPicture:
         stored = client.get(f"/api/observation-sessions/{session['id']}").get_json()
         assert stored['entries'][0]['astrodex_picture_id'] == payload['astrodex_picture_id']
 
+    def test_the_notes_of_the_log_stay_in_the_log(self, client, admin_user_id):
+        """An Astrodex may be shared: its picture gets the notes written for it, never the log's."""
+        session = _create_session(client)
+        entry = _add_entry(client, session['id'], notes='Neighbours away until Sunday').get_json()['data']
+        url = f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture"
+
+        for body, notes in (({}, ''), ({'notes': 'First light'}, 'First light')):
+            payload = client.post(url, json={'filename': _uploaded_picture(), **body}).get_json()
+            item = astrodex.get_astrodex_item(admin_user_id, payload['astrodex_item_id'])
+            picture = next(p for p in item['pictures'] if p['id'] == payload['astrodex_picture_id'])
+            assert picture['notes'] == notes
+
     def test_attach_picture_without_frame_count(self, client):
         """A photo can be attached before any numbers were logged."""
         session = _create_session(client)
@@ -1029,7 +1061,7 @@ class TestAttachPicture:
 
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 200
         assert response.get_json()['astrodex_item_id']
@@ -1042,6 +1074,25 @@ class TestAttachPicture:
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture", json={}
         )
         assert response.status_code == 400
+
+    def test_attach_picture_rejects_a_file_the_user_did_not_upload(self, client, admin_user_id):
+        """The file of another member is a 400, and no Astrodex item is created for it."""
+        os.makedirs(astrodex.ASTRODEX_IMAGES_DIR, exist_ok=True)
+        foreign = f'{uuid.uuid4()}_{uuid.uuid4()}.jpg'
+        with open(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, foreign), 'wb') as handle:
+            handle.write(b'jpeg')
+        session = _create_session(client)
+        entry = _add_entry(client, session['id'], name='NGC 7331').get_json()['data']
+
+        for filename in (foreign, f' {foreign} ', f'../images/{foreign}', 'photo.jpg'):
+            response = client.post(
+                f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
+                json={'filename': filename},
+            )
+            assert response.status_code == 400, filename
+
+        names = [item['name'] for item in astrodex.load_user_astrodex(admin_user_id)['items']]
+        assert 'NGC 7331' not in names
 
     def test_attach_picture_unknown_targets(self, client):
         """Unknown session or entry ids are 404s."""
@@ -1066,7 +1117,7 @@ class TestAttachPicture:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'rating': 42},
+            json={'filename': _uploaded_picture(), 'rating': 42},
         )
         assert response.status_code == 400
 
@@ -1086,7 +1137,7 @@ class TestAttachPicture:
 
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 200
         item = astrodex.get_astrodex_item(admin_user_id, response.get_json()['astrodex_item_id'])
@@ -1153,6 +1204,80 @@ class TestAttachments:
         after_delete = client.get(f"/api/observation-sessions/attachments/{attachment['filename']}")
         assert after_delete.status_code == 403  # metadata gone -> ownership check fails closed
 
+    @staticmethod
+    def _attach(client, session_id, name, content=b'<html><script>1</script></html>'):
+        response = client.post(
+            f'/api/observation-sessions/{session_id}/attachments',
+            data={'file': (io.BytesIO(content), name, 'text/html')},
+            content_type='multipart/form-data',
+        )
+        assert response.status_code == 201
+        return response.get_json()['data']
+
+    @pytest.mark.parametrize('name', ['log.txt', 'a' * 195 + '.html' + '-log.txt', 'page.html.txt'])
+    def test_a_file_is_served_under_the_type_of_its_own_extension(self, client, name):
+        """Neither the type the browser sent nor a long name changes what a text file is."""
+        attachment = self._attach(client, _create_session(client)['id'], name)
+        assert attachment['original_name'].endswith('.txt')
+        assert len(attachment['original_name']) <= 200
+        assert attachment['content_type'] == 'text/plain'
+
+        served = client.get(f"/api/observation-sessions/attachments/{attachment['filename']}")
+        assert served.mimetype == 'text/plain'
+        assert served.headers['X-Content-Type-Options'] == 'nosniff'
+        assert 'sandbox' in served.headers['Content-Security-Policy']
+        assert attachment['original_name'] in served.headers['Content-Disposition']
+        served.close()
+
+    @pytest.mark.parametrize('names', [{'original_name': 'a.html'}, {'display_name': 'a.html'}, {'original_name': 'a'}])
+    def test_a_name_already_stored_does_not_choose_the_type(self, client, admin_user_id, names):
+        """Records written before names kept their extension, or renamed by the member."""
+        attachment = self._attach(client, _create_session(client)['id'], 'log.txt')
+        data = observation_sessions.load_user_sessions(admin_user_id)
+        for session in data['sessions']:
+            for stored in session.get('attachments') or []:
+                stored.update(names)
+        assert observation_sessions.save_user_sessions(admin_user_id, data)
+
+        served = client.get(f"/api/observation-sessions/attachments/{attachment['filename']}")
+        assert served.mimetype == 'text/plain'
+        assert f'{next(iter(names.values()))}.txt' in served.headers['Content-Disposition']
+        served.close()
+
+    @pytest.mark.parametrize(
+        ('name', 'mimetype', 'downloaded'),
+        [
+            ('plan.pdf', 'application/pdf', False),
+            ('log.TXT', 'text/plain', False),
+            ('notes.doc', 'application/msword', True),
+            ('notes.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', True),
+        ],
+    )
+    def test_a_browser_opens_what_it_can_show_and_downloads_the_rest(self, client, name, mimetype, downloaded):
+        """A text or a PDF opens in its tab, as before; an office document is saved."""
+        attachment = self._attach(client, _create_session(client)['id'], name, b'content')
+        served = client.get(f"/api/observation-sessions/attachments/{attachment['filename']}")
+        assert served.mimetype == mimetype
+        assert served.headers['Content-Disposition'].startswith('attachment' if downloaded else 'inline')
+        served.close()
+
+    def test_a_file_of_another_kind_is_only_downloaded(self, client, admin_user_id):
+        """A record naming a file this route would never have stored is not opened as a page."""
+        attachment = self._attach(client, _create_session(client)['id'], 'log.txt')
+        folder = observation_sessions.attachments_dir()
+        other = attachment['filename'].replace('.txt', '.html')
+        os.rename(os.path.join(folder, attachment['filename']), os.path.join(folder, other))
+        data = observation_sessions.load_user_sessions(admin_user_id)
+        for session in data['sessions']:
+            for stored in session.get('attachments') or []:
+                stored['filename'] = other
+        assert observation_sessions.save_user_sessions(admin_user_id, data)
+
+        served = client.get(f'/api/observation-sessions/attachments/{other}')
+        assert served.mimetype == 'application/octet-stream'
+        assert served.headers['Content-Disposition'].startswith('attachment')
+        served.close()
+
     def test_upload_rejects_image_extension_that_is_not_an_image(self, client):
         session = _create_session(client)
         upload = client.post(
@@ -1161,6 +1286,30 @@ class TestAttachments:
             content_type='multipart/form-data',
         )
         assert upload.status_code == 400
+        assert client.get(f"/api/observation-sessions/{session['id']}").get_json().get('attachments', []) == []
+
+    def test_upload_says_why_a_file_is_refused(self, client, monkeypatch):
+        """Too large, or a picture with too many pixels: a translated reason, and nothing is stored."""
+        from utils import uploads
+
+        session = _create_session(client)
+        folder = observation_sessions.attachments_dir()
+        os.makedirs(folder, exist_ok=True)
+        before = os.listdir(folder)
+
+        def _send(data, name):
+            return client.post(
+                f"/api/observation-sessions/{session['id']}/attachments",
+                data={'file': (io.BytesIO(data), name)},
+                content_type='multipart/form-data',
+            )
+
+        costly = _send(png_announcing(20_000, 20_000), 'graph.png')
+        assert (costly.status_code, costly.get_json()['error_key']) == (413, 'upload.error_picture_too_large')
+        monkeypatch.setattr(uploads, 'MAX_UPLOAD_BYTES', 100)
+        large = _send(b'x' * 101, 'notes.pdf')
+        assert (large.status_code, large.get_json()['error_key']) == (413, 'upload.error_file_too_large')
+        assert os.listdir(folder) == before
         assert client.get(f"/api/observation-sessions/{session['id']}").get_json().get('attachments', []) == []
 
     def test_upload_accepts_pdf_txt_and_word(self, client):
@@ -1374,7 +1523,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         attach = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         ).get_json()
 
         items = client.get('/api/astrodex').get_json()['items']
@@ -1403,7 +1552,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'exposition_time': '120x30s'},
+            json={'filename': _uploaded_picture(), 'exposition_time': '120x30s'},
         )
         assert response.status_code == 400
 
@@ -1412,7 +1561,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'exposition_time': -5},
+            json={'filename': _uploaded_picture(), 'exposition_time': -5},
         )
         assert response.status_code == 400
 
@@ -1421,7 +1570,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'frames': 'many'},
+            json={'filename': _uploaded_picture(), 'frames': 'many'},
         )
         assert response.status_code == 400
 
@@ -1430,7 +1579,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'frames': -3},
+            json={'filename': _uploaded_picture(), 'frames': -3},
         )
         assert response.status_code == 400
 
@@ -1439,7 +1588,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'integration_minutes': 'a lot'},
+            json={'filename': _uploaded_picture(), 'integration_minutes': 'a lot'},
         )
         assert response.status_code == 400
 
@@ -1448,7 +1597,7 @@ class TestAstrodexBacklink:
         entry = _add_entry(client, session['id']).get_json()['data']
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg', 'integration_minutes': -10},
+            json={'filename': _uploaded_picture(), 'integration_minutes': -10},
         )
         assert response.status_code == 400
 
@@ -1460,7 +1609,7 @@ class TestAstrodexBacklink:
         monkeypatch.setattr(observation_sessions_bp_module, '_ensure_astrodex_item_for_entry', lambda user, entry: None)
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 500
 
@@ -1470,7 +1619,7 @@ class TestAstrodexBacklink:
         monkeypatch.setattr(observation_sessions_bp_module.astrodex, 'add_picture_to_item', lambda *a, **k: None)
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 500
 
@@ -1499,16 +1648,11 @@ class TestExportPdf:
 
     def test_per_session_pdf_with_attached_photo(self, client):
         """The entry's attached Astrodex photo is resolved to a real file and embedded."""
-        from PIL import Image
-
         session = _create_session(client)
         entry = _add_entry(client, session['id'], frame_count=20).get_json()['data']
-
-        os.makedirs(astrodex.ASTRODEX_IMAGES_DIR, exist_ok=True)
-        Image.new('RGB', (80, 60), color='red').save(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, 'photo.jpg'))
         attach = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert attach.status_code == 200
 
@@ -1516,14 +1660,33 @@ class TestExportPdf:
         assert response.status_code == 200
         assert response.data.startswith(b'%PDF')
 
+    def test_pdf_image_lookup_ignores_a_file_of_another_user(self, client, admin_user_id):
+        """A stored record that names the file of another member resolves to no image."""
+        os.makedirs(astrodex.ASTRODEX_IMAGES_DIR, exist_ok=True)
+        user = user_manager.get_user_by_id(admin_user_id)
+        entry = {'astrodex_item_id': 'i', 'astrodex_picture_id': 'p'}
+        foreign, own = f'{uuid.uuid4()}_{uuid.uuid4()}.jpg', _uploaded_picture()
+        with open(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, foreign), 'wb') as handle:
+            handle.write(b'jpeg')
+
+        resolved = []
+        for filename in (foreign, own):
+            item = {'id': 'i', 'name': 'M 31', 'pictures': [{'id': 'p', 'filename': filename}]}
+            documents.put_document(admin_user_id, 'astrodex', {'items': [item]})
+            resolved.append(observation_sessions_bp_module._resolve_entry_image_path(user, entry))
+        assert resolved == [None, os.path.realpath(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, own))]
+
     def test_per_session_pdf_ignores_missing_image_file(self, client):
         """A picture record whose file vanished from disk degrades to a placeholder, not a 500."""
         session = _create_session(client)
         entry = _add_entry(client, session['id']).get_json()['data']
-        client.post(
+        filename = _uploaded_picture()
+        attach = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'never-written.jpg'},
+            json={'filename': filename},
         )
+        assert attach.status_code == 200
+        os.remove(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, filename))
 
         response = client.get(f"/api/observation-sessions/{session['id']}/export.pdf")
         assert response.status_code == 200
@@ -1739,7 +1902,7 @@ class TestExceptionHandling:
         monkeypatch.setattr(observation_sessions_bp_module.observation_sessions, 'get_session', self._raise)
         response = client.post(
             f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
-            json={'filename': 'photo.jpg'},
+            json={'filename': _uploaded_picture()},
         )
         assert response.status_code == 500
 
@@ -1872,3 +2035,32 @@ class TestEquipmentSnapshot:
         session = client.post('/api/observation-sessions/from-plan', json={}).get_json()['data']
         assert session['equipment_snapshot']['combination_name'] == 'Plan rig'
         assert session['equipment_snapshot']['camera']['name'] == 'Test Cam'
+
+
+class TestImpossibleFigures:
+    def test_an_entry_does_not_keep_them(self, client):
+        session = _create_session(client)
+        response = _add_entry(client, session['id'], integration_minutes=1e300, frame_count=1e300, ra=['x'])
+        assert response.status_code == 201
+        entry = response.get_json()['data']
+        assert (entry['integration_minutes'], entry['frame_count'], entry['ra']) == (None, None, None)
+
+    @pytest.mark.parametrize('body', ['{"name": "M31", "ra": NaN}', '{"name": "M31", "ra": 1e999}', '["M31"]', '{'])
+    def test_a_body_that_is_no_plain_json_object_is_refused(self, client, body):
+        """Numbers a browser cannot read are not JSON: nothing is stored."""
+        session = _create_session(client)
+        for path in ('', f"/{session['id']}/entries"):
+            url = f'/api/observation-sessions{path}'
+            assert client.post(url, data=body, content_type='application/json').status_code == 400
+        stored = client.get(f"/api/observation-sessions/{session['id']}").get_json()
+        assert stored['entries'] == []
+
+    @pytest.mark.parametrize('field, value', [('frames', 10**12), ('integration_minutes', 1e300)])
+    def test_an_attached_picture_with_such_figures_is_refused(self, client, field, value):
+        session = _create_session(client)
+        entry = _add_entry(client, session['id'], frame_count=10).get_json()['data']
+        response = client.post(
+            f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture",
+            json={'filename': _uploaded_picture(), field: value},
+        )
+        assert response.status_code == 400

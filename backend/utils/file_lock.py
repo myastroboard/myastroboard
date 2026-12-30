@@ -15,6 +15,7 @@ import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import IO
 
 if sys.platform == "win32":
     import msvcrt
@@ -40,6 +41,15 @@ else:  # pragma: no cover - import-time platform choice; the flock calls are tes
     import fcntl
 
 
+def _unlock(lock_file: IO[str]) -> None:
+    """Release the lock held on ``lock_file``."""
+    if sys.platform == "win32":
+        lock_file.seek(0)
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
 @contextmanager
 def interprocess_lock(lock_path: str) -> Iterator[None]:
     """Hold an exclusive lock on ``lock_path`` across processes (flock on POSIX, msvcrt on Windows).
@@ -61,10 +71,33 @@ def interprocess_lock(lock_path: str) -> Iterator[None]:
         yield
     finally:
         try:
-            if sys.platform == "win32":
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            _unlock(lock_file)
         finally:
             lock_file.close()
+
+
+@contextmanager
+def try_interprocess_lock(lock_path: str) -> Iterator[bool]:
+    """Like ``interprocess_lock``, without waiting: yields False when the lock is already held.
+
+    For heavy work where a second caller must be told to come back rather than hold a request
+    thread until the first one is done.
+    """
+    os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
+    lock_file = open(lock_path, "a+")
+    try:
+        try:
+            if sys.platform == "win32":
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError, PermissionError:  # held elsewhere: flock raises the first, msvcrt the second
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            _unlock(lock_file)
+    finally:
+        lock_file.close()

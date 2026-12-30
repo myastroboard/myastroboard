@@ -9,6 +9,8 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from skytonight.skytonight_scheduler import (
     SkyTonightSchedule,
     SkyTonightScheduler,
@@ -586,6 +588,69 @@ class TestSchedulerExecuteCycle:
         assert sched.last_error == 'runner exploded'
         assert sched.last_result == {}
 
+    def test_wait_doubles_after_each_failed_run(self, monkeypatch):
+        """Automatic runs wait 5 minutes after a failure, then twice as long each time, up to an hour."""
+
+        def bad_runner():
+            raise RuntimeError('no network')
+
+        now = [1000.0]
+        monkeypatch.setattr('skytonight.skytonight_scheduler.time', NS(monotonic=lambda: now[0]))
+        sched, _ = self._make_scheduler(monkeypatch, runner=bad_runner)
+        waits = []
+        for _ in range(6):
+            sched._execute_cycle()
+            waits.append((sched._retry_at - now[0]) / 60)
+        assert waits == [5, 10, 20, 40, 60, 60]
+
+    def test_run_that_leaves_a_location_without_results_counts_as_failed(self, monkeypatch):
+        """It would otherwise start again at once, for as long as the location has no results."""
+        missing = [True]
+        monkeypatch.setattr('skytonight.skytonight_scheduler._any_location_missing_results', lambda _config: missing[0])
+        sched, _ = self._make_scheduler(monkeypatch)
+        sched._execute_cycle()
+        assert sched._retry_at > 0
+        assert sched.last_error is None
+
+        missing[0] = False
+        sched._execute_cycle()
+        assert (sched._failed_runs, sched._retry_at) == (0, 0.0)
+
+    @pytest.mark.parametrize('missing', [False, True], ids=['never-ran', 'missing-results'])
+    def test_loop_waits_after_a_failed_run_unless_asked(self, monkeypatch, tmp_path, missing):
+        """The loop tries once, then waits; the administrator's button starts a run at once."""
+        runs = []
+
+        def bad_runner():
+            runs.append(1)
+            raise RuntimeError('no network')
+
+        trigger_file = tmp_path / 'trigger'
+        rounds = [0]
+
+        def next_round(_seconds):
+            """In place of the pause between two rounds: let the run end, then prepare the next round."""
+            while sched._execution_lock.locked() or sched.is_executing:
+                real_sleep(0.005)
+            rounds[0] += 1
+            if rounds[0] == 10:
+                assert len(runs) == 1
+                trigger_file.touch()
+            sched.running = rounds[0] < 20
+
+        real_sleep = time.sleep
+        module = 'skytonight.skytonight_scheduler'
+        monkeypatch.setattr(f'{module}._any_location_missing_results', lambda _config: True)
+        monkeypatch.setattr(f'{module}.get_scheduler_trigger_file', lambda: str(trigger_file))
+        sched, _ = self._make_scheduler(monkeypatch, runner=bad_runner)
+        if missing:
+            sched.last_run = datetime.now().astimezone()
+        monkeypatch.setattr(f'{module}.time', NS(monotonic=time.monotonic, sleep=next_round))
+        sched.running = True
+        sched._run_loop()
+        assert len(runs) == 2
+        assert rounds[0] == 20
+
     def test_execute_cycle_manual_trigger_sets_mode_to_manual(self, monkeypatch):
         """Covers current_mode set to 'manual' for manual trigger cycles."""
         sched, _ = self._make_scheduler(monkeypatch, enabled=True)
@@ -1103,9 +1168,8 @@ class TestResolveSchedulePastCandidates:
     def test_all_candidates_in_past_uses_fallback(self):
         """Covers fallback mode when all dawn/dusk candidates are ≤ current_time."""
         config = _base_config()
-        # Use a fixed reference time to keep this test deterministic while ensuring
-        # schedule candidates are treated as past for this scenario.
-        far_future = datetime(2026, 12, 31, 23, 59, tzinfo=ZoneInfo('Europe/Paris'))
+        # The twilight times are those of today and tomorrow: a month later, all of them are past
+        far_future = datetime.now(ZoneInfo('Europe/Paris')) + timedelta(days=30)
         schedule = resolve_schedule(config, now=far_future)
         assert schedule.mode == 'fallback-6h'
 

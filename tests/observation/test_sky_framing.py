@@ -17,6 +17,8 @@ from observation import sky_framing
 from skytonight.skytonight_models import SkyTonightCoordinates, SkyTonightTarget
 from utils.file_cache import WritePruner
 
+JPEG = b'\xff\xd8\xff\xe0 jpeg'
+
 
 def _target(target_id, ra_hours, dec_degrees, category='deep_sky', object_type='Galaxy', name=None, size=None):
     return SkyTonightTarget(
@@ -241,7 +243,7 @@ def test_ensure_cached_image_fetches_once_with_requested_field(monkeypatch, tmp_
     monkeypatch.setattr(sky_framing, 'FRAMING_IMAGE_CACHE_DIR', str(tmp_path))
     mock_resp = MagicMock()
     mock_resp.raise_for_status.return_value = None
-    mock_resp.iter_content.return_value = [b'fake-jpeg-bytes']
+    mock_resp.content = JPEG
 
     with patch('observation.object_info.requests.get', return_value=mock_resp) as mock_get:
         result = sky_framing.ensure_cached_image(10.684708, 41.26875, 4.0)
@@ -255,7 +257,7 @@ def test_ensure_cached_image_fetches_once_with_requested_field(monkeypatch, tmp_
     assert 'projection=TAN' in url
     assert mock_get.call_args.kwargs['timeout'] == (oi.CONNECT_TIMEOUT, 30)
     with open(expected_path, 'rb') as f:
-        assert f.read() == b'fake-jpeg-bytes'
+        assert f.read() == JPEG
 
 
 def test_ensure_cached_image_serves_from_disk_without_network(monkeypatch, tmp_path):
@@ -338,7 +340,7 @@ def test_cache_is_pruned_every_few_writes(monkeypatch, tmp_path):
     monkeypatch.setattr(sky_framing, '_pruner', WritePruner(lambda: calls.append(1), 2))
     mock_resp = MagicMock()
     mock_resp.raise_for_status.return_value = None
-    mock_resp.iter_content.return_value = [b'bytes']
+    mock_resp.content = JPEG
 
     with patch('observation.object_info.requests.get', return_value=mock_resp):
         sky_framing.ensure_cached_image(1.0, 1.0, 1.0)

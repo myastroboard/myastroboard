@@ -6,6 +6,8 @@ write the store freely.
 
 import threading
 
+import pytest
+
 from db import settings_store
 from utils import connector_secrets as cs
 
@@ -189,3 +191,85 @@ def test_migrate_all_defaults_to_the_live_registry():
     config = {'connectors': {'myastroshine': {'token': 'tok'}}}
     assert cs.migrate_all_legacy_secrets(config) is True
     assert cs.load_secrets('myastroshine') == {'token': 'tok'}
+
+
+# ---------------------------------------------------------------------------
+# Addresses
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    'url',
+    [
+        '',
+        'http://sky.lan',
+        'https://sky.lan:8443/allsky/?a=b@c#d@e',
+        'sky.lan/path@2',
+        'mqtt://10.0.0.5:1883',
+        'http://[fd00::1]:80',
+    ],
+)
+def test_a_plain_address_is_accepted(url):
+    """An @ after the host is part of the path, not a user name."""
+    assert cs.address_error(url) is None
+
+
+@pytest.mark.parametrize(
+    'url',
+    [
+        'http://admin:hunter2@sky.lan/allsky/',
+        'http://admin@sky.lan',
+        'http://admin:hunter2@evil@sky.lan',
+        'HTTPS://admin:hunter2@sky.lan',
+        'http:/admin:hunter2@sky.lan',
+        'http:///admin:hunter2@sky.lan',
+        'http:\\\\admin:hunter2@sky.lan',
+        '//admin:hunter2@sky.lan',
+        'admin:hunter2@sky.lan',
+    ],
+)
+def test_an_address_with_credentials_is_refused_and_read_without_them(url):
+    """However it is written, neither the user name nor the password is left in a configuration read."""
+    assert cs.address_error(url) in ('url must not contain a user name or a password', 'url is not a valid address')
+    config = {'connectors': {'allsky': {'url': url}}}
+    assert cs.without_address_credentials(config) is True
+    cleaned = config['connectors']['allsky']['url']
+    assert 'hunter2' not in cleaned and 'admin' not in cleaned and cleaned.partition('sky.lan')[1] == 'sky.lan'
+    assert cs.without_address_credentials(config) is False
+
+
+@pytest.mark.parametrize('url', ['http://sky.lan:port', 'http://sky.lan:99999', 'http://[fd00::1'])
+def test_an_address_that_cannot_be_read_is_refused(url):
+    """No connector could reach it."""
+    assert cs.address_error(url) == 'url is not a valid address'
+
+
+def test_cleaning_covers_every_address_and_leaves_the_shared_blocks_alone():
+    """Blocks may be shared with a cached configuration: they are replaced, not written to."""
+    allsky = {'url': 'http://u:pw@sky.lan', 'mqtt_topic': 'u:pw@topic', 'modules': {}}
+    shine = {'url': 'http://shine.lan', 'callback_url_override': 'https://u:pw@board.lan'}
+    broker = {'id': 'c1', 'url': 'mqtt://u:pw@broker.lan'}
+    config = {
+        'connectors': {'allsky': allsky, 'myastroshine': shine, 'junk': 'http://u:pw@x'},
+        'mqtt_connections': [broker, 'junk'],
+    }
+    assert cs.without_address_credentials(config) is True
+    assert config['connectors']['allsky'] == {'url': 'http://sky.lan', 'mqtt_topic': 'u:pw@topic', 'modules': {}}
+    assert config['connectors']['myastroshine']['callback_url_override'] == 'https://board.lan'
+    assert config['mqtt_connections'] == [{'id': 'c1', 'url': 'mqtt://broker.lan'}, 'junk']
+    assert allsky['url'] == 'http://u:pw@sky.lan' and broker['url'] == 'mqtt://u:pw@broker.lan'
+
+
+def test_cleaning_a_configuration_without_connectors_does_nothing():
+    """Nothing to clean, nothing to save."""
+    for config in ({}, {'connectors': None, 'mqtt_connections': 'junk'}, {'connectors': {'allsky': {'url': None}}}):
+        assert cs.without_address_credentials(config) is False
+
+
+def test_a_stored_configuration_is_read_without_the_credentials_of_its_addresses():
+    """Saved by a version that accepted them; every reader of the configuration is covered."""
+    from utils import repo_config
+
+    stored = {**repo_config.load_config(), 'connectors': {'allsky': {'url': 'http://admin:hunter2@sky.lan'}}}
+    settings_store.put_setting(repo_config.CONFIG_KEY, stored)
+    assert repo_config.load_config()['connectors']['allsky']['url'] == 'http://sky.lan'

@@ -869,7 +869,7 @@ function renderObservationSessionDetail(sessionId) {
                 .map(value => formatStringToDate(value))
                 .join(' - '),
             equipment: _obsCombinationLabel(session),
-            imageUrl: sessionPictures.length ? appUrl(`/api/astrodex/images/${sessionPictures[0].filename}`) : '',
+            imageUrl: sessionPictures.length ? appUrl(`/api/astrodex/images/${encodeURIComponent(sessionPictures[0].filename)}`) : '',
         })));
     }
 
@@ -1181,7 +1181,7 @@ function _obsBuildEntryRow(session, entry) {
         thumbButton.className = 'observation-log-entry-thumb btn p-0 border-0';
         thumbButton.title = i18n.t('observation_log.view_photo');
         const thumbImg = document.createElement('img');
-        thumbImg.src = appUrl(`/api/astrodex/images/${resolvedPicture.picture.filename}?size=thumb`);
+        thumbImg.src = appUrl(`/api/astrodex/images/${encodeURIComponent(resolvedPicture.picture.filename)}?size=thumb`);
         thumbImg.alt = entry.name || '';
         thumbImg.loading = 'lazy';
         thumbButton.appendChild(thumbImg);
@@ -2555,6 +2555,11 @@ async function attachObservationEntryPicture(sessionId, entryId, submitButton) {
         showMessage('error', i18n.t('observation_log.please_select_image'));
         return;
     }
+    const tooLarge = fileTooLargeText(file);
+    if (tooLarge) {
+        showMessage('error', tooLarge);
+        return;
+    }
 
     const originalLabel = submitButton?.textContent;
     if (submitButton) {
@@ -2573,7 +2578,11 @@ async function attachObservationEntryPicture(sessionId, entryId, submitButton) {
             credentials: 'include',
         }, { maxAttempts: 1, timeoutMs: 30000 });
 
-        if (!uploadResponse.ok) throw new Error('Upload failed');
+        if (!uploadResponse.ok) {
+            const refused = new Error('Upload failed');
+            refused.data = await uploadResponse.json().catch(() => null);
+            throw refused;
+        }
         const uploadResult = await uploadResponse.json();
 
         // Step 2: attach it to this entry's Astrodex item (created on the fly if needed).
@@ -2598,7 +2607,7 @@ async function attachObservationEntryPicture(sessionId, entryId, submitButton) {
         await loadObservationSessions();
     } catch (error) {
         console.error('Error attaching picture to observation entry:', error);
-        showMessage('error', i18n.t('observation_log.failed_to_attach_picture'));
+        showMessage('error', uploadRefusalText(error.data, 'observation_log.failed_to_attach_picture'));
         if (submitButton) {
             submitButton.disabled = false;
             submitButton.textContent = originalLabel;
@@ -2768,6 +2777,11 @@ async function uploadObservationSessionAttachment(sessionId, submitButton) {
         showMessage('error', i18n.t('observation_log.please_select_file'));
         return;
     }
+    const tooLarge = fileTooLargeText(file);
+    if (tooLarge) {
+        showMessage('error', tooLarge);
+        return;
+    }
 
     const originalLabel = submitButton?.textContent;
     if (submitButton) {
@@ -2787,7 +2801,7 @@ async function uploadObservationSessionAttachment(sessionId, submitButton) {
         await loadObservationSessions();
     } catch (error) {
         console.error('Error uploading attachment:', error);
-        showMessage('error', i18n.t('observation_log.failed_to_upload_attachment'));
+        showMessage('error', uploadRefusalText(error.data, 'observation_log.failed_to_upload_attachment'));
         if (submitButton) {
             submitButton.disabled = false;
             submitButton.textContent = originalLabel;

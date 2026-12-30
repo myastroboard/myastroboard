@@ -11,6 +11,7 @@ from typing import Any
 
 import requests
 
+from utils import outbound
 from utils.constants import CACHE_TTL, CACHE_TTL_AURORA
 from utils.logging_config import get_logger
 
@@ -20,8 +21,9 @@ logger = get_logger(__name__)
 NOAA_KP_API = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json"
 NOAA_3DAY_FORECAST = "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json"
 
-# Timeout for API requests
+# Timeout for API requests, and the largest answer: ten days of three-hour values are about 10 KB
 REQUEST_TIMEOUT = 10
+_KP_MAX_BYTES = 256 * 1024
 
 # Kp index / forecast are global geomagnetic values with no location
 # dimension, but the scheduler calls this module once per configured
@@ -39,6 +41,15 @@ _KP_FETCH_LOCK = threading.Lock()
 # Aurora best window hours (local time)
 AURORA_BEST_WINDOW_START = 22
 AURORA_BEST_WINDOW_END = 2
+
+
+def _read_kp(value: Any) -> float | None:
+    """*value* as a Kp index, a number from 0 to 9, or None when it is anything else."""
+    try:
+        kp = float(value)
+    except TypeError, ValueError, OverflowError:
+        return None
+    return kp if 0 <= kp <= 9 else None
 
 
 class AuroraService:
@@ -75,7 +86,7 @@ class AuroraService:
             if _kp_index_cache['value'] is not None and (now - _kp_index_cache['timestamp']) < CACHE_TTL_AURORA:
                 return _kp_index_cache['value']
             try:
-                response = requests.get(NOAA_KP_API, timeout=REQUEST_TIMEOUT)
+                response = outbound.get(NOAA_KP_API, timeout=REQUEST_TIMEOUT, max_bytes=_KP_MAX_BYTES)
                 response.raise_for_status()
                 data = response.json()
 
@@ -91,14 +102,13 @@ class AuroraService:
                         raw = None
 
                     if raw is not None:
-                        try:
-                            kp_value = float(raw)
+                        kp_value = _read_kp(raw)
+                        if kp_value is not None:
                             logger.debug(f"Fetched current Kp index: {kp_value}")
                             _kp_index_cache['value'] = kp_value
                             _kp_index_cache['timestamp'] = now
                             return kp_value
-                        except ValueError, TypeError:
-                            logger.warning(f"Could not parse Kp value from {latest}")
+                        logger.warning(f"Not a Kp index in the NOAA data: {str(raw)[:40]!r}")
                 return None
             except requests.RequestException as e:
                 logger.debug(f"Failed to fetch current Kp index from NOAA: {e}")
@@ -124,7 +134,7 @@ class AuroraService:
             if _kp_forecast_cache['value'] is not None and (now - _kp_forecast_cache['timestamp']) < CACHE_TTL_AURORA:
                 return _kp_forecast_cache['value']
             try:
-                response = requests.get(NOAA_3DAY_FORECAST, timeout=REQUEST_TIMEOUT)
+                response = outbound.get(NOAA_3DAY_FORECAST, timeout=REQUEST_TIMEOUT, max_bytes=_KP_MAX_BYTES)
                 response.raise_for_status()
                 data = response.json()
 
@@ -133,13 +143,9 @@ class AuroraService:
                 # New format: list of dicts (key 'kp' lowercase)
                 if isinstance(data, list) and len(data) > 0 and isinstance(data[0], dict):
                     for row in data:
-                        raw_kp = row.get('kp')
-                        if raw_kp is None:
-                            continue
-                        try:
-                            forecast_data.append({'timestamp': row.get('time_tag', ''), 'kp': float(raw_kp)})
-                        except TypeError, ValueError:
-                            continue
+                        kp_value = _read_kp(row.get('kp')) if isinstance(row, dict) else None
+                        if kp_value is not None:
+                            forecast_data.append({'timestamp': row.get('time_tag', ''), 'kp': kp_value})
                 # Legacy format: list of lists with header row
                 elif isinstance(data, list) and len(data) > 1 and isinstance(data[0], list):
                     header = data[0]
@@ -150,9 +156,8 @@ class AuroraService:
                         for row in data[1:]:
                             if not isinstance(row, list) or len(row) <= kp_idx:
                                 continue
-                            try:
-                                kp_value = float(row[kp_idx])
-                            except TypeError, ValueError:
+                            kp_value = _read_kp(row[kp_idx])
+                            if kp_value is None:
                                 continue
                             timestamp = ''
                             if time_idx is not None and len(row) > time_idx:
@@ -346,14 +351,9 @@ class AuroraService:
                 if kp_forecast:
                     latest_kp = None
                     for entry in reversed(kp_forecast):
-                        kp_value = entry.get('kp') if isinstance(entry, dict) else None
-                        if kp_value is None:
-                            continue
-                        try:
-                            latest_kp = float(kp_value)
+                        latest_kp = _read_kp(entry.get('kp')) if isinstance(entry, dict) else None
+                        if latest_kp is not None:
                             break
-                        except TypeError, ValueError:
-                            continue
 
                     if latest_kp is not None:
                         current_kp = latest_kp

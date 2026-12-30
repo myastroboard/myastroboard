@@ -138,6 +138,8 @@ software or smart telescope wrote: targets, filters, frame counts, sub-exposures
   shows what came from memory. The combination and filter links appear as a **FITS n** badge on
   the equipment card, where they can be forgotten (see [EQUIPMENT.md](EQUIPMENT.md#fits-badge));
   a remembered target is replaced by typing another one at the next import.
+- **Size of an import**: 20,000 files, 400 nights and 3,000 groups at most. A larger selection is refused
+  as a whole and nothing is saved: import it in several parts, one year at a time for example.
 - Imported entries are linked to their [imaging project](IMAGING_PROJECTS.md) and registered in
   the Astrodex exactly like entries added by hand.
 
@@ -193,10 +195,12 @@ independent upload paths into two different places, on purpose.
 
 - **Allowed types**: `jpg`, `jpeg`, `png`, `webp`, `pdf`, `txt`, `doc`, `docx` - extension-only
   validation via `secure_filename()`, the same allow-list mechanism as Astrodex's own image upload
-  (just a different, wider set of extensions). No MIME sniffing, no size cap - matches Astrodex's own
-  upload route, which has neither either. Image attachments (`jpg`/`jpeg`/`png`/`webp`) are the
-  exception: they must be real images (`400` otherwise) and lose their EXIF/GPS metadata on upload,
-  like Astrodex pictures - see [Privacy & GDPR](PRIVACY.md#photo-metadata).
+  (just a different, wider set of extensions), without MIME sniffing. Image attachments
+  (`jpg`/`jpeg`/`png`/`webp`) must also be real images (`400` otherwise) and lose their EXIF/GPS
+  metadata on upload, like Astrodex pictures - see [Privacy & GDPR](PRIVACY.md#photo-metadata).
+- **Size**: 100 MB per file (`413` past it), and the
+  [picture size limits](ASTRODEX.md#picture-size-limits) of the Astrodex for images. A file appears
+  once it is complete; an upload that fails leaves nothing behind.
 - **Storage**: `data/observation_sessions/attachments/` (flat, mirroring `data/astrodex/images/`),
   filenames regenerated as `{user_id}_{uuid4()}.{ext}`, never the original name. The directory path is
   computed by `observation_sessions.attachments_dir()` - a function, not a module-level constant, so
@@ -210,9 +214,11 @@ independent upload paths into two different places, on purpose.
   serving it (sessions are never shared, so this is simpler than Astrodex's own private/shared-mode
   check on `can_user_view_image()`). An unrecognized filename and someone else's real file both get
   the same 403, so the response never confirms whether a given filename exists. The response's
-  `Content-Disposition` filename is `display_name` (with the real extension re-attached if the custom
-  name omits it) or else `original_name` - never the on-disk `{uuid}.{ext}` storage name, which is what
+  `Content-Disposition` filename is `display_name` or else `original_name`, always with the extension of
+  the stored file - never the on-disk `{uuid}.{ext}` storage name, which is what
   a browser would otherwise suggest since it's the last path segment of the URL.
+- **Type**: a file is served under the type of its stored extension, whatever its name or the type the
+  browser sent. Images, PDF and text open in a tab; `doc` and `docx` are downloaded.
 - **Renaming** (`PUT /api/observation-sessions/<session_id>/attachments/<attachment_id>`, `{"name":
   "..."}`) only ever writes `display_name`. It never touches `filename` or `original_name`, so the file
   on disk and its storage key are untouched - purely a cosmetic label plus the download filename above.
@@ -310,7 +316,9 @@ user action and no automated process undoes it.
 
 Processing and stacking genuinely happen days after the session, so the photo is attached separately
 via `POST /api/observation-sessions/<id>/entries/<id>/astrodex-picture`. (Astrodex picture location
-was made editable rather than frozen for exactly this reason.)
+was made editable rather than frozen for exactly this reason.) The picture takes the figures, the
+equipment and the location of the entry, but not its notes: the log is private while an Astrodex may be
+shared. Notes for the picture are written on the picture.
 
 **No picture ever lives in Observation Log storage.** The only place an image file is uploaded is
 the existing, unchanged `POST /api/astrodex/upload` route, which writes straight into Astrodex's own
@@ -433,7 +441,7 @@ the earliest night's date (`session_date_range(session)[0]`) for a single value,
 | `id` | str (uuid4) | |
 | `date` | str `YYYY-MM-DD` | Usually in the past (sessions are logged the morning after). **Required** - a night can never be undated, mirroring the pre-v1.3.1 session-level rule this replaced |
 | `start_time` / `end_time` | str (iso8601) \| null | *Actual* observing start/end - distinct from Plan My Night's *planned* `night_start`/`night_end` |
-| `sqm` | float \| null | Measured/estimated sky quality; pre-filled from the location preset's own `sqm` when the night is created, always editable |
+| `sqm` | float \| null | Measured/estimated sky quality; pre-filled from the location preset's own `sqm` when the night is created and the user can use that preset, always editable |
 | `seeing` | int 1-8 \| null | Same scale as `astroweather/seeing_forecast_7timer.py`'s `SEEING_SCALE` (1 = best ... 8 = worst) |
 | `transparency` | int 1-8 \| null | Same scale as `TRANSPARENCY_SCALE` in `astroweather/seeing_forecast_7timer.py` (1 = worst ... 8 = best; 7Timer's raw value is flipped on reception, see [WEATHER.md](WEATHER.md#transparency-scale-7timer)) |
 | `moon_illumination_percent` | float 0-100 \| null | **Server-computed**, never client-supplied - see [Multi-night sessions](#multi-night-sessions) |
@@ -473,14 +481,18 @@ when adding an entry and afterwards (unlike the frozen identity fields), so a ta
 wrong night can be moved. The target identity snapshot is frozen, and the two `astrodex_*` pointers are
 set through `link_entry_to_astrodex()` rather than by a client payload.
 
+A figure outside what a night allows (above 1,000,000 frames, 86,400 seconds per frame or 1,000,000
+minutes) is dropped on save and counts for nothing when it is already stored: these minutes are added
+up in Your Sky, My Progress and the Community.
+
 ### Attachment object
 
 | Field | Type | Notes |
 |---|---|---|
 | `id` | str (uuid4) | |
 | `filename` | str | The regenerated on-disk name (`{user_id}_{uuid4()}.{ext}`) - never the original, mirroring Astrodex's own upload convention |
-| `original_name` | str | The filename as the user's browser sent it |
-| `content_type` | str | Best-effort MIME type from the upload, used only to pick a display icon - never trusted for validation (the extension allow-list is what's actually enforced) |
+| `original_name` | str | The filename as the user's browser sent it, at most 200 characters, extension kept |
+| `content_type` | str | MIME type of the extension, used only to pick a display icon (on older attachments, the type the browser sent) |
 | `display_name` | str or null | Optional user-set custom name, shown in the UI (and used as the download filename) in place of `original_name` when set. `null` by default - upload never sets it, only the rename route does |
 | `uploaded_at` | iso8601 str | |
 
@@ -527,8 +539,8 @@ on failure.
 | `PUT` | `/api/observation-sessions/<session_id>` | user | Update trip-level fields only (location, equipment, notes) - a night's own fields go through the routes below |
 | `DELETE` | `/api/observation-sessions/<session_id>` | user | Delete session + all nights/entries (Astrodex untouched) |
 | `POST` | `/api/observation-sessions/from-plan` | user | Seed/merge a session from a Plan My Night plan; reuses an existing night of the same date or appends a new one |
-| `POST` | `/api/observation-sessions/import/preview` | user | Group FITS header records (`frames`, at most 20,000) into a reviewable import: nights, targets, filters, suggested combination, nights and entries an import would complete; `location_id` / `location_name` and the browser `timezone` |
-| `POST` | `/api/observation-sessions/import` | user | Apply a reviewed import (201): `nights` with each group's `target_name`, `combination_id`, `include`, plus the session location fields. Returns `session_ids`, `created_entries`, `updated_entries` |
+| `POST` | `/api/observation-sessions/import/preview` | user | Group FITS header records (`frames`, at most 20,000) into a reviewable import: nights, targets, filters, suggested combination, nights and entries an import would complete; `location_id` / `location_name` and the browser `timezone`. `400` with `too_many_files` or `import_too_large` beyond the [size of an import](#import-from-fits-files) |
+| `POST` | `/api/observation-sessions/import` | user | Apply a reviewed import (201): `nights` with each group's `target_name`, `combination_id`, `include`, plus the session location fields. Returns `session_ids`, `created_entries`, `updated_entries`; `400` with `import_too_large` beyond the same limits |
 | `GET` | `/api/fits-mappings` | login | Cameras, filters and names remembered by the FITS import |
 | `DELETE` | `/api/fits-mappings/<kind>/<mapping_id>` | user | Forget one (`kind` = `equipment`, `filters` or `objects`) |
 | `POST` | `/api/observation-sessions/<session_id>/nights` | user | Add another night (201). `date` required; `moon_illumination_percent` always server-computed |

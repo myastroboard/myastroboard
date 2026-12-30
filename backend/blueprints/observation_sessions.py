@@ -22,12 +22,13 @@ from werkzeug.utils import secure_filename
 from astroweather.moon_planner import moon_illumination_percent
 from blueprints.plan_my_night import _resolve_requested_language
 from equipment import equipment_profiles, equipment_snapshot
-from observation import astrodex, fits_import, imaging_projects, observation_sessions, plan_my_night
+from observation import astrodex, fits_import, imaging_projects, observation_sessions, plan_my_night, record_fields
+from utils import uploads
 from utils.auth import get_current_user, login_required, user_required
 from utils.i18n_utils import I18nManager
-from utils.image_privacy import strip_image_metadata
 from utils.logging_config import get_logger
 from utils.repo_config import get_location_by_id, get_locations_for_user, load_config
+from utils.route_helpers import json_object_body
 
 if TYPE_CHECKING:
     from utils.auth import User
@@ -58,82 +59,6 @@ def _safe_session_coordinate(value: float | str | None, min_value: int, max_valu
     if not (min_value <= parsed <= max_value):
         return None
     return parsed
-
-
-def _validate_and_coerce_rating(entry_data: dict[str, Any]) -> Any:
-    """Validate entry_data['rating'] in place (0.0-5.0 in 0.5 steps) and coerce it to a
-    clean float, or None if left blank. Returns an error message string on failure, else
-    None.
-
-    Identical contract to Astrodex's picture rating validator: a bad rating is rejected
-    (400) rather than silently dropped, because it is a value the user explicitly set via
-    the star widget - not a loosely-typed free-text field.
-    """
-    value = entry_data.get('rating')
-    if value is None or value == '':
-        entry_data['rating'] = None
-        return None
-    try:
-        rating = float(value)
-    except TypeError, ValueError:
-        return 'rating must be a number between 0 and 5'
-    if not (0 <= rating <= 5) or (rating * 2) != int(round(rating * 2)):
-        return 'rating must be between 0 and 5 in 0.5 steps'
-    entry_data['rating'] = rating
-    return None
-
-
-def _validate_and_coerce_picture_capture(picture_data: dict[str, Any]) -> Any:
-    """Validate/coerce picture_data['exposition_time'], ['frames'] and
-    ['integration_minutes'] in place, mirroring Astrodex's own picture capture validator
-    (``blueprints/astrodex.py``'s ``_validate_and_coerce_picture_capture``, duplicated
-    rather than imported to avoid a cross-blueprint import - see
-    ``_resolve_session_location_snapshot`` above for the same rationale).
-
-    Only touches keys actually present. In practice the values reaching here already came
-    from the entry's own validated frame_count/sub_exposure_seconds/integration_minutes,
-    so this mostly guards a hypothetical direct API call that overrides them.
-    """
-    if 'exposition_time' in picture_data:  # pragma: no branch - caller always sets this key
-        value = picture_data['exposition_time']
-        if value is None or value == '':
-            picture_data['exposition_time'] = None
-        else:
-            try:
-                seconds = int(value)
-            except TypeError, ValueError:
-                return 'exposition_time must be a whole number of seconds'
-            if seconds < 0:
-                return 'exposition_time must be a whole number of seconds'
-            picture_data['exposition_time'] = seconds
-
-    if 'frames' in picture_data:  # pragma: no branch - caller always sets this key
-        value = picture_data['frames']
-        if value is None or value == '':
-            picture_data['frames'] = None
-        else:
-            try:
-                frames = int(value)
-            except TypeError, ValueError:
-                return 'frames must be a whole number'
-            if frames < 0:
-                return 'frames must be a whole number'
-            picture_data['frames'] = frames
-
-    if 'integration_minutes' in picture_data:  # pragma: no branch - caller always sets this key
-        value = picture_data['integration_minutes']
-        if value is None or value == '':
-            picture_data['integration_minutes'] = None
-        else:
-            try:
-                integration = float(value)
-            except TypeError, ValueError:
-                return 'integration_minutes must be a number'
-            if integration < 0:
-                return 'integration_minutes must be a number'
-            picture_data['integration_minutes'] = integration
-
-    return None
 
 
 def _resolve_session_combination_reference(combination_id: str | None, user_id: str) -> str | None:
@@ -309,12 +234,17 @@ def _resolve_session_location_snapshot(
     return dict(_EMPTY_SESSION_LOCATION)
 
 
-def _location_preset_sqm(location_id: str | None) -> float | None:
-    """Return a location preset's own configured SQM, used to pre-fill a new session."""
+def _location_preset_sqm(location_id: str | None, user: User) -> float | None:
+    """Return a location preset's own configured SQM, used to pre-fill a new session.
+
+    None when the user cannot use the preset (any more): a session keeps the location it was
+    created with, not a view of what an administrator sets there later.
+    """
     if not location_id:
         return None
     try:
-        location = get_location_by_id(load_config(), location_id)
+        accessible = {loc['id']: loc for loc in get_locations_for_user(load_config(), user)}
+        location = accessible.get(location_id)
     except Exception as error:
         logger.error(f'Error reading location preset {location_id} for SQM prefill: {error}')
         return None
@@ -395,6 +325,21 @@ def _default_night_id(session: dict[str, Any]) -> str | None:
     return nights[-1]['id'] if nights else None
 
 
+def _astrodex_item_data(entry: dict[str, Any]) -> dict[str, Any]:
+    """What an Astrodex item created for this entry's target starts with."""
+    item_data = {
+        'name': str(entry.get('name') or '').strip(),
+        'type': entry.get('type') or 'Unknown',
+        'catalogue': str(entry.get('catalogue') or ''),
+        'constellation': entry.get('constellation') or '',
+        'notes': '',
+    }
+    aliases = entry.get('catalogue_aliases')
+    if isinstance(aliases, dict) and aliases:
+        item_data['external_aliases'] = aliases
+    return item_data
+
+
 def _ensure_astrodex_item_for_entry(user: User, entry: dict[str, Any]) -> str | None:
     """Find-or-create the Astrodex item for this entry's target, idempotently.
 
@@ -404,25 +349,14 @@ def _ensure_astrodex_item_for_entry(user: User, entry: dict[str, Any]) -> str | 
     resolve), this is an automatic background link, so it always silently resolves to
     *some* item id.
     """
-    item_name = str(entry.get('name') or '').strip()
+    item_data = _astrodex_item_data(entry)
+    item_name, catalogue = item_data['name'], item_data['catalogue']
     if not item_name:
         return None
 
-    catalogue = str(entry.get('catalogue') or '')
     existing = astrodex.find_item_in_astrodex(user.user_id, item_name, catalogue)
     if existing:
         return existing.get('id')
-
-    item_data = {
-        'name': item_name,
-        'type': entry.get('type') or 'Unknown',
-        'catalogue': catalogue,
-        'constellation': entry.get('constellation') or '',
-        'notes': '',
-    }
-    aliases = entry.get('catalogue_aliases')
-    if isinstance(aliases, dict) and aliases:
-        item_data['external_aliases'] = aliases
 
     created = astrodex.create_astrodex_item(user.user_id, item_data, user.username)
     if created:
@@ -457,6 +391,40 @@ def _auto_link_astrodex_item(user: User, session_id: str, entry: dict[str, Any])
 
     linked = observation_sessions.link_entry_to_astrodex(user.user_id, session_id, entry.get('id', ''), item_id)
     return linked or entry
+
+
+def _link_imported_entries(user: User, touched: list[tuple[str, str]]) -> None:
+    """Astrodex items and imaging projects of the entries of an import, ``(session id, entry id)``.
+
+    The same as ``_auto_link_astrodex_item`` and ``_activate_linked_project`` for each entry, with
+    the log, the Astrodex and the projects read and written once for all of them.
+    """
+    wanted = set(touched)
+    entries = {
+        (str(session.get('id')), str(entry.get('id'))): entry
+        for session in observation_sessions.get_user_sessions(user.user_id)
+        for entry in session.get('entries', [])
+        if isinstance(entry, dict) and (str(session.get('id')), str(entry.get('id'))) in wanted
+    }
+    captured = {
+        key: entry
+        for key, entry in entries.items()
+        if (entry.get('frame_count') or 0) > 0 and not entry.get('astrodex_item_id')
+    }
+    try:
+        targets = [_astrodex_item_data(entry) for entry in captured.values()]
+        item_ids = astrodex.ensure_astrodex_items(user.user_id, targets, user.username) if targets else []
+        links = {key: item_id for key, item_id in zip(captured, item_ids, strict=True) if item_id}
+        if links:
+            observation_sessions.link_entries_to_astrodex(user.user_id, links)
+    except Exception as error:
+        logger.error(f'Error linking {len(captured)} imported entries to Astrodex: {error}')
+    started = {
+        str(entry['project_id'])
+        for entry in entries.values()
+        if entry.get('project_id') and (entry.get('frame_count') or entry.get('integration_minutes'))
+    }
+    imaging_projects.mark_active(user.user_id, *started)
 
 
 @observation_sessions_bp.route('/api/observation-sessions', methods=['GET'])
@@ -509,7 +477,9 @@ def create_observation_session():
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if not str(payload.get('date') or '').strip():
             return jsonify({'error': 'Session date is required'}), 400
 
@@ -518,7 +488,7 @@ def create_observation_session():
         # Sky quality defaults to the chosen preset's own configured value; the user can
         # always override it afterwards (measured SQM varies night to night).
         if payload.get('sqm') in (None, '') and payload.get('location_id'):
-            payload['sqm'] = _location_preset_sqm(payload['location_id'])
+            payload['sqm'] = _location_preset_sqm(payload['location_id'], user)
 
         payload['moon_illumination_percent'] = _compute_moon_illumination_for_date(payload.get('date'))
 
@@ -541,7 +511,9 @@ def update_observation_session(session_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         _apply_resolved_session_fields(payload, user)
 
         session = observation_sessions.update_session(user.user_id, session_id, payload)
@@ -581,7 +553,9 @@ def add_observation_session_night(session_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if not str(payload.get('date') or '').strip():
             return jsonify({'error': 'Night date is required'}), 400
 
@@ -592,7 +566,7 @@ def add_observation_session_night(session_id: str):
         # Same SQM-from-preset prefill as session creation, keyed off the session's own
         # (fixed-for-the-whole-trip) location rather than a per-night one.
         if payload.get('sqm') in (None, '') and session.get('location_id'):
-            payload['sqm'] = _location_preset_sqm(session['location_id'])
+            payload['sqm'] = _location_preset_sqm(session['location_id'], user)
         payload['moon_illumination_percent'] = _compute_moon_illumination_for_date(payload.get('date'))
 
         night = observation_sessions.add_night(user.user_id, session_id, payload)
@@ -614,7 +588,9 @@ def update_observation_session_night(session_id: str, night_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if payload.get('date'):
             payload['moon_illumination_percent'] = _compute_moon_illumination_for_date(payload.get('date'))
 
@@ -674,7 +650,9 @@ def create_observation_session_from_plan():
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        data = request.json or {}
+        data = json_object_body()
+        if data is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         combination_id = data.get('combination_id') or None
         session_id = data.get('session_id') or None
 
@@ -773,7 +751,9 @@ def preview_fits_import():
         user = get_current_user()
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
-        payload = request.json or {}
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         frames = payload.get('frames')
         if not isinstance(frames, list) or not frames:
             return jsonify({'error': 'No file to import'}), 400
@@ -792,6 +772,8 @@ def preview_fits_import():
             _accessible_filters(user.user_id),
         )
         return jsonify({'status': 'success', **preview})
+    except fits_import.ImportError_ as error:
+        return jsonify({'error': error.code}), 400
     except Exception as error:
         logger.error(f'Error previewing a FITS import: {error}')
         return jsonify({'error': 'Internal server error'}), 500
@@ -823,17 +805,23 @@ def apply_fits_import():
         user = get_current_user()
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
-        payload = request.json or {}
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         raw_nights = payload.get('nights')
         if not isinstance(raw_nights, list) or not raw_nights:
             return jsonify({'error': 'nothing_to_import'}), 400
+        try:
+            fits_import.check_size(raw_nights)
+        except fits_import.ImportError_ as error:
+            return jsonify({'error': error.code}), 400
 
         combinations = {str(item.get('id')): item for item in _accessible_combinations(user.user_id)}
         filters = {str(item['id']): item for item in _accessible_filters(user.user_id)}
         mappings = fits_import.load_mappings(user.user_id)
         votes: dict[str, int] = {}
         nights: list[dict[str, Any]] = []
-        for raw_night in raw_nights[:400]:
+        for raw_night in raw_nights:
             if not isinstance(raw_night, dict):
                 continue
             groups = []
@@ -903,15 +891,7 @@ def apply_fits_import():
             return jsonify({'error': error.code}), status
 
         fits_import.save_mappings(user.user_id, mappings)
-        for session_id, entry_id in result.pop('touched'):
-            session = observation_sessions.get_session(user.user_id, session_id)
-            entry = next(
-                (item for item in (session or {}).get('entries', []) if item.get('id') == entry_id),
-                None,
-            )
-            if entry:
-                _auto_link_astrodex_item(user, session_id, entry)
-                _activate_linked_project(user, entry)
+        _link_imported_entries(user, result.pop('touched'))
         return jsonify({'status': 'success', **result}), 201
     except Exception as error:
         logger.error(f'Error applying a FITS import: {error}')
@@ -972,11 +952,13 @@ def add_observation_session_entry(session_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if not str(payload.get('name') or '').strip():
             return jsonify({'error': 'Target name is required'}), 400
 
-        rating_error = _validate_and_coerce_rating(payload)
+        rating_error = record_fields.coerce_rating(payload)
         if rating_error:
             return jsonify({'error': rating_error}), 400
 
@@ -1022,9 +1004,11 @@ def update_observation_session_entry(session_id: str, entry_id: str) -> Response
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         if 'rating' in payload:
-            rating_error = _validate_and_coerce_rating(payload)
+            rating_error = record_fields.coerce_rating(payload)
             if rating_error:
                 return jsonify({'error': rating_error}), 400
 
@@ -1102,10 +1086,14 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
         if not entry:
             return jsonify({'error': 'Entry not found'}), 404
 
-        payload = dict(request.json or {})
+        payload = json_object_body()
+        if payload is None:
+            return jsonify({'error': 'A JSON object is required'}), 400
         filename = str(payload.get('filename') or '').strip()
         if not filename:
             return jsonify({'error': 'filename is required'}), 400
+        if not astrodex.is_own_upload(user.user_id, filename):
+            return jsonify({'error': 'Invalid filename'}), 400
 
         # Covers the case where the photo is attached before frame_count was ever set -
         # a processed image is capture evidence in its own right.
@@ -1131,7 +1119,8 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
                 if 'integration_minutes' in payload
                 else entry.get('integration_minutes')
             ),
-            'notes': payload.get('notes') if 'notes' in payload else entry.get('notes', ''),
+            # Never the notes of the entry: the log is private, an Astrodex may be shared
+            'notes': payload.get('notes', ''),
             'location_id': session.get('location_id'),
             'location_name': session.get('location_name'),
             'latitude': session.get('location_latitude'),
@@ -1146,11 +1135,11 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
             'rating': payload.get('rating') if 'rating' in payload else entry.get('rating'),
         }
 
-        rating_error = _validate_and_coerce_rating(picture_data)
+        rating_error = record_fields.coerce_rating(picture_data)
         if rating_error:
             return jsonify({'error': rating_error}), 400
 
-        capture_error = _validate_and_coerce_picture_capture(picture_data)
+        capture_error = record_fields.coerce_picture_capture(picture_data)
         if capture_error:
             return jsonify({'error': capture_error}), 400
 
@@ -1180,8 +1169,22 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
 # realpath+startswith containment check.
 # ---------------------------------------------------------------------------
 
-ATTACHMENT_ALLOWED_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp', 'pdf', 'txt', 'doc', 'docx'}
 ATTACHMENT_IMAGE_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
+# The accepted extensions, and the type each file is served under: it comes from the stored file,
+# never from what a browser sent or from a name a member can choose.
+_ATTACHMENT_TYPES = {
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'png': 'image/png',
+    'webp': 'image/webp',
+    'pdf': 'application/pdf',
+    'txt': 'text/plain',
+    'doc': 'application/msword',
+    'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+ATTACHMENT_ALLOWED_EXTENSIONS = frozenset(_ATTACHMENT_TYPES)
+# What a browser shows by itself; anything else is downloaded
+_ATTACHMENT_SHOWN_EXTENSIONS = ATTACHMENT_IMAGE_EXTENSIONS | {'pdf', 'txt'}
 
 
 @observation_sessions_bp.route('/api/observation-sessions/<session_id>/attachments', methods=['POST'])
@@ -1211,15 +1214,6 @@ def upload_observation_session_attachment(session_id: str):
         if file_ext not in ATTACHMENT_ALLOWED_EXTENSIONS:
             return jsonify({'error': 'Invalid file type'}), 400
 
-        # Image attachments lose their EXIF/GPS metadata before being stored.
-        image_bytes: bytes | None = None
-        if file_ext in ATTACHMENT_IMAGE_EXTENSIONS:
-            try:
-                image_bytes = strip_image_metadata(file.read())
-            except ValueError as error:
-                logger.warning(f'Rejected session attachment that is not a valid image: {error}')
-                return jsonify({'error': 'Invalid image file'}), 400
-
         unique_filename = f'{user.user_id}_{uuid.uuid4()}.{file_ext}'
 
         observation_sessions.ensure_observation_sessions_directories()
@@ -1229,23 +1223,21 @@ def upload_observation_session_attachment(session_id: str):
             logger.warning(f'Attempted path traversal attack: {file_path}')
             return jsonify({'error': 'Invalid file path'}), 400
 
-        if image_bytes is None:
-            file.save(file_path)
-        else:
-            with open(file_path, 'wb') as handle:
-                handle.write(image_bytes)
+        # Image attachments lose their EXIF/GPS metadata before being stored.
+        try:
+            uploads.store_upload(file, file_path, picture=file_ext in ATTACHMENT_IMAGE_EXTENSIONS)
+        except ValueError as error:
+            logger.warning(f'Rejected session attachment: {type(error).__name__}: {error}')
+            body, status = uploads.refusal(error)
+            return jsonify(body), status
 
         attachment = observation_sessions.add_attachment(
-            user.user_id, session_id, unique_filename, original_filename, file.mimetype or ''
+            user.user_id, session_id, unique_filename, original_filename, _ATTACHMENT_TYPES[file_ext]
         )
         if not attachment:
             # Session vanished between the check above and the save (race) or the
             # write failed - don't leave an orphaned file behind.
-            try:
-                os.remove(file_path)
-            except OSError:
-                # Best-effort cleanup; the 500 below is returned either way.
-                pass
+            uploads.remove_quietly(file_path)
             return jsonify({'error': 'Failed to attach file'}), 500
 
         return jsonify({'status': 'success', 'data': attachment}), 201
@@ -1254,19 +1246,14 @@ def upload_observation_session_attachment(session_id: str):
         return jsonify({'error': 'Internal server error'}), 500
 
 
-def _attachment_download_name(attachment: dict[str, Any]) -> str:
+def _attachment_download_name(attachment: dict[str, Any], extension: str) -> str:
     """The filename a browser should save this attachment as: the custom display name
-    (if the user set one) with the real extension re-attached when missing, else the
-    original upload filename - never the regenerated on-disk `{uuid}.{ext}` name."""
-    original_name = attachment.get('original_name') or attachment.get('filename') or 'attachment'
-    display_name = (attachment.get('display_name') or '').strip()
-    if not display_name:
-        return original_name
-
-    extension = original_name.rsplit('.', 1)[1] if '.' in original_name else None
-    if extension and not display_name.lower().endswith(f'.{extension.lower()}'):
-        return f'{display_name}.{extension}'
-    return display_name
+    (if the user set one), else the original upload filename - never the regenerated on-disk
+    `{uuid}.{ext}` name. It always ends with the ``extension`` of the stored file."""
+    name = (attachment.get('display_name') or '').strip() or attachment.get('original_name') or 'attachment'
+    if extension and not name.lower().endswith(f'.{extension}'):
+        return f'{name}.{extension}'
+    return name
 
 
 @observation_sessions_bp.route('/api/observation-sessions/attachments/<filename>', methods=['GET'])
@@ -1292,10 +1279,13 @@ def get_observation_session_attachment(filename: str):
         if not owned_attachment:
             return jsonify({'error': 'File not accessible'}), 403
 
+        extension = os.path.splitext(filename)[1].removeprefix('.').lower()
         return send_from_directory(
             observation_sessions.attachments_dir(),
             filename,
-            download_name=_attachment_download_name(owned_attachment),
+            mimetype=_ATTACHMENT_TYPES.get(extension, 'application/octet-stream'),
+            as_attachment=extension not in _ATTACHMENT_SHOWN_EXTENSIONS,
+            download_name=_attachment_download_name(owned_attachment, extension),
         )
     except Exception as error:
         logger.error(f'Error serving observation session attachment {filename}: {error}')
@@ -1312,7 +1302,7 @@ def rename_observation_session_attachment(session_id: str, attachment_id: str):
         if not user:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        payload = request.get_json(silent=True) or {}
+        payload = json_object_body() or {}
         attachment = observation_sessions.rename_attachment(
             user.user_id, session_id, attachment_id, payload.get('name')
         )
@@ -1349,7 +1339,7 @@ def delete_observation_session_attachment(session_id: str, attachment_id: str):
 
 def _resolve_entry_image_path(user: User, entry: dict[str, Any]) -> str | None:
     """Absolute path to an entry's attached Astrodex photo, or None when it has no photo,
-    the linked item/picture no longer resolves, or the file is missing on disk.
+    the linked item/picture no longer resolves, or the file is not the user's or is missing.
 
     ``observation/observation_sessions.py`` never imports astrodex (see its module
     docstring), so this resolution - the only place a PDF page needs the actual image
@@ -1366,15 +1356,8 @@ def _resolve_entry_image_path(user: User, entry: dict[str, Any]) -> str | None:
     picture = next(
         (pic for pic in item.get('pictures', []) if isinstance(pic, dict) and pic.get('id') == picture_id), None
     )
-    filename = (picture or {}).get('filename')
-    if not filename:
-        return None
-
-    base_dir = os.path.realpath(astrodex.ASTRODEX_IMAGES_DIR)
-    file_path = os.path.realpath(os.path.join(base_dir, filename))
-    if not file_path.startswith(base_dir + os.sep) or not os.path.isfile(file_path):
-        return None
-    return file_path
+    file_path = astrodex.picture_file_path(user.user_id, (picture or {}).get('filename'))
+    return file_path if file_path and os.path.isfile(file_path) else None
 
 
 def _collect_image_paths(user: User, sessions: list[dict[str, Any]]) -> dict[str, str]:

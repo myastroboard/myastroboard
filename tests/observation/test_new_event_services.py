@@ -13,6 +13,7 @@ from cache import cache_store
 from observation.planetary_events import PlanetaryEventsService
 from observation.sidereal_time import SiderealTimeService
 from observation.special_phenomena import SpecialPhenomenaService
+from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
 
@@ -24,9 +25,7 @@ def authenticated_client():
         user = user_manager.get_user_by_username("admin")
         assert user is not None
         with test_client.session_transaction() as session:
-            session["user_id"] = user.user_id
-            session["username"] = user.username
-            session["role"] = user.role
+            fill_session(session, user)
         yield test_client
 
 

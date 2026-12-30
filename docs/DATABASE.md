@@ -56,7 +56,9 @@ to delete; only the files the import wrote are removed, anything else you put in
 **App settings -> Backup / Restore** still produces a ZIP with the same layout as in 1.6
 (`config.json`, `users.json`, `astrodex/`, `equipments/`, ...), readable with any text
 editor, and restores both 1.7 and 1.6 backups. As before, the security settings, connector
-secrets, VAPID keys and session key are not in it.
+secrets, VAPID keys and session key are not in it. A restore writes the database in one transaction,
+together with the pictures: if anything fails, both stay as they were
+([CONFIGURATION.md](CONFIGURATION.md#restore-backup)).
 
 For a file-level copy of the whole database, stop the container first, or copy
 `myastroboard.db` together with its `-wal` and `-shm` companions.
@@ -127,6 +129,11 @@ local disk (the Home Assistant app always does).
   twice in one list is refused (unique constraint), and the whole save rolls back.
 - A new search across users belongs in `db/queries.py` (SQL on the indexed columns), never in a
   loop over every user's data.
+- Stored JSON holds finite numbers only: `NaN` and infinity are written, and read from older rows, as
+  `null` (`utils/json_values.py`).
+- A record that other members can see is cleaned when it is read, field by field, and each member or
+  item is handled on its own: one odd record must never cost the others their page
+  (`astrodex._clean_item`, `equipment_profiles._clean_record`, `observation/record_fields.py`).
 
 ### Changing the schema
 

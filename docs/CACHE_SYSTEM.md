@@ -32,7 +32,7 @@ The scheduler runs each location-scoped job once per *scheduler location* (`repo
 default + attributed or selected presets + every preset once an admin exists, so in practice all of them), gated by the `(job, location)`
 TTL. Job × location units share the same fixed-size thread pool (≤6 workers), so total
 concurrent API calls never exceed the pre-v1.2 ceiling. Metrics rows for non-default
-locations use the `"<job>@<location-slug>"` key format.
+locations use the `"<job>@<location id>"` key format: the id, never the name.
 
 ## Key Features
 
@@ -68,7 +68,7 @@ Each cache job has an individual TTL defined in `backend/utils/constants.py`:
 | `spaceflight_launches` | 2 hours | Launch Library API budget and cadence |
 | `spaceflight_astronauts` | 6 hours | Crew roster changes are less frequent |
 | `spaceflight_events` | 2 hours | Event feed changes but does not require minute-level polling |
-| `iers` | 21 days | Earth-orientation data is long-lived |
+| `iers` | 21 days | Earth-orientation data is long-lived. A downloaded table replaces the stored one only when it can be read and reaches past today |
 
 **Note on Weather Data:**
 - **UI Weather Forecast**: Cached for 1 hour (suitable for display)
@@ -97,8 +97,16 @@ untouched:
 
 Signatures are tracked per preset id in `data/cache/location_cache.json`
 (`cache_store.has_location_changed(preset)` / `update_location_config(preset)` /
-`reset_caches_for_location(id)`). Deleting a preset drops its slots and signature
-(`drop_location_caches(id)`).
+`reset_caches_for_location(id)`). Deleting a preset drops its slots, metrics and signature
+(`drop_location_caches(id)`); each scheduler cycle then removes what is left of presets that no
+longer exist (`prune_unknown_locations(known_ids)`).
+
+A slot also carries the **signature it was computed for** (`"signature"` in `astro_cache.json`), because a
+refresh started before an edit can end after it, and another worker may still hold the previous
+payload in memory. An update function therefore passes its preset to
+`update_location_cache(name, id, data, location=location)`: a payload whose signature is no longer the
+preset's is not stored, and one already in memory or on disk is not served. Slots written by an earlier
+version have no signature and are served until their TTL ends.
 
 ### Background Cache Scheduler
 - Runs in a dedicated daemon thread
@@ -150,6 +158,7 @@ Signatures are tracked per preset id in `data/cache/location_cache.json`
 #### 5. **`weather/weather_utils.py`** - Dual Weather Client System
 - **Cached Client** (`create_weather_client()`): 1-hour HTTP-level cache for UI forecasts
 - **Fresh Client** (`create_fresh_weather_client()`): no caching, used by SkyTonight for real-time conditions
+- Both ask again after a server error or a lost connection, for 45 seconds in all
 
 ### Cache Flow
 
@@ -189,6 +198,10 @@ When location is updated via `/api/config` POST endpoint:
 
 ### `/api/cache` - Cache Status (GET)
 **Purpose**: Informational - allows UI to display cache status and job metrics
+
+`details.locations`, `details.execution_metrics`, `step_name` and `location_names` cover the presets the caller can
+use (all of them for an administrator); `install_default_location_id` is `null` when it is not one of them.
+
 **Returns**:
 ```json
 {

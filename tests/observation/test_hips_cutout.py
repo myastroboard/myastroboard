@@ -11,6 +11,8 @@ import requests
 from PIL import Image
 
 from observation import hips_cutout as hc
+from tests.http_answers import HttpAnswer, answering
+from utils import outbound
 
 FIXTURES = os.path.join(os.path.dirname(__file__), 'fixtures')
 MIRROR = 'https://mirror.example/DSSColor'
@@ -141,7 +143,7 @@ def test_render_cutout_matches_hips2fits_on_real_tile():
         tile_bytes = f.read()
     reference = np.asarray(Image.open(os.path.join(FIXTURES, 'hips2fits_m83_ref_0.1deg_80px.jpg')).convert('L'))
 
-    def fake_get(url, timeout=None):
+    def fake_get(url, **_options):
         assert url == hc.tile_url(MIRROR, 7, M83_TILE)
         return _tile_response(content=tile_bytes)
 
@@ -174,7 +176,7 @@ def test_render_cutout_leaves_missing_tiles_black():
     )
     assert len(urls) > 1
 
-    def fake_get(url, timeout=None):
+    def fake_get(url, **_options):
         return _tile_response((255, 255, 255)) if url == urls[0] else _tile_response(status=404)
 
     with patch.object(hc.requests, 'get', side_effect=fake_get):
@@ -202,6 +204,23 @@ def test_render_cutout_raises_on_undecodable_tile():
     """A tile that is not an image (an HTML error page served with 200) is a failure."""
     with patch.object(hc.requests, 'get', return_value=_tile_response(content=b'<html>maintenance</html>')):
         with pytest.raises(requests.RequestException):
+            hc.render_cutout(MIRROR, 10.0, 20.0, 1.0, 32)
+
+
+@pytest.mark.parametrize('size', [(16, 16), (hc.TILE_WIDTH, 100), (100, hc.TILE_WIDTH)])
+def test_render_cutout_raises_on_a_tile_of_another_size(size):
+    """A picture that is not a tile (a notice, a logo) is a failure, so that the next mirror is asked."""
+    buf = io.BytesIO()
+    Image.new('RGB', size, (200, 100, 50)).save(buf, format='JPEG')
+    with patch.object(hc.requests, 'get', return_value=_tile_response(content=buf.getvalue())):
+        with pytest.raises(requests.RequestException, match='unexpected size'):
+            hc.render_cutout(MIRROR, 10.0, 20.0, 1.0, 32)
+
+
+def test_render_cutout_raises_on_a_tile_that_is_too_heavy():
+    """A tile is a few hundred KB: an answer without end is given up."""
+    with patch.object(hc.requests, 'get', answering(HttpAnswer(b'\xff' * (outbound.DEFAULT_MAX_BYTES + 1)))):
+        with pytest.raises(requests.RequestException, match='too long'):
             hc.render_cutout(MIRROR, 10.0, 20.0, 1.0, 32)
 
 

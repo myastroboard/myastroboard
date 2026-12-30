@@ -35,6 +35,8 @@ from blueprints import push as _push_mod
 from blueprints import tracking as _tracking_mod
 from blueprints import weather as _weather_mod
 from cache import cache_store as _cache_store
+from tests.http_answers import HttpAnswer, answering
+from tests.session_helpers import fill_session
 from utils import route_helpers as _route_helpers_mod
 
 
@@ -124,6 +126,11 @@ def _v12_config(location=None, **top_level):
     return config
 
 
+def _in_use(names, others=0):
+    """What a delete of the equipment package answers for an item that combinations use."""
+    return _equipment_mod.equipment_profiles.EquipmentUse(names, others)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_location_cache_hydration(monkeypatch):
     """Keep load_location_cache from hydrating slots off the on-disk shared
@@ -159,9 +166,7 @@ def client_admin():
             user = user_manager.get_user_by_username('admin')
             assert user is not None
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c
 
 
@@ -176,9 +181,7 @@ def client_user():
                 'testuser', 'testuser-pw', 'user'
             )
             with c.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             yield c
 
 
@@ -594,10 +597,19 @@ class TestAdminEndpoints:
         resp = client_admin.post('/api/admin/app-settings', json={'trust_proxy_headers': False})
         assert resp.status_code == 200
 
+    @staticmethod
+    def _cookie_is_https_only():
+        """What the session cookie of the next request gets, in any worker."""
+        return _app_mod.app.session_interface.get_cookie_secure(_app_mod.app)
+
     @pytest.fixture
-    def keep_cookie_config(self, monkeypatch):
-        """The route applies SESSION_COOKIE_SECURE live: put this process's value back afterwards."""
-        monkeypatch.setitem(_app_mod.app.config, 'SESSION_COOKIE_SECURE', _app_mod.app.config['SESSION_COOKIE_SECURE'])
+    def keep_cookie_config(self):
+        """The setting applies live: put the saved value back afterwards."""
+        from utils import app_settings
+
+        before = app_settings.get_app_settings()
+        yield
+        app_settings.save_app_settings(before)
 
     def test_https_only_cookie_is_refused_from_a_plain_http_page(self, client_admin, keep_cookie_config, monkeypatch):
         """Turning it on from http://<lan address> would lock the admin out: refused, setting stays off."""
@@ -610,7 +622,7 @@ class TestAdminEndpoints:
         assert resp.status_code == 400
         assert resp.get_json()['error_key'] == 'settings.app_settings_session_secure_needs_https'
         assert client_admin.get('/api/admin/app-settings').get_json()['session_cookie_secure'] is False
-        assert _app_mod.app.config['SESSION_COOKIE_SECURE'] is False
+        assert self._cookie_is_https_only() is False
 
     def test_https_only_cookie_turns_on_where_the_browser_keeps_it(self, client_admin, keep_cookie_config, monkeypatch):
         """From an HTTPS (or loopback) page the setting turns on and applies at once."""
@@ -621,7 +633,7 @@ class TestAdminEndpoints:
         resp = client_admin.post('/api/admin/app-settings', json={'session_cookie_secure': True})
 
         assert resp.status_code == 200
-        assert _app_mod.app.config['SESSION_COOKIE_SECURE'] is True
+        assert self._cookie_is_https_only() is True
 
     def test_https_only_cookie_already_on_does_not_block_other_saves_over_http(
         self, client_admin, keep_cookie_config, monkeypatch
@@ -986,6 +998,14 @@ class TestCoordinateConversion:
     def test_unauthenticated_returns_401(self, client):
         resp = client.post('/api/convert-coordinates', json={'latitude': '48', 'longitude': '2'})
         assert resp.status_code == 401
+
+    @pytest.mark.parametrize('dms', ['48d38m36.16s' + ' ' * 60, 4838])
+    def test_a_refused_value_is_not_logged(self, client_admin, caplog, dms):
+        """It can be the position of an observing site."""
+        caplog.clear()
+        assert client_admin.post('/api/convert-coordinates', json={'dms': dms}).status_code == 400
+        assert 'conversion refused' in caplog.text
+        assert '48d38m' not in caplog.text and '4838' not in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -2023,9 +2043,9 @@ class TestEquipmentTelescopes:
         resp = client_admin.put('/api/equipment/telescopes/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_telescope_nonexistent_returns_error(self, client_admin):
+    def test_delete_telescope_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/telescopes/nonexistent-id')
-        assert resp.status_code in (404, 500, 200)
+        assert resp.status_code == 404
 
     def test_create_and_get_telescope(self, client_admin):
         create_resp = client_admin.post(
@@ -2072,17 +2092,18 @@ class TestEquipmentCameras:
         resp = client_admin.put('/api/equipment/cameras/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_camera_nonexistent_returns_error(self, client_admin):
+    def test_delete_camera_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/cameras/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
     def test_delete_camera_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_camera', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_camera', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/cameras/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2299,17 +2320,18 @@ class TestEquipmentMounts:
         resp = client_admin.put('/api/equipment/mounts/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_mount_nonexistent_returns_error(self, client_admin):
+    def test_delete_mount_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/mounts/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
     def test_delete_mount_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_mount', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_mount', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/mounts/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2343,17 +2365,18 @@ class TestEquipmentFilters:
         resp = client_admin.put('/api/equipment/filters/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_filter_nonexistent_returns_error(self, client_admin):
+    def test_delete_filter_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/filters/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
     def test_delete_filter_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_filter', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_filter', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/filters/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2387,17 +2410,18 @@ class TestEquipmentAccessories:
         resp = client_admin.put('/api/equipment/accessories/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401, 500)
 
-    def test_delete_accessory_nonexistent_returns_error(self, client_admin):
+    def test_delete_accessory_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/accessories/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
     def test_delete_accessory_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_accessory', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_accessory', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/accessories/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2435,9 +2459,9 @@ class TestEquipmentCombinations:
         resp = client_admin.put('/api/equipment/combinations/nonexistent-id', json={'name': 'Updated'})
         assert resp.status_code in (404, 403, 401)
 
-    def test_delete_combination_nonexistent_returns_error(self, client_admin):
+    def test_delete_combination_nonexistent_returns_404(self, client_admin):
         resp = client_admin.delete('/api/equipment/combinations/nonexistent-id')
-        assert resp.status_code in (200, 404, 500)
+        assert resp.status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -2668,6 +2692,41 @@ class TestBackupEndpoints:
     def test_backup_download_returns_200(self, client_admin):
         resp = client_admin.get('/api/backup/download')
         assert resp.status_code in (200, 500)
+
+    def test_only_one_backup_is_built_at_a_time(self, client_admin, monkeypatch):
+        """A second request while an archive is being built is refused at once, without building another."""
+        from blueprints import admin as admin_bp_module
+
+        nested = []
+
+        def _write_backup(buf):
+            if not nested:
+                nested.append(_app_mod.app.test_client())
+                with client_admin.session_transaction() as current:
+                    session_data = dict(current)
+                with nested[0].session_transaction() as other:
+                    other.update(session_data)
+                nested.append(nested[0].get('/api/backup/download'))
+            buf.write(b'PK')
+
+        monkeypatch.setattr(admin_bp_module.backup_archive, 'write_backup', _write_backup)
+
+        assert client_admin.get('/api/backup/download').status_code == 200
+        assert nested[1].status_code == 409
+        # Free again afterwards
+        assert client_admin.get('/api/backup/download').status_code == 200
+
+    def test_a_failed_backup_does_not_block_the_next_one(self, client_admin, monkeypatch):
+        from blueprints import admin as admin_bp_module
+
+        def _fail(buf):
+            raise OSError('disk')
+
+        with monkeypatch.context() as patch:
+            patch.setattr(admin_bp_module.backup_archive, 'write_backup', _fail)
+            assert client_admin.get('/api/backup/download').status_code == 500
+        monkeypatch.setattr(admin_bp_module.backup_archive, 'write_backup', lambda buf: buf.write(b'PK'))
+        assert client_admin.get('/api/backup/download').status_code == 200
 
     def test_backup_download_unauthenticated_returns_401(self, client):
         resp = client.get('/api/backup/download')
@@ -2997,6 +3056,13 @@ class TestUserCrudErrors:
 
 
 class TestPreferencesErrors:
+    @pytest.mark.parametrize('preferences', [{'startup_main_tab': 'typed-value'}, {'notifications': 'typed-value'}])
+    def test_the_log_names_the_refused_preference_without_its_value(self, client_admin, caplog, preferences):
+        resp = client_admin.put('/api/auth/preferences', json={'preferences': preferences})
+        assert resp.status_code == 400
+        assert f"Preference update rejected for user admin: {resp.get_json()['error_key']}" in caplog.text
+        assert 'typed-value' not in caplog.text
+
     def test_update_preferences_missing_key_returns_400(self, client_admin):
         resp = client_admin.put('/api/auth/preferences', json={})
         assert resp.status_code == 400
@@ -3599,15 +3665,33 @@ class TestSpaceflightLaunchVidurls:
         resp = client_admin.get('/api/spaceflight/launch/invalid-id!/vidurls')
         assert resp.status_code == 400
 
-    def test_vidurls_valid_uuid_returns_200(self, client_admin, monkeypatch):
-        import uuid as _uuid
+    LAUNCH_ID = '12345678-1234-1234-1234-123456789abc'
 
+    @pytest.mark.parametrize(
+        'launch, videos',
+        [
+            ({'id': LAUNCH_ID, 'webcast_live': True}, [{'url': 'https://youtube.com/watch?v=test'}]),
+            ({'id': LAUNCH_ID, 'webcast_live': False}, []),
+            ({'id': 'another', 'webcast_live': True}, []),
+        ],
+        ids=['live', 'not-live', 'not-listed'],
+    )
+    def test_vidurls_only_for_a_listed_live_launch(self, client_user, monkeypatch, launch, videos):
+        """The API is only asked about a launch of the list that is being broadcast."""
         from space import spaceflight_tracker as _st
 
-        fake_uuid = str(_uuid.uuid4())
-        monkeypatch.setattr(_st, 'get_launch_vidurls', lambda lid: ['https://youtube.com/watch?v=test'])
-        resp = client_admin.get(f'/api/spaceflight/launch/{fake_uuid}/vidurls')
-        assert resp.status_code in (200, 500)
+        asked = []
+        monkeypatch.setattr(
+            _st, 'get_launch_vidurls', lambda lid: asked.append(lid) or [{'url': 'https://youtube.com/watch?v=test'}]
+        )
+        monkeypatch.setattr(_app_mod.cache_store, 'is_cache_valid', lambda *_: True)
+        monkeypatch.setitem(
+            _app_mod.cache_store._spaceflight_launches_cache, 'data', {'upcoming': {'results': [launch]}, 'past': None}
+        )
+        resp = client_user.get(f'/api/spaceflight/launch/{self.LAUNCH_ID}/vidurls')
+        assert resp.status_code == 200
+        assert resp.get_json() == {'vidURLs': videos}
+        assert len(asked) == len(videos)
 
     def test_vidurls_unauthenticated_returns_401(self, client):
         import uuid as _uuid
@@ -4102,11 +4186,7 @@ class TestAstrodexPictureLocation:
         return resp.get_json()['location']
 
     def _add_picture(self, client_admin, item_id, **extra):
-        import uuid as _uuid
-
-        payload = {'filename': f'{_uuid.uuid4().hex}.jpg'}
-        payload.update(extra)
-        resp = client_admin.post(f'/api/astrodex/items/{item_id}/pictures', json=payload)
+        resp = client_admin.post(f'/api/astrodex/items/{item_id}/pictures', json=extra)
         assert resp.status_code == 200, resp.get_json()
         return resp.get_json()['picture']
 
@@ -4261,7 +4341,7 @@ class TestAstrodexPictureLocation:
 
 class TestAstrodexPictureEquipment:
     """Picture combination_id/combination_used_components/rating - validated/resolved
-    server-side, see _validate_and_coerce_picture_rating / _resolve_picture_combination_reference."""
+    server-side, see record_fields.coerce_rating / _resolve_picture_combination_reference."""
 
     def _create_item(self, client_admin):
         import uuid as _uuid
@@ -4274,11 +4354,7 @@ class TestAstrodexPictureEquipment:
         return resp.get_json()['item']['id']
 
     def _add_picture(self, client_admin, item_id, **extra):
-        import uuid as _uuid
-
-        payload = {'filename': f'{_uuid.uuid4().hex}.jpg'}
-        payload.update(extra)
-        return client_admin.post(f'/api/astrodex/items/{item_id}/pictures', json=payload)
+        return client_admin.post(f'/api/astrodex/items/{item_id}/pictures', json=extra)
 
     def _create_combination(self, client_admin):
         scope = client_admin.post('/api/equipment/telescopes', json=_TELESCOPE_DATA).get_json()['data']
@@ -4523,7 +4599,7 @@ class TestPushTestWithSubscriptions:
 
         admin_user.push_subscriptions = [
             {
-                'endpoint': 'https://push.test.example.com/test123',
+                'endpoint': 'https://fcm.googleapis.com/fcm/send/test123',
                 'keys': {'auth': 'auth_key', 'p256dh': 'p256dh_key'},
                 'created_at': '2026-01-01T00:00:00',
             }
@@ -4546,7 +4622,7 @@ class TestPushTestWithSubscriptions:
 
         admin_user.push_subscriptions = [
             {
-                'endpoint': 'https://push.test.example.com/trigger456',
+                'endpoint': 'https://fcm.googleapis.com/fcm/send/trigger456',
                 'keys': {'auth': 'a', 'p256dh': 'p'},
                 'created_at': '2026-01-01T00:00:00',
             }
@@ -4569,7 +4645,7 @@ class TestPushTestWithSubscriptions:
 
         admin_user.push_subscriptions = [
             {
-                'endpoint': 'https://push.dead.example.com/dead789',
+                'endpoint': 'https://fcm.googleapis.com/fcm/send/dead789',
                 'keys': {'auth': 'a', 'p256dh': 'p'},
                 'created_at': '2026-01-01T00:00:00',
             }
@@ -4716,7 +4792,7 @@ class TestObjectInfoDeep:
 
 class TestPushSubscribeIdempotent:
     def test_subscribe_same_endpoint_twice_returns_200(self, client_admin, monkeypatch):
-        endpoint = 'https://push.mozilla.com/push/idempotent-test-12345'
+        endpoint = 'https://updates.push.services.mozilla.com/wpush/v2/idempotent-test-12345'
         admin_user = user_manager.get_user_by_username('admin')
         original_subs = list(admin_user.push_subscriptions)
 
@@ -4994,7 +5070,7 @@ class TestPushSubscribeAndList:
             json={
                 'subscription': {
                     'endpoint': 'https://fcm.googleapis.com/fake/endpoint/test123',
-                    'keys': {},
+                    'keys': {'p256dh': 'fake_key', 'auth': 'fake_auth'},
                 }
             },
         )
@@ -5366,12 +5442,13 @@ class TestEquipmentApiRoutes:
         assert resp.status_code == 500
 
     def test_delete_telescope_blocked_by_combination_returns_409(self, client_admin, monkeypatch):
-        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_telescope', lambda *_: (False, ['Combo A']))
+        monkeypatch.setattr(_app_mod.equipment_profiles, 'delete_telescope', lambda *_: (False, _in_use(['Combo A'])))
         resp = client_admin.delete('/api/equipment/telescopes/some-id')
         assert resp.status_code == 409
         body = resp.get_json()
         assert body['error'] == 'in_use_by_combination'
         assert body['combinations'] == ['Combo A']
+        assert body['other_members'] == 0
 
     def test_get_telescopes_exception_returns_500(self, client_admin, monkeypatch):
         monkeypatch.setattr(
@@ -5700,11 +5777,11 @@ class TestEquipmentApiRoutes:
         ).get_json()['item']
         client_admin.post(
             f"/api/astrodex/items/{item['id']}/pictures",
-            json={'filename': 'a.jpg', 'combination_id': combo['id'], 'rating': 4.0},
+            json={'combination_id': combo['id'], 'rating': 4.0},
         )
         client_admin.post(
             f"/api/astrodex/items/{item['id']}/pictures",
-            json={'filename': 'b.jpg', 'combination_id': combo['id'], 'rating': 2.0},
+            json={'combination_id': combo['id'], 'rating': 2.0},
         )
 
         resp = client_admin.get('/api/equipment/combinations')
@@ -5730,7 +5807,7 @@ class TestEquipmentApiRoutes:
         ).get_json()['item']
         client_admin.post(
             f"/api/astrodex/items/{item['id']}/pictures",
-            json={'filename': 'a.jpg', 'combination_id': combo['id'], 'rating': 4.0},
+            json={'combination_id': combo['id'], 'rating': 4.0},
         )
 
         resp = client_admin.get('/api/equipment/combinations')
@@ -5749,7 +5826,7 @@ class TestEquipmentApiRoutes:
         ).get_json()['item']
         client_admin.post(
             f"/api/astrodex/items/{item['id']}/pictures",
-            json={'filename': 'a.jpg', 'combination_id': combo['id']},
+            json={'combination_id': combo['id']},
         )
 
         resp = client_admin.delete(f"/api/equipment/combinations/{combo['id']}")
@@ -5762,7 +5839,7 @@ class TestEquipmentApiRoutes:
             '/api/equipment/combinations', json={'name': 'Planned Combo', 'telescope_id': scope['id']}
         ).get_json()['data']
 
-        monkeypatch.setattr(_plan_my_night_mod.plan_my_night, 'count_plans_for_combination', lambda _cid: 1)
+        monkeypatch.setattr(_plan_my_night_mod.plan_my_night, 'count_plans_for_combination', lambda _cid, _user_id: 1)
         resp = client_admin.delete(f"/api/equipment/combinations/{combo['id']}")
         assert resp.status_code == 409
         assert resp.get_json()['error'] == 'in_use_by_plan'
@@ -5775,10 +5852,54 @@ class TestEquipmentApiRoutes:
             '/api/equipment/combinations', json={'name': 'Logged Combo', 'telescope_id': scope['id']}
         ).get_json()['data']
 
-        monkeypatch.setattr(_obs_sessions_mod, 'count_sessions_for_combination', lambda _cid: 1)
+        monkeypatch.setattr(_obs_sessions_mod, 'count_sessions_for_combination', lambda _cid, _user_id: 1)
         resp = client_admin.delete(f"/api/equipment/combinations/{combo['id']}")
         assert resp.status_code == 409
         assert resp.get_json()['error'] == 'in_use_by_session'
+
+    def test_equipment_of_another_member_is_not_found_and_tells_nothing(self, client_admin):
+        """Deleting what somebody else owns answers 404, without the combinations made with it."""
+        profiles = _equipment_mod.equipment_profiles
+        scope = profiles.create_telescope('some-owner', {**_TELESCOPE_DATA, 'is_shared': True})
+        combo = profiles.create_combination('some-owner', {'name': 'Very private name', 'telescope_id': scope['id']})
+
+        for path in (f"telescopes/{scope['id']}", f"combinations/{combo['id']}"):
+            resp = client_admin.delete(f'/api/equipment/{path}')
+            assert resp.status_code == 404
+            assert 'Very private name' not in resp.get_data(as_text=True)
+        assert profiles.get_telescope('some-owner', scope['id'])
+        assert profiles.get_combination('some-owner', combo['id'])
+
+    def test_combinations_of_other_members_are_counted_not_named(self, client_admin):
+        scope = client_admin.post('/api/equipment/telescopes', json={**_TELESCOPE_DATA, 'is_shared': True}).get_json()
+        scope_id = scope['data']['id']
+        _equipment_mod.equipment_profiles.create_combination(
+            'a-friend', {'name': 'Very private name', 'telescope_id': scope_id}
+        )
+
+        resp = client_admin.delete(f'/api/equipment/telescopes/{scope_id}')
+
+        assert resp.status_code == 409
+        assert resp.get_json() == {'error': 'in_use_by_combination', 'combinations': [], 'other_members': 1}
+
+    def test_a_combination_of_unavailable_equipment_is_refused(self, client_admin):
+        """Creating or editing a combination with equipment another member did not share: 400."""
+        private = _equipment_mod.equipment_profiles.create_telescope('some-owner', _TELESCOPE_DATA)
+        body = {'name': 'Borrowed', 'telescope_id': private['id']}
+
+        resp = client_admin.post('/api/equipment/combinations', json=body)
+        assert resp.status_code == 400
+        assert resp.get_json()['error_key'] == 'equipment.component_not_available'
+
+        scope = client_admin.post('/api/equipment/telescopes', json=_TELESCOPE_DATA).get_json()['data']
+        combo = client_admin.post(
+            '/api/equipment/combinations', json={'name': 'Mine', 'telescope_id': scope['id']}
+        ).get_json()['data']
+        resp = client_admin.put(f"/api/equipment/combinations/{combo['id']}", json=body)
+        assert resp.status_code == 400
+        assert resp.get_json()['error_key'] == 'equipment.component_not_available'
+        stored = client_admin.get(f"/api/equipment/combinations/{combo['id']}").get_json()
+        assert (stored['name'], stored['telescope_id']) == ('Mine', scope['id'])
 
     def test_get_combination_not_found_returns_404(self, client_admin):
         resp = client_admin.get('/api/equipment/combinations/nonexistent-combo-id')
@@ -6358,6 +6479,8 @@ class TestUserManagementEdgeCases:
             username = 'newname'
             role = 'user'
             account_scope = 'global'
+            previous_session_version = ''
+            session_version = 'renewed'
 
         monkeypatch.setattr(_a.user_manager, 'update_user', lambda *_a, **_k: _FakeUser())
         resp = client_admin.put('/api/users/u1', json={'username': 'newname'})
@@ -7089,6 +7212,7 @@ class TestSpaceflightMoreRoutes:
     def test_spaceflight_launch_vidurls_exception_returns_200(self, client_admin, monkeypatch):
         from space import spaceflight_tracker as _st
 
+        monkeypatch.setattr(_st, 'is_live_launch', lambda *_: True)
         monkeypatch.setattr(_st, 'get_launch_vidurls', lambda *_: (_ for _ in ()).throw(RuntimeError('fail')))
         resp = client_admin.get('/api/spaceflight/launch/12345678-1234-1234-1234-123456789abc/vidurls')
         assert resp.status_code == 200
@@ -7352,12 +7476,12 @@ class TestWeatherRoutes:
 
 
 # ---------------------------------------------------------------------------
-# _provider returns 'apple' (push subscriptions with apple endpoint)
+# Push subscriptions of an Apple device
 # ---------------------------------------------------------------------------
 
 
 class TestPushSubscriptionsAppleProvider:
-    """Cover _provider returns 'apple' for push.apple.com endpoints."""
+    """An endpoint of push.apple.com is listed as an Apple one."""
 
     def test_apple_endpoint_classified_as_apple(self, client_admin, monkeypatch):
         admin = user_manager.get_user_by_username('admin')
@@ -7506,17 +7630,48 @@ class TestValidateConstraintsPayload:
 class TestConfigPostAdditionalBranches:
     """Cover additional branches in update_config_api."""
 
-    def test_config_with_astrodex_present_skips_default(self, client_admin, monkeypatch):
-        """'astrodex' IS in submitted config → if-body skipped."""
-        monkeypatch.setattr(_locations_mod, 'save_config', lambda *a, **kw: None)
-        resp = client_admin.post(
-            '/api/config',
-            json={
-                'location': {'latitude': 48.8, 'longitude': 2.3, 'timezone': 'Europe/Paris', 'elevation': 30},
-                'astrodex': {'private': True},  # already present → if body skipped
-            },
-        )
+    @pytest.mark.parametrize(
+        ('incoming', 'astrodex', 'community'),
+        [
+            ({}, {'private': True, 'map_private': True}, {'enabled': False}),
+            ({'astrodex': {}, 'community': {}}, {'private': True, 'map_private': True}, {'enabled': False}),
+            ({'astrodex': None, 'community': None}, {'private': True, 'map_private': True}, {'enabled': False}),
+            ({'astrodex': {'map_private': False}}, {'private': True, 'map_private': False}, {'enabled': False}),
+            ({'astrodex': {'private': False}}, {'private': False, 'map_private': True}, {'enabled': False}),
+            ({'community': {'enabled': True}}, {'private': True, 'map_private': True}, {'enabled': True}),
+        ],
+    )
+    def test_a_partial_configuration_shares_nothing_more(
+        self, client_admin, monkeypatch, incoming, astrodex, community
+    ):
+        """What members see of each other changes only through a switch that is sent."""
+        stored = _v12_config(astrodex={'private': True, 'map_private': True}, community={'enabled': False})
+        saved = {}
+        monkeypatch.setattr(_locations_mod, 'load_config', lambda: stored)
+        monkeypatch.setattr(_locations_mod, 'save_config', lambda cfg: saved.update(cfg) or True)
+
+        resp = client_admin.post('/api/config', json={'location': {'elevation': 30}, **incoming})
+
         assert resp.status_code == 200
+        assert saved['astrodex'] == astrodex
+        assert saved['community'] == community
+
+    @pytest.mark.parametrize(
+        'incoming',
+        [
+            {'astrodex': {'private': 'false'}},
+            {'astrodex': {'map_private': None}},
+            {'astrodex': []},
+            {'community': {'enabled': 0}},
+            {'community': 'on'},
+        ],
+    )
+    def test_a_sharing_switch_is_true_or_false(self, client_admin, monkeypatch, incoming):
+        """Anything else is refused, and nothing is saved."""
+        saved = []
+        monkeypatch.setattr(_locations_mod, 'save_config', saved.append)
+        assert client_admin.post('/api/config', json=incoming).status_code == 400
+        assert saved == []
 
     def test_config_with_non_dict_old_skytonight(self, client_admin, monkeypatch):
         """old_skytonight is not a dict → assigned {}."""
@@ -7639,23 +7794,43 @@ class TestSpaceflightImageSidecar:
         img_dir.mkdir()
         sidecar = img_dir / (self.VALID_HEX + '.url')
         sidecar.write_text('https://example.com/image.jpg', encoding='utf-8')
+        self._answer(monkeypatch, tmp_path, '93.184.216.34', b'\xff\xd8\xff\xe0fake_jpeg')
 
-        mock_response = type(
-            'R',
-            (),
-            {
-                'raise_for_status': lambda self: None,
-                'iter_content': lambda self, chunk_size=8192: [b'\xff\xd8\xff\xe0fake_jpeg'],
-            },
-        )()
-
-        monkeypatch.setattr(_tracking_mod, 'DATA_DIR_CACHE', str(tmp_path))
-        import requests as _reqs
-
-        monkeypatch.setattr(_reqs, 'get', lambda *a, **kw: mock_response)
         resp = client_admin.get(f'/api/spaceflight/img/{self.VALID_HEX}')
-        assert resp.status_code in (200, 404)  # 200 if downloaded file is served
+
+        assert resp.status_code == 200
+        assert resp.data == b'\xff\xd8\xff\xe0fake_jpeg'
         resp.close()
+
+    @pytest.mark.parametrize(
+        ('url', 'address', 'content'),
+        [
+            ('http://example.com/image.jpg', '93.184.216.34', b'\xff\xd8\xff\xe0fake_jpeg'),
+            ('https://example.com/image.jpg', '192.168.1.1', b'\xff\xd8\xff\xe0fake_jpeg'),
+            ('https://example.com/image.jpg', '93.184.216.34', b'<html><body>not a picture</body></html>'),
+        ],
+        ids=['not-https', 'home-network', 'not-a-picture'],
+    )
+    def test_sidecar_that_does_not_lead_to_a_public_picture(
+        self, client_admin, monkeypatch, tmp_path, url, address, content
+    ):
+        """Nothing is stored nor served when the recorded address is not one of a public picture."""
+        img_dir = tmp_path / 'spaceflight_images'
+        img_dir.mkdir()
+        (img_dir / (self.VALID_HEX + '.url')).write_text(url, encoding='utf-8')
+        self._answer(monkeypatch, tmp_path, address, content)
+
+        resp = client_admin.get(f'/api/spaceflight/img/{self.VALID_HEX}')
+
+        assert resp.status_code == 404
+        assert [path.name for path in img_dir.iterdir()] == [self.VALID_HEX + '.url']
+
+    @staticmethod
+    def _answer(monkeypatch, tmp_path, address, content):
+        """Resolve every name to *address* and answer every request with *content*."""
+        monkeypatch.setattr(_tracking_mod, 'DATA_DIR_CACHE', str(tmp_path))
+        monkeypatch.setattr('socket.getaddrinfo', lambda *a, **kw: [(2, 1, 6, '', (address, 443))])
+        monkeypatch.setattr('requests.get', answering(HttpAnswer(content)))
 
     def test_safe_cache_path_rejects_traversal(self, tmp_path):
         """_safe_cache_path's own sanitizer contract: an escaping filename raises ValueError.
@@ -7948,29 +8123,29 @@ class TestCreateAccessoryNone:
 
 
 # ---------------------------------------------------------------------------
-# _provider returns 'mozilla' and 'other' for non-apple/google
+# Push subscriptions of the other browsers
 # ---------------------------------------------------------------------------
 
 
-class TestPushSubscriptionsMozillaOtherProvider:
-    """Cover mozilla and 'other' provider branches in _provider."""
+class TestPushSubscriptionsOtherProviders:
+    """Each listed subscription says which push service it belongs to."""
 
-    def test_mozilla_and_other_endpoints_classified(self, client_admin, monkeypatch):
+    def test_providers_of_the_listed_subscriptions(self, client_admin, monkeypatch):
+        """An endpoint kept from an older version on an unknown service is still listed, as 'other'."""
         admin = user_manager.get_user_by_username('admin')
         monkeypatch.setattr(
             admin,
             'push_subscriptions',
             [
-                {'endpoint': 'https://push.services.mozilla.com/notify/abc', 'keys': {}},
+                {'endpoint': 'https://updates.push.services.mozilla.com/wpush/v2/abc', 'keys': {}},
+                {'endpoint': 'https://wns2-par02p.notify.windows.com/w/?token=abc', 'keys': {}},
                 {'endpoint': 'https://unknown-push.example.com/token', 'keys': {}},
             ],
         )
         resp = client_admin.get('/api/push/subscriptions')
         assert resp.status_code == 200
         subs = resp.get_json()['subscriptions']
-        providers = {s['provider'] for s in subs}
-        assert 'mozilla' in providers
-        assert 'other' in providers
+        assert [s['provider'] for s in subs] == ['mozilla', 'microsoft', 'other']
 
 
 # ---------------------------------------------------------------------------
@@ -8374,6 +8549,10 @@ class TestAllSkyStatusApi:
 
 
 class TestAllSkyHealthApi:
+    @pytest.fixture(autouse=True)
+    def _camera_on_the_home_network(self, monkeypatch):
+        monkeypatch.setattr('socket.getaddrinfo', lambda *a, **kw: [(2, 1, 6, '', ('192.168.1.20', 80))])
+
     def test_get_no_url_returns_200_not_reachable(self, client_admin, monkeypatch):
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {}})
         resp = client_admin.get('/api/connectors/allsky/health')
@@ -8530,15 +8709,12 @@ class TestAllSkyProxyApi:
         assert resp.status_code == 404
 
     def test_proxy_streams_content(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {"Content-Type": "image/jpeg", "Content-Length": "1234"}
-        mock_resp.iter_content.return_value = iter([b"fake-image-data"])
+        answer = HttpAnswer(b"fake-image-data", headers={"Content-Type": "image/jpeg", "Content-Length": "15"})
         with patch('socket.getaddrinfo', return_value=[(None, None, None, None, ("1.2.3.4", 80))]):
-            with patch('requests.get', return_value=mock_resp):
+            with patch('requests.get', answering(answer)):
                 resp = client_admin.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 200
         assert resp.content_type == "image/jpeg"
@@ -8567,19 +8743,16 @@ class TestAllSkyProxyApi:
         assert resp.status_code == 502
 
     def test_proxy_range_header_forwarded(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 206
-        mock_resp.headers = {
-            "Content-Type": "video/mp4",
-            "Content-Range": "bytes 0-999/5000",
-            "Accept-Ranges": "bytes",
-        }
-        mock_resp.iter_content.return_value = iter([b"chunk"])
+        answer = HttpAnswer(
+            b"chunk",
+            206,
+            {"Content-Type": "image/jpeg", "Content-Range": "bytes 0-999/5000", "Accept-Ranges": "bytes"},
+        )
         with patch('socket.getaddrinfo', return_value=[(None, None, None, None, ("1.2.3.4", 80))]):
-            with patch('requests.get', return_value=mock_resp) as mock_get:
+            with patch('requests.get', side_effect=answering(answer)) as mock_get:
                 resp = client_admin.get(
                     '/api/connectors/allsky/proxy?module=live_image',
                     headers={"Range": "bytes=0-999"},
@@ -8590,43 +8763,34 @@ class TestAllSkyProxyApi:
         resp.close()
 
     def test_proxy_dns_failure_uses_original_url(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {"Content-Type": "image/jpeg"}
-        mock_resp.iter_content.return_value = iter([b"data"])
+        answer = HttpAnswer(b"data", headers={"Content-Type": "image/jpeg"})
         with patch('socket.getaddrinfo', side_effect=OSError("no route")):
-            with patch('requests.get', return_value=mock_resp):
+            with patch('requests.get', answering(answer)):
                 resp = client_admin.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 200
         resp.close()
 
     def test_proxy_empty_dns_result_uses_original_url(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {"Content-Type": "image/jpeg"}
-        mock_resp.iter_content.return_value = iter([b"data"])
+        answer = HttpAnswer(b"data", headers={"Content-Type": "image/jpeg"})
         with patch('socket.getaddrinfo', return_value=[]):
-            with patch('requests.get', return_value=mock_resp):
+            with patch('requests.get', answering(answer)):
                 resp = client_admin.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 200
         resp.close()
 
     def test_proxy_non200_upstream_still_returned(self, client_admin, monkeypatch):
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         monkeypatch.setattr(_connectors_allsky_mod, 'load_config', lambda: {"connectors": {"allsky": _ALLSKY_CFG_FULL}})
-        mock_resp = MagicMock()
-        mock_resp.status_code = 404
-        mock_resp.headers = {"Content-Type": "text/html"}
-        mock_resp.iter_content.return_value = iter([b"not found"])
+        answer = HttpAnswer(b"not found", 404, {"Content-Type": "text/html"})
         with patch('socket.getaddrinfo', return_value=[(None, None, None, None, ("1.2.3.4", 80))]):
-            with patch('requests.get', return_value=mock_resp):
+            with patch('requests.get', answering(answer)):
                 resp = client_admin.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 404
         resp.close()
@@ -9086,7 +9250,7 @@ class TestPasswordChangeSuccess:
     def test_password_change_success(self, client_admin, monkeypatch):
         from utils.auth import user_manager as _um
 
-        monkeypatch.setattr(_um, 'change_own_password', lambda *_: None)
+        monkeypatch.setattr(_um, 'change_own_password', lambda *_: _um.get_user_by_username('admin'))
         resp = client_admin.post(
             '/api/auth/change-password',
             json={'current_password': 'anypass', 'new_password': 'NewPass123!'},
@@ -9130,7 +9294,7 @@ class TestPushExceptionPaths:
                 '/api/push/subscribe',
                 json={
                     'subscription': {
-                        'endpoint': 'https://exception-test.example.com/push/unique-ep',
+                        'endpoint': 'https://fcm.googleapis.com/fcm/send/unique-ep',
                         'keys': {'p256dh': 'abc', 'auth': 'def'},
                     }
                 },
@@ -10692,3 +10856,33 @@ class TestGenericServerErrors:
 
         assert resp.status_code == 500
         assert resp.get_json() == {'error': 'Internal server error'}
+
+
+class TestEquipmentFieldTypes:
+    """Shared equipment is listed on everyone's pages: a field of the wrong type is refused on save."""
+
+    KINDS = ('telescopes', 'cameras', 'mounts', 'filters', 'accessories', 'combinations')
+
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('body', [['x'], 'x', 5, None])
+    def test_a_body_that_is_no_object_is_refused(self, client_admin, kind, body):
+        assert client_admin.post(f'/api/equipment/{kind}', json=body).status_code == 400
+        assert client_admin.put(f'/api/equipment/{kind}/some-id', json=body).status_code == 400
+
+    @pytest.mark.parametrize('kind', KINDS)
+    @pytest.mark.parametrize('name', [['x'], {'a': 1}, 'x' * 5000])
+    def test_the_name_is_a_short_text(self, client_admin, kind, name):
+        response = client_admin.post(f'/api/equipment/{kind}', json={'name': name})
+        assert response.status_code == 400
+        assert 'name' in response.get_json()['error']
+
+    @pytest.mark.parametrize('aperture', ['nan', 'inf', 10**400, [80], {'mm': 80}])
+    def test_figures_are_finite_numbers(self, client_admin, aperture):
+        body = {**TestEquipmentNumericValidation.VALID_TELESCOPE, 'aperture_mm': aperture}
+        assert client_admin.post('/api/equipment/telescopes', json=body).status_code == 400
+
+    @pytest.mark.parametrize('ids', ['f1', 5, [1, 2], [{'id': 'f1'}], ['f'] * 101])
+    def test_combination_ids_are_a_list_of_texts(self, client_admin, ids):
+        for field in ('filter_ids', 'accessory_ids'):
+            response = client_admin.post('/api/equipment/combinations', json={'name': 'Combo', field: ids})
+            assert response.status_code == 400

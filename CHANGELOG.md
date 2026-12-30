@@ -12,7 +12,118 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixes
 
-- None.
+- Astrodex: a picture can only use an image file uploaded by the same account, and never deletes, exports or, in private
+  mode, shows the file of another one ([ASTRODEX.md](docs/ASTRODEX.md#picture-data-model)).
+- Accounts: a change that fails to save is dropped at once, and preferences are checked field by field before they are
+  stored ([AUTHENTICATION.md](docs/AUTHENTICATION.md#user-preferences)).
+- Notifications: background alerts keep working for everyone after a member uses "Reset Defaults", and a problem with
+  one account no longer stops the alerts of the others ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-scheduler-utilspush_schedulerpy)).
+- Sessions: changes and archive downloads are accepted from MyAstroBoard's own pages only, not from another page open in
+  the same browser; scripts and devices are unaffected ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#requests-from-other-pages)).
+- Sessions: a new password, 2FA turned on or a restored backup signs the account out everywhere else, screens included for
+  a password. Everyone signs in once again after the update ([AUTHENTICATION.md](docs/AUTHENTICATION.md#when-sessions-end)).
+- Two-factor authentication: turning it on asks for the current password
+  ([AUTHENTICATION.md](docs/AUTHENTICATION.md#setup-flow-my-settings---security)).
+- Reverse proxy: only a plain path is used as a sub-path, and the session cookie is then limited to it
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#serving-under-a-sub-path)).
+- App settings: the HTTPS-only session cookie applies at once whatever the number of workers, also behind a proxy whose
+  headers are not trusted ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#settings-reference)).
+- Backup: one backup or restore runs at a time, and a picture deleted meanwhile no longer stops the download
+  ([CONFIGURATION.md](docs/CONFIGURATION.md#download-backup)).
+- Restore: a failure changes nothing, pictures included; the page lists the accounts whose access is an earlier one, and
+  screens disconnected since the backup stay so ([CONFIGURATION.md](docs/CONFIGURATION.md#restore-backup)).
+- Restore: pictures lose their location, files of removed accounts are deleted, and *Trust proxy headers* stays as set on
+  the host ([PRIVACY.md](docs/PRIVACY.md#photo-metadata)).
+- Locations: an account only sees, and can only select, the locations an administrator gave it; the SkyTonight
+  calculation log is now for administrators ([LOCATIONS.md](docs/LOCATIONS.md#what-an-account-sees)).
+- Locations: after a location is moved or deleted, no result computed for its previous position is shown or kept
+  ([CACHE_SYSTEM.md](docs/CACHE_SYSTEM.md#automatic-location-change-detection)).
+- Logs: exact coordinates are masked, in the log file, the console and the export
+  ([CONFIGURATION.md](docs/CONFIGURATION.md#export-logs)).
+- MyAstroShine: a picture is sent without its location and notes, which the enhanced copy still gets from the original.
+  Consumer: `myastroshine`, no change needed there ([MYASTROSHINE.md](docs/MYASTROSHINE.md#the-duplicated-picture)).
+- Astrodex, Equipment, Community and Astrodex Stream: one member's incomplete or odd record no longer empties the page of
+  the others; the record stays, with the unusable field empty ([DATABASE.md](docs/DATABASE.md#writing-data)).
+- Astrodex, Observation Log and Equipment: texts that are too long and figures no night can reach are refused or left out
+  of the totals ([ASTRODEX.md](docs/ASTRODEX.md#picture-data-model), [EQUIPMENT.md](docs/EQUIPMENT.md#equipment-sharing)).
+- Plan My Night: the PDF export accepts any target or equipment name, `$` included
+  ([PLAN_MY_NIGHT.md](docs/PLAN_MY_NIGHT.md#exports)).
+- Object cards: a name that SIMBAD, Wikipedia or the sky image service refuses no longer pauses these lookups for everyone
+  ([SKYTONIGHT.md](docs/SKYTONIGHT.md#sky-image)).
+- External services: the server follows a redirect on the same server only
+  ([EXTENDING.md](docs/EXTENDING.md#the-other-hard-rule-one-way-out-to-the-network)).
+- Connectors: the test button of AllSky and MyAstroShine is for administrators and uses the port you typed; an AllSky
+  that redirects to another server is reported by its health check ([CONNECTORS.md](docs/CONNECTORS.md#health-check)).
+- Notifications: background alerts are sent through the push services of Apple, Google, Microsoft and Mozilla only
+  ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-services)).
+- Spaceflight: every picture, those of the events included, is stored and served by the server
+  ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#image-caching)).
+- Pictures: showing them now takes a bounded amount of memory; an upload over 100 MB, or with more pixels than the server
+  can show, is refused with the reason ([ASTRODEX.md](docs/ASTRODEX.md#picture-size-limits)).
+- Requests: each one has a size limit. Behind NGINX, set `client_max_body_size` to upload pictures above 1 MB
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#size-of-the-requests)).
+- Astrodex Stream: phone pictures are shown upright ([ASTRODEX_STREAM.md](docs/ASTRODEX_STREAM.md)).
+- AllSky: only the pictures and the timelapse are shown; a sign-in or error page of the camera is reported in the log
+  ([CONNECTORS.md](docs/CONNECTORS.md#proxy)).
+- Observation Log: an attachment opens under the type of its own file, and a very long name keeps its extension
+  ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#attachments)).
+- Files and data opened in their own tab are never read as a page of the app
+  ([EXTENDING.md](docs/EXTENDING.md#pages-data-and-links)).
+- Server: slow or idle connections no longer delay the other visitors
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#slow-connections)).
+- Observation Log: a FITS import is much faster on a long log, and one that is too large is refused with the reason
+  instead of being cut ([OBSERVATION_LOG.md](docs/OBSERVATION_LOG.md#import-from-fits-files)).
+- Notifications: an account keeps its 10 most recent devices, and an outage of a push service no longer removes them
+  or holds the alerts of the others ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#deliveries)).
+- SkyTonight and Spaceflight: the reports load faster with a large Astrodex, and a slow translation service no longer
+  holds the server ([API_ENDPOINTS.md](docs/API_ENDPOINTS.md)).
+- External services: an answer that is endless, too large or not the expected data counts as a failure. The last good data
+  stays, and the other features go on ([EXTENDING.md](docs/EXTENDING.md#the-other-hard-rule-one-way-out-to-the-network)).
+- ISS and Tiangong: orbital elements that are damaged or those of another satellite are refused, and the next source is
+  asked ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#tle-data)).
+- Spaceflight: one incomplete record no longer empties a list, and live videos no longer use up the quota of the launch
+  service ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#video-urls)).
+- SkyTonight: a calculation that fails is tried again after 5 minutes, then less and less often, instead of at once
+  ([SKYTONIGHT.md](docs/SKYTONIGHT.md#scheduler)).
+- MQTT: a message far too large for the connectors is skipped without being loaded in memory
+  ([CONNECTORS.md](docs/CONNECTORS.md#sensor-data-module)).
+- MyAstroShine: a return is now bound to the picture you sent; send again those opened before the update. Consumer:
+  `myastroshine`, whose current versions keep working ([MYASTROSHINE.md](docs/MYASTROSHINE.md#enhanced-upload-signature)).
+- MQTT: switching the connector off, or changing its broker, removes the user devices from the previous broker, and a
+  deleted picture always leaves it. Consumer: `lovelace-myastroboard-card`, no change needed there
+  ([HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md#privacy-and-security)).
+- MQTT connections: a password is only used for the broker it was typed for, and asked again when the address changes;
+  the state of the connector is for administrators ([HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md#mqtt-connections)).
+- Connectors: an address with a user name and a password is refused, and those already saved lose them
+  ([CONNECTORS.md](docs/CONNECTORS.md#secrets)).
+- MyAstroDisplay: one network can no longer use up every pairing code, and codes claimed together stay within the number
+  of screens per user ([MYASTRODISPLAY_API.md](docs/MYASTRODISPLAY_API.md#rate-limits)).
+- Astrodex and Equipment: the other members no longer get your notes, and a picture attached from the Observation Log no
+  longer takes those of the log ([ASTRODEX.md](docs/ASTRODEX.md#shared-items)).
+- Equipment: stop sharing an item to delete it even when other members use it; a combination or a new plan only takes
+  equipment that is yours or shared with you ([EQUIPMENT.md](docs/EQUIPMENT.md#equipment-sharing)).
+- Astrodex Stream: the owner of a picture appears under the display name they chose, or not at all
+  ([ASTRODEX_STREAM.md](docs/ASTRODEX_STREAM.md)).
+- Accounts: two members can no longer appear under names that read the same, whatever the characters used
+  ([COMMUNITY.md](docs/COMMUNITY.md#the-profile-my-settings---profile)).
+- Configuration: saving a part of the settings leaves the Astrodex and Community sharing switches as they are
+  ([CONFIGURATION.md](docs/CONFIGURATION.md#configuration-api)).
+- Two-factor authentication: a code is accepted once, and somebody else's wrong codes no longer keep you out
+  ([AUTHENTICATION.md](docs/AUTHENTICATION.md#login-flow)).
+- Sign-in: a browser you signed in from keeps its own attempts, an IPv6 connection counts as one client, and the default
+  password is reported whatever the account is called ([AUTHENTICATION.md](docs/AUTHENTICATION.md#security-notes)).
+- Home Assistant panel: remote access through a proxy, a tunnel or Home Assistant Cloud no longer counts as a trusted
+  network, so it asks for the code ([AUTHENTICATION.md](docs/AUTHENTICATION.md#trusted-networks)).
+- Reverse proxy: the guide shows how to keep the port for the proxy
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#step-3-keep-the-port-for-the-proxy)).
+- Notifications: signing out stops them in that browser until you sign in there again, and a browser used by several
+  members only shows those of the one signed in ([NOTIFICATIONS.md](docs/NOTIFICATIONS.md#push-subscription-flow)).
+- Logs: each event is one line, tracebacks are marked with `| `, and very long messages are cut
+  ([CONFIGURATION.md](docs/CONFIGURATION.md#log-levels)).
+- Exports: a spreadsheet always shows the names of a CSV target list or plan as text
+  ([EXPORTS.md](docs/EXPORTS.md#csv)).
+- CI: the changelog is archived only after a release of this repository
+  ([4.RELEASE.md](docs/4.RELEASE.md#step-3-automated-build-and-release)).
 
 ### Breaking changes
 

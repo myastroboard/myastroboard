@@ -19,7 +19,11 @@ import requests as _requests
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
+from blueprints import connectors_allsky as allsky_routes
 from cache import cache_store
+from tests.http_answers import HttpAnswer, answering
+from tests.session_helpers import fill_session
+from utils.auth import user_manager
 
 # ---------------------------------------------------------------------------
 # Config helpers
@@ -192,56 +196,82 @@ class TestAllSkyHealth:
         resp = client.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
         assert resp.status_code == 401
 
-    def test_post_400_when_no_url(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={})
+    @pytest.mark.parametrize('role', ['user', 'read-only'])
+    def test_post_is_for_administrators(self, client, role):
+        """Only the account that can save a connector can make the server contact an address."""
+        user = user_manager.create_user(f'allsky-{role}', 'a-long-password', role)
+        with client.session_transaction() as session:
+            fill_session(session, user)
+        with patch('requests.head') as head, patch('requests.get') as get:
+            resp = client.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
+        assert resp.status_code == 403
+        head.assert_not_called()
+        get.assert_not_called()
+
+    @pytest.mark.parametrize('body', [[], ["http://192.168.1.1"], "http://192.168.1.1", 3, {"url": None}])
+    def test_post_400_when_the_body_holds_no_url(self, client_admin, body):
+        resp = client_admin.post('/api/connectors/allsky/health', json=body)
         assert resp.status_code == 400
 
-    def test_post_reachable_true_on_200(self, client_user):
+    def test_post_probes_the_typed_port_and_follows_no_redirect(self, client_admin):
+        """The request goes to the address and port that were checked, and nowhere else."""
+        with patch('requests.head', return_value=MagicMock(status_code=302)) as head:
+            resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1:8080/allsky"})
+        assert resp.get_json() == {"reachable": True}
+        head.assert_called_once()
+        assert head.call_args.args == ('http://192.168.1.1:8080/',)
+        assert head.call_args.kwargs['allow_redirects'] is False
+
+    def test_post_400_when_no_url(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={})
+        assert resp.status_code == 400
+
+    def test_post_reachable_true_on_200(self, client_admin):
         mock_resp = MagicMock(status_code=200)
         with patch('requests.head', return_value=mock_resp):
-            resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
+            resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
         assert resp.status_code == 200
         assert resp.get_json()["reachable"] is True
 
-    def test_post_reachable_false_on_connection_error(self, client_user):
+    def test_post_reachable_false_on_connection_error(self, client_admin):
         with patch('requests.head', side_effect=_requests.exceptions.ConnectionError):
-            resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
+            resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
         assert resp.status_code == 200
         assert resp.get_json()["reachable"] is False
 
-    def test_post_falls_back_to_get_on_405(self, client_user):
+    def test_post_falls_back_to_get_on_405(self, client_admin):
         head_resp = MagicMock(status_code=405)
         get_resp = MagicMock(status_code=200)
         with patch('requests.head', return_value=head_resp):
             with patch('requests.get', return_value=get_resp):
-                resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
+                resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://192.168.1.1"})
         assert resp.get_json()["reachable"] is True
 
-    def test_post_400_when_invalid_scheme(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={"url": "ftp://192.168.1.1"})
+    def test_post_400_when_invalid_scheme(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={"url": "ftp://192.168.1.1"})
         assert resp.status_code == 400
         assert "http" in resp.get_json()["error"]
 
-    def test_post_400_when_no_hostname(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://"})
+    def test_post_400_when_no_hostname(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://"})
         assert resp.status_code == 400
         assert "host" in resp.get_json()["error"]
 
-    def test_post_400_when_loopback(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://127.0.0.1"})
+    def test_post_400_when_loopback(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://127.0.0.1"})
         assert resp.status_code == 400
         assert "not allowed" in resp.get_json()["error"]
 
-    def test_post_400_when_link_local(self, client_user):
-        resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://169.254.169.254"})
+    def test_post_400_when_link_local(self, client_admin):
+        resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://169.254.169.254"})
         assert resp.status_code == 400
         assert "not allowed" in resp.get_json()["error"]
 
-    def test_post_400_when_unresolvable_host(self, client_user):
+    def test_post_400_when_unresolvable_host(self, client_admin):
         import socket
 
         with patch('socket.getaddrinfo', side_effect=socket.gaierror):
-            resp = client_user.post('/api/connectors/allsky/health', json={"url": "http://nonexistent.invalid"})
+            resp = client_admin.post('/api/connectors/allsky/health', json={"url": "http://nonexistent.invalid"})
         assert resp.status_code == 400
         assert "resolve" in resp.get_json()["error"]
 
@@ -350,18 +380,123 @@ class TestAllSkyProxy:
         mock_connector = MagicMock()
         mock_connector.get_module_urls.return_value = {"live_image": "http://allsky.local/current/tmp/image.jpg"}
 
-        mock_upstream = MagicMock()
-        mock_upstream.status_code = 200
-        mock_upstream.headers = {"Content-Type": "image/jpeg", "Content-Length": "12345"}
-        mock_upstream.iter_content.return_value = iter([b"fake-image-data"])
+        upstream = HttpAnswer(b"fake-image-data", headers={"Content-Type": "image/jpeg", "Content-Length": "15"})
 
         with patch('blueprints.connectors_allsky.load_config', return_value=_config(_CFG_ALLSKY_ENABLED)):
             with patch('blueprints.connectors_allsky.AllSkyConnector', return_value=mock_connector):
-                with patch('requests.get', return_value=mock_upstream):
+                with patch('requests.get', answering(upstream)):
                     resp = client_user.get('/api/connectors/allsky/proxy?module=live_image')
         assert resp.status_code == 200
         assert b"fake-image-data" in resp.data
         resp.close()
+
+    @staticmethod
+    def _ask(client, module, status=200, **headers):
+        """Ask for ``module`` when the AllSky web server answers with ``status`` and ``headers``."""
+        connector = MagicMock()
+        connector.get_module_urls.return_value = {module: 'http://allsky.local/file'}
+        upstream = HttpAnswer(
+            b'from the camera', status, {name.replace('_', '-'): value for name, value in headers.items()}
+        )
+        with (
+            patch('blueprints.connectors_allsky.load_config', return_value=_config(_CFG_ALLSKY_ENABLED)),
+            patch('blueprints.connectors_allsky.AllSkyConnector', return_value=connector),
+            patch('requests.get', answering(upstream)),
+        ):
+            response = client.get(f'/api/connectors/allsky/proxy?module={module}')
+            body = response.data
+            response.close()
+        return response, body, upstream
+
+    @pytest.mark.parametrize(
+        ('module', 'declared', 'served'),
+        [
+            ('live_image', 'image/jpeg', 'image/jpeg'),
+            ('live_image', 'IMAGE/PNG; charset=binary', 'image/png'),
+            ('live_image', 'image/jpg', 'image/jpeg'),
+            ('keogram', 'application/octet-stream', 'image/jpeg'),
+            ('startrails', '', 'image/jpeg'),
+            ('daily_timelapse', 'video/mp4', 'video/mp4'),
+            ('daily_timelapse', 'application/octet-stream', 'video/mp4'),
+        ],
+    )
+    def test_a_picture_or_a_video_is_handed_over(self, client_user, module, declared, served):
+        """The type is one of the module's own, also when the web server names none."""
+        response, body, _ = self._ask(client_user, module, Content_Type=declared)
+        assert response.status_code == 200
+        assert response.headers['Content-Type'] == served
+        assert response.headers['X-Content-Type-Options'] == 'nosniff'
+        assert 'sandbox' in response.headers['Content-Security-Policy']
+        assert body == b'from the camera'
+
+    @pytest.mark.parametrize(
+        ('module', 'declared'),
+        [
+            ('live_image', 'text/html'),
+            ('live_image', 'image/svg+xml'),
+            ('keogram', 'application/xhtml+xml; charset=utf-8'),
+            ('startrails', 'text/javascript'),
+            ('live_image', 'video/mp4'),
+            ('daily_timelapse', 'text/html'),
+            ('daily_timelapse', 'application/pdf'),
+        ],
+    )
+    def test_any_other_content_is_not_handed_over(self, client_user, module, declared):
+        """A sign-in page of the camera, for example: an error, and none of its content."""
+        response, body, upstream = self._ask(client_user, module, Content_Type=declared)
+        assert response.status_code == 502
+        assert response.mimetype == 'application/json'
+        assert b'from the camera' not in body
+        assert upstream.closed
+
+    @pytest.mark.parametrize(
+        ('upstream_status', 'status'), [(404, 404), (416, 416), (401, 502), (403, 502), (500, 502), (204, 502)]
+    )
+    def test_an_error_of_the_camera_stays_an_error(self, client_user, upstream_status, status):
+        """Its error page is not handed over; a refusal by the camera is not one by the app."""
+        response, body, upstream = self._ask(client_user, 'keogram', upstream_status, Content_Type='image/jpeg')
+        assert response.status_code == status
+        assert b'from the camera' not in body
+        assert upstream.closed
+
+    @pytest.mark.parametrize(
+        ('module', 'declared', 'megabytes'),
+        [('live_image', 'image/jpeg', 100), ('keogram', '', 100), ('daily_timelapse', 'video/mp4', 2048)],
+    )
+    def test_the_transfer_has_limits(self, client_user, monkeypatch, module, declared, megabytes):
+        """A size for the type of file, and a time for each piece of it."""
+        limits = []
+
+        def pieces(_response, *, seconds, max_bytes):
+            limits.append((seconds, max_bytes))
+            return iter([b'one piece, ', b'another'])
+
+        monkeypatch.setattr(allsky_routes.outbound, 'pieces', pieces)
+        _, body, _ = self._ask(client_user, module, Content_Type=declared)
+        assert body == b'one piece, another'
+        assert limits == [(30, megabytes * 1024 * 1024)]
+
+    def test_a_compressed_file_is_refused(self, client_user):
+        """It is asked for as it is: its size and its ranges are those of the file."""
+        response, _, upstream = self._ask(client_user, 'live_image', Content_Type='image/jpeg', Content_Encoding='gzip')
+        assert response.status_code == 502
+        assert upstream.closed
+
+    def test_only_well_formed_headers_are_handed_over(self, client_user):
+        """The size and the range of a video pass; anything unexpected in them does not."""
+        response, _, _ = self._ask(
+            client_user,
+            'daily_timelapse',
+            206,
+            Content_Type='video/mp4',
+            Content_Range='bytes 0-14/500',
+            Accept_Ranges='bytes\r\n folded',
+            Set_Cookie='a=b',
+        )
+        assert response.status_code == 206
+        assert response.headers['Content-Range'] == 'bytes 0-14/500'
+        assert 'Accept-Ranges' not in response.headers
+        assert 'a=b' not in str(response.headers)
 
     def test_504_on_timeout(self, client_user):
         mock_connector = MagicMock()
@@ -387,20 +522,17 @@ class TestAllSkyProxy:
         mock_connector = MagicMock()
         mock_connector.get_module_urls.return_value = {"live_image": "http://allsky.local/current/tmp/image.jpg"}
 
-        mock_upstream = MagicMock()
-        mock_upstream.status_code = 206
-        mock_upstream.headers = {
-            "Content-Type": "image/jpeg",
-            "Content-Range": "bytes 0-1023/12345",
-            "Accept-Ranges": "bytes",
-        }
-        mock_upstream.iter_content.return_value = iter([b"partial"])
+        upstream = HttpAnswer(
+            b"partial",
+            206,
+            {"Content-Type": "image/jpeg", "Content-Range": "bytes 0-1023/12345", "Accept-Ranges": "bytes"},
+        )
 
         captured = {}
 
-        def _fake_get(url, timeout, stream, headers):
+        def _fake_get(url, headers, hooks, **_options):
             captured['headers'] = headers
-            return mock_upstream
+            return upstream.deliver(url, hooks)
 
         with patch('blueprints.connectors_allsky.load_config', return_value=_config(_CFG_ALLSKY_ENABLED)):
             with patch('blueprints.connectors_allsky.AllSkyConnector', return_value=mock_connector):

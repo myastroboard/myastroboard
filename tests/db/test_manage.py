@@ -42,7 +42,7 @@ def test_reset_password_rejects_short_value(account):
 
 
 def test_disable_2fa(capsys, account):
-    auth.user_manager.start_totp_setup(account.user_id)
+    auth.user_manager.start_totp_setup(account.user_id, 'old-password')
     assert manage.main(['disable-2fa', 'stargazer']) == 0
     auth.user_manager.invalidate_cache()
     user = auth.user_manager.get_user_by_username('stargazer')

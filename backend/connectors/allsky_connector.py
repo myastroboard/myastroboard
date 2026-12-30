@@ -35,6 +35,7 @@ import requests
 
 from connectors import mqtt_subscriber
 from connectors.base_connector import BaseConnector
+from utils import outbound
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -62,6 +63,29 @@ MAX_TOPIC_LENGTH = 256
 # (base_url, configured image_path) -> (resolved live image path, resolved at).
 # Per process: each worker probes on its own, which only costs a few HEAD requests.
 _resolved_image_paths: dict[tuple[str, str], tuple[str, float]] = {}
+
+
+def _force_ipv4(url: str) -> str:
+    """Replace hostname with its IPv4 address to avoid IPv6 ENETUNREACH in Docker."""
+    try:
+        parsed = urlparse(url)
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        infos = socket.getaddrinfo(parsed.hostname, port, socket.AF_INET, socket.SOCK_STREAM)
+        if infos:
+            ipv4 = infos[0][4][0]
+            netloc = f"{ipv4}:{parsed.port}" if parsed.port else ipv4
+            return urlunparse(parsed._replace(netloc=netloc))
+    except OSError as exc:
+        logger.debug("IPv4 resolution failed for the camera host: %s", type(exc).__name__)
+    return url
+
+
+def fetch_from_camera(url: str, **options: Any) -> requests.Response:
+    """GET a file of the AllSky web server; a redirect is followed on that server only.
+
+    *options* are those of ``outbound.stream``: the caller reads the file with ``outbound.pieces``.
+    """
+    return outbound.stream(_force_ipv4(url), names=(urlparse(url).hostname or "",), **options)
 
 
 def _normalize_sensor_data(data: Any) -> dict[str, Any]:
@@ -271,33 +295,25 @@ class AllSkyConnector(BaseConnector):
     def _daily_timelapse_url(self, date_str: str) -> str:
         return f"{self.base_url}/images/{date_str}/allsky-{date_str}.mp4"
 
-    @staticmethod
-    def _force_ipv4(url: str) -> str:
-        """Replace hostname with its IPv4 address to avoid IPv6 ENETUNREACH in Docker."""
-        try:
-            parsed = urlparse(url)
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
-            infos = socket.getaddrinfo(parsed.hostname, port, socket.AF_INET, socket.SOCK_STREAM)
-            if infos:
-                ipv4 = infos[0][4][0]
-                netloc = f"{ipv4}:{parsed.port}" if parsed.port else ipv4
-                return urlunparse(parsed._replace(netloc=netloc))
-        except OSError as exc:
-            logger.debug("IPv4 resolution failed for %s: %s", url, exc)
-        return url
-
     def _head(self, url: str) -> tuple[bool, int]:
         """Returns (success, status_code). Falls back to GET if HEAD not allowed."""
-        url = self._force_ipv4(url)
         try:
-            r = requests.head(url, timeout=REQUEST_TIMEOUT, allow_redirects=True)
+            r = outbound.head(
+                _force_ipv4(url),
+                names=(urlparse(url).hostname or "",),
+                timeout=REQUEST_TIMEOUT,
+                seconds=2 * REQUEST_TIMEOUT,
+            )
             if r.status_code == 405:
-                r = requests.get(url, timeout=REQUEST_TIMEOUT, stream=True)
+                r = fetch_from_camera(url, timeout=REQUEST_TIMEOUT, seconds=2 * REQUEST_TIMEOUT)
+                r.close()
             return r.status_code == 200, r.status_code
         except requests.exceptions.ConnectionError:
             return False, 0
         except requests.exceptions.Timeout:
             return False, -1
+        except outbound.AddressRefused:
+            return False, -3
         except Exception:
             return False, -2
 
@@ -334,6 +350,8 @@ class AllSkyConnector(BaseConnector):
                 detail = "Connection refused"
             elif code == -1:
                 detail = "Timeout"
+            elif code == -3:
+                detail = "Redirected to another server - use the address it redirects to"
             else:
                 detail = f"HTTP {code}"
             module_results[slug] = {"ok": ok, "detail": detail, "url": url}

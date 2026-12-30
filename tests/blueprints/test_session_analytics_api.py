@@ -25,6 +25,7 @@ from datetime import UTC
 
 from app import app
 from blueprints import session_analytics as session_analytics_bp_module
+from tests.session_helpers import fill_session
 
 ROUTES = (
     '/api/session-analytics/summary',
@@ -67,9 +68,7 @@ def client(isolated_storage, stub_location):
         user = user_manager.get_user_by_username('admin')
         assert user is not None
         with test_client.session_transaction() as session:
-            session['user_id'] = user.user_id
-            session['username'] = user.username
-            session['role'] = user.role
+            fill_session(session, user)
         yield test_client
 
 
@@ -113,8 +112,7 @@ class TestAuth:
         username = _create_read_only_user()
         with app.test_client() as test_client:
             with test_client.session_transaction() as session:
-                session['username'] = username
-                session['role'] = 'read-only'
+                fill_session(session, user_manager.get_user_by_username(username))
             for route in ROUTES:
                 assert test_client.get(route).status_code == 200, route
 
@@ -344,8 +342,7 @@ class TestWishlistAuth:
         username = _create_read_only_user()
         with app.test_client() as test_client:
             with test_client.session_transaction() as session:
-                session['username'] = username
-                session['role'] = 'read-only'
+                fill_session(session, user_manager.get_user_by_username(username))
             assert test_client.get('/api/wishlist').status_code == 200
             for method, url, body in WISHLIST_WRITE_CALLS:
                 caller = getattr(test_client, method)

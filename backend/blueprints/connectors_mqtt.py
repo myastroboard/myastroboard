@@ -4,14 +4,14 @@ Backed by connectors/mqtt_connector.py (declaration + probe) and
 connectors/mqtt_publisher.py (the background publisher). The registry listing and the
 config save are the shared routes in blueprints/connectors.py.
 
-Every route here is admin-only, unlike the AllSky / MyAstroShine probes: a broker probe
-carries credentials, and only an admin can save the connector anyway.
+Every route is admin-only: a broker probe carries credentials, the status names the broker and the
+accounts that publish their activity, and only an admin can save the connector anyway.
 """
 
 from flask import Blueprint, jsonify
 
 from connectors.mqtt_connector import MqttConnector
-from utils.auth import admin_required, login_required
+from utils.auth import admin_required
 from utils.logging_config import get_logger
 from utils.mqtt_connections import connection_for, connection_password
 from utils.repo_config import load_config, save_config
@@ -37,8 +37,9 @@ def _saved_connector() -> MqttConnector:
 
 def _saved_password() -> str:
     """The password of the connection the saved connector points at."""
-    block = load_config().get('connectors', {}).get('mqtt', {}) or {}
-    return connection_password(block.get(MqttConnector.CONNECTION_FIELD))
+    config = load_config()
+    block = config.get('connectors', {}).get('mqtt', {}) or {}
+    return connection_password(connection_for(MqttConnector, block, config))
 
 
 @connectors_mqtt_bp.route('/api/connectors/mqtt/health', methods=['GET'])
@@ -58,7 +59,7 @@ def mqtt_health_api():
 
 
 @connectors_mqtt_bp.route('/api/connectors/mqtt/status', methods=['GET'])
-@login_required
+@admin_required
 def mqtt_status_api():
     """What the publisher is doing right now: connection, last publish, published devices.
 

@@ -2,10 +2,13 @@
 
 import io
 import os
+import threading
+import time
 
 import pytest
 from PIL import Image
 
+from tests.utils.picture_files import png_announcing
 from utils import image_thumbnails
 
 
@@ -130,3 +133,61 @@ def test_a_preview_rendered_twice_at_once_is_counted_once():
 
     assert image_thumbnails._cache[key] == b'first'
     assert image_thumbnails._cache_bytes == len(b'first')
+
+
+def test_a_preview_asked_for_by_many_requests_at_once_is_made_once(tmp_path, monkeypatch):
+    """A page opened by several people decodes each of its pictures a single time."""
+    path = _write(tmp_path / 'shared.jpg', Image.new('RGB', (300, 200)), 'JPEG')
+    made = []
+
+    def _slow_render(_path, _side):
+        made.append(_path)
+        time.sleep(0.05)
+        return b'preview'
+
+    monkeypatch.setattr(image_thumbnails, '_render', _slow_render)
+    start = threading.Barrier(8)
+    results = []
+
+    def _ask():
+        start.wait()
+        results.append(image_thumbnails.thumbnail_bytes(path))
+
+    threads = [threading.Thread(target=_ask) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+    assert results == [b'preview'] * 8
+    assert len(made) == 1
+
+
+def test_a_picture_without_preview_is_left_alone_for_a_while(tmp_path, monkeypatch):
+    """A damaged picture is tried once, then again later (the disk may have been the problem)."""
+    broken = tmp_path / 'broken.jpg'
+    broken.write_bytes(b'\xff\xd8 not a picture')
+    tried = []
+    real_render = image_thumbnails._render
+
+    def _counted(path, side):
+        tried.append(path)
+        return real_render(path, side)
+
+    monkeypatch.setattr(image_thumbnails, '_render', _counted)
+    clock = [1000.0]
+    monkeypatch.setattr(image_thumbnails.time, 'monotonic', lambda: clock[0])
+    for _ in range(3):
+        assert image_thumbnails.thumbnail_bytes(str(broken)) is None
+    assert len(tried) == 1
+    clock[0] += image_thumbnails._RETRY_AFTER_SECONDS + 1
+    assert image_thumbnails.thumbnail_bytes(str(broken)) is None
+    assert len(tried) == 2
+
+
+def test_a_picture_too_costly_to_decode_has_no_preview_and_keeps_its_file(tmp_path):
+    """One stored before the limit existed: no preview, the caller serves the original."""
+    stored = tmp_path / 'huge.png'
+    stored.write_bytes(png_announcing(20_000, 20_000))
+    before = stored.read_bytes()
+    assert image_thumbnails.thumbnail_bytes(str(stored)) is None
+    assert stored.read_bytes() == before

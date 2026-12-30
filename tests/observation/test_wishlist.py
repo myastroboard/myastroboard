@@ -255,10 +255,12 @@ class TestUpdateAndDelete:
         assert updated['priority'] == 'high'
         assert updated['notes'] == 'wide field'
 
-    def test_invalid_priority_is_refused(self, isolated_wishlist, stub_resolver):
+    def test_invalid_priority_is_refused(self, isolated_wishlist, stub_resolver, caplog):
+        """The log tells that the priority was refused, not what was sent."""
         item_id = _add()['added'][0]['id']
         assert wishlist.update_item('user-1', item_id, {'priority': 'urgent'}) is None
         assert wishlist.load_user_wishlist('user-1')['items'][0]['priority'] == 'normal'
+        assert 'unknown priority' in caplog.text and 'urgent' not in caplog.text
 
     def test_frozen_fields_cannot_be_changed(self, isolated_wishlist, stub_resolver):
         item_id = _add()['added'][0]['id']
@@ -500,3 +502,20 @@ class TestMovingTargets:
         assert wishlist.is_moving_target('', 'Minor Planet') is True
         assert wishlist.is_moving_target('deep_sky', 'Galaxy') is False
         assert wishlist.is_moving_target(None, None) is False
+
+
+class TestAliases:
+    """The other names of a target are texts, whatever was sent or stored."""
+
+    ODD = {'Messier': 'M 31', 'OpenNGC': ['NGC 224'], 'Odd': {'a': 1}}
+
+    def test_added_aliases_are_texts(self, isolated_wishlist, stub_resolver):
+        _add(catalogue_aliases=self.ODD)
+        assert _stored()['items'][0]['catalogue_aliases'] == {'Messier': 'M 31'}
+
+    @pytest.mark.parametrize('stored', [ODD, ['M 31'], 'M 31', None])
+    def test_stored_aliases_are_read_as_texts(self, isolated_wishlist, stored):
+        _store({'username': 'tester', 'items': [{'id': 'w1', 'name': 'M 31', 'catalogue_aliases': stored}]})
+        item = wishlist.load_user_wishlist('user-1')['items'][0]
+        assert item['catalogue_aliases'] in ({}, {'Messier': 'M 31'})
+        assert all(isinstance(name, str) for name in item['catalogue_aliases'].values())

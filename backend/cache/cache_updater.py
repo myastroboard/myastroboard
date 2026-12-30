@@ -9,9 +9,12 @@ resets only that preset's caches. Location-independent jobs (spaceflight,
 IERS, AllSky) keep running exactly once per cycle.
 """
 
+import os
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -33,7 +36,7 @@ from cache import cache_store
 from connectors.allsky_connector import AllSkyConnector
 from space.css_passes import get_css_passes_report
 from space.iss_passes import get_iss_passes_report
-from utils import _sanitize_for_json, slugify_location_name
+from utils import _sanitize_for_json, outbound
 from utils.constants import (
     CACHE_TTL_ASTRO_WEATHER,
     CACHE_TTL_AURORA,
@@ -138,6 +141,11 @@ def check_and_handle_config_changes():
             cache_store.migrate_legacy_cache_keys(install_default["id"])
         _legacy_cache_migration_state['done'] = True
 
+    # --- Leftovers of deleted presets -------------------------------------
+    pruned = cache_store.prune_unknown_locations({location["id"] for location in locations})
+    if pruned:
+        logger.info("Removed %d cache entries of location presets that no longer exist", pruned)
+
     # --- Per-preset change detection --------------------------------------
     any_changed = False
     for location in locations:
@@ -201,11 +209,11 @@ def update_moon_caches(config: dict[str, Any] | None = None, location: dict[str,
                 report_json[k] = v
 
         moon_response = {"location": location, "moon": report_json}
-        cache_store.update_location_cache("moon_report", location["id"], moon_response, now_ts)
+        cache_store.update_location_cache("moon_report", location["id"], moon_response, now_ts, location=location)
 
         # --- dark_window (derived from the same report) ---
         dark_response = {"next_dark_night": {"start": report.next_dark_night_start, "end": report.next_dark_night_end}}
-        cache_store.update_location_cache("dark_window", location["id"], dark_response, now_ts)
+        cache_store.update_location_cache("dark_window", location["id"], dark_response, now_ts, location=location)
 
         logger.info(f"Moon report + Dark window caches updated at {datetime.now().isoformat()}")
 
@@ -245,7 +253,7 @@ def update_moon_planner_cache(config: dict[str, Any] | None = None, location: di
             "units": {"dark_hours": "hours", "altitude": "degrees", "illumination": "percent"},
         }
 
-        cache_store.update_location_cache("moon_planner", location["id"], response)
+        cache_store.update_location_cache("moon_planner", location["id"], response, location=location)
 
         logger.info(f"Moon Planner cache updated at {datetime.now().isoformat()}")
 
@@ -306,7 +314,7 @@ def update_sun_report_cache(config: dict[str, Any] | None = None, location: dict
             "units": {"times": "local timezone", "true_night_hours": "hours"},
         }
 
-        cache_store.update_location_cache("sun_report", location["id"], response)
+        cache_store.update_location_cache("sun_report", location["id"], response, location=location)
 
         logger.info(f"Sun report cache updated at {datetime.now().isoformat()}")
 
@@ -341,7 +349,7 @@ def update_best_window_cache(config: dict[str, Any] | None = None, location: dic
                 "best_window": window.__dict__,
                 "units": {"times": "local timezone", "duration": "hours", "score": "0-100"},
             }
-            cache_store.update_location_cache(f"best_window_{mode}", location["id"], payload)
+            cache_store.update_location_cache(f"best_window_{mode}", location["id"], payload, location=location)
 
         logger.info(f"Best window cache updated at {datetime.now().isoformat()}")
 
@@ -382,7 +390,7 @@ def update_weather_cache(config: dict[str, Any] | None = None, location: dict[st
         location_info = {k: (v.decode() if isinstance(v, bytes) else v) for k, v in forecast["location"].items()}
 
         payload = {"location": location_info, "hourly": df.to_dict(orient="records")}
-        cache_store.update_location_cache("weather_forecast", location["id"], payload)
+        cache_store.update_location_cache("weather_forecast", location["id"], payload, location=location)
 
         logger.info(f"Weather forecast cache updated at {datetime.now().isoformat()}")
 
@@ -420,7 +428,9 @@ def update_astro_weather_cache(config: dict[str, Any] | None = None, location: d
                 logger.warning("Failed to fetch astro weather analysis - no stale cache available")
             return
 
-        cache_store.update_location_cache("astro_weather", location["id"], _sanitize_for_json(analysis))
+        cache_store.update_location_cache(
+            "astro_weather", location["id"], _sanitize_for_json(analysis), location=location
+        )
 
         logger.info(f"Astro weather analysis cache updated at {datetime.now().isoformat()}")
 
@@ -471,7 +481,7 @@ def update_solar_eclipse_cache(config: dict[str, Any] | None = None, location: d
                 },
             }
 
-        cache_store.update_location_cache("solar_eclipse", location["id"], response)
+        cache_store.update_location_cache("solar_eclipse", location["id"], response, location=location)
 
         logger.info(f"Solar eclipse cache updated at {datetime.now().isoformat()}")
 
@@ -522,7 +532,7 @@ def update_lunar_eclipse_cache(config: dict[str, Any] | None = None, location: d
                 },
             }
 
-        cache_store.update_location_cache("lunar_eclipse", location["id"], response)
+        cache_store.update_location_cache("lunar_eclipse", location["id"], response, location=location)
 
         logger.info(f"Lunar eclipse cache updated at {datetime.now().isoformat()}")
 
@@ -576,7 +586,7 @@ def update_horizon_graph_cache(config: dict[str, Any] | None = None, location: d
             logger.warning(f"Sky track not computed for location {location['id']}: {exc}")
             response["sky_track"] = None
 
-        cache_store.update_location_cache("horizon_graph", location["id"], response)
+        cache_store.update_location_cache("horizon_graph", location["id"], response, location=location)
 
         logger.info(f"Horizon Graph cache updated at {datetime.now().isoformat()}")
 
@@ -606,7 +616,7 @@ def update_aurora_cache(config: dict[str, Any] | None = None, location: dict[str
         if report is None:
             raise ValueError("Failed to generate aurora report")
 
-        cache_store.update_location_cache("aurora", location["id"], report)
+        cache_store.update_location_cache("aurora", location["id"], report, location=location)
 
         logger.info(f"Aurora cache updated at {datetime.now().isoformat()}")
 
@@ -643,7 +653,7 @@ def update_iss_passes_cache(
             logger.warning("ISS passes report unavailable (provider/network/cache miss); keeping previous cache state")
             return
 
-        cache_store.update_location_cache("iss_passes", location["id"], report)
+        cache_store.update_location_cache("iss_passes", location["id"], report, location=location)
 
         logger.info(f"ISS passes cache updated at {datetime.now().isoformat()}")
 
@@ -675,7 +685,7 @@ def update_css_passes_cache(
             logger.warning("CSS passes report unavailable (provider/network/cache miss); keeping previous cache state")
             return
 
-        cache_store.update_location_cache("css_passes", location["id"], report)
+        cache_store.update_location_cache("css_passes", location["id"], report, location=location)
 
         logger.info(f"CSS passes cache updated at {datetime.now().isoformat()}")
 
@@ -714,7 +724,7 @@ def update_planetary_events_cache(config: dict[str, Any] | None = None, location
             "units": {"times": "ISO 8601 with user timezone offset", "angles": "degrees", "elevation": "meters"},
         }
 
-        cache_store.update_location_cache("planetary_events", location["id"], response)
+        cache_store.update_location_cache("planetary_events", location["id"], response, location=location)
 
         logger.info(f"Planetary events cache updated at {datetime.now().isoformat()}")
 
@@ -754,7 +764,7 @@ def update_special_phenomena_cache(config: dict[str, Any] | None = None, locatio
             "units": {"times": "ISO 8601 with user timezone offset", "angles": "degrees", "elevation": "meters"},
         }
 
-        cache_store.update_location_cache("special_phenomena", location["id"], response)
+        cache_store.update_location_cache("special_phenomena", location["id"], response, location=location)
 
         logger.info(f"Special phenomena cache updated at {datetime.now().isoformat()}")
 
@@ -798,7 +808,7 @@ def update_solar_system_events_cache(config: dict[str, Any] | None = None, locat
             "units": {"times": "ISO 8601 with user timezone offset", "angles": "degrees", "elevation": "meters"},
         }
 
-        cache_store.update_location_cache("solar_system_events", location["id"], response)
+        cache_store.update_location_cache("solar_system_events", location["id"], response, location=location)
 
         logger.info(f"Solar system events cache updated at {datetime.now().isoformat()}")
 
@@ -846,7 +856,7 @@ def update_sidereal_time_cache(config: dict[str, Any] | None = None, location: d
             },
         }
 
-        cache_store.update_location_cache("sidereal_time", location["id"], response)
+        cache_store.update_location_cache("sidereal_time", location["id"], response, location=location)
 
         logger.info(f"Sidereal time cache updated at {datetime.now().isoformat()}")
 
@@ -872,7 +882,7 @@ def update_planets_tonight_cache(config: dict[str, Any] | None = None, location:
         payload = build_planets_tonight(
             float(location["latitude"]), float(location["longitude"]), float(location.get("elevation") or 0.0)
         )
-        cache_store.update_location_cache("planets_tonight", location["id"], payload)
+        cache_store.update_location_cache("planets_tonight", location["id"], payload, location=location)
 
         logger.info(f"Planets tonight cache updated at {datetime.now().isoformat()}")
 
@@ -925,7 +935,7 @@ def update_seeing_forecast_cache(config: dict[str, Any] | None = None, location:
             },
         }
 
-        cache_store.update_location_cache("seeing_forecast", location["id"], response)
+        cache_store.update_location_cache("seeing_forecast", location["id"], response, location=location)
 
         logger.info(f"Seeing forecast cache updated at {datetime.now().isoformat()}")
 
@@ -1066,6 +1076,39 @@ def update_spaceflight_events_cache():
         logger.error(f"Failed to update Spaceflight events cache: {e}", exc_info=True)
 
 
+def _last_day(table: Any) -> float:
+    """The last day (MJD) an IERS table covers; the column has a unit or not."""
+    mjd_max = table['MJD'].max()
+    return float(getattr(mjd_max, 'value', mjd_max))
+
+
+def _download_iers_table(url: str, path: str) -> Any:
+    """Download the IERS-A file of *url*, check that astropy reads it, and store it as *path*.
+
+    Every coordinate computation depends on that file, also after a restart: the stored one is only
+    replaced by a file that works.
+    """
+    from astropy.time import Time
+    from astropy.utils.iers import IERS_A
+
+    # About 4 MB, from servers that can be slow
+    response = outbound.get(url, timeout=30, seconds=180, max_bytes=20 * 1024 * 1024)
+    response.raise_for_status()
+    tmp_path = f'{path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
+    try:
+        with open(tmp_path, 'wb') as f:
+            f.write(response.content)
+        table = IERS_A.open(tmp_path)
+        if Time(_last_day(table), format='mjd') < Time.now():
+            raise ValueError('the table ends before today')
+        os.replace(tmp_path, path)
+    except BaseException:
+        with suppress(OSError):
+            os.remove(tmp_path)
+        raise
+    return table
+
+
 def update_iers_cache():
     """Download fresh IERS-A Earth-orientation data to data/cache/iers/finals2000A.all.
 
@@ -1073,9 +1116,6 @@ def update_iers_cache():
     rather than astropy's internal hash-addressed download cache.
     Called by the scheduler every CACHE_TTL_IERS seconds (21 days).
     """
-    import os
-
-    import requests
     from astropy.time import Time
     from astropy.utils import iers as _iers
     from astropy.utils.iers import IERS_Auto
@@ -1093,10 +1133,7 @@ def update_iers_cache():
         last_error = None
         for url in urls:
             try:
-                response = requests.get(url, timeout=30)
-                response.raise_for_status()
-                with open(IERS_CACHE_FILE, 'wb') as f:
-                    f.write(response.content)
+                table = _download_iers_table(url, IERS_CACHE_FILE)
                 break
             except Exception as dl_err:
                 last_error = dl_err
@@ -1104,22 +1141,16 @@ def update_iers_cache():
         else:
             raise RuntimeError(f"All IERS download URLs failed: {last_error}")
 
-        from astropy.utils.iers import IERS_A, earth_orientation_table
+        from astropy.utils.iers import earth_orientation_table
 
-        table = IERS_A.open(IERS_CACHE_FILE)
-        # astropy annotates IERS_Auto.iers_table as IERS_Auto | None; this atomic swap installs the downloaded IERS_A
-        # table and never passes through None
-        IERS_Auto.iers_table = table  # pyright: ignore[reportAttributeAccessIssue]
+        # This atomic swap installs the downloaded IERS_A table and never passes through None
+        IERS_Auto.iers_table = table
         # IERS_Auto.open() with auto_download=False always overwrites iers_table with the
         # bundled (old) table, bypassing our downloaded one. Setting earth_orientation_table
         # directly ensures coordinate transforms (get_polar_motion) use the fresh data.
         earth_orientation_table.set(table)
 
-        # astropy Table column access is untyped (inferred as Table | Row | columns)
-        mjd_max = table['MJD'].max()  # pyright: ignore[reportAttributeAccessIssue]
-        if hasattr(mjd_max, 'value'):  # pragma: no branch
-            mjd_max = float(mjd_max.value)
-        valid_until = Time(float(mjd_max), format='mjd').iso[:10]
+        valid_until = Time(_last_day(table), format='mjd').iso[:10]
 
         cache_store._iers_cache["data"] = {"valid_until": valid_until}
         cache_store._iers_cache["timestamp"] = time.time()
@@ -1274,10 +1305,13 @@ def fully_initialize_caches():
         multi_location = len(scheduler_locations) > 1
 
         def _job_label(job_name: str, location: dict[str, Any]) -> str:
-            """Metrics/progress key: plain name for the install default, suffixed otherwise."""
+            """Metrics/progress key: plain name for the install default, suffixed with the preset id otherwise.
+
+            The id, not the name: the label is stored, and shown to accounts without access to the preset.
+            """
             if not multi_location or location.get("id") == install_default_id:
                 return job_name
-            return f"{job_name}@{slugify_location_name(str(location.get('name') or location.get('id')))}"
+            return f"{job_name}@{location['id']}"
 
         # --- Build the work list: (label, base_job_name, update_fn, ttl) ---
         jobs_to_run = []
@@ -1360,6 +1394,7 @@ def fully_initialize_caches():
         _SPACEFLIGHT_IMAGE_JOBS = {
             "spaceflight_launches",
             "spaceflight_astronauts",
+            "spaceflight_events",
         }
 
         for job_name, shared_key, update_fn, ttl, cache_entry in global_jobs:
@@ -1367,13 +1402,19 @@ def fully_initialize_caches():
             if shared_key is not None:
                 cache_store.sync_cache_from_shared(shared_key, cache_entry)
 
-            # For spaceflight jobs: invalidate if any referenced image is gone from disk
+            # For spaceflight jobs: invalidate if any image is gone from disk, or still at its original address
             if job_name in _SPACEFLIGHT_IMAGE_JOBS and cache_entry.get("data"):
                 from space.spaceflight_tracker import spaceflight_cache_images_intact
 
-                if not spaceflight_cache_images_intact(cache_entry["data"]):
+                try:
+                    intact = spaceflight_cache_images_intact(cache_entry["data"])
+                except Exception as exc:
+                    # Stored data that cannot be read is fetched again; the other jobs do not depend on it
+                    logger.warning("Spaceflight cache '%s' cannot be read: %s", job_name, type(exc).__name__)
+                    intact = False
+                if not intact:
                     logger.info(
-                        "Spaceflight cache '%s' has missing image files - forcing re-fetch",
+                        "Spaceflight cache '%s' has images that are not stored here - forcing re-fetch",
                         job_name,
                     )
                     cache_entry["timestamp"] = 0
@@ -1393,12 +1434,7 @@ def fully_initialize_caches():
 
             iers_table = _IERS_Auto.iers_table
             if iers_table is not None:
-                # astropy Table column access is untyped (inferred as Table | Row | columns)
-                mjd_max = iers_table['MJD'].max()  # pyright: ignore[reportAttributeAccessIssue]
-                if hasattr(mjd_max, 'value'):
-                    mjd_max = float(mjd_max.value)
-                else:
-                    mjd_max = float(mjd_max)
+                mjd_max = _last_day(iers_table)
 
                 # Keep a small forward cushion so startup does not run right at the
                 # edge of table validity and emit warnings under normal workload.

@@ -206,6 +206,20 @@ class TestStorage:
         assert imaging_projects.get_project(UID, planning['id'])['status'] == 'active'
         assert imaging_projects.get_project(UID, paused['id'])['status'] == 'paused'
 
+    def test_several_projects_become_active_with_one_save(self, monkeypatch):
+        projects = [_create(name=name, status='planning') for name in ('M 31', 'M 33', 'M 42')]
+        saves = []
+        save = imaging_projects.save_user_projects
+        monkeypatch.setattr(imaging_projects, 'save_user_projects', lambda *args: saves.append(1) or save(*args))
+        imaging_projects.mark_active(UID, projects[0]['id'], projects[2]['id'], 'unknown')
+        imaging_projects.mark_active(UID)
+        assert len(saves) == 1
+        assert [imaging_projects.get_project(UID, project['id'])['status'] for project in projects] == [
+            'active',
+            'planning',
+            'active',
+        ]
+
     def test_delete_removes_the_project(self):
         project = _create()
         assert imaging_projects.delete_project(UID, project['id']) is True
@@ -509,3 +523,19 @@ class TestOutlook:
         )
         assert rows[0]['next_window'] == '2026-12-16'
         assert rows[0]['season_end'] == '2026-12-30'
+
+
+class TestOddValues:
+    """Names and durations of a project stay usable, whatever was sent or stored."""
+
+    def test_aliases_are_texts(self):
+        project = _create(catalogue_aliases={'Messier': 'M 42', 'OpenNGC': ['NGC 1976']})
+        assert project['catalogue_aliases'] == {'Messier': 'M 42'}
+
+    @pytest.mark.parametrize('goal', [10**400, float('inf'), 'nan'])
+    def test_a_goal_that_is_no_duration_is_ignored(self, goal):
+        assert imaging_projects._coerce_minutes(goal) is None
+
+    def test_impossible_durations_count_for_nothing(self):
+        assert imaging_projects._entry_minutes({'integration_minutes': 1e300}) == 0.0
+        assert imaging_projects._row_minutes({'frame_count': 'inf', 'sub_exposure_seconds': 60}) == 0.0

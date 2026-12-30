@@ -68,6 +68,16 @@ def badges_allowed(user: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def integration_minutes(facts: dict[str, Any]) -> float:
+    """All the integration time of a member, in minutes."""
+    return sum(minutes for _day, minutes, _key in facts.get('integration', []))
+
+
+def night_count(facts: dict[str, Any]) -> int:
+    """How many different nights a member captured something on."""
+    return len({night.get('date') for night in facts.get('nights', []) if night.get('date')})
+
+
 def stats_block(facts: dict[str, Any], totals: dict[str, int]) -> dict[str, Any]:
     """Headline figures: objects, integration time, nights, constellations, catalogues."""
     captures = list(facts.get('captures', {}).values())
@@ -78,8 +88,8 @@ def stats_block(facts: dict[str, Any], totals: dict[str, int]) -> dict[str, Any]
     ]
     return {
         'objects': len(captures),
-        'integration_minutes': round(sum(minutes for _day, minutes, _key in facts.get('integration', [])), 1),
-        'nights': len({night.get('date') for night in facts.get('nights', []) if night.get('date')}),
+        'integration_minutes': round(integration_minutes(facts), 1),
+        'nights': night_count(facts),
         'constellations': len({capture['constellation'] for capture in captures if capture.get('constellation')}),
         'catalogues': catalogues,
     }

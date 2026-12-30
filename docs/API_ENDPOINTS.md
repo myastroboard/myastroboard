@@ -2,6 +2,18 @@
 
 This page lists the HTTP routes currently declared across `backend/blueprints/*.py` (registered in `backend/app.py`), including `backend/blueprints/skytonight_api.py`.
 
+A browser page that is not MyAstroBoard's own cannot use this API: any request other than `GET`, and
+the archive downloads (backup, logs, personal data), is answered `403`
+`{"error": "request_from_another_page", "error_key": ...}`, and no answer can be read from another
+origin. Scripts are not concerned (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#requests-from-other-pages)).
+
+Request and response bodies are plain JSON: `NaN`, infinite numbers and values nested more than 32
+levels deep are not accepted, and a number that cannot be written in JSON is answered as `null`.
+
+A request larger than its route accepts is answered `413`
+`{"error": "request_too_large", "max_bytes": ...}` without being read: see
+[6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#size-of-the-requests).
+
 ## Web & PWA Routes
 
 - `GET /`
@@ -21,8 +33,8 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 - `GET /api/auth/status`
 - `POST /api/auth/change-password`
 - `GET /api/auth/preferences`
-- `PUT /api/auth/preferences`
-- `POST /api/auth/2fa/setup`
+- `PUT /api/auth/preferences` - Of the `location` block, only `default_location_id`, `active_location_id` and `order` are taken, among the presets the account can use; which presets those are is set by an administrator
+- `POST /api/auth/2fa/setup` - Body `{"password": ...}`: the current password
 - `POST /api/auth/2fa/confirm`
 - `POST /api/auth/2fa/disable`
 - `GET /api/auth/security-settings` (admin)
@@ -58,7 +70,7 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 
 ## Configuration
 
-- `GET /api/config`
+- `GET /api/config` - Complete for an administrator; other accounts get the sections the interface needs and the location presets they can use ([CONFIGURATION.md](CONFIGURATION.md#configuration-api))
 - `POST /api/config` (admin)
 - `GET /api/config/export` (admin)
 - `GET /api/skyquality`
@@ -76,8 +88,8 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 
 ## Backup & Restore
 
-- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/, fits_import/), built from the database
-- `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`)
+- `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/, fits_import/), built from the database; `409` while another backup or restore is running
+- `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`); a failure changes nothing; `409` while another backup or restore is running. Returns `restored`, `skipped`, `accounts` (`username` and `changes`: `returned`, `role`, `password`, `two_factor`, `networks`), `screens_left_out`, `pictures_not_cleaned`, `proxy_trust_left_out`
 - `POST /api/admin/database/integrity-check` (admin) - Run SQLite's integrity and foreign key checks (`{ok, problems}`)
 - `GET /api/admin/migration-backups` (admin) - What the 1.7 upgrade left in `data/backups/` (archive, reports, files set aside, size)
 - `GET /api/admin/migration-backups/report` (admin) - Download the newest import report
@@ -92,10 +104,10 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 - `GET /api/logs/export` (admin) - Download a ZIP archive of all log files (myastroboard.log + skytonight/logs/)
 - `POST /api/convert-coordinates`
 - `GET /api/timezones`
-- `POST /api/translate/on-demand`
+- `POST /api/translate/on-demand` - Translate a text of the spaceflight pages (5,000 characters at most). When the translation service is slow or busy: `success: false`, with the original text
 - `GET /api/health`
 - `GET /health`
-- `GET /api/cache`
+- `GET /api/cache` - Per-location details (names, readiness, job metrics) cover the presets the caller can use
 - `GET /api/version`
 - `GET /api/version/check-updates` - latest GitHub release (cached 4 h). When an update is available, `changes` lists the
   CHANGELOG.md sections between the installed and the latest version (`version`, `date`, `features`, `fixes`, `breaking`;
@@ -115,11 +127,11 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 
 ## SkyTonight
 
-- `GET /api/skytonight/scheduler/status`
+- `GET /api/skytonight/scheduler/status` - Complete for an administrator. Other accounts get no `last_error`, the results of the presets they can use, and the run times only if they can use the install default location
 - `POST /api/skytonight/scheduler/trigger` (admin)
-- `GET /api/skytonight/dataset/status`
+- `GET /api/skytonight/dataset/status` - Its `scheduler` part follows the same rule
 - `POST /api/skytonight/dataset/rebuild` (admin)
-- `GET /api/skytonight/log`
+- `GET /api/skytonight/log` (admin)
 - `GET /api/skytonight/reports`
 - `GET /api/skytonight/reports/<catalogue>`
 - `GET /api/skytonight/alttime/<target_id>` - Altitude-time series of one target for tonight (optional `location_id`), with the night context of the chart: `moon_altitudes` (the Moon on the same samples, or `null`) and `conditions` (hourly cloud cover, Pickering seeing and observation score from the cache). See [SKYTONIGHT.md](SKYTONIGHT.md#altitude-vs-time-chart).
@@ -133,7 +145,7 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 - `GET /api/skytonight/moon-advice` - Tonight's Moon-aware filter advice for the active location (v1.10): `level` (`dark`, `partial`, `moderate`, `moonlit`), `illumination_percent`, `moonless_hours`, `astro_night_hours`, `next_dark_date`, and with an optional `combination_id` an `equipment` part (`kind`: `mono_line`, `line`, `no_line`; `filter_name`). See [SKYTONIGHT.md](SKYTONIGHT.md#moon-aware-filter-advice).
 - `GET /api/skytonight/data/bodies`
 - `GET /api/skytonight/data/comets`
-- `GET /api/skytonight/logs/<catalogue>`
+- `GET /api/skytonight/logs/<catalogue>` (admin)
 - `GET /api/skytonight/logs/<catalogue>/exists`
 - `GET /api/skytonight/target-debug`
 - `GET /api/skytonight/recommendations` - Difficulty-aware "what to shoot tonight" recommendations, filtered by the user's `experience_level` preference. Params: `limit` (default 5, max 10), `lang` (mandatory for translated content).
@@ -177,7 +189,7 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 - `GET /api/spaceflight/astronauts`
 - `GET /api/spaceflight/events`
 - `GET /api/spaceflight/img/<filename>`
-- `GET /api/spaceflight/launch/<launch_id>/vidurls`
+- `GET /api/spaceflight/launch/<launch_id>/vidurls` - Videos of a launch of the list that is being broadcast; an empty list for any other
 
 ## Connectors
 
@@ -185,11 +197,11 @@ This page lists the HTTP routes currently declared across `backend/blueprints/*.
 - `POST /api/connectors/<name>/config` (admin) - Save one connector's config; merged server-side, `int` / `bool` fields coerced to their declared type, and a blank or still-masked secret means "keep current". Secrets are written to the connector secrets store, never to the configuration. A connector on a shared MQTT connection: 400 for an unknown connection id, or for a `client_id` another connector already uses on the same connection
 - `GET /api/connectors/allsky/status` - AllSky sensor data: the variables of the last MQTT message from AllSky's Publish Data module, plus `_received_at` (when the board received it); `{}` while none arrived or the last one is older than 15 min. Requires the `sensor_data` module enabled
 - `GET /api/connectors/allsky/health` - Run a per-module health check against the AllSky instance with the saved configuration (cached 2 minutes); accepts `?fresh=1` to bypass the cache
-- `POST /api/connectors/allsky/health` - Quick reachability probe of `{"url": "..."}` before saving (the card's test button); http(s) only
+- `POST /api/connectors/allsky/health` - Quick reachability probe of `{"url": "..."}` before saving (the card's test button); http(s) only (admin)
 - `GET /api/connectors/allsky/urls` - Return proxy URLs for all enabled AllSky modules; accepts `?date=YYYYMMDD`
-- `GET /api/connectors/allsky/proxy` - Proxy an AllSky resource through the backend; params: `module=<slug>` and optional `date=YYYYMMDD`
+- `GET /api/connectors/allsky/proxy` - Proxy an AllSky picture or timelapse through the backend; params: `module=<slug>` and optional `date=YYYYMMDD`. `404` when AllSky has no such file, `502` for any other error or content, `504` timeout
 - `GET /api/connectors/mqtt/health` (admin) - One real MQTT connect against the saved connector's connection, with the module toggles (a connection picked on the card is tested through `POST /api/mqtt-connections/health`). A failed probe is a 200 with `reachable: false` and an `error` string
-- `GET /api/connectors/mqtt/status` - What the publisher thread is doing: `enabled`, `connected`, `broker`, `last_publish_at`, `last_error`, `devices[]`, `messages_total` (read from the status file the thread writes, so any worker can answer)
+- `GET /api/connectors/mqtt/status` (admin) - What the publisher thread is doing: `enabled`, `connected`, `broker`, `last_publish_at`, `last_error`, `devices[]`, `messages_total` (read from the status file the thread writes, so any worker can answer)
 - `POST /api/connectors/mqtt/publish` (admin) - Ask the publisher for a full republish (discovery + every state) on its next tick
 - `POST /api/connectors/mqtt/remove` (admin) - Switch the connector off and purge every retained MyAstroBoard topic from the broker (Home Assistant drops the devices)
 
@@ -199,9 +211,9 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 
 - `GET /api/mqtt-connections` (admin) - Every connection: `id`, `name`, `url`, `username`, `tls_insecure`, `password` (`********` when one is stored, nothing of it revealed), `has_password`, `used_by` (connector names)
 - `POST /api/mqtt-connections` (admin) - Create from `{name, url, username?, password?, tls_insecure?}`; 201, or 400 with the reason (name required or taken, invalid URL...)
-- `PUT /api/mqtt-connections/<connection_id>` (admin) - Edit; a blank or still-masked password keeps the stored one, a blank username drops it. 404 for an unknown id
+- `PUT /api/mqtt-connections/<connection_id>` (admin) - Edit; a blank or still-masked password keeps the stored one, a blank username drops it. 400 `password required for this broker` when the edit points to another broker without its password. 404 for an unknown id
 - `DELETE /api/mqtt-connections/<connection_id>` (admin) - Delete; 409 `{error, used_by}` while a connector uses it
-- `POST /api/mqtt-connections/health` (admin) - One real MQTT connect with `{url, username?, password?, tls_insecure?, id?}` as typed; a blank or masked password uses the stored one of connection `id` only when `url` is that connection's saved URL. `{id}` alone probes that saved connection (the connectors' picker). A failed probe is a 200 with `reachable: false` and an `error` string
+- `POST /api/mqtt-connections/health` (admin) - One real MQTT connect with `{url, username?, password?, tls_insecure?, id?}` as typed; a blank or masked password uses the stored one of connection `id` only when the form points to the broker it was typed for. `{id}` alone probes that saved connection (the connectors' picker). A failed probe is a 200 with `reachable: false` and an `error` string
 
 ## Object Lookup
 
@@ -216,7 +228,7 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 
 - `GET /api/astrodex`
 - `GET /api/astrodex/map` - Flat list of geotagged pictures for the Photo Map sub-tab, gated by its own `map_private` config flag (independent from the general `private` sharing flag)
-- `POST /api/astrodex/items`
+- `POST /api/astrodex/items` - 400 for a field of the wrong type or too long, here and on the routes below that write an item or a picture ([ASTRODEX.md](ASTRODEX.md#picture-data-model))
 - `POST /api/astrodex/items/<item_id>/catalogue-name`
 - `GET /api/astrodex/items/<item_id>`
 - `PUT /api/astrodex/items/<item_id>`
@@ -225,7 +237,7 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 - `PUT /api/astrodex/items/<item_id>/pictures/<picture_id>`
 - `DELETE /api/astrodex/items/<item_id>/pictures/<picture_id>`
 - `POST /api/astrodex/items/<item_id>/pictures/<picture_id>/main`
-- `POST /api/astrodex/upload`
+- `POST /api/astrodex/upload` - Multipart `file` (PNG, JPEG, WebP, GIF); returns its stored `filename`. `400` not a picture, `413` over 100 MB or [too many pixels](ASTRODEX.md#picture-size-limits), with a translated `error_key`
 - `GET /api/astrodex/images/<filename>` (`?size=thumb` / `?size=medium`: a WebP preview, at most 400 / 1080 px; any other value serves the original)
 - `GET /api/astrodex/check/<item_name>`
 - `GET /api/astrodex/constellations`
@@ -245,7 +257,7 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 Every route answers 404 while the connector is off (its default).
 
 - `GET /api/myastrodisplay/v1/info` - **No session cookie.** Discovery: server and API versions, poll interval
-- `POST /api/myastrodisplay/v1/pair/start` - **No session cookie.** Open a pairing: 6-digit code to display and a pairing secret; 429 past 5 per minute per address, 503 when too many pairings are pending
+- `POST /api/myastrodisplay/v1/pair/start` - **No session cookie.** Open a pairing: 6-digit code to display and a pairing secret; 429 past 5 per minute per network, 503 when every pending pairing is claimed
 - `GET /api/myastrodisplay/v1/pair/poll` - **No session cookie.** `Authorization: Bearer <pairing secret>`: 202 pending, 200 with the device token once, 410 expired
 - `GET /api/myastrodisplay/v1/summary` - **No session cookie.** `Authorization: Bearer <device token>`: everything the screen shows; ETag / 304, 401 unknown or revoked token, 429 past one per 30 s per screen, 503 before the location's first cache run
 - `GET /api/myastrodisplay/devices` - The caller's screens, the locations they can show, the per-user cap and the server address to enter on a screen
@@ -260,11 +272,11 @@ Every route answers 404 while the connector is off (its default).
 Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives under `config.connectors.myastroshine` but the routes and UI are Astrodex-side.
 
 - `GET /api/astrodex/integration/status` - `{ enabled: bool }` - drives the per-photo "Send to MyAstroShine" button
-- `GET|POST /api/connectors/myastroshine/health` - Best-effort reachability probe of `<url>/api/health` (loopback / link-local / unspecified / multicast refused). GET probes the saved URL, POST the one in the body. The card's config is served by the shared connector routes above
+- `GET|POST /api/connectors/myastroshine/health` - Best-effort reachability probe of `<url>/api/health` (loopback / link-local / unspecified / multicast refused). GET probes the saved URL, POST the one in the body (admin). The card's config is served by the shared connector routes above
 - `POST /api/astrodex/integration/handoff` - Mint a signed, single-use handoff token for one of the caller's own pictures; returns `{ handoff, myastroshine_url, open_url }`
-- `GET /api/astrodex/integration/source?handoff=<token>` - **No session cookie** (MyAstroShine container calls it). Source picture metadata for a valid handoff
+- `GET /api/astrodex/integration/source?handoff=<token>` - **No session cookie** (MyAstroShine container calls it). Source picture metadata for a valid handoff: how it was taken, without its location nor its notes
 - `GET /api/astrodex/integration/source/image?handoff=<token>` - **No session cookie.** Source image bytes
-- `POST /api/astrodex/integration/enhanced` - **No session cookie.** `multipart/form-data` (`handoff`, `payload`, `image`) + `X-Webhook-Signature: sha256=<hex>`. Creates a duplicated picture on the same item; `201` / `401` bad signature or handoff / `409` handoff already consumed / `404` item or picture gone / `413` image too large
+- `POST /api/astrodex/integration/enhanced` - **No session cookie.** `multipart/form-data` (`handoff`, `payload`, `image`) + `X-Webhook-Signature: v2=<hex>` (`sha256=<hex>` from earlier versions, [details](MYASTROSHINE.md#enhanced-upload-signature)). Creates a duplicated picture on the same item; `201` / `401` bad signature or handoff / `403` account deleted or read-only / `409` handoff already consumed / `404` item or picture gone / `413` image too large
 
 ## Plan My Night
 
@@ -301,8 +313,8 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `POST /api/observation-sessions/<session_id>/entries` - Side effect: auto-registers the target in Astrodex when `frame_count > 0`
 - `PUT /api/observation-sessions/<session_id>/entries/<entry_id>` - Same auto-registration whenever `frame_count` newly becomes `> 0`
 - `DELETE /api/observation-sessions/<session_id>/entries/<entry_id>`
-- `POST /api/observation-sessions/<session_id>/entries/<entry_id>/astrodex-picture` - Manual attach of an image already uploaded through `POST /api/astrodex/upload`
-- `POST /api/observation-sessions/<session_id>/attachments` - Upload + record a generic session attachment (image/PDF/text/Word) in one step (v1.3.1)
+- `POST /api/observation-sessions/<session_id>/entries/<entry_id>/astrodex-picture` - Manual attach of an image already uploaded through `POST /api/astrodex/upload`; the notes of the entry are not copied to the picture
+- `POST /api/observation-sessions/<session_id>/attachments` - Upload + record a generic session attachment (image/PDF/text/Word) in one step (v1.3.1); same `400` / `413` answers as `POST /api/astrodex/upload`
 - `GET /api/observation-sessions/attachments/<filename>` - Serve an attachment file, ownership-checked (v1.3.1)
 - `PUT /api/observation-sessions/<session_id>/attachments/<attachment_id>` - Set/clear an attachment's custom display name (v1.3.1)
 - `DELETE /api/observation-sessions/<session_id>/attachments/<attachment_id>` - Remove an attachment's record and file (v1.3.1)
@@ -375,6 +387,9 @@ the profile blocks they show.
 - `GET /api/community/activity` - The activity feed (one entry per member and day, newest first) and the shared "together" totals; cached for one minute. Admins also get `account_count`
 
 ## Equipment
+
+Every `DELETE` below answers `404` for an item that is not the caller's, and `409` while it is in use
+([EQUIPMENT.md](EQUIPMENT.md#equipment-sharing)).
 
 - `GET /api/equipment/telescopes`
 - `POST /api/equipment/telescopes`

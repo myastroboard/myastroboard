@@ -14,6 +14,7 @@ import pytest
 
 from connectors import mqtt_payloads as mp
 from connectors.mqtt_connector import MqttConnector
+from tests.utils.picture_files import png_announcing
 
 NOW = datetime(2026, 9, 17, 20, 30, tzinfo=UTC)
 LOCATION = {"id": "loc-1", "name": "Backyard", "timezone": "Europe/Paris", "latitude": 48.8, "longitude": 2.3}
@@ -867,7 +868,7 @@ class TestUserDevice:
         assert s["astrodex_objects"] == 0 and s["astrodex_last_picture_at"] is None
         assert s["active_equipment"] is None
         assert device.image_topic == "mab/user/u-1/astrodex/latest_image"
-        assert device.image_id is None and device.image_loader is None
+        assert device.image_id is None and device.image_loader is None and device.image_ids == frozenset()
         assert s["latest_picture_attributes"] == {}
         assert device.discovery["cmps"]["latest_picture"]["p"] == "image"
 
@@ -1069,6 +1070,42 @@ class TestUserDevice:
         assert s["plan_next_target"] == "M31"
         assert s["plan_location"] is None
 
+    @pytest.mark.parametrize(
+        ("site_available", "preset", "expected"),
+        [
+            (True, {"id": "loc-1", "name": "Renamed since"}, "Renamed since"),
+            (False, {"id": "loc-1", "name": "Renamed since"}, "Garden"),
+            (True, None, "Garden"),
+        ],
+    )
+    def test_plan_location_keeps_its_own_name_without_the_preset(
+        self, user_sources, monkeypatch, site_available, preset, expected
+    ):
+        """The live name of the preset is published while the user can use it, else the name the plan was made with."""
+        from observation import plan_my_night
+        from utils import repo_config
+
+        payload = {
+            "state": "current",
+            "timeline": {"is_inside_night": False, "progress_percent": 0},
+            "current_banner": None,
+            "site_available": site_available,
+            "plan": {
+                "night_start": "2026-09-17T21:41:00+02:00",
+                "night_end": "2026-09-18T05:44:00+02:00",
+                "location_id": "loc-1",
+                "location_name": "Garden",
+                "combination_id": None,
+                "entries": [{"id": "e1", "name": "M31", "done": False}],
+            },
+        }
+        monkeypatch.setattr(plan_my_night, "pick_active_plan", lambda user_id, username: payload)
+        monkeypatch.setattr(repo_config, "get_location_by_id", lambda config, lid: preset)
+
+        device = mp.build_user_device(_connector(["user_activity"]), {}, _user(), NOW)
+
+        assert device.state["plan_location"] == expected
+
     def test_plan_no_remaining_targets_after_the_current_one(self, user_sources, monkeypatch):
         from observation import plan_my_night
 
@@ -1097,6 +1134,7 @@ class TestUserDevice:
         assert device.entity_count == 1
         assert "astrodex_objects" not in device.state
         assert device.image_id == "p2"
+        assert device.image_ids == {"p1", "p2"}  # every picture still there, so a deleted one is noticed
         assert device.image_loader() == b"JPEGBYTES:/img/b.jpg"
         attrs = device.state["latest_picture_attributes"]
         assert attrs["object"] == "M31" and attrs["picture_id"] == "p2" and attrs["date"] == "2026-09-10"
@@ -1168,6 +1206,13 @@ class TestEncodeThumbnail:
 
     def test_unreadable_file_is_none(self, tmp_path):
         assert mp.encode_thumbnail(str(tmp_path / "missing.jpg"), 1280, 1_000_000, 82) is None
+
+    def test_a_picture_too_costly_to_decode_is_not_published(self, tmp_path):
+        """The publisher goes on without it, and the stored file is left as it is."""
+        costly = tmp_path / "huge.png"
+        costly.write_bytes(png_announcing(20_000, 20_000))
+        assert mp.encode_thumbnail(str(costly), 1280, 1_000_000, 82) is None
+        assert costly.exists()
 
 
 # ---------------------------------------------------------------------------

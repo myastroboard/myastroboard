@@ -23,6 +23,7 @@ if 'psutil' not in sys.modules:
 
 from app import app
 from blueprints import community as community_module
+from tests.session_helpers import fill_session
 
 LOCATION = {'id': 'loc-test', 'name': 'Test Site', 'latitude': 48.0, 'longitude': 2.0, 'timezone': 'Europe/Paris'}
 TOTALS = {'Messier': 3}
@@ -86,9 +87,7 @@ def _new_user(role='user'):
 
 def _login(test_client, user):
     with test_client.session_transaction() as session:
-        session['user_id'] = user.user_id
-        session['username'] = user.username
-        session['role'] = user.role
+        fill_session(session, user)
 
 
 @pytest.fixture
@@ -541,3 +540,48 @@ class TestErrorMessagesStayConstant:
             response, status = community_module._profile_error(user_identity.ProfileError('raw detail', 'other'))
         assert status == 400
         assert response.get_json() == {'error': 'Invalid profile change', 'error_key': 'profile.error_invalid'}
+
+
+class TestOneMemberNeverCostsTheOthers:
+    def test_activity_page_without_the_member_that_cannot_be_read(self, client, community_env, monkeypatch):
+        """The page stays up, without the member whose records fail."""
+        odd, fine = _new_user(), _new_user()
+        community_env[fine.user_id] = ['M 1']
+        _join(odd)
+        _join(fine)
+        original = community_module._member_data
+
+        def load(user, *args):
+            if user.user_id == odd.user_id:
+                raise RuntimeError('unreadable')
+            return original(user, *args)
+
+        monkeypatch.setattr(community_module, '_member_data', load)
+        _login(client, fine)
+        response = client.get('/api/community/activity')
+        assert response.status_code == 200
+        authors = {digest['member']['user_id'] for digest in response.get_json()['feed']}
+        assert fine.user_id in authors
+        assert odd.user_id not in authors
+
+    def test_a_slow_build_is_still_cached(self, client, community_env, monkeypatch):
+        """The lifetime starts when the page is ready, so building it longer than that still helps."""
+        clock = {'now': 1000.0}
+        calls = []
+        original = community_module._member_data
+
+        def slow(*args):
+            calls.append(1)
+            clock['now'] += community_module._activity_cache.ttl + 1
+            return original(*args)
+
+        monkeypatch.setattr(community_module, '_member_data', slow)
+        monkeypatch.setattr(community_module.time, 'monotonic', lambda: clock['now'])
+        member = _new_user()
+        _join(member)
+        _login(client, member)
+        client.get('/api/community/activity')
+        built = len(calls)
+        client.get('/api/community/activity')
+        assert built > 0
+        assert len(calls) == built

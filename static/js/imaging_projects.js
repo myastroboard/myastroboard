@@ -613,7 +613,7 @@ function _ipReadFilterGoals(form) {
         const name = line.querySelector('.imaging-project-goal-filter')?.value.trim() || '';
         const hours = Number(line.querySelector('.imaging-project-goal-hours')?.value);
         if (!name || !Number.isFinite(hours) || hours <= 0) return;
-        const match = imagingProjectsState.filters.find(item => (item.name || '').trim().toLowerCase() === name.toLowerCase());
+        const match = imagingProjectsState.filters.find(item => String(item.name || '').trim().toLowerCase() === name.toLowerCase());
         goals.push({ filter: name, filter_id: match?.id || null, goal_minutes: Math.round(hours * 60 * 10) / 10 });
     });
     return goals;

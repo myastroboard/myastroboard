@@ -29,18 +29,28 @@ logger = get_logger(__name__)
 locations_bp = Blueprint('locations', __name__)
 
 
+# The configuration sections every account may read: what the interface adapts to. An allowlist, so a
+# section added later (a connector, a broker connection) stays with the administrators by default.
+_CONFIG_KEYS_FOR_MEMBERS = ('astrodex', 'community', 'skytonight', 'location_configured')
+
+
 @locations_bp.route('/api/config', methods=['GET'])
 @login_required
 def get_config_api():
-    """Get current configuration.
+    """Get the current configuration: complete for an administrator, else what the account can use.
 
     Compatibility shim (v1.2): the response still exposes the caller's
     *active* location under the legacy ``location`` key so unmigrated frontend
     code keeps working; the authoritative store is the ``locations`` list.
     """
     config = load_config()
-    response = dict(config)
-    response['location'] = get_active_location(config, get_current_user())
+    user = get_current_user()
+    if user is not None and user.is_admin():
+        response = dict(config)
+    else:
+        response = {key: config[key] for key in _CONFIG_KEYS_FOR_MEMBERS if key in config}
+        response['locations'] = get_locations_for_user(config, user)
+    response['location'] = get_active_location(config, user)
     return jsonify(response)
 
 
@@ -168,6 +178,9 @@ def _validate_constraints_payload(payload: str | dict[str, Any]) -> tuple[Any, .
     return cleaned, None
 
 
+# The sections deciding what members see of each other, and their switches
+_SHARING_SWITCHES = {'astrodex': ('private', 'map_private'), 'community': ('enabled',)}
+
 # Config sections written by their own routes (blueprints/connectors.py, blueprints/mqtt_connections.py)
 _CONFIG_KEYS_MANAGED_ELSEWHERE = ('connectors', 'mqtt_connections')
 
@@ -206,18 +219,21 @@ def update_config_api():
                 return jsonify({"error": _error}), 400
             _incoming_skytonight_block['constraints'] = _cleaned
 
-    _community_block = config.get('community')
-    if _community_block is not None:
-        if not isinstance(_community_block, dict) or not isinstance(_community_block.get('enabled', True), bool):
-            return jsonify({"error": "community.enabled must be true or false"}), 400
-        config['community'] = {'enabled': _community_block.get('enabled', True)}
-
     # Load old config to detect changes
     old_config = load_config()
 
-    # Ensure Astrodex config exists with defaults
-    if 'astrodex' not in config:
-        config['astrodex'] = {"private": False}
+    # What the members share: a switch the payload does not set stays as it is
+    for _section, _switches in _SHARING_SWITCHES.items():
+        _incoming = config.pop(_section, None)
+        if _incoming is None:
+            continue  # the stored section is kept, below
+        if not isinstance(_incoming, dict):
+            return jsonify({"error": f"{_section} must be an object"}), 400
+        _changes = {name: _incoming[name] for name in _switches if name in _incoming}
+        for _name, _value in _changes.items():
+            if not isinstance(_value, bool):
+                return jsonify({"error": f"{_section}.{_name} must be true or false"}), 400
+        config[_section] = {**(old_config.get(_section) or {}), **_changes}
 
     # Migrate legacy top-level 'constraints' → skytonight.constraints
     legacy_constraints = config.pop('constraints', None)

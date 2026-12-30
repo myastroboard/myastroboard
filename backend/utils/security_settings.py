@@ -214,8 +214,13 @@ def get_security_settings() -> dict[str, Any]:
     return _cache
 
 
-def reload_security_settings() -> dict[str, Any]:
-    """Force a reload from the database (call after a restore)."""
+def forget_cached_security_settings() -> None:
+    """Read the settings again on the next access (a save was rolled back)."""
     global _cache
     _cache = None
+
+
+def reload_security_settings() -> dict[str, Any]:
+    """Force a reload from the database (call after a restore)."""
+    forget_cached_security_settings()
     return load_security_settings()

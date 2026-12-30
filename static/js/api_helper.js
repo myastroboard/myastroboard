@@ -11,6 +11,21 @@ const API_BASE = window.location.origin + APP_BASE_PATH;
 // Public demo instance (DEMO_MODE=true): the page carries <meta name="demo-mode">.
 // Writes are refused server-side; the frontend only uses this to explain why.
 const DEMO_MODE = document.querySelector('meta[name="demo-mode"]') !== null;
+// Largest picture or attachment the server accepts (MAX_UPLOAD_BYTES in backend/utils/uploads.py)
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+/** The reason, in the user's language, why a chosen file is too large to be sent; null when it is not. */
+function fileTooLargeText(file) {
+    if (!file || file.size <= MAX_UPLOAD_BYTES) return null;
+    return i18n.t('upload.error_file_too_large', { max_mb: MAX_UPLOAD_BYTES / (1024 * 1024) });
+}
+
+/** Why the server refused an upload (its JSON answer), in the user's language; else the fallback text. */
+function uploadRefusalText(data, fallbackKey) {
+    const key = data?.error_key;
+    if (!key || !i18n.has(key)) return i18n.t(fallbackKey);
+    return i18n.t(key, { max_mb: Math.floor((data.max_bytes || MAX_UPLOAD_BYTES) / (1024 * 1024)) });
+}
 
 /**
  * Prefix a root-relative app path ('/api/...', '/static/...', '/login') with APP_BASE_PATH.
@@ -29,6 +44,30 @@ function appUrl(path) {
     return `${APP_BASE_PATH}${path}`;
 }
 
+// Set from the moment the user signs out until the server confirms it: a sign-out that could not
+// reach the server is then finished by the next page load instead of being forgotten.
+const SIGN_OUT_PENDING_KEY = 'myastroboard_signout_pending';
+
+function isSignOutPending() {
+    try {
+        return localStorage.getItem(SIGN_OUT_PENDING_KEY) !== null;
+    } catch {
+        return false;  // storage unavailable
+    }
+}
+
+function setSignOutPending(pending) {
+    try {
+        if (pending) {
+            localStorage.setItem(SIGN_OUT_PENDING_KEY, '1');
+        } else {
+            localStorage.removeItem(SIGN_OUT_PENDING_KEY);
+        }
+    } catch {
+        // storage unavailable: the sign-out is only attempted now
+    }
+}
+
 function resolveEndpoint(endpoint) {
     if (/^https?:\/\//i.test(endpoint)) {
         return endpoint;
@@ -42,11 +81,28 @@ function resolveEndpoint(endpoint) {
     return `${API_BASE}/${endpoint}`;
 }
 
-// Under a prefix, every fetch('/api/...') in the codebase has to reach the prefixed URL too:
-// wrap fetch() once instead of touching each call site (and every future one).
-if (APP_BASE_PATH && typeof window.fetch === 'function') {
-    const unprefixedFetch = window.fetch.bind(window);
-    window.fetch = (resource, ...rest) => unprefixedFetch(appUrl(resource), ...rest);
+// Marks a write as sent by the app's own pages: the server refuses the ones another page sends with
+// the user's session (backend/utils/request_origin.py), and another page cannot add this header.
+const APP_REQUEST_HEADER = 'X-MyAstroBoard-Request';
+
+function withAppRequestHeader(resource, options) {
+    const method = (options?.method || 'GET').toUpperCase();
+    if (method === 'GET' || method === 'HEAD' || resource instanceof Request) return options;
+    if (new URL(resource, window.location.href).origin !== window.location.origin) return options;
+    const headers = new Headers(options.headers);
+    headers.set(APP_REQUEST_HEADER, '1');
+    return { ...options, headers };
+}
+
+// Under a prefix, every fetch('/api/...') in the codebase has to reach the prefixed URL too, and
+// every write carries the header above: wrap fetch() once instead of touching each call site (and
+// every future one).
+if (typeof window.fetch === 'function') {
+    const browserFetch = window.fetch.bind(window);
+    window.fetch = (resource, options) => {
+        const target = appUrl(resource);
+        return browserFetch(target, withAppRequestHeader(target, options));
+    };
 }
 
 function sleep(ms) {

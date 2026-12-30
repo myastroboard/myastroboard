@@ -65,6 +65,8 @@ def test_astrodex_picture_counts_and_lookup():
     assert queries.astrodex_picture_exists('a.jpg') is True
     assert queries.astrodex_picture_exists('a.jpg', user_id=B) is False
     assert queries.astrodex_picture_exists('missing.jpg') is False
+    assert queries.astrodex_picture_used_by_others('a.jpg', user_id=A) is False
+    assert queries.astrodex_picture_used_by_others('a.jpg', user_id=B) is True
 
 
 def test_session_counts_include_entry_level_combinations_once():

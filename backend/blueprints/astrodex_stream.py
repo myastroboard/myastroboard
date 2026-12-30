@@ -26,6 +26,7 @@ from observation import astrodex_stream
 from utils.auth import admin_required, get_current_user, login_required
 from utils.ingress import external_base_url
 from utils.logging_config import get_logger
+from utils.rate_limit import client_network
 from utils.repo_config import load_config
 
 logger = get_logger(__name__)
@@ -54,7 +55,7 @@ def _rate_limited(client_key: str) -> bool:
 
 
 def _client_key(*parts: str) -> str:
-    return "|".join((request.remote_addr or 'unknown', *parts))
+    return "|".join((client_network(request.remote_addr), *parts))
 
 
 def _connector_block() -> dict[str, Any]:

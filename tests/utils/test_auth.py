@@ -12,7 +12,9 @@ from sqlalchemy import select
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from db import documents, engine
+from tests.session_helpers import MISSING_ACCOUNT, fill_session
 from utils import auth, user_data
+from utils.lru_cache import LruCache
 from utils.repo_config import get_user_location_prefs
 
 
@@ -202,7 +204,7 @@ class TestUserModel:
             return real_check(password_hash, password)
 
         monkeypatch.setattr(auth, 'check_password_hash', counting_check)
-        monkeypatch.setattr(auth, '_default_password_check', None)
+        monkeypatch.setattr(auth, '_default_password_checks', LruCache(10))
         u = auth.User(
             username=auth.DEFAULT_ADMIN_USERNAME,
             password_hash=generate_password_hash(auth.DEFAULT_ADMIN_PASSWORD),
@@ -214,14 +216,15 @@ class TestUserModel:
         assert u.is_using_default_password() is False
         assert len(calls) == 2
 
-    def test_is_using_default_password_false_non_admin(self):
+    @pytest.mark.parametrize('username', ['Admin', 'maintainer'])
+    def test_is_using_default_password_whatever_the_account_is_called(self, username):
+        """Renaming the first account leaves its password as it was."""
         u = auth.User(
-            username='alice',
+            username=username,
             password_hash=generate_password_hash(auth.DEFAULT_ADMIN_PASSWORD),
-            role=auth.ROLE_USER,
+            role=auth.ROLE_ADMIN,
         )
-        # Non-admin always returns False
-        assert u.is_using_default_password() is False
+        assert u.is_using_default_password() is True
 
     def test_check_password_correct(self):
         u = auth.User(username='alice', password_hash=generate_password_hash('secret'), role=auth.ROLE_USER)
@@ -543,6 +546,22 @@ class TestUserManagerAuthenticate:
         user = isolated_user_manager.authenticate('nobody', 'pass')
         assert user is None
 
+    @pytest.mark.parametrize('username', ['alice', 'nobody'])
+    def test_a_refusal_costs_one_password_check_whether_the_account_exists_or_not(
+        self, isolated_user_manager, monkeypatch, username
+    ):
+        isolated_user_manager.create_user('alice', 'mypassword', auth.ROLE_USER)
+        checked = []
+
+        def counting_check(password_hash, password):
+            checked.append(password_hash.split('$')[0])
+            return check_password_hash(password_hash, password)
+
+        monkeypatch.setattr(auth, 'check_password_hash', counting_check)
+        assert isolated_user_manager.authenticate(username, 'wrong') is None
+        # The same method and cost as a password stored today
+        assert checked == [generate_password_hash('any').split('$')[0]]
+
     def test_authenticate_updates_last_login(self, isolated_user_manager):
         manager = isolated_user_manager
         manager.create_user('alice', 'mypassword', auth.ROLE_USER)
@@ -847,49 +866,49 @@ class TestValidateUserPreferences:
         assert 'notifications' in msg
 
     def test_notification_lead_minutes_non_numeric_fails(self):
-        prefs = {'notifications': {'N1': {'lead_minutes': 'soon'}}}
+        prefs = {'notifications': {'triggers': {'N1': {'lead_minutes': 'soon'}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'lead_minutes' in msg
 
     def test_notification_lead_minutes_bool_fails(self):
         """bool is an int subclass, so it must be rejected explicitly."""
-        prefs = {'notifications': {'N1': {'lead_minutes': True}}}
+        prefs = {'notifications': {'triggers': {'N1': {'lead_minutes': True}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'lead_minutes' in msg
 
     def test_notification_lead_minutes_out_of_range_fails(self):
-        prefs = {'notifications': {'N1': {'lead_minutes': 20000}}}
+        prefs = {'notifications': {'triggers': {'N1': {'lead_minutes': 20000}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'lead_minutes' in msg
 
     def test_notification_lead_minutes_valid_passes(self):
-        prefs = {'notifications': {'N1': {'lead_minutes': 60}}}
+        prefs = {'notifications': {'triggers': {'N1': {'lead_minutes': 60}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert is_valid
 
     def test_notification_kp_threshold_non_numeric_fails(self):
-        prefs = {'notifications': {'N8': {'kp_threshold': 'high'}}}
+        prefs = {'notifications': {'triggers': {'N7': {'kp_threshold': 'high'}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'kp_threshold' in msg
 
     def test_notification_kp_threshold_bool_fails(self):
-        prefs = {'notifications': {'N8': {'kp_threshold': False}}}
+        prefs = {'notifications': {'triggers': {'N7': {'kp_threshold': False}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'kp_threshold' in msg
 
     def test_notification_kp_threshold_out_of_range_fails(self):
-        prefs = {'notifications': {'N8': {'kp_threshold': 15}}}
+        prefs = {'notifications': {'triggers': {'N7': {'kp_threshold': 15}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert not is_valid
         assert 'kp_threshold' in msg
 
     def test_notification_kp_threshold_valid_passes(self):
-        prefs = {'notifications': {'N8': {'kp_threshold': 5}}}
+        prefs = {'notifications': {'triggers': {'N7': {'kp_threshold': 5}}}}
         is_valid, msg = auth.UserManager.validate_user_preferences(prefs)
         assert is_valid
 
@@ -1204,9 +1223,7 @@ class TestAuthDecorators:
         with flask_app.test_client() as c:
             user = auth.user_manager.create_user('reguser', 'pass', auth.ROLE_USER)
             with c.session_transaction() as sess:
-                sess['username'] = 'reguser'
-                sess['user_id'] = user.user_id
-                sess['role'] = auth.ROLE_USER
+                fill_session(sess, user)
             resp = c.post('/api/skytonight/scheduler/trigger')
             assert resp.status_code == 403
 
@@ -1217,33 +1234,29 @@ class TestAuthDecorators:
         with flask_app.test_client() as c:
             admin = auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME)
             with c.session_transaction() as sess:
-                sess['username'] = auth.DEFAULT_ADMIN_USERNAME
-                sess['user_id'] = admin.user_id
-                sess['role'] = auth.ROLE_ADMIN
+                fill_session(sess, admin)
             resp = c.post('/api/skytonight/scheduler/trigger')
             # Should not be 401 or 403
             assert resp.status_code in (200, 500)
 
-    def test_admin_required_signs_out_a_session_without_account(self, flask_app):
-        """A session whose account no longer exists is not a permission problem: it is signed out."""
+    def test_admin_required_refuses_a_session_without_account(self, flask_app):
+        """A session whose account no longer exists is not a permission problem: it is refused."""
         with flask_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'ghost_user_not_in_db'
+                fill_session(sess, MISSING_ACCOUNT)
             resp = c.post('/api/skytonight/scheduler/trigger')
             assert resp.status_code == 401
-            with c.session_transaction() as sess:
-                assert 'username' not in sess
+            assert 'Set-Cookie' not in resp.headers
 
-    def test_login_required_signs_out_a_session_without_account(self, flask_app):
-        """An account deleted (or replaced by a restore) after sign-in: the session is cleared, 401."""
+    def test_login_required_refuses_a_session_without_account(self, flask_app):
+        """An account deleted (or replaced by a restore) after sign-in: 401, and the pages clear the cookie."""
         with flask_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'ghost_user_not_in_db'
+                fill_session(sess, MISSING_ACCOUNT)
             resp = c.get('/api/config')
             assert resp.status_code == 401
             assert resp.get_json() == {'error': 'Authentication required'}
-            with c.session_transaction() as sess:
-                assert 'username' not in sess
+            assert 'Set-Cookie' not in resp.headers
 
     def test_get_current_user_returns_none_when_no_session(self, flask_app):
         with flask_app.test_request_context('/'):
@@ -1254,7 +1267,7 @@ class TestAuthDecorators:
         with flask_app.test_request_context('/'):
             from flask import session
 
-            session['username'] = auth.DEFAULT_ADMIN_USERNAME
+            fill_session(session, auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME))
             user = auth.get_current_user()
             assert user is not None
             assert user.username == auth.DEFAULT_ADMIN_USERNAME
@@ -1352,6 +1365,32 @@ class TestDeleteUserAstrodexCleanup:
         assert not img_file.exists()
         assert not img_file2.exists()
 
+    def test_delete_user_keeps_the_picture_files_of_other_users(self, isolated_user_manager, tmp_path, monkeypatch):
+        """Records that name another member's file do not take that file with the account; an
+        older picture without an account prefix still goes with the only account that records it."""
+        manager = isolated_user_manager
+        admin = manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME)
+        alice = manager.create_user('alice', 'pass', auth.ROLE_USER)
+        bob = manager.create_user('bob', 'pass', auth.ROLE_USER)
+        monkeypatch.setattr('observation.astrodex.ASTRODEX_IMAGES_DIR', str(tmp_path))
+
+        names = {'bob': f'{bob.user_id}_m31.jpg', 'bob_older': 'bob_m31.jpg', 'alice_older': 'alice_m42.jpg'}
+        for name in names.values():
+            (tmp_path / name).write_bytes(b'jpeg')
+        pictures = [{'id': name, 'filename': filename} for name, filename in names.items()]
+        documents.put_document(
+            alice.user_id, 'astrodex', {'items': [{'id': 'a', 'name': 'M 31', 'pictures': pictures}]}
+        )
+        documents.put_document(
+            bob.user_id, 'astrodex', {'items': [{'id': 'b', 'name': 'M 31', 'pictures': pictures[:2]}]}
+        )
+
+        manager.delete_user(alice.user_id, current_user_id=admin.user_id)
+
+        assert (tmp_path / names['bob']).exists()
+        assert (tmp_path / names['bob_older']).exists()
+        assert not (tmp_path / names['alice_older']).exists()
+
     def test_delete_user_astrodex_read_error_logged(self, isolated_user_manager, tmp_path, monkeypatch):
         """An Astrodex that cannot be read does not block the account deletion (no picture to remove)."""
         manager = isolated_user_manager
@@ -1447,7 +1486,7 @@ class TestUserRequiredDecorator:
         isolated_user_manager.create_user('viewer', 'pass', auth.ROLE_READ_ONLY)
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'viewer'
+                fill_session(sess, auth.user_manager.get_user_by_username('viewer'))
             resp = c.get('/protected')
             assert resp.status_code == 403
 
@@ -1467,11 +1506,10 @@ class TestUserRequiredDecorator:
 
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'ghost_user_not_in_db'
+                fill_session(sess, MISSING_ACCOUNT)
             resp = c.get('/protected')
             assert resp.status_code == 401
-            with c.session_transaction() as sess:
-                assert 'username' not in sess
+            assert 'Set-Cookie' not in resp.headers
 
     def test_user_required_allows_regular_user(self, isolated_user_manager):
         from flask import Flask
@@ -1490,7 +1528,7 @@ class TestUserRequiredDecorator:
         isolated_user_manager.create_user('regular', 'pass', auth.ROLE_USER)
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'regular'
+                fill_session(sess, auth.user_manager.get_user_by_username('regular'))
             resp = c.get('/protected')
             assert resp.status_code == 200
 
@@ -1510,7 +1548,7 @@ class TestUserRequiredDecorator:
 
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = auth.DEFAULT_ADMIN_USERNAME
+                fill_session(sess, auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME))
             resp = c.get('/protected')
             assert resp.status_code == 200
 
@@ -1575,7 +1613,7 @@ class TestLoginRequiredDecoratorPassThrough:
 
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = auth.DEFAULT_ADMIN_USERNAME
+                fill_session(sess, auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME))
             resp = c.get('/guarded')
             assert resp.status_code == 200
             assert resp.get_json()['reached'] is True
@@ -1619,7 +1657,7 @@ class TestAdminRequiredDecoratorUnauthenticated:
         isolated_user_manager.create_user('reguser', 'pass', auth.ROLE_USER)
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = 'reguser'
+                fill_session(sess, auth.user_manager.get_user_by_username('reguser'))
             resp = c.post('/admin-only')
             assert resp.status_code == 403
 
@@ -1639,7 +1677,7 @@ class TestAdminRequiredDecoratorUnauthenticated:
 
         with mini_app.test_client() as c:
             with c.session_transaction() as sess:
-                sess['username'] = auth.DEFAULT_ADMIN_USERNAME
+                fill_session(sess, auth.user_manager.get_user_by_username(auth.DEFAULT_ADMIN_USERNAME))
             resp = c.post('/admin-only')
             assert resp.status_code == 200
 
@@ -2047,6 +2085,30 @@ class TestTotpUserModel:
 
         assert user.verify_totp("000000") is False
 
+    @pytest.mark.parametrize('stored, accepted', [(-1, True), (0, False), (1, False), (2, True), (1000, True)])
+    def test_a_code_must_be_newer_than_the_last_one(self, monkeypatch, stored, accepted):
+        """A last step that no code can have yet dates from before the server clock was set back: it
+        does not lock the account until that time."""
+        secret = pyotp.random_base32()
+        totp = pyotp.TOTP(secret)
+        monkeypatch.setattr('time.time', lambda: 1_800_000_015)
+        now_step = totp.timecode(1_800_000_015)
+        user = auth.User(
+            username="v",
+            password_hash="h",
+            role=auth.ROLE_USER,
+            totp_secret=secret,
+            totp_last_step=now_step + stored,
+        )
+
+        assert user.spend_totp_code(totp.at(1_800_000_015)) is accepted
+        assert user.totp_last_step == (now_step if accepted else now_step + stored)
+
+    @pytest.mark.parametrize('stored', ['59', True, None, 3.5, [1]])
+    def test_a_stored_step_that_is_not_a_number_is_ignored(self, stored):
+        user = auth.User(username="v", password_hash="h", role=auth.ROLE_USER, totp_last_step=stored)
+        assert user.totp_last_step is None
+
     def test_verify_totp_without_a_secret_is_false(self):
         user = auth.User(username="v", password_hash="h", role=auth.ROLE_USER)
 
@@ -2089,7 +2151,7 @@ class TestUserManagerTotpLifecycle:
     def test_setup_persists_an_unconfirmed_secret(self, isolated_user_manager):
         user = isolated_user_manager.create_user("enroller", "secret", auth.ROLE_USER)
 
-        updated = isolated_user_manager.start_totp_setup(user.user_id)
+        updated = isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         assert updated.totp_secret
         assert updated.totp_enabled is False
@@ -2099,7 +2161,7 @@ class TestUserManagerTotpLifecycle:
         """gunicorn runs several workers: a pending secret held in memory would be
         missing from whichever worker handles the confirm request."""
         user = isolated_user_manager.create_user("enroller2", "secret", auth.ROLE_USER)
-        isolated_user_manager.start_totp_setup(user.user_id)
+        isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         reloaded = auth.UserManager()
 
@@ -2108,8 +2170,8 @@ class TestUserManagerTotpLifecycle:
     def test_restarting_setup_regenerates_the_secret(self, isolated_user_manager):
         user = isolated_user_manager.create_user("enroller3", "secret", auth.ROLE_USER)
 
-        first = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
-        second = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        first = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
+        second = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
 
         assert first != second
 
@@ -2118,11 +2180,11 @@ class TestUserManagerTotpLifecycle:
         with no re-authentication, bypassing the password check disable_totp()
         requires - the account must go through disable_totp() first."""
         user = isolated_user_manager.create_user("already-on", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         with pytest.raises(ValueError, match="already enabled"):
-            isolated_user_manager.start_totp_setup(user.user_id)
+            isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         # The active secret must survive the rejected attempt untouched.
         still_active = isolated_user_manager.get_user_by_id(user.user_id)
@@ -2131,7 +2193,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_confirm_with_a_valid_code_enables_2fa(self, isolated_user_manager):
         user = isolated_user_manager.create_user("confirmer", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
 
         updated = isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
@@ -2140,7 +2202,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_confirm_with_a_wrong_code_is_rejected(self, isolated_user_manager):
         user = isolated_user_manager.create_user("confirmer2", "secret", auth.ROLE_USER)
-        isolated_user_manager.start_totp_setup(user.user_id)
+        isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         with pytest.raises(ValueError, match="Invalid two-factor code"):
             isolated_user_manager.confirm_totp_setup(user.user_id, "000000")
@@ -2153,9 +2215,37 @@ class TestUserManagerTotpLifecycle:
         with pytest.raises(ValueError, match="has not been started"):
             isolated_user_manager.confirm_totp_setup(user.user_id, "123456")
 
+    def test_the_last_code_accepted_is_stored(self, isolated_user_manager):
+        """Every worker process has to refuse it from then on."""
+        user = isolated_user_manager.create_user("confirmer4", "secret", auth.ROLE_USER)
+        totp = pyotp.TOTP(isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret)
+        code = totp.now()
+        confirmed = isolated_user_manager.confirm_totp_setup(user.user_id, code)
+
+        other_worker = auth.UserManager()
+
+        assert other_worker.get_user_by_id(user.user_id).totp_last_step == confirmed.totp_last_step
+        assert other_worker.accept_totp_code(confirmed, code) is None
+
+    def test_a_code_is_not_accepted_for_an_account_that_changed_meanwhile(self, isolated_user_manager):
+        user = isolated_user_manager.create_user("confirmer5", "secret", auth.ROLE_USER)
+        totp = pyotp.TOTP(isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret)
+        pending = isolated_user_manager.confirm_totp_setup(user.user_id, totp.now())
+        isolated_user_manager.modify_user(user.user_id, lambda stored: setattr(stored, 'totp_last_step', None))
+        isolated_user_manager.update_user(user.user_id, password="new-secret")
+
+        assert isolated_user_manager.accept_totp_code(pending, totp.now()) is None
+
+    def test_restarting_from_scratch_forgets_the_last_code(self, isolated_user_manager):
+        user = isolated_user_manager.create_user("confirmer6", "secret", auth.ROLE_USER)
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
+        isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
+
+        assert isolated_user_manager.disable_totp(user.user_id).totp_last_step is None
+
     def test_disable_with_the_right_password_clears_everything(self, isolated_user_manager):
         user = isolated_user_manager.create_user("disabler", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         updated = isolated_user_manager.disable_totp(user.user_id, "secret")
@@ -2166,7 +2256,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_disable_with_a_wrong_password_is_rejected(self, isolated_user_manager):
         user = isolated_user_manager.create_user("disabler2", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         with pytest.raises(ValueError, match="Current password is incorrect"):
@@ -2177,7 +2267,7 @@ class TestUserManagerTotpLifecycle:
     def test_admin_disable_skips_the_password_check(self, isolated_user_manager):
         """The lost-authenticator recovery path: admin authority is the check."""
         user = isolated_user_manager.create_user("lostphone", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         updated = isolated_user_manager.disable_totp(user.user_id)
@@ -2187,7 +2277,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_lifecycle_methods_reject_an_unknown_user(self, isolated_user_manager):
         for call in (
-            lambda: isolated_user_manager.start_totp_setup("nope"),
+            lambda: isolated_user_manager.start_totp_setup("nope", "secret"),
             lambda: isolated_user_manager.confirm_totp_setup("nope", "123456"),
             lambda: isolated_user_manager.disable_totp("nope"),
         ):
@@ -2196,7 +2286,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_list_users_exposes_totp_enabled(self, isolated_user_manager):
         user = isolated_user_manager.create_user("listed2fa", "secret", auth.ROLE_USER)
-        secret = isolated_user_manager.start_totp_setup(user.user_id).totp_secret
+        secret = isolated_user_manager.start_totp_setup(user.user_id, "secret").totp_secret
         isolated_user_manager.confirm_totp_setup(user.user_id, pyotp.TOTP(secret).now())
 
         entry = next(u for u in isolated_user_manager.list_users() if u['username'] == 'listed2fa')
@@ -2205,7 +2295,7 @@ class TestUserManagerTotpLifecycle:
 
     def test_list_users_never_exposes_the_secret(self, isolated_user_manager):
         user = isolated_user_manager.create_user("secretive", "secret", auth.ROLE_USER)
-        isolated_user_manager.start_totp_setup(user.user_id)
+        isolated_user_manager.start_totp_setup(user.user_id, "secret")
 
         entry = next(u for u in isolated_user_manager.list_users() if u['username'] == 'secretive')
 
@@ -2465,3 +2555,360 @@ class TestStartupTabs:
         assert {user.username for user in manager.users.values()} >= {'alice', 'bob'}
         prefs = manager.get_user_preferences(alice.user_id)
         assert (prefs['startup_main_tab'], prefs['startup_subtab']) == ('spaceflight', 'orbital-stations')
+
+
+# ---------------------------------------------------------------------------
+# A save that fails leaves nothing behind, and one account never affects another
+# ---------------------------------------------------------------------------
+
+# Built from its code point: a lone UTF-16 surrogate, valid in a JSON body, impossible to store.
+_UNSTORABLE = 'x' + chr(0xD800)
+
+
+def _store_raw_account(user_id, **changes):
+    """Write an account record straight to the database, as an older version may have left it."""
+    from db import users_store
+
+    record = users_store.get_user(user_id)
+    assert record is not None
+    record.update(changes)
+    users_store.upsert_users([record])
+
+
+class TestFailedAccountSave:
+    def test_unsaved_change_is_dropped(self, isolated_user_manager):
+        """A change whose save fails is not kept in memory, and the next sign-in and save work."""
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        manager.create_user('bob', 'password123', auth.ROLE_USER)
+
+        def _break(user):
+            user.preferences['language'] = 'fr'
+            user.push_subscriptions.append({'endpoint': _UNSTORABLE})
+
+        with pytest.raises(UnicodeEncodeError):
+            manager.modify_user(alice.user_id, _break)
+
+        reloaded = manager.get_user_by_id(alice.user_id)
+        assert reloaded.preferences['language'] == 'en'
+        assert reloaded.push_subscriptions == []
+        assert manager.authenticate('bob', 'password123') is not None
+        assert manager.authenticate('alice', 'password123') is not None
+
+    def test_account_that_was_not_stored_does_not_exist(self, isolated_user_manager):
+        """An account whose creation fails is not left in memory."""
+        manager = isolated_user_manager
+        with pytest.raises(UnicodeEncodeError):
+            manager.create_user(_UNSTORABLE, 'password123', auth.ROLE_USER)
+
+        assert [user.username for user in manager.all_users()] == [auth.DEFAULT_ADMIN_USERNAME]
+        assert manager.authenticate(auth.DEFAULT_ADMIN_USERNAME, auth.DEFAULT_ADMIN_PASSWORD) is not None
+
+    def test_failed_commit_is_retried_by_the_next_save(self, isolated_user_manager, monkeypatch):
+        """A save rolled back at commit time does not count as saved."""
+        from contextlib import contextmanager
+
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        real_transaction = auth.db_transaction
+
+        @contextmanager
+        def _disk_full():
+            with real_transaction() as conn:
+                yield conn
+                raise OSError('disk full')
+
+        monkeypatch.setattr(auth, 'db_transaction', _disk_full)
+        with pytest.raises(OSError):
+            manager.update_user_preferences(alice.user_id, {'theme_mode': 'dark'})
+        monkeypatch.setattr(auth, 'db_transaction', real_transaction)
+
+        assert manager.get_user_by_id(alice.user_id).preferences['theme_mode'] == 'auto'
+        manager.update_user_preferences(alice.user_id, {'theme_mode': 'dark'})
+        assert auth.UserManager().get_user_by_id(alice.user_id).preferences['theme_mode'] == 'dark'
+
+    def test_reload_never_discards_a_change_being_saved(self, isolated_user_manager, monkeypatch):
+        """A thread that reloads the accounts cannot replace them under a thread that saves one."""
+        import threading
+
+        from db import users_store
+
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        reading, changed = threading.Event(), threading.Event()
+        real_read = users_store.get_all_users
+
+        def _slow_read():
+            data = real_read()
+            if threading.current_thread() is reader:
+                reading.set()
+                changed.wait(1)
+            return data
+
+        monkeypatch.setattr(users_store, 'get_all_users', _slow_read)
+        reader = threading.Thread(target=manager.all_users)
+        manager.invalidate_cache()
+        reader.start()
+        assert reading.wait(5)
+
+        def _change(user):
+            user.preferences['theme_mode'] = 'dark'
+            changed.set()
+            reader.join(5)
+
+        manager.modify_user(alice.user_id, _change)
+
+        assert auth.UserManager().get_user_by_id(alice.user_id).preferences['theme_mode'] == 'dark'
+
+
+class TestPreferencePayloads:
+    @pytest.mark.parametrize(
+        'preferences, named',
+        [
+            ({'dso_saved_views': [{'id': 'v1', 'name': _UNSTORABLE, 'filters': {}}]}, 'dso_saved_views'),
+            ({'dso_saved_views': [{'id': 'v1', 'name': 'a', 'filters': {'filterRaw': _UNSTORABLE}}]}, 'filterRaw'),
+            ({'achievements_seen': [_UNSTORABLE]}, 'achievements_seen'),
+            ({'location': {'order': [_UNSTORABLE]}}, 'order'),
+            ({'location': {'active_location_id': _UNSTORABLE}}, 'active_location_id'),
+            ({'location': {'order': ['x' * 65]}}, 'order'),
+            ({'location': {'order': ['id'] * 51}}, 'order'),
+            ({'notifications': {'disabled_location_ids': [_UNSTORABLE]}}, 'disabled_location_ids'),
+            ({'notifications': {'disabled_location_ids': 'id'}}, 'disabled_location_ids'),
+            ({'notifications': {'enabled': 'yes'}}, 'enabled'),
+            ({'notifications': {'triggers': ['N1']}}, 'triggers'),
+            ({'notifications': {'triggers': {'N1': 'on'}}}, 'N1'),
+            ({'notifications': {'triggers': {'N1': {'enabled': 1}}}}, 'enabled'),
+            ({'notifications': {'triggers': {'N7': {'kp_threshold': float('nan')}}}}, 'kp_threshold'),
+            ({'startup_main_tab': ['skytonight']}, 'startup_main_tab'),
+            ({'startup_subtab': {}}, 'startup_subtab'),
+            ({'theme_mode': []}, 'theme_mode'),
+            ({'language': []}, 'language'),
+        ],
+    )
+    def test_invalid_value_is_refused(self, isolated_user_manager, preferences, named):
+        """A value of the wrong type, too long or impossible to store is refused, and nothing changes."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        before = manager.get_user_preferences(user.user_id)
+
+        with pytest.raises(ValueError, match=named) as refusal:
+            manager.update_user_preferences(user.user_id, preferences)
+
+        assert type(refusal.value) is ValueError
+        assert manager.get_user_preferences(user.user_id) == before
+
+    def test_null_resets_a_preference_to_its_default(self, isolated_user_manager):
+        """The "Reset to defaults" button sends null for the notifications: they get their default block back."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        manager.update_user_preferences(
+            user.user_id, {'theme_mode': 'dark', 'notifications': {'enabled': False, 'triggers': {}}}
+        )
+
+        prefs = manager.update_user_preferences(user.user_id, {'theme_mode': None, 'notifications': None})
+
+        assert prefs['theme_mode'] == 'auto'
+        assert prefs['notifications'] == auth.DEFAULT_USER_PREFERENCES['notifications']
+
+    def test_null_and_unknown_fields_of_a_block_are_not_stored(self, isolated_user_manager):
+        """Inside a block, a null or unknown field is left out; the location pointers may be null."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+
+        prefs = manager.update_user_preferences(
+            user.user_id,
+            {
+                'unknown': 'x' * 100_000,
+                'wizard': {'completed': True, 'extra': 'x' * 100_000},
+                'notifications': {
+                    'enabled': False,
+                    'extra': {},
+                    'disabled_location_ids': None,
+                    'triggers': {'N1': {'enabled': False, 'lead_minutes': None, 'extra': 1}, 'N2': None, 'X9': {}},
+                },
+                'location': {
+                    'attributed_location_ids': None,
+                    'order': None,
+                    'default_location_id': 'home',
+                    'active_location_id': None,
+                    'extra': 1,
+                },
+            },
+        )
+
+        assert set(prefs) == set(auth.DEFAULT_USER_PREFERENCES)
+        assert prefs['wizard'] == {'completed': True}
+        assert prefs['notifications'] == {'enabled': False, 'triggers': {'N1': {'enabled': False}}}
+        assert set(prefs['location']) == set(auth.DEFAULT_USER_PREFERENCES['location'])
+        location = get_user_location_prefs(manager.get_user_by_id(user.user_id))
+        assert location['attributed_location_ids'] == get_user_location_prefs(user)['attributed_location_ids']
+        assert location['order'] == [] and location['active_location_id'] is None
+
+    def test_payload_of_the_notification_form_is_stored_unchanged(self, isolated_user_manager):
+        """What the notification form sends is stored as sent."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        sent = {
+            'enabled': True,
+            'permission_asked': True,
+            'disabled_location_ids': [str(uuid.uuid4())],
+            'triggers': {f'N{n}': {'enabled': n % 2 == 0, 'lead_minutes': 10080} for n in range(1, 10) if n != 7}
+            | {'N7': {'enabled': True, 'kp_threshold': 9}},
+        }
+
+        assert manager.update_user_preferences(user.user_id, {'notifications': sent})['notifications'] == sent
+
+    def test_stored_preferences_stay_small(self, isolated_user_manager):
+        """The largest preferences that pass the checks stay within 64 KB of characters."""
+        manager = isolated_user_manager
+        user = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        filters = {key: 'x' * cap for key, cap in auth._DSO_VIEW_TEXT_FILTERS.items()}
+        filters.update({key: '1234567890.12345' for key in auth._DSO_VIEW_NUMBER_FILTERS})
+        ids = ['i' * auth.MAX_LOCATION_ID_LENGTH] * auth.MAX_PREFERENCE_LOCATION_IDS
+        prefs = manager.update_user_preferences(
+            user.user_id,
+            {
+                'dso_saved_views': [
+                    {'id': f'v{n}', 'name': 'n' * auth.MAX_DSO_VIEW_NAME_LENGTH, 'filters': filters}
+                    for n in range(auth.MAX_DSO_SAVED_VIEWS)
+                ],
+                'achievements_seen': ['b' * 64] * auth.MAX_ACHIEVEMENTS_SEEN,
+                'location': {'attributed_location_ids': ids, 'order': ids},
+                'notifications': {'disabled_location_ids': ids},
+            },
+        )
+        assert len(json.dumps(prefs)) < 64 * 1024
+
+
+class TestStoredAccountRepair:
+    def test_malformed_preferences_do_not_hide_the_accounts(self, isolated_user_manager):
+        """An account stored with malformed preferences loads with the values that are valid."""
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        manager.create_user('bob', 'password123', auth.ROLE_USER)
+        _store_raw_account(
+            alice.user_id,
+            preferences={
+                'theme_mode': 'dark',
+                'time_format': 'sundial',
+                'density': None,
+                'wizard': 'done',
+                'notifications': {
+                    'enabled': False,
+                    'disabled_location_ids': ['a', 3, None],
+                    'triggers': {'N1': None, 'N2': 'on', 'N7': {'enabled': False, 'kp_threshold': 'high'}},
+                },
+                'location': {'attributed_location_ids': ['home', 7], 'order': None, 'default_location_id': 12},
+            },
+            push_subscriptions=[None, 'x', {'endpoint': 12}, {'endpoint': 'https://push.example.com/a', 'keys': 3}],
+        )
+
+        reloaded = auth.UserManager()
+
+        assert {user.username for user in reloaded.all_users()} == {auth.DEFAULT_ADMIN_USERNAME, 'alice', 'bob'}
+        stored = reloaded.get_user_by_id(alice.user_id)
+        assert stored.preferences == {
+            'theme_mode': 'dark',
+            'time_format': 'auto',
+            'density': 'comfortable',
+            'wizard': {'completed': False, 'skipped': False},
+            'notifications': {
+                'enabled': False,
+                'disabled_location_ids': ['a'],
+                'triggers': {'N7': {'enabled': False}},
+            },
+            'location': {'attributed_location_ids': ['home']},
+        }
+        assert stored.push_subscriptions == [{'endpoint': 'https://push.example.com/a', 'keys': {}}]
+        assert reloaded.authenticate('alice', 'password123') is not None
+
+    def test_location_administration_survives_a_malformed_account(self, isolated_user_manager):
+        """Attributing and removing a location works when an account holds malformed location settings."""
+        manager = isolated_user_manager
+        alice = manager.create_user('alice', 'password123', auth.ROLE_USER)
+        bob = manager.create_user('bob', 'password123', auth.ROLE_USER)
+        _store_raw_account(alice.user_id, preferences={'location': {'attributed_location_ids': None, 'order': None}})
+
+        manager.set_location_attribution('site', [alice.user_id, bob.user_id])
+        for user in (alice, bob):
+            block = manager.get_user_by_id(user.user_id).preferences['location']
+            assert 'site' in block['attributed_location_ids']
+        manager.cleanup_location_references('site', None)
+        for user in (alice, bob):
+            block = manager.get_user_by_id(user.user_id).preferences['location']
+            assert 'site' not in block['attributed_location_ids']
+
+    def test_archive_with_a_malformed_block_stays_valid(self, isolated_user_manager):
+        """An archived account whose preference blocks are malformed is accepted: they are repaired on load."""
+        manager = isolated_user_manager
+        record = manager.create_user('alice', 'password123', auth.ROLE_USER).to_dict()
+        record['preferences'] = {'notifications': {'triggers': 'x'}, 'location': {'order': [1]}, 'wizard': None}
+
+        assert auth.UserManager.validate_users_json_data({record['user_id']: record}) == (True, '')
+
+    def test_accounts_never_share_the_default_blocks(self):
+        """Changing the preferences of a new account leaves the defaults alone."""
+        user = auth.User('alice', 'hash', auth.ROLE_USER)
+        user.preferences['notifications']['enabled'] = False
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['enabled'] is True
+
+
+class TestNamesOfMembers:
+    """One name on screen is one member: login names and display names share the same space."""
+
+    @staticmethod
+    def _member(manager, username, display_name=None):
+        user = manager.create_user(username, 'password-123', 'user')
+        if display_name:
+            manager.update_user_profile(user.user_id, {'display_name': display_name})
+        return manager.get_user_by_id(user.user_id)
+
+    @pytest.mark.parametrize(
+        'name',
+        ['ADMIN', 'ad' + chr(0x34F) + 'min', chr(0x3164) + 'admin', chr(0x430) + 'dmin', chr(0xFF41) + 'dmin'],
+    )
+    def test_a_display_name_cannot_read_like_another_name(self, isolated_user_manager, name):
+        """Neither the login name of the administrator nor another member's display name."""
+        manager = isolated_user_manager
+        user, other = self._member(manager, 'sam'), self._member(manager, 'lee', 'Orion')
+        for taken in (name, 'Ori' + chr(0xFE00) + 'on'):
+            with pytest.raises(auth.user_identity.ProfileError, match='already used'):
+                manager.update_user_profile(user.user_id, {'display_name': taken})
+        assert manager.get_user_by_id(user.user_id).display_name == 'sam'
+        assert manager.get_user_by_id(other.user_id).display_name == 'Orion'
+
+    def test_a_member_may_take_their_own_login_name(self, isolated_user_manager):
+        user = self._member(isolated_user_manager, 'sam')
+        assert isolated_user_manager.update_user_profile(user.user_id, {'display_name': 'Sam'})['display_name'] == 'Sam'
+
+    def test_a_name_stored_before_the_rule_does_not_block_the_profile(self, isolated_user_manager):
+        """The member can edit the rest and keep the name."""
+        manager = isolated_user_manager
+        user = self._member(manager, 'sam', 'Vega')
+        stored_name = 'ad' + chr(0x34F) + 'min'
+        manager.modify_user(user.user_id, lambda account: account.profile.update(display_name=stored_name))
+
+        profile = manager.update_user_profile(user.user_id, {'display_name': stored_name, 'bio': 'Clear skies'})
+
+        assert (profile['display_name'], profile['bio']) == (stored_name, 'Clear skies')
+
+    def test_a_login_name_cannot_read_like_a_display_name(self, isolated_user_manager):
+        """A member without a display name is shown by their login name."""
+        manager = isolated_user_manager
+        self._member(manager, 'sam', 'Orion')
+        lee = self._member(manager, 'lee')
+        with pytest.raises(ValueError, match='is the display name of another member'):
+            manager.create_user('orion', 'password-123', 'user')
+        with pytest.raises(ValueError, match='is the display name of another member'):
+            manager.update_user(lee.user_id, username='ORION')
+        assert manager.get_user_by_username('orion') is None
+
+    def test_a_login_name_may_be_the_display_name_of_the_same_member(self, isolated_user_manager):
+        manager = isolated_user_manager
+        sam = self._member(manager, 'sam', 'Orion')
+        assert manager.update_user(sam.user_id, username='orion').username == 'orion'
+
+    def test_members_without_a_display_name_stand_in_nobodys_way(self, isolated_user_manager):
+        """A login name that shows nothing is not mistaken for the absent name of the others."""
+        self._member(isolated_user_manager, 'sam')
+        assert isolated_user_manager.create_user(chr(0x3164), 'password-123', 'user')

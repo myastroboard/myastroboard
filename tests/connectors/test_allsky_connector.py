@@ -7,7 +7,7 @@ import pytest
 import requests as _requests
 
 from connectors import allsky_connector, mqtt_subscriber
-from connectors.allsky_connector import AllSkyConnector, _normalize_sensor_data
+from connectors.allsky_connector import AllSkyConnector, _force_ipv4, _normalize_sensor_data
 
 # A real message of AllSky v2026.10's Publish Data module (topic "allsky", captured on the
 # maintainer's install on 2026-10-08), with the variable list the connector card recommends.
@@ -201,18 +201,28 @@ class TestUrlBuilders:
 class TestForceIpv4:
     def test_replaces_hostname_with_ipv4(self):
         with patch("socket.getaddrinfo", return_value=[(None, None, None, None, ("1.2.3.4", 80))]):
-            result = AllSkyConnector._force_ipv4("http://allsky.local/image.jpg")
+            result = _force_ipv4("http://allsky.local/image.jpg")
         assert result == "http://1.2.3.4/image.jpg"
 
     def test_returns_original_when_getaddrinfo_empty(self):
         with patch("socket.getaddrinfo", return_value=[]):
-            result = AllSkyConnector._force_ipv4("http://allsky.local/image.jpg")
+            result = _force_ipv4("http://allsky.local/image.jpg")
         assert result == "http://allsky.local/image.jpg"
 
     def test_returns_original_on_os_error(self):
         with patch("socket.getaddrinfo", side_effect=OSError("no route")):
-            result = AllSkyConnector._force_ipv4("http://allsky.local/image.jpg")
+            result = _force_ipv4("http://allsky.local/image.jpg")
         assert result == "http://allsky.local/image.jpg"
+
+    def test_the_address_is_not_logged(self):
+        """The log says that the lookup failed, not which address: it may hold a password."""
+        with (
+            patch("socket.getaddrinfo", side_effect=OSError("no route")),
+            patch("connectors.allsky_connector.logger") as log,
+        ):
+            _force_ipv4("http://admin:hunter2@allsky.local/image.jpg")
+        assert log.debug.called
+        assert "allsky.local" not in str(log.mock_calls) and "hunter2" not in str(log.mock_calls)
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +231,11 @@ class TestForceIpv4:
 
 
 class TestHead:
+    @pytest.fixture(autouse=True)
+    def _no_name_lookup(self, monkeypatch):
+        """The host names of these tests exist nowhere: asking the network about them only takes time."""
+        monkeypatch.setattr("socket.getaddrinfo", MagicMock(side_effect=OSError("unknown host")))
+
     def _head(self, cfg=None):
         return _make(cfg)._head
 
@@ -258,6 +273,30 @@ class TestHead:
             ok, code = _make()._head("http://x/image.jpg")
         assert ok is False
         assert code == -1
+
+    def test_redirect_to_another_server_returns_minus3(self):
+        """The connector reads the camera it is given: a redirect elsewhere is not followed."""
+        elsewhere = MagicMock(status_code=302)
+        elsewhere.next.url = "http://192.168.1.1/admin"
+        with patch("requests.head", return_value=elsewhere) as head:
+            ok, code = _make()._head("http://x/image.jpg")
+        assert (ok, code) == (False, -3)
+        assert head.call_count == 1
+
+    @pytest.mark.parametrize(
+        "location", ["http://1.2.3.4/images/", "http://allsky.local/images/", "https://allsky.local/"]
+    )
+    def test_redirect_of_the_camera_itself_is_followed(self, location):
+        """Its address or its name, plain http or https: still the same machine."""
+        moved = MagicMock(status_code=301)
+        moved.next.url = location
+        moved.next.headers = {}
+        resolved = [(None, None, None, None, ("1.2.3.4", 80))]
+        with patch("socket.getaddrinfo", return_value=resolved):
+            with patch("requests.head", side_effect=[moved, MagicMock(status_code=200)]) as head:
+                ok, code = _make()._head("http://allsky.local/images")
+        assert (ok, code) == (True, 200)
+        assert [call.args[0] for call in head.call_args_list] == ["http://1.2.3.4/images", location]
 
     def test_unexpected_exception_returns_minus2(self):
         with patch("requests.head", side_effect=RuntimeError("boom")):

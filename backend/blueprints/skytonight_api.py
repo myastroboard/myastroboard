@@ -65,7 +65,12 @@ from utils.constants import (
 from utils.constellation_names import full_constellation_name
 from utils.json_file_cache import load_shared_json
 from utils.logging_config import get_logger
-from utils.repo_config import get_active_location, get_locations_for_user, load_config
+from utils.repo_config import (
+    get_active_location,
+    get_install_default_location,
+    get_locations_for_user,
+    load_config,
+)
 
 logger = get_logger(__name__)
 
@@ -262,7 +267,12 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
     plan_payload = plan_my_night.get_plan_with_timeline(user_id, username)
     plan_state = plan_payload.get('state', 'none')
     location_id = _skytonight_request_location().get('id')
-    wishlist_index = _preload_wishlist_index(user_id, username)
+    # Read once: the rows are annotated one by one, up to a few thousands of them
+    preloaded: dict[str, Any] = {
+        '_preloaded_astrodex': astrodex.load_user_astrodex(user_id),
+        '_preloaded_plan_entries': _preload_all_current_plan_entries(user_id, username),
+        '_preloaded_wishlist': _preload_wishlist_index(user_id, username),
+    }
 
     base_result: dict[str, Any] = {
         'report': [],
@@ -331,9 +341,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'source_type': 'calculated',
                 'plan_state': plan_state,
             }
-            _annotate_skytonight_item(
-                row, user_id, username, source_catalogue, plan_state, _preloaded_wishlist=wishlist_index
-            )
+            _annotate_skytonight_item(row, user_id, username, source_catalogue, plan_state, **preloaded)
             base_result['report'].append(row)
             deep_sky_rows += 1
 
@@ -361,7 +369,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'source_type': 'calculated',
                 'plan_state': plan_state,
             }
-            _annotate_skytonight_item(row, user_id, username, 'Bodies', plan_state, _preloaded_wishlist=wishlist_index)
+            _annotate_skytonight_item(row, user_id, username, 'Bodies', plan_state, **preloaded)
             base_result['bodies'].append(row)
 
         for calc_item in calc.get('comets', []):
@@ -394,7 +402,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'source_type': 'calculated',
                 'plan_state': plan_state,
             }
-            _annotate_skytonight_item(row, user_id, username, 'Comets', plan_state, _preloaded_wishlist=wishlist_index)
+            _annotate_skytonight_item(row, user_id, username, 'Comets', plan_state, **preloaded)
             base_result['comets'].append(row)
 
         base_result['report_truncated'] = len(base_result['report']) >= max_deep_sky_rows
@@ -454,9 +462,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 row['catalogue_aliases'] = {}
                 row['plan_state'] = plan_state
             else:
-                _annotate_skytonight_item(
-                    row, user_id, username, source_catalogue, plan_state, _preloaded_wishlist=wishlist_index
-                )
+                _annotate_skytonight_item(row, user_id, username, source_catalogue, plan_state, **preloaded)
             base_result['report'].append(row)
             deep_sky_rows += 1
             continue
@@ -470,7 +476,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'alttime_file': '',
                 'source_type': 'dataset',
             }
-            _annotate_skytonight_item(row, user_id, username, 'Bodies', plan_state, _preloaded_wishlist=wishlist_index)
+            _annotate_skytonight_item(row, user_id, username, 'Bodies', plan_state, **preloaded)
             base_result['bodies'].append(row)
             continue
 
@@ -483,7 +489,7 @@ def _build_skytonight_reports_payload(catalogue: str | None, user_id: str, usern
                 'alttime_file': '',
                 'source_type': 'dataset',
             }
-            _annotate_skytonight_item(row, user_id, username, 'Comets', plan_state, _preloaded_wishlist=wishlist_index)
+            _annotate_skytonight_item(row, user_id, username, 'Comets', plan_state, **preloaded)
             base_result['comets'].append(row)
 
     base_result['report_truncated'] = len(base_result['report']) >= max_deep_sky_rows
@@ -1488,15 +1494,51 @@ def trigger_scheduler_api():
     return trigger_skytonight_scheduler_api()
 
 
+# What every signed-in account may read of the scheduler status: whether it runs, and its progress.
+_SCHEDULER_STATUS_FIELDS = ('running', 'enabled', 'is_executing', 'mode', 'server_time_valid', 'worker', 'progress')
+# The runs follow the twilight of the install default location: only for who can use that location.
+_SCHEDULER_SCHEDULE_FIELDS = ('last_run', 'next_run', 'reason', 'server_time', 'timezone')
+
+
+def _scheduler_status_for_request(status: dict[str, Any]) -> dict[str, Any]:
+    """The scheduler status as the caller may read it: complete for an administrator.
+
+    Other accounts get no error text, and of the last run only the presets they can use:
+    the hours of a night tell where its location is.
+    """
+    user = get_current_user()
+    if user is not None and user.is_admin():
+        return status
+
+    config = load_config()
+    accessible_ids = {loc['id'] for loc in get_locations_for_user(config, user)}
+    has_default_location = get_install_default_location(config).get('id') in accessible_ids
+
+    fields = _SCHEDULER_STATUS_FIELDS + (_SCHEDULER_SCHEDULE_FIELDS if has_default_location else ())
+    visible = {key: status[key] for key in fields if key in status}
+    last_result = status.get('last_result')
+    if isinstance(last_result, dict):
+        summary = {key: value for key, value in last_result.items() if key not in ('calculation', 'calculations')}
+        if has_default_location and 'calculation' in last_result:
+            summary['calculation'] = last_result['calculation']
+        calculations = last_result.get('calculations')
+        if isinstance(calculations, dict):
+            summary['calculations'] = {
+                location_id: result for location_id, result in calculations.items() if location_id in accessible_ids
+            }
+        visible['last_result'] = summary
+    return visible
+
+
 @skytonight_bp.route('/api/skytonight/scheduler/status', methods=['GET'])
 @login_required
 def skytonight_scheduler_status_api():
     """Get SkyTonight scheduler status."""
     sched = get_skytonight_scheduler_for_api()
     if sched == 'remote_scheduler':
-        return jsonify(get_remote_skytonight_scheduler_status())
+        return jsonify(_scheduler_status_for_request(get_remote_skytonight_scheduler_status()))
     if sched:
-        return jsonify(sched.get_status())
+        return jsonify(_scheduler_status_for_request(sched.get_status()))
     return jsonify(
         {
             'running': False,
@@ -1551,6 +1593,7 @@ def skytonight_dataset_status_api():
         scheduler_status = scheduler.get_status()
     else:
         scheduler_status = {'running': False, 'is_executing': False}
+    scheduler_status = _scheduler_status_for_request(scheduler_status)
 
     deep_sky_count = 0
     for target in targets:
@@ -1596,9 +1639,9 @@ def skytonight_dataset_rebuild_api():
 
 
 @skytonight_bp.route('/api/skytonight/log', methods=['GET'])
-@login_required
+@admin_required
 def skytonight_log_api():
-    """Return the latest SkyTonight calculation log content."""
+    """Return the latest SkyTonight calculation log content (every location's runs: administrators only)."""
     try:
         ensure_skytonight_directories()
         if not os.path.isfile(SKYTONIGHT_CALCULATION_LOG_FILE):
@@ -2275,9 +2318,9 @@ def get_skytonight_recommendations_api():
 
 
 @skytonight_bp.route('/api/skytonight/logs/<catalogue>', methods=['GET'])
-@login_required
+@admin_required
 def get_catalogue_log(catalogue: str):
-    """Legacy-compatible log endpoint returning SkyTonight calculation log."""
+    """Legacy-compatible log endpoint returning SkyTonight calculation log (administrators only)."""
     if not re.match(r'^[a-zA-Z0-9_-]+$', catalogue):
         logger.warning(f"Invalid catalogue name: {catalogue}")
         return jsonify({"error": "Invalid catalogue name"}), 400

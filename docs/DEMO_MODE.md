@@ -18,7 +18,7 @@ separate instance with its own data, never your personal one.
   calculator, coordinate conversion, the equipment recommendations for a target, the SkyTonight
   export, and the review step of the FITS import (the browser sends header records, never a file;
   the import itself is refused) (`DEMO_ALLOWED_WRITE_ENDPOINTS` in `backend/utils/demo_mode.py`).
-  Their body is capped at 16 MB (above the largest folder the review accepts) (`413` past it), since every visitor is signed in.
+  Their body has the same [size limit](6.REVERSE_PROXY.md#size-of-the-requests) as on any instance.
 - **No upload reaches the server.** Pictures, avatars, attachments and backups are `POST`
   requests: the guard refuses them before the file is read.
 - **Own preferences.** Theme, language, density and other UI preferences are kept in the
@@ -98,7 +98,7 @@ instance in demo mode has no admin on the public side to switch it off.
 On a demo instance, two kinds of password sign-in are always refused:
 
 - the demo account itself (it is only signed in automatically);
-- any account still on the default password (`admin` / `admin`): on a public address, that would
+- any account still on the default password (`admin`), whatever its name: on a public address, that would
   hand the instance to anyone who tries it.
 
 The real sign-in form stays reachable at `/login?signin` for your own account.
@@ -149,7 +149,7 @@ Open `http://<host>:5050` from your local network and:
    network, never through the public address.
 3. **Trust the proxy headers** (*App settings -> Configuration -> Reverse proxy*) when the public address
    goes through a tunnel or reverse proxy. Without it every visitor shares the proxy's IP
-   address: one visitor's failed sign-ins would throttle everyone, and if the proxy's address is
+   address: one visitor's failed sign-ins would throttle every browser that never signed in, and if the proxy's address is
    inside a trusted network, every visitor would count as local. The startup log warns when demo
    mode runs without trusted proxy headers.
 
@@ -189,6 +189,8 @@ authentication in front, or visitors would hit a sign-in page again).
   mode is on. Set `DEMO_MODE=false`, restart, sign in as the demo account from your local network
   (set its password in *App settings -> Users* first), make the changes, then switch it back on.
   Renaming or removing the generated combinations stops the nightly plans for them.
+- **Sessions**: a visitor's session is worth nothing once demo mode is off, and an account still on
+  the default password is signed out when it is turned on.
 - **Admin tasks** (logs, metrics, users): sign in at `/login?signin` from your local network
   while demo mode stays on.
 

@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 from skytonight import skytonight_comets as _mod
+from tests.http_answers import HttpAnswer, answering
+from utils import outbound
 
 _coerce_coordinates = _mod._coerce_coordinates
 _curated_fallback_rows = _mod._curated_fallback_rows
@@ -18,7 +20,6 @@ build_comet_targets = _mod.build_comet_targets
 enrich_with_jpl_fallback = _mod.enrich_with_jpl_fallback
 fetch_mpc_comets = _mod.fetch_mpc_comets
 _comet_ra_dec = _mod._comet_ra_dec
-_response_preview = _mod._response_preview
 _get_earth_heliocentric = _mod._get_earth_heliocentric
 _fetch_jpl_comet_snapshot = _mod._fetch_jpl_comet_snapshot
 
@@ -458,27 +459,75 @@ def test_fetch_mpc_comets_parses_valid_response(monkeypatch):
     assert result[0]['perihelion_date'] == '2026-10-20'
 
 
-# ---------------------------------------------------------------------------
-# _response_preview
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize('answer', [HttpAnswer(b'x' * (outbound.DEFAULT_MAX_BYTES + 1)), HttpAnswer(b'\xff' * 500)])
+def test_fetch_mpc_comets_without_a_usable_file(answer):
+    """A file without end, or of another kind, gives no comet; the caller has a fallback."""
+    with patch('requests.get', answering(answer)):
+        assert fetch_mpc_comets() == []
 
 
-def test_response_preview_short_text_returned_as_is():
-    assert _response_preview('hello world') == 'hello world'
+def test_fetch_mpc_comets_reads_a_limited_number_of_lines(monkeypatch):
+    """Each comet costs a computation: their number does not follow the length of the file."""
+    monkeypatch.setattr(_mod, '_MAX_COMETS', 20)
+    monkeypatch.setattr(_mod, '_get_earth_heliocentric', lambda obs_time: (1.0, 0.0, 0.0))
+    content = '\n'.join(_make_mpc_line(name=f'{number}P/Test') for number in range(100)).encode()
+    with patch('requests.get', answering(HttpAnswer(content))):
+        assert [row['name'] for row in fetch_mpc_comets()] == [f'{number}P/Test' for number in range(20)]
 
 
-def test_response_preview_long_text_truncated():
-    long_text = 'x ' * 200
-    result = _response_preview(long_text, limit=180)
-    assert result.endswith('...')
-    assert len(result) <= 183  # 180 + '...'
+@pytest.mark.parametrize(
+    'field, value',
+    [
+        ('q', '      nan'),
+        ('q', '      inf'),
+        ('q', '-1.000000'),
+        ('q', '0.0000000'),
+        ('q', '1e+300   '),
+        ('e', '      nan'),
+        ('e', '-0.500000'),
+        ('e', '1e+200   '),
+        ('omega', '      nan'),
+        ('omega', '1e+300   '),
+        ('incl', '      inf'),
+        ('year', '0000'),
+        ('year', '9999'),
+        ('month', '13'),
+        ('day', '    nan'),
+        ('day', '99.0000'),
+    ],
+)
+def test_parse_comets_txt_line_refuses_an_impossible_orbit(field, value):
+    """A line whose numbers cannot be those of a comet is left out like an unreadable one."""
+    start = {'year': 14, 'month': 19, 'day': 22, 'q': 30, 'e': 40, 'omega': 50, 'cap_omega': 60, 'incl': 70}[field]
+    line = _make_mpc_line()
+    assert _parse_comets_txt_line(line) is not None
+    assert _parse_comets_txt_line(line[:start] + value + line[start + len(value) :]) is None
 
 
-def test_response_preview_none_input():
-    # None should not crash; str(None or '') -> ''
-    # the test passes a deliberately invalid value
-    result = _response_preview(None)  # pyright: ignore[reportArgumentType]
-    assert result == ''
+def test_parse_comets_txt_line_accepts_an_interstellar_comet():
+    """3I/ATLAS has the highest eccentricity known, a little above 6."""
+    result = _parse_comets_txt_line(_make_mpc_line(name='3I/ATLAS', orbit_type='I', q=1.3565, e=6.1396))
+    assert result['e'] == pytest.approx(6.1396)
+
+
+@pytest.mark.parametrize('value', ['nan', 'inf', '-inf', '1e999', float('nan'), 10**400, [], {}])
+def test_safe_float_returns_none_for_what_is_not_a_finite_number(value):
+    assert _safe_float(value) is None
+
+
+@pytest.mark.parametrize('q, e', [(-1.0, 1.5), (-1.0, 1.0), (1e-200, 0.5), (float('nan'), 0.5), (1e200, 2.0)])
+def test_comet_ra_dec_without_a_position(q, e):
+    """Elements that give no position do not stop the other comets: this one has none."""
+    position = _comet_ra_dec(2026, 10, 20.0, q, e, 1.0, 2.0, 3.0, datetime(2026, 12, 1, tzinfo=UTC), (1.0, 0.0, 0.0))
+    assert position == (None, None, None, None)
+
+
+def test_fetch_jpl_comet_snapshot_keeps_names_of_a_sensible_length():
+    """The names are stored with the targets and shown in the tables."""
+    answer = {'object': {'fullname': 'x' * 10_000, 'des': ['y'] * 10_000}, 'orbit': {'class': 'z' * 10_000}}
+    with patch('requests.get', answering(HttpAnswer(answer))):
+        snapshot = _fetch_jpl_comet_snapshot('13P/Olbers')
+    assert [len(snapshot[key]) for key in ('name', 'designation', 'orbit_class')] == [200, 200, 200]
 
 
 # ---------------------------------------------------------------------------
@@ -672,18 +721,24 @@ def test_fetch_mpc_comets_returns_empty_on_generic_exception(monkeypatch):
 
 
 def test_fetch_mpc_comets_returns_empty_when_no_parseable_lines(monkeypatch):
-    """A response with no valid MPC lines must log a warning and return []."""
+    """A response with no valid MPC lines logs a warning, without its text, and returns []."""
 
     class _EmptyResponse:
         status_code = 200
+        headers = {'Content-Type': 'text/html'}
         text = 'this line is too short\n'
 
         def raise_for_status(self):
             pass
 
+    warnings = []
+    monkeypatch.setattr(_mod.logger, 'warning', lambda message, *args: warnings.append(str(message) % args))
     monkeypatch.setattr('skytonight.skytonight_comets.requests.get', lambda *a, **kw: _EmptyResponse())
     result = fetch_mpc_comets()
     assert result == []
+    assert len(warnings) == 1
+    assert 'text/html' in warnings[0]
+    assert 'too short' not in warnings[0]
 
 
 def test_fetch_mpc_comets_position_computed_none_still_appended(monkeypatch):
@@ -728,6 +783,8 @@ def test_fetch_jpl_comet_snapshot_returns_empty_on_request_error(monkeypatch):
 
 def test_fetch_jpl_comet_snapshot_returns_empty_when_payload_not_dict(monkeypatch):
     class _FakeResp:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 
@@ -741,6 +798,8 @@ def test_fetch_jpl_comet_snapshot_returns_empty_when_payload_not_dict(monkeypatc
 
 def test_fetch_jpl_comet_snapshot_returns_data_from_full_payload(monkeypatch):
     class _FakeResp:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 
@@ -763,6 +822,8 @@ def test_fetch_jpl_comet_snapshot_handles_non_dict_orbit_and_phys(monkeypatch):
     """orbit/phys_par that are not dicts must be coerced to empty dicts."""
 
     class _FakeResp:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 

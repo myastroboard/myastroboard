@@ -455,6 +455,24 @@ class TestUpdateAndLoadSharedCacheEntry:
         assert entry["data"]["value"] == 42
         assert entry["timestamp"] == ts
 
+    def test_a_text_no_file_can_hold_does_not_stop_the_write(self, tmp_path, monkeypatch):
+        """Half a character in the answer of a service is replaced; the other caches are written too."""
+        monkeypatch.setattr(cs, '_SHARED_CACHE_FILE', str(tmp_path / "cache.json"))
+        monkeypatch.setattr(cs, '_SHARED_CACHE_LOCK', str(tmp_path / "cache.lock"))
+        cache_store.update_shared_cache_entry("launches", {"name": "Ariane \ud83d 6"}, 1.0)
+        cache_store.update_shared_cache_entry("weather", {"value": "ete \u00e9"}, 2.0)
+        assert cache_store.load_shared_cache_entry("launches")["data"] == {"name": "Ariane ? 6"}
+        assert cache_store.load_shared_cache_entry("weather")["data"] == {"value": "ete \u00e9"}
+
+    def test_a_failed_write_keeps_the_file_and_leaves_no_other(self, tmp_path, monkeypatch):
+        """The caches written before stay readable, and no temporary file remains."""
+        monkeypatch.setattr(cs, '_SHARED_CACHE_FILE', str(tmp_path / "cache.json"))
+        cache_store._write_shared_cache({"weather": {"data": 1, "timestamp": 1.0}})
+        with pytest.raises(TypeError):
+            cache_store._write_shared_cache({"weather": {"data": object(), "timestamp": 2.0}})
+        assert [path.name for path in tmp_path.iterdir()] == ["cache.json"]
+        assert cache_store._read_shared_cache() == {"weather": {"data": 1, "timestamp": 1.0}}
+
     def test_load_missing_key_returns_none(self, tmp_path, monkeypatch):
 
         monkeypatch.setattr(cs, '_SHARED_CACHE_FILE', str(tmp_path / "cache2.json"))
@@ -981,3 +999,125 @@ class TestInitialCacheUpdateMarker:
 
         assert result.returncode == 0, result.stderr
         assert cs.is_initial_cache_update_complete() is True
+
+
+@pytest.fixture
+def shared_cache_file(tmp_path, monkeypatch):
+    """This test's own shared cache file, and empty in-memory slots."""
+    path = tmp_path / "astro_cache.json"
+    monkeypatch.setattr(cs, "_SHARED_CACHE_FILE", str(path))
+    monkeypatch.setattr(cs, "_SHARED_CACHE_LOCK", str(tmp_path / "astro_cache.lock"))
+    monkeypatch.setattr(cs, "_location_caches", {name: {} for name in cs.LOCATION_SCOPED_CACHE_TTLS})
+    return path
+
+
+def _site(latitude=48.8, longitude=2.3, elevation=100, timezone="Europe/Paris"):
+    return {
+        "id": "loc-1",
+        "name": "Site",
+        "latitude": latitude,
+        "longitude": longitude,
+        "elevation": elevation,
+        "timezone": timezone,
+    }
+
+
+class TestResultsOfAMovedPreset:
+    """A cached payload is only served for the position it was computed for."""
+
+    def test_payload_in_memory_is_dropped_when_the_preset_moves(self, shared_cache_file):
+        """A worker that did not handle the edit still holds the old payload: it is not served."""
+        update_location_config(_site())
+        cs.update_location_cache("sun_report", "loc-1", {"sunset": "20:00"}, location=_site())
+        assert cs.get_location_cache_entry("sun_report", "loc-1")["data"] == {"sunset": "20:00"}
+
+        update_location_config(_site(latitude=40.0))
+
+        assert cs.get_location_cache_entry("sun_report", "loc-1") == {"timestamp": 0, "data": None}
+        assert cs.load_location_cache("sun_report", "loc-1")["data"] is None
+
+    @pytest.mark.parametrize(
+        "moved", [{"latitude": 40.0}, {"longitude": 9.0}, {"elevation": 900}, {"timezone": "Europe/London"}]
+    )
+    def test_payload_computed_for_the_previous_position_is_not_stored(self, shared_cache_file, moved):
+        """A refresh that started before the edit ends after it: its result is dropped."""
+        update_location_config(_site(**moved))
+
+        cs.update_location_cache("sun_report", "loc-1", {"sunset": "20:00"}, location=_site())
+
+        assert cs.get_location_cache_entry("sun_report", "loc-1")["data"] is None
+        assert cs.load_shared_cache_entry("sun_report:loc-1") is None
+
+    def test_late_result_does_not_replace_the_one_of_the_new_position(self, shared_cache_file):
+        """The payload of the new position survives a refresh of the old one ending later."""
+        update_location_config(_site(latitude=40.0))
+        cs.update_location_cache("sun_report", "loc-1", {"sunset": "new"}, location=_site(latitude=40.0))
+
+        cs.update_location_cache("sun_report", "loc-1", {"sunset": "old"}, location=_site())
+
+        assert cs.load_location_cache("sun_report", "loc-1")["data"] == {"sunset": "new"}
+
+    def test_shared_payload_of_the_previous_position_is_ignored(self, shared_cache_file):
+        """What another worker wrote for the previous position is not loaded, whatever its age."""
+        old = {
+            "timestamp": time.time() + 60,
+            "data": {"sunset": "old"},
+            "signature": get_current_location_signature(_site()),
+        }
+        shared_cache_file.write_text(json.dumps({"sun_report:loc-1": old}), encoding="utf-8")
+        update_location_config(_site(latitude=40.0))
+
+        assert cs.load_location_cache("sun_report", "loc-1")["data"] is None
+        cs._sync_all_from_shared()
+        assert cs.get_location_cache_entry("sun_report", "loc-1")["data"] is None
+
+    def test_payload_without_a_known_position_follows_its_ttl(self, shared_cache_file):
+        """An entry stored by a previous version has no position: it is served until it expires."""
+        entry = {"timestamp": time.time(), "data": {"sunset": "20:00"}}
+        shared_cache_file.write_text(json.dumps({"sun_report:loc-1": entry}), encoding="utf-8")
+        update_location_config(_site())
+
+        assert cs.load_location_cache("sun_report", "loc-1")["data"] == {"sunset": "20:00"}
+
+    def test_renaming_a_preset_keeps_its_payloads(self, shared_cache_file):
+        """Only the position, the elevation and the time zone matter."""
+        update_location_config(_site())
+        cs.update_location_cache("sun_report", "loc-1", {"sunset": "20:00"}, location=_site())
+
+        update_location_config({**_site(), "name": "Renamed", "bortle": 2})
+
+        assert cs.load_location_cache("sun_report", "loc-1")["data"] == {"sunset": "20:00"}
+
+
+class TestLeftoversOfDeletedPresets:
+    """Nothing about a deleted preset stays in the caches."""
+
+    def test_deleting_a_preset_removes_its_metrics(self, shared_cache_file):
+        """Its execution metrics go with its payloads; the others stay."""
+        cs.update_location_cache("sun_report", "loc-1", {"a": 1})
+        cs.record_cache_execution("sun_report@loc-1", 1.0, True, location_id="loc-1")
+        cs.record_cache_execution("sun_report", 1.0, True, location_id="loc-default")
+        cs.record_cache_execution("iers", 1.0, True)
+
+        cs.drop_location_caches("loc-1")
+
+        assert set(cs.get_cache_metrics()) == {"sun_report", "iers"}
+        assert cs.load_shared_cache_entry("sun_report:loc-1") is None
+
+    def test_prune_removes_every_entry_of_an_unknown_preset(self, shared_cache_file):
+        """Payloads and metrics written by a refresh that outlived the preset, and the labels of
+        previous versions, which held its name."""
+        for location_id in ("kept", "deleted"):
+            cs.update_location_cache("sun_report", location_id, {"id": location_id})
+            cs.record_cache_execution(f"sun_report@{location_id}", 1.0, True, location_id=location_id)
+        cs.record_cache_execution("sun_report@some-village", 1.0, True, location_id="kept")
+        cs.record_cache_execution("iers", 1.0, True)
+        cs.update_shared_cache_entry("iers", {"ok": True}, time.time())
+
+        assert cs.prune_unknown_locations({"kept"}) == 3
+
+        assert set(cs.get_cache_metrics()) == {"sun_report@kept", "iers"}
+        shared = json.loads(shared_cache_file.read_text(encoding="utf-8"))
+        assert {key for key in shared if not key.startswith("_")} == {"sun_report:kept", "iers"}
+        assert list(cs._location_caches["sun_report"]) == ["kept"]
+        assert cs.prune_unknown_locations({"kept"}) == 0

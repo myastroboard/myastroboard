@@ -24,15 +24,17 @@ Resolving an object against the SkyTonight dataset is injected (``resolve``), de
 to :func:`observation.target_coordinates.lookup_dataset_entry`.
 """
 
-import math
 from collections.abc import Callable, Iterable, Sequence
+from datetime import date
 from typing import Any
 
 from observation import achievement_definitions as definitions
 from observation import session_analytics, target_coordinates
+from observation.record_fields import MAX_INTEGRATION_MINUTES
 from skytonight import skytonight_targets
 from utils import normalize_catalogue_key as _normalize_key
 from utils.constellation_names import full_constellation_name
+from utils.json_values import finite_number
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -64,19 +66,19 @@ def _as_text(value: Any) -> str:
 
 
 def _as_float(value: Any) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except TypeError, ValueError:
-        return None
-    return number if math.isfinite(number) else None
+    return finite_number(value)
 
 
 def _day(value: Any) -> str:
     """The ``YYYY-MM-DD`` part of a stored date or timestamp, or '' when it has none."""
     text = _as_text(value)[:10]
-    return text if len(text) == 10 and text[4] == '-' and text[7] == '-' else ''
+    if len(text) != 10 or text[4] != '-' or text[7] != '-':
+        return ''
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return ''
+    return text
 
 
 def _earlier(current: str, candidate: str) -> str:
@@ -303,7 +305,7 @@ def collect_progress(
                 picture_days.append(day)
                 activity_dates.add(day)
                 capture_days.append((day, capture['key']))
-            minutes = _as_float(picture.get('integration_minutes'))
+            minutes = finite_number(picture.get('integration_minutes'), maximum=MAX_INTEGRATION_MINUTES)
             if minutes and minutes > 0 and _as_text(picture.get('id')) not in linked_pictures:
                 integration.append((day, minutes, capture['key']))
         first_day = min(picture_days) if picture_days else _day(item.get('created_at'))

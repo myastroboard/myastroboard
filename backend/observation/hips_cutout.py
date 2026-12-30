@@ -28,12 +28,10 @@ import numpy as np
 import requests
 from PIL import Image
 
+from utils import image_decode, outbound
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
-
-# requests timeout: seconds, or a (connect, read) pair.
-Timeout = float | tuple[float, float]
 
 # Side of a HiPS tile in pixels (``hips_tile_width`` of the DSS2 colour survey), and its
 # base-2 logarithm: a tile at order k holds the HEALPix pixels of order k + 9.
@@ -177,20 +175,23 @@ def tile_url(base_url: str, order: int, npix: int) -> str:
     return f'{base_url.rstrip("/")}/Norder{order}/Dir{(npix // 10000) * 10000}/Npix{npix}.jpg'
 
 
-def _fetch_tile(base_url: str, order: int, npix: int, timeout: Timeout) -> np.ndarray | None:
+def _fetch_tile(base_url: str, order: int, npix: int, timeout: outbound.Timeout) -> np.ndarray | None:
     """Download and decode one tile; None when the mirror has no such tile (404)."""
-    resp = requests.get(tile_url(base_url, order, npix), timeout=timeout)
+    resp = outbound.get(tile_url(base_url, order, npix), timeout=timeout)
     if resp.status_code == 404:
         return None
     resp.raise_for_status()
     try:
-        return np.asarray(Image.open(io.BytesIO(resp.content)).convert('RGB'))
-    except OSError as exc:
+        tile = np.asarray(image_decode.fit_inside(resp.content, TILE_WIDTH))
+    except (OSError, ValueError) as exc:
         raise requests.RequestException(f'undecodable tile Norder{order}/Npix{npix}: {exc}') from exc
+    if tile.shape != (TILE_WIDTH, TILE_WIDTH, 3):
+        raise requests.RequestException(f'unexpected size of tile Norder{order}/Npix{npix}: {tile.shape}')
+    return tile
 
 
 def render_cutout(
-    base_url: str, ra_deg: float, dec_deg: float, fov_deg: float, size: int, timeout: Timeout = 10
+    base_url: str, ra_deg: float, dec_deg: float, fov_deg: float, size: int, timeout: outbound.Timeout = 10
 ) -> bytes:
     """Build a JPEG cut-out of the HiPS survey published at *base_url*.
 

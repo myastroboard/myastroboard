@@ -13,6 +13,7 @@ import pytest
 from PIL import Image
 
 from observation import astrodex, astrodex_stream
+from tests.utils.picture_files import png_announcing
 
 
 @pytest.fixture
@@ -335,6 +336,22 @@ class TestSharedFeed:
         # GPS fields are never copied through in the first place.
         assert all(set(p.keys()) == {'filename', 'date', 'item_name', 'owner_username'} for p in pictures)
 
+    def test_an_owner_is_named_only_by_the_display_name_they_chose(self, temp_data_dir):
+        """The stream is open to whoever has its address: a login name never appears on it."""
+        from utils.auth import user_manager
+
+        chosen = user_manager.create_user('login-of-vega', 'password-123', 'user')
+        user_manager.update_user_profile(chosen.user_id, {'display_name': 'Vega Fan'})
+        unnamed = user_manager.create_user('login-only', 'password-123', 'user')
+        for user, item_name in ((chosen, 'M31'), (unnamed, 'M33')):
+            item = astrodex.create_astrodex_item(user.user_id, {'name': item_name}, username=user.username)
+            astrodex.add_picture_to_item(user.user_id, item['id'], {'filename': f'{user.user_id}_1.jpg'})
+
+        pictures = astrodex_stream._eligible_pictures_shared()
+
+        assert {p['item_name']: p['owner_username'] for p in pictures} == {'M31': 'Vega Fan', 'M33': None}
+        assert 'login' not in ' '.join(line for p in pictures for line in astrodex_stream._banner_lines(p))
+
     def test_shared_feed_skips_pictures_without_a_filename(self, temp_data_dir, monkeypatch):
         """A picture record can exist without a filename (e.g. an upload that failed
         partway through) - it must never be offered to the stream as a photo to render."""
@@ -377,3 +394,63 @@ def test_banner_font_falls_back_to_the_default_when_dejavu_cannot_load(monkeypat
 
     assert font is not None
     assert astrodex_stream._font(31) is font
+
+
+class TestPicturesThatCannotBeDrawn:
+    """The feed is a loop shown on a screen: it goes on whatever one picture holds."""
+
+    def test_a_failing_banner_gives_the_placeholder(self, temp_data_dir, monkeypatch):
+        _seed_picture('user-a')
+        pictures = astrodex_stream._eligible_pictures_personal('user-a')
+
+        def fail(*_args):
+            raise ValueError('cannot draw')
+
+        monkeypatch.setattr(astrodex_stream, '_draw_banner', fail)
+        frame = astrodex_stream.render_current_frame(pictures, _cfg(), 'token')
+        assert Image.open(io.BytesIO(frame)).format == 'JPEG'
+
+    def test_banner_texts_are_cut(self):
+        lines = astrodex_stream._banner_lines({'item_name': 'M' * 5000, 'owner_username': 'o' * 5000})
+        assert lines and all(len(line) <= 80 for line in lines)
+
+    def test_a_picture_too_costly_to_decode_gives_the_placeholder(self, temp_data_dir):
+        """One stored before the limit existed costs its own turn, not the memory of the server."""
+        _seed_picture('user-a')
+        pictures = astrodex_stream._eligible_pictures_personal('user-a')
+        path = astrodex_stream.astrodex._resolve_image_file_path(pictures[0]['filename'])
+        with open(path, 'wb') as handle:
+            handle.write(png_announcing(20_000, 20_000))
+        frame = astrodex_stream.render_current_frame(pictures, _cfg(), 'token')
+        width, height = astrodex_stream._target_size('16:9')
+        assert frame == astrodex_stream._encode_jpeg(astrodex_stream._placeholder_image(width, height))
+
+    def test_viewers_asking_at_the_same_time_share_one_frame(self, monkeypatch):
+        """Many screens on one feed draw each of its frames once."""
+        import threading
+
+        astrodex_stream._FRAME_CACHE.clear()
+        drawn = []
+
+        def _slow_frame(pictures, config, seed):
+            drawn.append(seed)
+            time.sleep(0.05)
+            return b'frame'
+
+        monkeypatch.setattr(astrodex_stream, 'render_current_frame', _slow_frame)
+        monkeypatch.setattr(astrodex_stream.time, 'time', lambda: 1_000_000.0)
+        start = threading.Barrier(8)
+        frames = []
+
+        def _watch():
+            start.wait()
+            frames.append(astrodex_stream._render_cached('shared', [], _cfg()))
+
+        threads = [threading.Thread(target=_watch) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        astrodex_stream._FRAME_CACHE.clear()
+        assert frames == [b'frame'] * 8
+        assert drawn == ['shared']

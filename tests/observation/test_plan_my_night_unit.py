@@ -3,6 +3,8 @@ Comprehensive unit tests for plan_my_night module.
 Tests date parsing, validation, matching logic, and file I/O.
 """
 
+import csv
+import io
 import json
 import os
 import tempfile
@@ -12,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 
+from equipment import equipment_profiles
 from observation import plan_my_night
 
 _parse_datetime = plan_my_night._parse_datetime
@@ -578,6 +581,42 @@ class TestPlanMutationsAndTimeline:
         )
         assert "M45" in populated_csv
         assert "oui" in populated_csv
+
+    def test_serialize_plan_csv_writes_names_as_text(self):
+        """A name, or a value that could not be read, is never a formula in a spreadsheet; numbers stay numbers."""
+        entry = {
+            'name': '=1+1',
+            'catalogue': 'Comets',
+            'target_name': '@SUM(A1)',
+            'type': '+type',
+            'constellation': '-Ori',
+            'ra': '=ra',
+            'dec': '-05:23:28',
+            'mag': '-4.2',
+            'size': '=size',
+            'foto': '=foto',
+            'planned_minutes': 20,
+            'timeline_start': '=start',
+            'timeline_end': '2026-12-30T21:00:00',
+        }
+        _header, row = csv.reader(io.StringIO(serialize_plan_csv({'plan': {'entries': [entry]}})))
+        assert row == [
+            '1',
+            "'=1+1",
+            'Comets',
+            "'@SUM(A1)",
+            "'+type",
+            "'-Ori",
+            "'=ra",
+            '-05:23:28',
+            '-4.2',
+            "'=size",
+            "'=foto",
+            '20',
+            "'=start",
+            '21:00',
+            'no',
+        ]
 
 
 class _DummyI18n:
@@ -1570,22 +1609,62 @@ class TestCreateOrAddTargetExtra:
         assert reason == "save_failed"
 
     def test_add_with_combination(self, temp_plan_dir):
+        """The plan carries the combination's own name."""
         uid = "a1b2c3d4-0003-4000-8000-000000000003"
-        combo_id = "a1b2c3d4-0004-4000-8000-000000000004"
+        combo_id = self._combination(uid)["id"]
+        assert self._add(uid, "NGC 224", combo_id)[:2] == (True, "added")
+        loaded = load_user_plan(uid, "user", combination_id=combo_id)
+        assert loaded["plan"]["combination_id"] == combo_id
+        assert loaded["plan"]["combination_name"] == "My Combo"
+
+    @staticmethod
+    def _combination(uid, is_shared=False):
+        """A combination of ``uid``, open to the others when its telescope is."""
+        scope = equipment_profiles.create_telescope(
+            uid,
+            {
+                "name": "T",
+                "telescope_type": "Refractor",
+                "aperture_mm": 100,
+                "focal_length_mm": 500,
+                "is_shared": is_shared,
+            },
+        )
+        return equipment_profiles.create_combination(uid, {"name": "My Combo", "telescope_id": scope["id"]})
+
+    @staticmethod
+    def _add(uid, name, combination_id):
         now = datetime.now().astimezone()
-        ok, reason, _, target = create_or_add_target(
+        return create_or_add_target(
             user_id=uid,
             username="user",
-            item_data={"name": "NGC 224"},
+            item_data={"name": name},
             catalogue="NGC",
             night_start=(now - timedelta(hours=1)).isoformat(),
             night_end=(now + timedelta(hours=3)).isoformat(),
-            combination_id=combo_id,
-            combination_name="My Combo",
+            combination_id=combination_id,
         )
-        assert ok is True
-        loaded = load_user_plan(uid, "user", combination_id=combo_id)
-        assert loaded["plan"]["combination_id"] == combo_id
+
+    def test_a_plan_takes_only_a_combination_open_to_its_owner(self, temp_plan_dir):
+        """One that is private to another member, or that does not exist, starts no plan."""
+        uid, owner = "a1b2c3d4-0005-4000-8000-000000000005", "a1b2c3d4-0006-4000-8000-000000000006"
+        for combo_id in (self._combination(owner)["id"], "a1b2c3d4-0007-4000-8000-000000000007"):
+            assert self._add(uid, "NGC 224", combo_id)[:2] == (False, "unknown_combination")
+            assert load_user_plan(uid, "user", combination_id=combo_id).get("plan") is None
+        assert plan_my_night.count_plans_for_combination(combo_id) == 0
+        assert self._add(uid, "NGC 224", self._combination(owner, is_shared=True)["id"])[0] is True
+
+    def test_a_plan_goes_on_when_its_combination_is_no_longer_shared(self, temp_plan_dir):
+        uid, owner = "a1b2c3d4-0008-4000-8000-000000000008", "a1b2c3d4-0009-4000-8000-000000000009"
+        combo = self._combination(owner, is_shared=True)
+        assert self._add(uid, "NGC 224", combo["id"])[0] is True
+
+        scope = equipment_profiles.get_telescope(owner, combo["telescope_id"])
+        equipment_profiles.update_telescope(owner, scope["id"], {**scope, "is_shared": False})
+
+        assert self._add(uid, "NGC 7000", combo["id"])[:2] == (True, "added")
+        entries = load_user_plan(uid, "user", combination_id=combo["id"])["plan"]["entries"]
+        assert [entry["name"] for entry in entries] == ["NGC 224", "NGC 7000"]
 
 
 # ============================================================
@@ -3001,3 +3080,155 @@ def test_plan_helpers_skip_junk_and_handle_errors(monkeypatch):
         plan_my_night.documents, 'delete_document', lambda *_a: (_ for _ in ()).throw(OSError('locked'))
     )
     assert plan_my_night.delete_plans_for_location('L9') == 0
+
+
+class TestPlanAtALocationNoLongerAvailable:
+    """A plan pinned to a preset its owner cannot use any more: kept, without the preset's live data."""
+
+    NIGHT_START = datetime(2026, 7, 18, 21, 0, tzinfo=UTC)
+    MOUNT = {'meridian_flip_required': True, 'meridian_flip_delay_min': 0, 'meridian_flip_duration_min': 5}
+
+    @pytest.fixture
+    def member(self, temp_plan_dir, monkeypatch):
+        """A member with a plan at 'site-b', whose altitude curve is on disk."""
+        from utils import repo_config
+        from utils.auth import user_manager
+
+        presets = [
+            {'id': 'site-a', 'name': 'A', 'latitude': 45.0, 'longitude': 2.0, 'is_install_default': True},
+            {'id': 'site-b', 'name': 'B', 'latitude': 46.0, 'longitude': 3.0},
+        ]
+        monkeypatch.setattr(repo_config, 'load_config', lambda: {'locations': presets})
+        monkeypatch.setattr(plan_my_night, '_now', lambda: self.NIGHT_START)
+        monkeypatch.setattr(plan_my_night, '_resolve_plan_mount', lambda *_a, **_k: dict(self.MOUNT))
+        monkeypatch.setattr('skytonight.skytonight_storage.get_alttime_dir', lambda *_a, **_k: temp_plan_dir)
+        times = [(self.NIGHT_START + timedelta(minutes=30 * i)).strftime('%Y-%m-%dT%H:%M:%SZ') for i in range(17)]
+        _write_alttime(temp_plan_dir, 'm31', times, [50.0] * 17)
+
+        user = user_manager.create_user('plan-member', 'password123', 'user')
+        user_manager.set_user_location_prefs(user.user_id, attributed_location_ids=['site-a', 'site-b'])
+        plan = {
+            'night_start': self.NIGHT_START.isoformat(),
+            'night_end': (self.NIGHT_START + timedelta(hours=8)).isoformat(),
+            'start_delay_minutes': 0,
+            'location_id': 'site-b',
+            'location_name': 'B',
+            'combination_id': 'combo-1',
+            'entries': [
+                {
+                    'id': 'e1',
+                    'name': 'M31',
+                    'ra': '22h 00m 00s',
+                    'planned_minutes': 60,
+                    'alttime_file': 'm31',
+                    'done': False,
+                }
+            ],
+        }
+        save_user_plan(user.user_id, {'plan': plan}, username='plan-member')
+        return user
+
+    @staticmethod
+    def _withdraw(member):
+        from utils.auth import user_manager
+
+        user_manager.set_user_location_prefs(member.user_id, attributed_location_ids=['site-a'])
+
+    def test_live_data_is_given_while_the_preset_is_available(self, member):
+        """With access, the plan carries the visibility and the meridian flip of its targets."""
+        payload = get_plan_with_timeline(member.user_id, 'plan-member')
+        entry = payload['plan']['entries'][0]
+        assert payload['site_available'] is True
+        assert entry['visibility'] is not None
+        assert entry['meridian_flip']['flip_time']
+
+    def test_live_data_stops_with_the_access(self, member):
+        """Without access, the targets, their hours and the name of the place stay; nothing is read from the preset."""
+        self._withdraw(member)
+
+        payload = get_plan_with_timeline(member.user_id, 'plan-member')
+
+        entry = payload['plan']['entries'][0]
+        assert payload['site_available'] is False
+        assert (entry['name'], entry['planned_minutes']) == ('M31', 60)
+        assert entry['timeline_start'] and entry['timeline_end']
+        assert payload['plan']['location_name'] == 'B'
+        assert entry['visibility'] is None
+        assert entry['meridian_flip'] == {'state': 'none'}  # no time: as for a plan at a deleted preset
+
+    def test_optimizer_reads_no_curve_without_access(self, member, monkeypatch):
+        """The proposed order is still given, computed without the altitude curves or the position."""
+        self._withdraw(member)
+        read = []
+        monkeypatch.setattr(plan_my_night, '_load_alttime', lambda *args: read.append(args))
+        monkeypatch.setattr(plan_my_night, '_plan_location_latlon', lambda *args: read.append(args) or (None, None))
+
+        result = compute_optimized_schedule(member.user_id, 'plan-member')
+
+        assert result is not None
+        assert result['order'] == ['e1']
+        assert read == []
+
+    @pytest.mark.parametrize('withdrawn', [False, True])
+    def test_pdf_has_the_curves_only_with_access(self, member, withdrawn, monkeypatch):
+        """The exported PDF leaves the altitude chart out once the preset is no longer available."""
+        if withdrawn:
+            self._withdraw(member)
+        payload = get_plan_with_timeline(member.user_id, 'plan-member')
+        read = []
+        load = plan_my_night._load_alttime
+        monkeypatch.setattr(plan_my_night, '_load_alttime', lambda *args: read.append(args) or load(*args))
+
+        metrics = {'fill_percent': 12.5, 'planned_minutes': 60, 'night_minutes': 480, 'overflow_minutes': 0}
+        result = generate_plan_pdf(payload, metrics, _DummyI18n())
+
+        assert result.getvalue().startswith(b'%PDF')
+        assert read == ([] if withdrawn else [('m31', 'site-b')])
+
+    def test_plan_without_a_preset_is_not_restricted(self, member):
+        """A plan older than the location presets has nothing to check."""
+        assert plan_my_night._plan_site_available(member.user_id, None) is True
+        assert plan_my_night._plan_site_available(member.user_id, 'deleted-site') is False
+
+
+class TestPlanPdfTexts:
+    """Names are drawn as they are typed: a dollar sign never starts a formula."""
+
+    def test_dollar_signs_in_names(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(
+            "skytonight.skytonight_storage.get_alttime_dir", lambda *_a, **_k: str(tmp_path), raising=True
+        )
+        name = 'M31 $' + chr(92) + 'nosuchcommand{$'
+        (tmp_path / 'm31_alttime.json').write_text(
+            json.dumps(
+                {
+                    "timezone": "UTC",
+                    "times_utc": ["2026-08-12T21:00:00Z", "2026-08-12T22:00:00Z", "2026-08-12T23:00:00Z"],
+                    "altitudes": [20.0, 45.0, 25.0],
+                }
+            ),
+            encoding='utf-8',
+        )
+        entry = {
+            "id": "e1",
+            "name": name,
+            "target_name": name,
+            "catalogue": name,
+            "type": name,
+            "constellation": name,
+            "timeline_start": "2026-08-12T21:05:00Z",
+            "timeline_end": "2026-08-12T22:35:00Z",
+            "alttime_file": "m31",
+        }
+        plan = {
+            "night_start": "2026-08-12T21:00:00Z",
+            "night_end": "2026-08-12T23:00:00Z",
+            "combination_name": name,
+            "entries": [entry],
+        }
+        metrics = {"fill_percent": 55.0, "planned_minutes": 90, "night_minutes": 120, "overflow_minutes": 0}
+        assert generate_plan_pdf({"plan": plan}, metrics, _DummyI18n()).getvalue().startswith(b"%PDF")
+
+    def test_a_combination_name_of_another_type(self):
+        plan = {"combination_name": ["Newton"], "entries": []}
+        assert generate_plan_pdf({"plan": plan}, {"fill_percent": 0.0}, _DummyI18n()).getvalue().startswith(b"%PDF")

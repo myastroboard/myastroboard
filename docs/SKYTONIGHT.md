@@ -333,7 +333,9 @@ so the credit stays "DSS2 Color / CDS HiPS". The same fallback serves the object
 (`/api/object-image/<filename>`).
 
 Each server (hips2fits and every mirror) is backed off for a few minutes after a failure, so an
-unreachable one costs a single timeout. When none answers, the frame is still drawn to scale on a
+unreachable one costs a single timeout. An answer that only refuses one request (400, 404...) is not
+such a failure, here and for the SIMBAD and Wikipedia lookups: it never pauses them for the other
+users. When none answers, the frame is still drawn to scale on a
 dark background, and image cards show a neutral placeholder.
 
 ### API
@@ -378,6 +380,9 @@ The API (`blueprints/skytonight_api.py`) reads these JSON files; it never re-run
 | System clock is invalid / unknown | Every 6 hours |
 
 Multiple Gunicorn workers are protected by a file-level lock so only one worker runs the calculator at a time.
+
+After a run that fails, or that leaves a location without results, the next automatic one waits 5 minutes,
+then twice as long after each new failure, up to 1 hour. A manual trigger always starts at once.
 
 ---
 
@@ -620,7 +625,7 @@ All paths are relative to `/data/skytonight/`.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/api/skytonight/scheduler/status` | Scheduler status, progress, last run time |
+| `GET` | `/api/skytonight/scheduler/status` | Scheduler status, progress, last run time - limited to the caller's locations ([details](LOCATIONS.md#what-an-account-sees)) |
 | `POST` | `/api/skytonight/scheduler/trigger` | Manually trigger a recalculation (admin) |
 | `GET` | `/api/skytonight/dataset/status` | Dataset build status and catalogue counts |
 | `POST` | `/api/skytonight/dataset/rebuild` | Force a dataset rebuild |
@@ -633,7 +638,7 @@ All paths are relative to `/data/skytonight/`.
 | `GET` | `/api/skytonight/framing/image/<filename>` | Cached DSS2 background image of the framing simulator |
 | `GET` | `/api/skytonight/alttime/<id>` | Altitude-time data for one target |
 | `GET` | `/api/skytonight/skymap` | Sky map trajectory data |
-| `GET` | `/api/skytonight/log` | Last calculation log content (JSONL) |
+| `GET` | `/api/skytonight/log` | Last calculation log content (JSONL), every location included (admin) |
 
 Full parameter details: [API_ENDPOINTS.md](API_ENDPOINTS.md)
 

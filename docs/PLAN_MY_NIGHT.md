@@ -33,9 +33,9 @@ to the plan from there.
 
 ## Equipment Combination Selector
 
-When a user owns or shares more than one equipment combination, adding a target from SkyTonight shows a picker to choose which combination's plan to target (badges show each combination's plan state: active/expired/no plan). With exactly one combination, it's picked automatically. Only enabled and valid combinations (see [EQUIPMENT.md](EQUIPMENT.md#disabling-equipment)) are offered for a *new* plan; an existing plan on a combination that's since been disabled still shows correctly instead of disappearing.
+When a user owns or shares more than one equipment combination, adding a target from SkyTonight shows a picker to choose which combination's plan to target (badges show each combination's plan state: active/expired/no plan). With exactly one combination, it's picked automatically. Only enabled and valid combinations (see [EQUIPMENT.md](EQUIPMENT.md#disabling-equipment)) are offered for a *new* plan; an existing plan on a combination that's since been disabled still shows correctly instead of disappearing. A new plan is refused (`400`) for a combination that is neither yours nor shared with you; one already started goes on when the sharing ends.
 
-A combination used by any plan can't be deleted while that plan exists (see [EQUIPMENT.md](EQUIPMENT.md#deletion)) - plans are never silently orphaned by a combination going away.
+A combination used by one of your plans, or by a plan of a member it is shared with, can't be deleted while that plan exists (see [EQUIPMENT.md](EQUIPMENT.md#deletion)).
 
 ## Schedule optimizer
 
@@ -88,7 +88,7 @@ See [OBSERVATION_LOG.md](OBSERVATION_LOG.md#import-from-plan) for the full contr
 
 ## Exports
 
-- CSV export: `GET /api/plan-my-night/export.csv`
+- CSV export: `GET /api/plan-my-night/export.csv` (names are always [text for a spreadsheet](EXPORTS.md#csv))
 - PDF export: `GET /api/plan-my-night/export.pdf`
 - Other tools (v1.10): the **Export** menu sends the plan to N.I.N.A. or Stellarium,
   `GET /api/plan-my-night/export/<format>` - see [EXPORTS.md](EXPORTS.md)
@@ -106,6 +106,7 @@ A plan is **pinned to the user's active location at creation time** (`location_i
 - The plan view shows which location the plan was computed for.
 - If the viewer's *current* active location differs from the plan's pinned location, a non-blocking warning banner appears (altitudes shown may not match what you'll actually see).
 - When an admin deletes a location preset, plans pinned to it are cascade-deleted by default (`DELETE /api/locations/<id>?plans=cascade`), or kept orphaned with the stale-location banner (`?plans=orphan`). See [LOCATIONS.md](LOCATIONS.md).
+- When an admin withdraws the preset from the plan's owner, the plan stays with its targets, hours and location name, but its altitude curves, visibility and meridian flips are no longer computed.
 
 ## Access Rules
 

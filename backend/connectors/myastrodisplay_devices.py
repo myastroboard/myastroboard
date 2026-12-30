@@ -13,7 +13,8 @@ Two stores, both in the database so every gunicorn worker sees the same state:
 - **Devices** (one ``myastrodisplay`` document per user, ``{"devices": [...]}``). Per-user
   data: deleted with the account (``db.documents.delete_user_documents``), exported by
   "Download my data" without the token hashes (``export_document()``), shipped by the admin
-  backup with them, so a restored instance keeps its screens paired.
+  backup with them, so an instance restored on a new host keeps its screens paired. Restored on the
+  same instance, a screen disconnected since the backup stays disconnected (``only_paired()``).
 
 Nothing here knows about HTTP; the routes are in blueprints/connectors_myastrodisplay.py.
 """
@@ -26,7 +27,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from db import documents, settings_store
+from db import documents, settings_store, users_store
 from db.engine import transaction
 from utils.logging_config import get_logger
 
@@ -36,8 +37,10 @@ DOCUMENT_KIND = 'myastrodisplay'
 PAIRINGS_SETTING = 'myastrodisplay_pairings'
 
 PAIRING_TTL_S = 600
-# Pending pairings kept at once, all users together (a flood of pair/start gets refused past it)
+# Pending pairings kept at once, all screens together, and for one network: past either, a new one
+# takes the place of an older one that nobody claimed
 MAX_PENDING_PAIRINGS = 50
+MAX_PENDING_PER_NETWORK = 5
 TOKEN_PREFIX = 'mad_'
 
 NAME_MAX_LEN = 40
@@ -102,18 +105,37 @@ def _live_pairings(current: Any, now: float) -> dict[str, dict[str, Any]]:
     }
 
 
-def start_pairing(firmware: Any = None, hardware: Any = None, now: float | None = None) -> dict[str, Any]:
-    """Open a pairing: ``{"code", "pairing_secret", "expires_in"}``.
+def _make_room(pairings: dict[str, dict[str, Any]], origin: str) -> None:
+    """Drop the oldest unclaimed pairing of *origin*, or of whoever has the most, when there are too many.
 
-    Raises PairingError('busy') when too many pairings are already pending.
+    Raises PairingError('busy') when each one left was claimed: their screens are about to collect them.
+    """
+    waiting: dict[str, list[str]] = {}
+    for key, pairing in sorted(pairings.items(), key=lambda entry: float(entry[1].get('created_at') or 0)):
+        if not pairing.get('claimed_by'):
+            waiting.setdefault(str(pairing.get('origin') or ''), []).append(key)
+    if len(waiting.get(origin, [])) >= MAX_PENDING_PER_NETWORK:
+        del pairings[waiting[origin][0]]
+    elif len(pairings) >= MAX_PENDING_PAIRINGS:
+        if not waiting:
+            raise PairingError('busy')
+        del pairings[max(waiting.values(), key=len)[0]]
+
+
+def start_pairing(
+    firmware: Any = None, hardware: Any = None, network: str = '', now: float | None = None
+) -> dict[str, Any]:
+    """Open a pairing for a screen of *network*: ``{"code", "pairing_secret", "expires_in"}``.
+
+    Raises PairingError('busy') when too many pairings are waiting for their screen.
     """
     now = time.time() if now is None else now
     secret = secrets.token_urlsafe(32)
+    origin = _hash(network)[:16]
 
     def _mutate(current: Any) -> tuple[dict[str, Any], str]:
         pairings = _live_pairings(current, now)
-        if len(pairings) >= MAX_PENDING_PAIRINGS:
-            raise PairingError('busy')
+        _make_room(pairings, origin)
         used = {p.get('code') for p in pairings.values()}
         code = f'{secrets.randbelow(1_000_000):06d}'
         while code in used:
@@ -122,6 +144,7 @@ def start_pairing(firmware: Any = None, hardware: Any = None, now: float | None 
             'code': code,
             'created_at': now,
             'expires_at': now + PAIRING_TTL_S,
+            'origin': origin,
             'firmware': clip_text(firmware, FIRMWARE_MAX_LEN) or None,
             'hardware': clip_text(hardware, FIRMWARE_MAX_LEN) or None,
             'claimed_by': None,
@@ -134,41 +157,53 @@ def start_pairing(firmware: Any = None, hardware: Any = None, now: float | None 
     return {'code': code, 'pairing_secret': secret, 'expires_in': PAIRING_TTL_S}
 
 
-def confirm_pairing(user_id: str, code: Any, name: Any, max_devices: int, now: float | None = None) -> None:
+def confirm_pairing(
+    user_id: str, session_version: str | None, code: Any, name: Any, max_devices: int, now: float | None = None
+) -> None:
     """Claim the pending pairing showing ``code`` for ``user_id``.
 
+    ``session_version`` is the one of the session claiming it: the claim ends with that session when
+    the sessions of the account do (see utils/account_sessions.py).
+
     Raises PairingError: 'invalid_code' (unknown, expired or already claimed),
-    'too_many_devices' (the user is at the admin's cap).
+    'too_many_devices' (the user is at the admin's cap, screens about to collect their token included).
     """
     now = time.time() if now is None else now
     wanted = normalize_code(code)
     if wanted is None:
         raise PairingError('invalid_code')
-    if len(list_devices(user_id)) >= max_devices:
-        raise PairingError('too_many_devices')
     label = clip_text(name, NAME_MAX_LEN) or 'MyAstroDisplay'
 
-    def _mutate(current: Any) -> tuple[dict[str, Any], bool]:
-        pairings = _live_pairings(current, now)
-        for pairing in pairings.values():
-            if pairing.get('code') == wanted and not pairing.get('claimed_by'):
-                pairing['claimed_by'] = user_id
-                pairing['name'] = label
-                return pairings, True
-        return pairings, False
-
-    if not settings_store.modify_setting(PAIRINGS_SETTING, _mutate):
-        raise PairingError('invalid_code')
+    with transaction():
+        pairings = _live_pairings(settings_store.get_setting(PAIRINGS_SETTING), now)
+        claimed = [p for p in pairings.values() if p.get('claimed_by') == user_id and _claim_still_holds(p)]
+        if len(list_devices(user_id)) + len(claimed) >= max_devices:
+            raise PairingError('too_many_devices')
+        pairing = next(
+            (p for p in pairings.values() if p.get('code') == wanted and not p.get('claimed_by')),
+            None,
+        )
+        if pairing is None:
+            raise PairingError('invalid_code')
+        pairing.update(claimed_by=user_id, claimed_session=session_version, name=label)
+        settings_store.put_setting(PAIRINGS_SETTING, pairings)
     logger.info(f"MyAstroDisplay: pairing code claimed by user {user_id}")
 
 
-def poll_pairing(pairing_secret: Any, now: float | None = None) -> dict[str, Any]:
+def _claim_still_holds(pairing: dict[str, Any]) -> bool:
+    """False once the account that claimed a pairing is gone, or ended the session it was claimed from."""
+    account = users_store.get_user(str(pairing.get('claimed_by')))
+    return account is not None and pairing.get('claimed_session') == (account.get('session_version') or '')
+
+
+def poll_pairing(pairing_secret: Any, max_devices: int, now: float | None = None) -> dict[str, Any]:
     """What a screen polling its pairing gets.
 
     ``{"status": "pending"}`` until the code is claimed; then, once,
     ``{"status": "paired", "token", "device": {...}}`` (the pairing is consumed and the device
     created in the same transaction); ``{"status": "expired"}`` for an unknown, expired or
-    consumed pairing, or one claimed by a user who reached their cap or was deleted since.
+    consumed pairing, or one claimed by a user who changed their password, was deleted or reached
+    ``max_devices`` since.
     """
     now = time.time() if now is None else now
     if not isinstance(pairing_secret, str) or not pairing_secret:
@@ -186,6 +221,14 @@ def poll_pairing(pairing_secret: Any, now: float | None = None) -> dict[str, Any
 
         pairings.pop(key)
         settings_store.put_setting(PAIRINGS_SETTING, pairings)
+        if not _claim_still_holds(pairing):
+            logger.info(f"MyAstroDisplay: pairing claimed by user {user_id} dropped, their sessions ended since")
+            return {'status': 'expired'}
+        document = documents.get_document(str(user_id), DOCUMENT_KIND) or {}
+        devices = [d for d in (document.get('devices') or []) if isinstance(d, dict)]
+        if len(devices) >= max_devices:
+            logger.info(f"MyAstroDisplay: pairing claimed by user {user_id} dropped, they have {len(devices)} screens")
+            return {'status': 'expired'}
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
         device = {
             'id': uuid.uuid4().hex[:12],
@@ -198,8 +241,6 @@ def poll_pairing(pairing_secret: Any, now: float | None = None) -> dict[str, Any
             'paired_at': _now_iso(),
             'last_seen_at': None,
         }
-        document = documents.get_document(str(user_id), DOCUMENT_KIND) or {}
-        devices = [d for d in (document.get('devices') or []) if isinstance(d, dict)]
         devices.append(device)
         try:
             documents.put_document(str(user_id), DOCUMENT_KIND, {**document, 'devices': devices})
@@ -238,6 +279,22 @@ def list_all_devices() -> list[tuple[str, dict[str, Any]]]:
     for user_id, _key, document in documents.list_documents(DOCUMENT_KIND):
         result.extend((user_id, d) for d in (document.get('devices') or []) if isinstance(d, dict))
     return result
+
+
+def paired_tokens() -> dict[str, set[str]]:
+    """The token hashes of the screens paired now, by user."""
+    paired: dict[str, set[str]] = {}
+    for user_id, device in list_all_devices():
+        paired.setdefault(user_id, set()).add(str(device.get('token_hash')))
+    return paired
+
+
+def only_paired(data: dict[str, Any], tokens: set[str]) -> tuple[dict[str, Any], int]:
+    """A user's document from a backup without the screens whose token is not in ``tokens``, and how
+    many there were: a screen disconnected since the backup must not work again."""
+    devices = [d for d in (data.get('devices') or []) if isinstance(d, dict)]
+    kept = [device for device in devices if device.get('token_hash') in tokens]
+    return {**data, 'devices': kept}, len(devices) - len(kept)
 
 
 def _modify_device(user_id: str, device_id: str, change: Any) -> dict[str, Any] | None:
@@ -368,6 +425,17 @@ def revoke_device(user_id: str, device_id: str) -> bool:
     if revoked:
         logger.info(f"MyAstroDisplay: device {device_id} of user {user_id} revoked")
     return revoked
+
+
+def revoke_all_devices(user_id: str) -> int:
+    """Delete every device of a user (their password changed); returns how many there were."""
+    with transaction():
+        count = len(list_devices(user_id))
+        if count:
+            documents.delete_document(user_id, DOCUMENT_KIND)
+    if count:
+        logger.info(f"MyAstroDisplay: {count} device(s) of user {user_id} revoked")
+    return count
 
 
 def touch_device(user_id: str, device: dict[str, Any], firmware: Any = None, now: datetime | None = None) -> None:

@@ -525,6 +525,17 @@ class TestPlanBlock:
         assert (plan['target'], plan['target_ends'], plan['next']) == ('NGC 2244', '22:30', 'M 1')
         assert (plan['progress_pct'], plan['targets_done'], plan['starts']) == (43, 1, '20:30')  # 42.7 rounded
 
+    @pytest.mark.parametrize(
+        ('site_available', 'location_id', 'expected'),
+        [(True, 'home', 'Garden'), (False, 'home', 'Old name'), (True, 'deleted', 'Old name')],
+    )
+    def test_the_place_keeps_its_name_without_the_preset(self, monkeypatch, site_available, location_id, expected):
+        """The live name of the preset is shown while the user can use it, else the name the plan was made with."""
+        payload = self._payload(inside_night=False)
+        payload['site_available'] = site_available
+        payload['plan'].update(location_id=location_id, location_name='Old name')
+        assert self._block(monkeypatch, {'c1': payload})['location_name'] == expected
+
     def test_the_running_plan_wins_and_the_others_are_counted(self, monkeypatch):
         """With two plans tonight the running one is shown, the other counted in ``others``."""
         plan = self._block(

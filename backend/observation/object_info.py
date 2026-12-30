@@ -19,7 +19,7 @@ from typing import Any
 
 import requests
 
-from utils import fix_astropy_constellation_name
+from utils import fix_astropy_constellation_name, outbound
 from utils.constants import DATA_DIR_CACHE
 from utils.file_cache import WritePruner, prune_oldest_files
 from utils.logging_config import get_logger
@@ -130,6 +130,10 @@ DSS2_IMAGE_CREDIT = 'DSS2 Color / CDS HiPS'
 
 # (connect, read) seconds for one mirror tile.
 _HIPS_TILE_TIMEOUT = (CONNECT_TIMEOUT, 15)
+# An image drawn by hips2fits, 1000 pixels wide at most: a few hundred KB, sometimes slow to come
+_IMAGE_TOTAL_SECONDS = 60
+_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+_JPEG_SIGNATURE = b'\xff\xd8\xff'
 
 # Local on-disk cache for hips2fits imagery, keyed by (ra, dec) - DSS2 survey
 # tiles never change, so an image is kept until the cache outgrows its cap; the
@@ -251,6 +255,20 @@ def _trigger_backoff(service: str) -> None:
     _save_backoff_state()
 
 
+# Statuses that answer one request ("this address or this query is wrong"), not the state of the service
+_REQUEST_REFUSED_STATUSES = frozenset({400, 404, 406, 410, 413, 414, 422})
+
+
+def _is_outage(error: Exception) -> bool:
+    """Whether a failed request says that the service is down, busy or closed to us.
+
+    A backoff stops the lookups of every user, so a name the service cannot answer for must not
+    start one.
+    """
+    response = getattr(error, 'response', None)
+    return getattr(response, 'status_code', None) not in _REQUEST_REFUSED_STATUSES
+
+
 def _clear_backoff(service: str) -> None:
     if _backoff_until.pop(service, None) is not None:
         _save_backoff_state()
@@ -263,7 +281,7 @@ def _clear_backoff(service: str) -> None:
 
 def is_safe_identifier(identifier: str) -> bool:
     """Return True only if *identifier* contains safe characters for an object name."""
-    return bool(identifier) and len(identifier) <= 64 and bool(_IDENT_RE.match(identifier))
+    return bool(identifier) and len(identifier) <= 64 and '..' not in identifier and bool(_IDENT_RE.match(identifier))
 
 
 def _sanitize_lang(lang: str) -> str:
@@ -287,7 +305,7 @@ def _simbad_query(adql: str) -> dict[str, Any] | None:
         if _is_backed_off(service):
             continue
         try:
-            resp = requests.get(
+            resp = outbound.get(
                 url,
                 params={
                     'REQUEST': 'doQuery',
@@ -302,7 +320,8 @@ def _simbad_query(adql: str) -> dict[str, Any] | None:
             payload = resp.json()
         except (requests.RequestException, ValueError) as exc:
             logger.warning(f'SIMBAD TAP request to {service} failed: {exc}')
-            _trigger_backoff(service)
+            if _is_outage(exc):
+                _trigger_backoff(service)
             continue
         _clear_backoff(service)
         return payload
@@ -652,6 +671,20 @@ def download_dss_image(
     return _render_from_hips_mirrors(ra, dec, size_deg, size_px, local_path, label)
 
 
+def _store_image(data: bytes, local_path: str) -> None:
+    """Write an image to *local_path* in one step; nothing is left behind when that fails."""
+    os.makedirs(os.path.dirname(local_path), exist_ok=True)
+    tmp_path = f'{local_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
+    try:
+        with open(tmp_path, 'wb') as f:
+            f.write(data)
+        _install_download(tmp_path, local_path)
+    except OSError:
+        with suppress(OSError):
+            os.remove(tmp_path)
+        raise
+
+
 def _install_download(tmp_path: str, local_path: str) -> None:
     """Move a finished download from its temporary file to *local_path*.
 
@@ -681,14 +714,11 @@ def _render_from_hips_mirrors(
             continue
         try:
             data = hips_cutout.render_cutout(base_url, ra, dec, size_deg, size_px, timeout=_HIPS_TILE_TIMEOUT)
-            os.makedirs(os.path.dirname(local_path), exist_ok=True)
-            tmp_path = f'{local_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
-            with open(tmp_path, 'wb') as f:
-                f.write(data)
-            _install_download(tmp_path, local_path)
+            _store_image(data, local_path)
         except (requests.RequestException, OSError, ValueError) as exc:
             logger.warning(f'DSS2 HiPS mirror {mirror_id} failed for {label}: {exc}')
-            _trigger_backoff(service)
+            if _is_outage(exc):
+                _trigger_backoff(service)
             continue
         _clear_backoff(service)
         logger.info(f'DSS2 image for {label} rendered from HiPS mirror {mirror_id} (hips2fits unavailable)')
@@ -710,19 +740,17 @@ def download_hips2fits_image(
         return False
 
     try:
-        os.makedirs(os.path.dirname(local_path), exist_ok=True)
-        resp = requests.get(url, timeout=timeout, stream=True)
+        resp = outbound.get(url, timeout=timeout, seconds=_IMAGE_TOTAL_SECONDS, max_bytes=_IMAGE_MAX_BYTES)
         resp.raise_for_status()
-        tmp_path = f'{local_path}.tmp-{os.getpid()}-{uuid.uuid4().hex[:8]}'
-        with open(tmp_path, 'wb') as f:
-            for chunk in resp.iter_content(chunk_size=8192):
-                f.write(chunk)
-        _install_download(tmp_path, local_path)
+        if not resp.content.startswith(_JPEG_SIGNATURE):
+            raise requests.RequestException('the answer is not a JPEG image')
+        _store_image(resp.content, local_path)
         _clear_backoff('hips2fits')
         return True
     except (requests.RequestException, OSError) as exc:
         logger.warning(f'Failed to cache hips2fits image for {label}: {exc}')
-        _trigger_backoff('hips2fits')
+        if _is_outage(exc):
+            _trigger_backoff('hips2fits')
         return False
 
 
@@ -767,7 +795,7 @@ def _get_wikipedia_summary(search_term: str, lang: str = 'en') -> dict[str, str]
     base = _WIKIPEDIA_BASES[lang]  # lang is guaranteed in _ALLOWED_LANGS after _sanitize_lang
     url = base + safe_term
     try:
-        resp = requests.get(
+        resp = outbound.get(
             url,
             timeout=REQUEST_TIMEOUT,
             headers={
@@ -794,7 +822,8 @@ def _get_wikipedia_summary(search_term: str, lang: str = 'en') -> dict[str, str]
         }
     except requests.RequestException as exc:
         logger.warning(f'Wikipedia request failed ({lang}/{search_term}): {exc}')
-        _trigger_backoff('wikipedia')
+        if _is_outage(exc):
+            _trigger_backoff('wikipedia')
         return None
 
 

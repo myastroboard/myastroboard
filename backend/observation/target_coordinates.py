@@ -29,12 +29,12 @@ loses it whenever the degrees field is a negative zero, and ``"-00d30m00s"`` is 
 ordinary longitude half an arcminute west of Greenwich.
 """
 
-import math
 import re
 from typing import Any
 
 from observation.astrodex import _extract_name_candidates
 from skytonight import skytonight_targets
+from utils.json_values import finite_number
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -84,10 +84,7 @@ def _sexagesimal_to_float(value: str) -> float | None:
 
 def _as_finite_float(value: Any) -> float | None:
     """Return *value* as a float when it already is a real number, else None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    return number if math.isfinite(number) else None
+    return None if isinstance(value, str) else finite_number(value)
 
 
 def parse_ra_to_degrees(value: Any) -> float | None:
@@ -103,9 +100,8 @@ def parse_ra_to_degrees(value: Any) -> float | None:
             return None
         hours = _sexagesimal_to_float(text)
         if hours is None:
-            try:
-                hours = float(text)
-            except ValueError:
+            hours = finite_number(text)
+            if hours is None:
                 return None
     else:
         hours = number
@@ -132,9 +128,8 @@ def parse_dec_to_degrees(value: Any) -> float | None:
             return None
         degrees = _sexagesimal_to_float(text)
         if degrees is None:
-            try:
-                degrees = float(text)
-            except ValueError:
+            degrees = finite_number(text)
+            if degrees is None:
                 return None
 
     if degrees < -90.0 or degrees > 90.0:

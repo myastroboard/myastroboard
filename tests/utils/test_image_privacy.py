@@ -1,6 +1,7 @@
 """Tests for utils.image_privacy - metadata stripping of uploaded pictures."""
 
 import io
+import tracemalloc
 
 import pytest
 from PIL import Image, PngImagePlugin
@@ -125,14 +126,64 @@ class TestMalformedInput:
     SOI = b'\xff\xd8'
     EOI = b'\xff\xd9'
 
-    def test_unreadable_exif_is_dropped(self, monkeypatch):
-        from utils import image_privacy
+    @pytest.mark.parametrize('block', [b'II*\x00', b'II*\x00\xff\xff\xff\xff', b'garbage'])
+    def test_unreadable_exif_is_dropped(self, block):
+        """The block goes away like any other, and no orientation is written in its place."""
+        clean = _encode('JPEG')
+        exif = b'Exif\x00\x00' + block
+        data = clean[:2] + b'\xff\xe1' + (len(exif) + 2).to_bytes(2, 'big') + exif + clean[2:]
+        assert strip_image_metadata(data) == strip_image_metadata(clean)
 
-        def broken_load(self, data):
-            raise SyntaxError('not a TIFF')
+    def test_exif_values_are_not_unpacked(self):
+        """Cleaning a file whose EXIF block lists many values takes no more memory than the file."""
+        values = 30_000
+        directory = b'\x02\x00'
+        directory += b'\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00'  # orientation
+        directory += b'\x00\xc0\x03\x00' + values.to_bytes(4, 'little') + (38).to_bytes(4, 'little')
+        exif = b'Exif\x00\x00II*\x00\x08\x00\x00\x00' + directory + b'\x00' * 4 + b'\x01\x00' * values
+        clean = _encode('JPEG')
+        data = clean[:2] + b'\xff\xe1' + (len(exif) + 2).to_bytes(2, 'big') + exif + clean[2:]
+        strip_image_metadata(clean)  # imports and caches
+        tracemalloc.start()
+        try:
+            out = strip_image_metadata(data)
+            assert tracemalloc.get_traced_memory()[1] < 2 * len(data)
+        finally:
+            tracemalloc.stop()
+        with Image.open(io.BytesIO(out)) as img:
+            assert dict(img.getexif()) == {_ORIENTATION: 6}
 
-        monkeypatch.setattr(image_privacy.Image.Exif, 'load', broken_load)
-        assert image_privacy._read_orientation(b'Exif\x00\x00II*\x00') is None
+    def test_many_tiny_segments_take_no_more_memory_than_the_file(self):
+        """A file made of thousands of empty segments is copied as a few long ranges."""
+        data = self.SOI + b'\xff\xd0' * 90_000 + b'\xff\xda\x00\x02\x12' + self.EOI
+        tracemalloc.start()
+        try:
+            assert strip_image_metadata(data) == data
+            assert tracemalloc.get_traced_memory()[1] < 3 * len(data)
+        finally:
+            tracemalloc.stop()
+
+    def test_an_absurd_number_of_segments_is_refused(self):
+        with pytest.raises(ValueError, match='Too many'):
+            strip_image_metadata(self.SOI + b'\xff\xd0' * 100_001 + self.EOI)
+
+    def test_only_the_leading_jfif_segments_come_before_the_orientation(self):
+        """Readers expect JFIF first, then EXIF, then the rest in its own order."""
+
+        def segment(marker, payload):
+            return bytes((0xFF, marker)) + (len(payload) + 2).to_bytes(2, 'big') + payload
+
+        exif = (
+            b'Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x03\x00\x00\x00' + b'\x00' * 4
+        )
+        jfif, adobe, late = segment(0xE0, b'JFIF'), segment(0xEE, b'Adobe'), segment(0xE0, b'late')
+        scan = b'\xff\xda\x00\x02\x12' + self.EOI
+        out = strip_image_metadata(
+            self.SOI + segment(0xE1, exif) + jfif + segment(0xFE, b'by me') + adobe + late + scan
+        )
+        assert out.startswith(self.SOI + jfif + b'\xff\xe1')
+        assert out.endswith(adobe + late + scan)
+        assert b'by me' not in out
 
     def test_jpeg_standalone_markers_and_entropy_bytes_are_kept(self):
         sos = b'\xff\xda\x00\x02'

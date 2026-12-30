@@ -17,16 +17,17 @@ The rule is **emulation, not ranking**:
 
 | Field | What it does |
 |---|---|
-| Display name | Shown instead of the login name wherever the others see you. The login name does not change. 40 characters at most; it may not be another member's login or display name, so nobody can appear as "admin" or as someone else. |
+| Display name | Shown instead of the login name wherever the others see you. The login name does not change. 40 characters at most; it may not read like another member's login or display name, so nobody can appear as "admin" or as someone else: capitals, invisible characters and lookalike letters make no difference (`user_identity.name_key()`). |
 | Picture | Optional. Cropped to a 256 px square and re-encoded as WebP; the location and camera details of the original file are removed. Without a picture, a round picture with your initials is generated (no third-party service). |
 | About me | Optional, 280 characters, shown on your Community profile only. |
 | Join the Community | Off by default. On: you appear in the member directory, with the blocks chosen below. You can leave at any time. |
 | What the members see | One switch per block - figures, badges, pictures, equipment, activity. |
 
 **Display name and picture everywhere.** Where a member's name was already shown to others -
-shared Astrodex pictures, the photo map, shared equipment, the Astrodex Stream banner - the display
-name now replaces the login name, with the picture next to it. This exposes nothing new: it is the
-same place, with a nicer name. The navbar shows your own name and picture.
+shared Astrodex pictures, the photo map, shared equipment - the display name now replaces the login
+name, with the picture next to it. This exposes nothing new: it is the same place, with a nicer name.
+The Astrodex Stream banner, which opens without signing in, shows a display name or nothing. The
+navbar shows your own name and picture.
 
 **See my profile as the others do** opens your Community profile as a preview, even before you
 join, with a banner saying nobody sees it yet.
@@ -94,6 +95,8 @@ Private by default, as every sharing feature of MyAstroBoard:
   they join. With the tab off, display names and pictures keep working.
 - **App settings -> Users -> Reset profile** clears a member's display name, bio and picture
   (moderation). Their account, data and Community choices are kept.
+- A new login name may not read like the display name of a member either: choose another one, or reset
+  that profile first.
 - The users table shows the display name under the login name.
 - An admin who is the only account on the instance sees a note on the Activity page with a link to
   that switch: the tab has nobody to show until other members join.
@@ -120,7 +123,8 @@ To label a member anywhere in the UI, use `buildUserChip({user_id, display_name}
 name to show. Never show `username` to other members directly.
 
 The feed and totals read every listed member's log and Astrodex; they are cached for one minute per
-process, and dropped on any profile change.
+process, and dropped on any profile change. A member whose records cannot be read is left out of the
+page, and the log names the account and the kind of error; the other members are not affected.
 
 The feed and the profile gallery load pictures as previews: `GET /api/astrodex/images/<filename>?size=thumb`
 returns a WebP no larger than 400 px (`backend/utils/image_thumbnails.py`), with the same access check

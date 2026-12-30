@@ -541,6 +541,46 @@ class TestAstrodexAliases:
         assert astrodex.is_item_in_astrodex('testuser', 'NGC 6995', 'OpenNGC') is True
         assert astrodex.find_item_in_astrodex('testuser', 'NGC 6995', 'OpenNGC') is not None
 
+    def test_many_targets_get_the_items_they_would_get_one_by_one(self, temp_data_dir, monkeypatch):
+        """Existing items are found by name, group or alias; the others are created, once each."""
+        monkeypatch.setattr(astrodex.skytonight_targets, 'get_lookup_entry', self._fake_lookup)
+        user_id = 'user-many'
+        known = astrodex.create_astrodex_item(user_id, {'name': 'NGC 224', 'catalogue': 'OpenNGC'}, 'someone')
+        saves = []
+        save = astrodex.save_user_astrodex
+        monkeypatch.setattr(
+            astrodex, 'save_user_astrodex', lambda *args, **kwargs: saves.append(1) or save(*args, **kwargs)
+        )
+        targets = [
+            {'name': 'M 31', 'catalogue': 'Messier'},
+            {'name': 'Comet X', 'type': 'Comet'},
+            {'name': 'comet x'},
+            {'name': ' '},
+            {'name': 'NGC 224 - Andromeda', 'catalogue': 'OpenNGC'},
+        ]
+        ids = astrodex.ensure_astrodex_items(user_id, targets, 'someone')
+        items = astrodex.load_user_astrodex(user_id)['items']
+        assert [item['name'] for item in items] == ['NGC 224', 'Comet X']
+        assert ids == [known['id'], items[1]['id'], items[1]['id'], None, known['id']]
+        assert items[1]['type'] == 'Comet'
+        assert len(saves) == 1
+
+        assert astrodex.ensure_astrodex_items(user_id, targets, 'someone') == ids
+        assert len(saves) == 1
+
+    def test_items_that_cannot_be_saved_have_no_id(self, temp_data_dir, monkeypatch):
+        known = astrodex.create_astrodex_item('user-unsaved', {'name': 'M 1'}, 'someone')
+        monkeypatch.setattr(astrodex, 'save_user_astrodex', lambda *args, **kwargs: False)
+        ids = astrodex.ensure_astrodex_items('user-unsaved', [{'name': 'M 1'}, {'name': 'M 2'}])
+        assert ids == [known['id'], None]
+
+    @staticmethod
+    def _fake_lookup(catalogue, name):
+        aliases = {'Messier': 'M 31', 'OpenNGC': 'NGC 224'}
+        if name.replace(' ', '').lower() in ('m31', 'ngc224'):
+            return {'group_id': 'andromeda', 'aliases': aliases}
+        return {}
+
     def test_alias_metadata_enrichment(self, temp_data_dir, monkeypatch):
         """Test alias metadata is attached to items when available"""
         monkeypatch.setattr(skytonight_targets, 'get_lookup_entry', self._fake_alias_entry)
@@ -925,6 +965,48 @@ class TestAstrodexVisibilityModes:
         # own_pictures (Alice's own list) is never stripped either way.
         assert merged['own_pictures'][0]['latitude'] == 45.1
 
+    def test_shared_view_keeps_the_private_fields_with_their_owner(self, temp_data_dir):
+        """Other members see the fields listed as shared; notes, ids of locations and anything
+        added later stay with the owner, who still gets everything."""
+        item = astrodex.create_astrodex_item(
+            'user2', {'name': 'M51', 'type': 'Galaxy', 'notes': 'item notes'}, username='bob'
+        )
+        astrodex.add_picture_to_item(
+            'user2',
+            item['id'],
+            {
+                'filename': 'bob_pic.jpg',
+                'notes': 'picture notes',
+                'date': '2026-11-20',
+                'frames': 12,
+                'location_id': 'loc-bob-home',
+                'location_name': 'Bob Backyard',
+                'combination_id': 'rig',
+            },
+        )
+        data = astrodex.load_user_astrodex('user2')
+        for record in (data['items'][0], data['items'][0]['pictures'][0]):
+            record['a_later_field'] = 'private until listed'
+        astrodex.save_user_astrodex('user2', data)
+        names = {'user1': 'alice', 'user2': 'bob'}
+
+        def seen_by(user_id):
+            (seen,) = astrodex.get_visible_astrodex(user_id, usernames_by_id=names)['items']
+            return seen, seen['pictures'][0]
+
+        item_of_other, picture_of_other = seen_by('user1')
+        assert (item_of_other['name'], item_of_other['owner_username']) == ('M51', 'bob')
+        assert item_of_other['is_owned_by_current_user'] is False
+        assert (picture_of_other['filename'], picture_of_other['frames']) == ('bob_pic.jpg', 12)
+        assert (picture_of_other['location_name'], picture_of_other['combination_id']) == ('Bob Backyard', 'rig')
+        for record in (item_of_other, picture_of_other):
+            assert {'notes', 'location_id', 'a_later_field'}.isdisjoint(record)
+
+        own_item, own_picture = seen_by('user2')
+        assert (own_item['notes'], own_picture['notes']) == ('item notes', 'picture notes')
+        assert own_picture['location_id'] == 'loc-bob-home'
+        assert own_item['a_later_field'] == own_picture['a_later_field'] == 'private until listed'
+
 
 class TestAstrodexMapPoints:
     """Test get_astrodex_map_points() - the Photo Map's dedicated, map_private-gated view."""
@@ -1221,8 +1303,11 @@ class TestAstrodexMissingBranches:
         containment-check era, or a corrupted record) is still removed from the item's
         metadata; the file-removal step is just silently skipped."""
         item = astrodex.create_astrodex_item('user1', {'name': 'M42'}, username='alice')
-        pic = astrodex.add_picture_to_item('user1', item['id'], {'filename': '../../etc/passwd'})
-        result = astrodex.delete_picture('user1', item['id'], pic['id'])
+        assert astrodex.add_picture_to_item('user1', item['id'], {'filename': '../../etc/passwd'}) is None
+        data = astrodex.load_user_astrodex('user1')
+        data['items'][0]['pictures'] = [{'id': 'p1', 'filename': '../../etc/passwd'}]
+        assert astrodex.save_user_astrodex('user1', data) is True
+        result = astrodex.delete_picture('user1', item['id'], 'p1')
         assert result is True
         reloaded = astrodex.get_astrodex_item('user1', item['id'])
         assert reloaded['pictures'] == []
@@ -1925,3 +2010,102 @@ class TestOperationsOnALaterItem:
     def test_delete_picture(self, items):
         _first, second, picture = items
         assert astrodex.delete_picture('testuser', second['id'], picture['id'])
+
+
+class TestOddStoredValues:
+    """A stored field of the wrong type costs that field only, for its owner and for everyone else."""
+
+    ODD_ITEM = {
+        'id': 'odd-item',
+        'name': 'M 31',
+        'type': ['Galaxy'],
+        'catalogue': {'a': 1},
+        'constellation': 12,
+        'notes': None,
+        'external_aliases': ['x'],
+        'created_at': {'when': 'now'},
+        'pictures': [
+            'not a picture',
+            {
+                'id': 'p1',
+                'filename': 'a.jpg',
+                'date': ['2026-01-01'],
+                'filters': {'Ha': 1},
+                'iso': 800,
+                'rating': ['5'],
+                'latitude': 'north',
+                'longitude': 5.5,
+                'combination_used_components': 'all',
+                'is_main': True,
+            },
+        ],
+    }
+
+    def _store(self, user_id, items):
+        documents.put_document(user_id, astrodex.ASTRODEX_KIND, {'user_id': user_id, 'username': 'x', 'items': items})
+
+    def test_load_gives_each_field_its_type_and_keeps_the_item(self, temp_data_dir):
+        self._store('testuser', [self.ODD_ITEM, 'not an item'])
+
+        items = astrodex.load_user_astrodex('testuser')['items']
+
+        assert [item['name'] for item in items] == ['M 31']
+        item = items[0]
+        assert (item['type'], item['catalogue'], item['constellation'], item['notes']) == ('', '', '12', None)
+        assert item['external_aliases'] == {}
+        picture = item['pictures'][0]
+        assert len(item['pictures']) == 1
+        assert (picture['date'], picture['filters'], picture['iso'], picture['rating']) == ('', '', 800, None)
+        assert (picture['latitude'], picture['longitude']) == (None, 5.5)
+        assert picture['combination_used_components'] is None
+
+    def test_reading_does_not_rewrite_what_is_stored(self, temp_data_dir):
+        self._store('testuser', [self.ODD_ITEM])
+        astrodex.load_user_astrodex('testuser')
+        stored = documents.get_document('testuser', astrodex.ASTRODEX_KIND)
+        assert stored['items'][0]['type'] == ['Galaxy']
+
+    def test_the_shared_view_shows_every_member(self, temp_data_dir):
+        """One member's odd item stays next to the others instead of failing the whole view."""
+        self._store('member-odd', [self.ODD_ITEM])
+        self._store('member-fine', [{'id': 'ok', 'name': 'M 42', 'type': 'Nebula', 'pictures': []}])
+
+        payload = astrodex.get_visible_astrodex(current_user_id='viewer', current_username='viewer', private_mode=False)
+
+        assert {item['name'] for item in payload['items']} == {'M 31', 'M 42'}
+
+    def test_an_item_that_cannot_be_read_is_left_out_of_the_shared_view(self, temp_data_dir, monkeypatch):
+        self._store('member-1', [{'id': 'a', 'name': 'M 31', 'pictures': []}, {'id': 'b', 'name': 'M 42'}])
+        original = astrodex._get_item_merge_key
+
+        def fail_on_one(item):
+            if item['name'] == 'M 31':
+                raise RuntimeError('unreadable')
+            return original(item)
+
+        monkeypatch.setattr(astrodex, '_get_item_merge_key', fail_on_one)
+        payload = astrodex.get_visible_astrodex(current_user_id='viewer', current_username='viewer', private_mode=False)
+        assert [item['name'] for item in payload['items']] == ['M 42']
+
+    def test_statistics_count_an_item_without_a_usable_type(self, temp_data_dir):
+        self._store('testuser', [self.ODD_ITEM])
+        assert astrodex.get_astrodex_stats('testuser')['types'] == {'Unknown': 1}
+
+
+class TestTextChecks:
+    """What a client may send in the text fields of an item or a picture."""
+
+    @pytest.mark.parametrize('value', [['M 31'], {'a': 1}, 'x' * 201])
+    def test_item_name_must_be_a_short_text(self, value):
+        assert 'name' in astrodex.item_text_error({'name': value})
+
+    def test_usual_values_are_accepted(self):
+        assert astrodex.item_text_error({'name': 'M 31', 'type': 'Galaxy', 'notes': None}) is None
+        assert astrodex.picture_text_error({'date': '2026-01-01', 'iso': '800', 'filters': None}) is None
+
+    def test_iso_may_be_a_number(self):
+        assert astrodex.picture_text_error({'iso': 800}) is None
+        assert 'iso' in astrodex.picture_text_error({'iso': [800]})
+
+    def test_a_very_long_name_is_read_in_bounded_time(self):
+        assert astrodex._extract_name_candidates('(' * 100_000) is not None

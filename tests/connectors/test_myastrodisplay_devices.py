@@ -27,11 +27,15 @@ def user():
     user_manager.delete_user(created.user_id)
 
 
+def _poll(started, max_devices=3, now=None):
+    return devices.poll_pairing(started['pairing_secret'], max_devices, now=now)
+
+
 def _pair(user_id, name='Desk', max_devices=3):
     """Run the whole pairing; return the poll result of the screen."""
     started = devices.start_pairing('0.1.0', 'ws-s3-lcd-1.54')
-    devices.confirm_pairing(user_id, started['code'], name, max_devices)
-    return devices.poll_pairing(started['pairing_secret'])
+    devices.confirm_pairing(user_id, '', started['code'], name, max_devices)
+    return _poll(started)
 
 
 class TestNormalizeCode:
@@ -63,20 +67,20 @@ class TestPairing:
     def test_poll_is_pending_until_the_code_is_claimed(self):
         """Nothing is handed out before a user claims the code."""
         started = devices.start_pairing()
-        assert devices.poll_pairing(started['pairing_secret']) == {'status': 'pending'}
+        assert _poll(started) == {'status': 'pending'}
 
     def test_full_pairing_hands_the_token_over_once(self, user):
         """After the claim, the first poll gets the token; the next one finds the pairing gone."""
         started = devices.start_pairing('0.1.0', 'board')
-        devices.confirm_pairing(user.user_id, started['code'], 'Office', 3)
+        devices.confirm_pairing(user.user_id, '', started['code'], 'Office', 3)
 
-        first = devices.poll_pairing(started['pairing_secret'])
+        first = _poll(started)
         assert first['status'] == 'paired'
         assert first['token'].startswith(devices.TOKEN_PREFIX)
         assert first['device']['name'] == 'Office'
         assert first['device']['firmware'] == '0.1.0'
         assert 'token_hash' not in first['device']
-        assert devices.poll_pairing(started['pairing_secret']) == {'status': 'expired'}
+        assert _poll(started) == {'status': 'expired'}
 
     def test_the_token_is_only_stored_as_a_hash(self, user):
         """The device record holds the SHA-256 of the token, never the token."""
@@ -90,15 +94,15 @@ class TestPairing:
         started = devices.start_pairing()
         wrong = '000000' if started['code'] != '000000' else '111111'
         with pytest.raises(devices.PairingError) as err:
-            devices.confirm_pairing(user.user_id, wrong, 'x', 3)
+            devices.confirm_pairing(user.user_id, '', wrong, 'x', 3)
         assert err.value.code == 'invalid_code'
 
     def test_a_code_cannot_be_claimed_twice(self, user):
         """The second claim of the same code fails: the first user keeps it."""
         started = devices.start_pairing()
-        devices.confirm_pairing(user.user_id, started['code'], 'a', 3)
+        devices.confirm_pairing(user.user_id, '', started['code'], 'a', 3)
         with pytest.raises(devices.PairingError) as err:
-            devices.confirm_pairing(user.user_id, started['code'], 'b', 3)
+            devices.confirm_pairing(user.user_id, '', started['code'], 'b', 3)
         assert err.value.code == 'invalid_code'
 
     def test_an_expired_code_is_refused(self, user):
@@ -106,30 +110,128 @@ class TestPairing:
         started = devices.start_pairing(now=1000.0)
         later = 1000.0 + devices.PAIRING_TTL_S + 1
         with pytest.raises(devices.PairingError):
-            devices.confirm_pairing(user.user_id, started['code'], 'x', 3, now=later)
-        assert devices.poll_pairing(started['pairing_secret'], now=later) == {'status': 'expired'}
+            devices.confirm_pairing(user.user_id, '', started['code'], 'x', 3, now=later)
+        assert _poll(started, now=later) == {'status': 'expired'}
 
     def test_the_user_cap_is_enforced(self, user):
         """A user at the admin's cap cannot claim another code."""
         _pair(user.user_id, max_devices=1)
         started = devices.start_pairing()
         with pytest.raises(devices.PairingError) as err:
-            devices.confirm_pairing(user.user_id, started['code'], 'x', 1)
+            devices.confirm_pairing(user.user_id, '', started['code'], 'x', 1)
         assert err.value.code == 'too_many_devices'
 
-    def test_too_many_pending_pairings_are_refused(self):
-        """A flood of pair/start stops at the cap instead of growing the store."""
-        for _ in range(devices.MAX_PENDING_PAIRINGS):
-            devices.start_pairing()
+    def test_a_claimed_code_counts_as_a_screen(self, user):
+        """Codes claimed before their screens collect the token do not add up past the cap."""
+        _pair(user.user_id, max_devices=2)
+        first, second = devices.start_pairing(), devices.start_pairing()
+        devices.confirm_pairing(user.user_id, '', first['code'], 'a', 2)
         with pytest.raises(devices.PairingError) as err:
-            devices.start_pairing()
+            devices.confirm_pairing(user.user_id, '', second['code'], 'b', 2)
+        assert err.value.code == 'too_many_devices'
+        assert _poll(first, max_devices=2)['status'] == 'paired'
+        assert _poll(second, max_devices=2) == {'status': 'pending'}
+
+    def test_a_claim_from_an_ended_session_does_not_count(self, user):
+        """Its screen will get nothing: it must not take the place of another one."""
+        ended, current = devices.start_pairing(), devices.start_pairing()
+        devices.confirm_pairing(user.user_id, 'ended-session', ended['code'], 'a', 1)
+        devices.confirm_pairing(user.user_id, '', current['code'], 'b', 1)
+        assert _poll(current, max_devices=1)['status'] == 'paired'
+        assert _poll(ended, max_devices=1) == {'status': 'expired'}
+
+    def test_a_cap_lowered_since_the_claim_is_enforced(self, user):
+        """The cap that counts is the one in force when the screen collects its token."""
+        _pair(user.user_id)
+        started = devices.start_pairing()
+        devices.confirm_pairing(user.user_id, '', started['code'], 'x', 2)
+        assert _poll(started, max_devices=1) == {'status': 'expired'}
+        assert _poll(started, max_devices=5) == {'status': 'expired'}
+        assert len(devices.list_devices(user.user_id)) == 1
+
+    def test_concurrent_claims_stay_within_the_cap(self, user):
+        """Several codes claimed at once by the same user: no more than the cap gets through."""
+        opened = [devices.start_pairing(network=f'10.0.0.{n}') for n in range(6)]
+        barrier = threading.Barrier(6)
+        refused = []
+
+        def _claim(started):
+            barrier.wait()
+            try:
+                devices.confirm_pairing(user.user_id, '', started['code'], 'x', 2)
+            except devices.PairingError as exc:
+                refused.append(exc.code)
+
+        previous = sys.getswitchinterval()
+        sys.setswitchinterval(1e-6)
+        try:
+            threads = [threading.Thread(target=_claim, args=(started,)) for started in opened]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        finally:
+            sys.setswitchinterval(previous)
+        assert refused == ['too_many_devices'] * 4
+        assert [_poll(started, max_devices=2)['status'] for started in opened].count('paired') == 2
+
+    def test_a_network_replaces_its_own_oldest_code(self):
+        """A screen restarted again and again, or a flood, never takes the places of the other networks."""
+        other = devices.start_pairing(network='192.0.2.1', now=1000.0)
+        opened = [
+            devices.start_pairing(network='198.51.100.7', now=1001.0 + n)
+            for n in range(devices.MAX_PENDING_PAIRINGS + 1)
+        ]
+        assert len(settings_store.get_setting(devices.PAIRINGS_SETTING)) == devices.MAX_PENDING_PER_NETWORK + 1
+        alive = [_poll(started, now=1100.0)['status'] == 'pending' for started in opened]
+        assert (
+            alive
+            == [False] * (len(opened) - devices.MAX_PENDING_PER_NETWORK) + [True] * devices.MAX_PENDING_PER_NETWORK
+        )
+        assert _poll(other, now=1100.0) == {'status': 'pending'}
+
+    def test_a_claimed_code_is_never_replaced(self, user):
+        """Its user is waiting for the screen to collect the token."""
+        claimed = devices.start_pairing(network='198.51.100.7')
+        devices.confirm_pairing(user.user_id, '', claimed['code'], 'Desk', 3)
+        for _ in range(devices.MAX_PENDING_PER_NETWORK + 3):
+            devices.start_pairing(network='198.51.100.7')
+        assert _poll(claimed)['status'] == 'paired'
+
+    def test_a_full_store_makes_room_at_the_expense_of_whoever_has_the_most(self):
+        """The store does not grow, and a network with one code keeps it while another has several."""
+        alone = devices.start_pairing(network='192.0.2.1', now=1000.0)
+        greedy = [devices.start_pairing(network='198.51.100.7', now=1001.0 + n) for n in range(4)]
+        for n in range(devices.MAX_PENDING_PAIRINGS - 5):
+            devices.start_pairing(network=f'203.0.113.{n}', now=1010.0)
+        started = devices.start_pairing(network='192.0.2.2', now=1020.0)
+
+        assert len(settings_store.get_setting(devices.PAIRINGS_SETTING)) == devices.MAX_PENDING_PAIRINGS
+        assert _poll(started, now=1021.0) == {'status': 'pending'} == _poll(alone, now=1021.0)
+        assert [_poll(one, now=1021.0)['status'] for one in greedy] == ['expired', 'pending', 'pending', 'pending']
+
+    def test_busy_when_every_pending_pairing_is_claimed(self):
+        """Nothing can be dropped: each one has a user waiting for it."""
+        for n in range(devices.MAX_PENDING_PAIRINGS):
+            devices.start_pairing(network=f'203.0.113.{n}')
+        pairings = settings_store.get_setting(devices.PAIRINGS_SETTING)
+        settings_store.put_setting(
+            devices.PAIRINGS_SETTING, {key: {**value, 'claimed_by': 'someone'} for key, value in pairings.items()}
+        )
+        with pytest.raises(devices.PairingError) as err:
+            devices.start_pairing(network='192.0.2.1')
         assert err.value.code == 'busy'
+
+    def test_the_address_of_the_screen_is_not_stored(self):
+        """Only a digest, to tell the codes of one network from the others."""
+        devices.start_pairing(network='192.0.2.1')
+        assert '192.0.2.1' not in str(settings_store.get_setting(devices.PAIRINGS_SETTING))
 
     def test_a_corrupt_pairings_setting_counts_as_none(self):
         """A pairings setting that is not an object is read as no pending pairing."""
         settings_store.put_setting(devices.PAIRINGS_SETTING, ['junk'])
         started = devices.start_pairing()
-        assert devices.poll_pairing(started['pairing_secret']) == {'status': 'pending'}
+        assert _poll(started) == {'status': 'pending'}
 
     def test_a_code_already_pending_is_drawn_again(self, monkeypatch):
         """Two pending pairings never share a code: a drawn code already in use is redrawn."""
@@ -141,37 +243,37 @@ class TestPairing:
     def test_a_device_that_cannot_be_stored_expires_the_pairing(self, user, monkeypatch):
         """When the claiming account vanished before the poll, the screen is told the pairing expired."""
         started = devices.start_pairing()
-        devices.confirm_pairing(user.user_id, started['code'], 'Desk', 3)
+        devices.confirm_pairing(user.user_id, '', started['code'], 'Desk', 3)
 
         def refuse(*_args, **_kwargs):
             raise RuntimeError('FOREIGN KEY constraint failed')
 
         monkeypatch.setattr(devices.documents, 'put_document', refuse)
-        assert devices.poll_pairing(started['pairing_secret']) == {'status': 'expired'}
+        assert _poll(started) == {'status': 'expired'}
         monkeypatch.undo()
         assert devices.list_devices(user.user_id) == []
 
     def test_a_bogus_secret_finds_nothing(self):
         """A poll without the right secret never learns anything."""
         devices.start_pairing()
-        assert devices.poll_pairing('not-the-secret') == {'status': 'expired'}
-        assert devices.poll_pairing(None) == {'status': 'expired'}
+        assert devices.poll_pairing('not-the-secret', 3) == {'status': 'expired'}
+        assert devices.poll_pairing(None, 3) == {'status': 'expired'}
 
     def test_concurrent_polls_hand_the_token_out_once(self, user):
         """Several polls racing on a claimed pairing: exactly one gets the token, one device exists."""
         started = devices.start_pairing()
-        devices.confirm_pairing(user.user_id, started['code'], 'Race', 3)
+        devices.confirm_pairing(user.user_id, '', started['code'], 'Race', 3)
         barrier = threading.Barrier(6)
         results = []
 
-        def _poll():
+        def _race():
             barrier.wait()
-            results.append(devices.poll_pairing(started['pairing_secret']))
+            results.append(_poll(started))
 
         previous = sys.getswitchinterval()
         sys.setswitchinterval(1e-6)
         try:
-            threads = [threading.Thread(target=_poll) for _ in range(6)]
+            threads = [threading.Thread(target=_race) for _ in range(6)]
             for t in threads:
                 t.start()
             for t in threads:

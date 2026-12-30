@@ -198,15 +198,11 @@ def get_user_avatar(user_id: str):
         path = user_identity.avatar_path(avatar.get('filename', '')) if avatar else None
         if path:
             try:
-                response = send_file(path, mimetype='image/webp', max_age=max_age)
-                response.headers['X-Content-Type-Options'] = 'nosniff'
-                return response
+                return send_file(path, mimetype='image/webp', max_age=max_age)
             except FileNotFoundError:
                 logger.warning(f'Avatar file of user {user.username} is missing; serving initials')
         response = Response(user_identity.initials_svg(user), mimetype='image/svg+xml')
         response.headers['Cache-Control'] = f'private, max-age={max_age}'
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        response.headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'"
         return response
     except Exception as error:
         logger.error(f'Error serving an avatar: {error}')
@@ -256,20 +252,26 @@ def _community_snapshot(config: dict[str, Any]) -> dict[str, Any]:
     today = _observer_today(_resolve_active_location())
     pictures_shared = _pictures_shared(config)
     key = (users_store.users_revision(), today.isoformat(), pictures_shared)
-    now = time.monotonic()
-    cached = _activity_cache.get(key, now)
+    cached = _activity_cache.get(key, time.monotonic())
     if cached is not None:
         return cached
     location_bortle = _location_bortle()
-    listed = [user for user in user_manager.all_users() if user_identity.is_listed(user)]
-    member_data = [_member_data(user, location_bortle) for user in listed]
+    member_data = []
+    for user in user_manager.all_users():
+        if not user_identity.is_listed(user):
+            continue
+        try:
+            member_data.append(_member_data(user, location_bortle))
+        except Exception as error:
+            # The others keep their page: a member whose records cannot be read is left out
+            logger.error(f'Community: member {user.user_id} left out ({type(error).__name__})')
     totals = achievements.catalogue_totals()
     snapshot = {
         'today': today.isoformat(),
         'feed': activity.build_feed(member_data, today, pictures_shared=pictures_shared),
         'together': activity.build_together(member_data, totals),
     }
-    _activity_cache.put(key, snapshot, now)
+    _activity_cache.put(key, snapshot, time.monotonic())
     return snapshot
 
 

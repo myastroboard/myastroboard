@@ -58,7 +58,8 @@ def create_mqtt_connection_api():
 @mqtt_connections_bp.route('/api/mqtt-connections/<connection_id>', methods=['PUT'])
 @admin_required
 def update_mqtt_connection_api(connection_id: str):
-    """Edit a connection. A blank or still-masked password keeps the stored one."""
+    """Edit a connection. A blank or still-masked password keeps the stored one, which is only for
+    the broker it was typed for: another address, or the end of the certificate check, asks for it."""
     try:
         config = load_config()
         connection, error = update_connection(config, connection_id, request.get_json(silent=True) or {})
@@ -99,8 +100,8 @@ def mqtt_connection_health_api():
     """Connect to a broker once, as typed in the form or as saved.
 
     ``{"url", "username"?, "password"?, "tls_insecure"?, "id"?}``. A blank or still-masked
-    password is replaced by the stored one of connection ``id`` **only when the URL is that
-    connection's saved URL**: a stored credential is never sent to a host the caller just typed.
+    password is replaced by the stored one of connection ``id`` **only when the form points to the
+    broker it was typed for**: a stored credential is never sent to a host the caller just typed.
     ``{"id"}`` alone probes that saved connection as it is (the connectors' picker test button).
 
     A failed probe is a 200 with ``reachable: false`` and an ``error`` string; 400 is reserved
@@ -120,13 +121,12 @@ def mqtt_connection_health_api():
 
         username = str(data.get('username') or '').strip()
         password = str(data.get('password') or '').strip()
+        tls_insecure = bool(data.get('tls_insecure', False))
         if not password or password.startswith('****'):
             saved = get_connection(load_config(), data.get('id'))
-            password = connection_password(saved['id']) if saved and saved['url'] == url else ''
+            password = connection_password({**saved, 'url': url, 'tls_insecure': tls_insecure}) if saved else ''
 
-        result = MqttConnector({}).probe(
-            url=url, username=username, password=password, tls_insecure=bool(data.get('tls_insecure', False))
-        )
+        result = MqttConnector({}).probe(url=url, username=username, password=password, tls_insecure=tls_insecure)
         payload = {'reachable': bool(result['reachable'])}
         if result.get('error'):
             payload['error'] = result['error']

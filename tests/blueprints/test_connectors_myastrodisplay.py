@@ -9,6 +9,7 @@ from blueprints import connectors_myastrodisplay as bp
 from connectors import myastrodisplay_devices as devices
 from connectors.myastrodisplay_summary import SETUP_LABEL_KEYS
 from db import settings_store
+from tests.session_helpers import fill_session
 
 HOME = {
     'id': 'home',
@@ -51,9 +52,7 @@ def _signed_in(user):
     flask_app.config['TESTING'] = True
     client = flask_app.test_client()
     with client.session_transaction() as sess:
-        sess['user_id'] = user.user_id
-        sess['username'] = user.username
-        sess['role'] = user.role
+        fill_session(sess, user)
     return client
 
 
@@ -292,6 +291,22 @@ class TestScreenSide:
         assert resp.status_code == 503
         assert resp.get_json() == {'error': 'busy'}
         assert resp.headers['Retry-After'] == str(bp.PAIR_BUSY_RETRY_S)
+
+    def test_pairing_from_one_network_leaves_room_for_the_others(self, client, monkeypatch):
+        """The addresses of one IPv6 network are one client: same limit, and same share of the codes."""
+        opened = {}
+
+        def _start(address):
+            return client.post('/api/myastrodisplay/v1/pair/start', json={}, environ_base={'REMOTE_ADDR': address})
+
+        opened['other'] = _start('2001:db8:9::1').get_json()
+        statuses = [_start(f'2001:db8:1:2::{n}').status_code for n in range(1, 8)]
+        assert statuses == [201] * 5 + [429] * 2
+        bp._pair_attempts.clear()
+        assert _start('2001:db8:1:2::8').status_code == 201
+        assert len(devices.settings_store.get_setting(devices.PAIRINGS_SETTING)) == 1 + devices.MAX_PENDING_PER_NETWORK
+        headers = {'Authorization': f'Bearer {opened["other"]["pairing_secret"]}'}
+        assert client.get('/api/myastrodisplay/v1/pair/poll', headers=headers).status_code == 202
 
     def test_summary_not_ready_is_503(self, client, client_user, monkeypatch):
         """Before the first cache run: 503 with Retry-After."""

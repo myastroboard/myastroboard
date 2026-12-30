@@ -50,7 +50,8 @@ The **App settings -> Users** panel (admin only) allows:
 
 - **Create user**: username, password, role, and optionally the account scope (see
   [Local vs. global accounts](#local-vs-global-accounts)).
-- **Edit user**: change username, password, role, or account scope.
+- **Edit user**: change username, password, role, or account scope. A new username, a new password and
+  a limit to the trusted networks sign the account out everywhere (see [When sessions end](#when-sessions-end)).
 - Usernames ignore case: "Emeric" and "emeric" are the same name, so the second cannot be created,
   and either spelling signs in.
 - **Delete user**: removes the account **and every per-user file** (Astrodex and pictures, observation
@@ -100,12 +101,13 @@ QR codes are rendered **client-side** from a small vendored JS library
 2FA is skipped entirely - no code is asked for - when the login request's client IP falls inside
 a trusted network (including the always-trusted loopback ranges). This is deliberate: the
 trusted network already establishes who is signing in, so the second factor would be redundant
-from there.
+from there. In the Home Assistant panel, the whole way of the request has to be trusted (see
+[Trusted networks](#trusted-networks)).
 
 ### Setup flow (My settings -> Security)
 
-1. **Enable 2FA** -> `POST /api/auth/2fa/setup` generates a TOTP secret and persists it
-   immediately with `totp_enabled: false`. It is **not** held in server memory or the Flask
+1. **Enable 2FA** -> `POST /api/auth/2fa/setup` requires the current password (re-authentication),
+   generates a TOTP secret and persists it immediately with `totp_enabled: false`. It is **not** held in server memory or the Flask
    session: the server can run several gunicorn worker processes
    ([Workers and threads](1.INSTALLATION.md#workers-and-threads)), and an in-memory pending
    secret would then randomly fail confirmation depending on which worker handled it.
@@ -117,9 +119,8 @@ from there.
    - An `otpauth://` link/button to open directly in an authenticator app - best effort, not every
      app registers the URI scheme as a system handler.
 3. **Confirm** with a 6-digit code -> `POST /api/auth/2fa/confirm` verifies it against the
-   just-generated secret (`pyotp.TOTP(secret).verify(code, valid_window=1)`, tolerating +/-30
-   seconds of clock drift) and sets `totp_enabled: true`, `totp_confirmed_at` to the current
-   timestamp.
+   just-generated secret (tolerating +/-30 seconds of clock drift) and sets `totp_enabled: true`, `totp_confirmed_at` to the current
+   timestamp. The user's other browsers are signed out: they were signed in with the password alone.
 4. **Disable** (self-service) -> `POST /api/auth/2fa/disable` requires the current password
    (re-authentication) and clears `totp_secret`, `totp_enabled`, `totp_confirmed_at`.
 
@@ -130,23 +131,28 @@ local/global account check:
 
 1. If the instance switch is on, the user has `totp_enabled: true`, and the client IP is not
    trusted: `POST /api/auth/login` does **not** set the session. It stores a pending state in the
-   session instead (`pending_2fa_user_id`, a 5-minute expiry) and returns `{"status": "2fa_required"}`,
+   session instead (`pending_2fa_user_id`, a 5-minute expiry, the account's session version) and returns `{"status": "2fa_required"}`,
    `200`. The session is never `permanent` in this pending state, regardless of `remember_me` - the
    30-day cookie only applies once fully authenticated.
 2. The login page shows a second step (6-digit code input). `POST /api/auth/login/verify-2fa`
    re-checks the local-account/trusted-network restriction (an admin could have changed it while
-   this login was pending), verifies the code against the pending user's secret and, on success,
+   this login was pending) and the session version (a password changed meanwhile means starting
+   over), verifies the code against the pending user's secret and, on success,
    finishes the login exactly as a normal password-only login would (same session keys, same
    response shape).
-3. **Brute-force guard**: up to 5 incorrect codes per user, and the pending state expires after 5
-   minutes; either condition forces a fresh `/api/auth/login` call. The attempt count is tracked
-   **server-side, keyed by user ID** - not in the session cookie - specifically so that starting a
-   new login (which an attacker who already has the password can always do) does not reset it. A
-   6-digit TOTP code is a much smaller search space than a password, so this endpoint has a tighter
-   limit than password sign-in (see [Security notes](#security-notes)).
-4. `login_required` needs no special handling for the pending state: it requires
-   `'username' in session` (and that account to exist), and `username` stays unset throughout - every existing authenticated route
-   stays correctly locked out mid-2FA.
+3. **A code is accepted once**: the account keeps the 30-second step of the last one
+   (`totp_last_step`), and only a newer code is accepted after it. The code that turned 2FA on counts
+   too. Signing in on two devices in a row therefore takes two codes; the second one is refused with
+   `auth.otp_code_already_used` until the app shows the next. A step the server clock has not reached
+   yet is ignored, so setting a wrong clock right does not lock anybody out.
+4. **Limits on incorrect codes**: 5 for one account from one client within 15 minutes, and 40 for one
+   account from all of them within an hour, then `429` with a `Retry-After` header. The pending state
+   expires after 5 minutes. The counts are kept on the server, not in the session, so signing in with
+   the password again does not reset them. *Client* means the same as for passwords (see
+   [Security notes](#security-notes)).
+5. `login_required` needs no special handling for the pending state: it requires a session opened by
+   a completed sign-in, and the pending state holds none of its keys - every existing authenticated
+   route stays correctly locked out mid-2FA.
 
 ### Admin: forced disable
 
@@ -166,7 +172,7 @@ docker exec -u appuser myastroboard python backend/db/manage.py disable-2fa <use
 
 Every worker sees the change on its next request (no restart required) - the user can log in with
 just their password on the next attempt. `reset-password <username>` recovers a lost password the
-same way.
+same way, and signs the account out everywhere.
 
 ---
 
@@ -194,7 +200,16 @@ trust it to **allow** a step - but they are otherwise unrelated checks.
   written to the file, so clearing the configured list can never lock an admin out of localhost
   access.
 - The client IP is `request.remote_addr`, which already resolves the real client IP behind a
-  reverse proxy when `trust_proxy_headers` is enabled (see [Application settings](#application-settings-admin)) - no separate configuration is needed for trusted networks to work correctly behind a proxy.
+  reverse proxy when `trust_proxy_headers` is enabled (see [Application settings](#application-settings-admin)) - no separate configuration is needed for trusted networks to work correctly behind a proxy. The port must then be reachable by the proxy only ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-keep-the-port-for-the-proxy)).
+- **In the Home Assistant panel** (ingress), Home Assistant gives the addresses the request came
+  through. When it is itself published by a reverse proxy or a tunnel, the closest one is that proxy,
+  so a request counts as trusted only when **every** address is in a trusted network. The Home
+  Assistant machine itself (`127.0.0.1`) never counts there: remote access, Home Assistant Cloud
+  included, arrives from it. At home, open Home Assistant or MyAstroBoard at its local address to
+  sign in without a code, or with a `local` account. A proxy in front of Home Assistant must send
+  `X-Forwarded-For`, as Home Assistant asks for; without it, its own address is all there is to see,
+  so do not put that address in a trusted network. The log names the proxy and the address it
+  forwards for.
 - **Docker Desktop / plain `docker-compose` without a reverse proxy**: when the browser reaches
   the container through Docker's own port mapping (`ports: - "5000:5000"`) rather than through a
   reverse proxy, `request.remote_addr` is the Docker bridge gateway (typically `172.17.0.1` or
@@ -211,7 +226,8 @@ trust it to **allow** a step - but they are otherwise unrelated checks.
   [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md).
 - **Not included in backups**: the security settings are excluded from both
   `/api/backup/download` and `/api/config/export`, for the same reason as `trust_proxy_headers` -
-  see [docs/CONFIGURATION.md](CONFIGURATION.md#backup-and-restore).
+  see [docs/CONFIGURATION.md](CONFIGURATION.md#backup-and-restore). A restore lists the accounts
+  whose role, password, two-factor authentication or choice of networks is an earlier one.
 
 Managed in **App settings -> Users**, in the "Trusted networks and two-factor authentication" panel
 (admin only), or via `GET/POST /api/auth/security-settings`.
@@ -238,6 +254,15 @@ logs a warning and prompts for confirmation in the admin UI before being added, 
 often a typo in the prefix (`/24` losing a digit to become `/2`, for example) rather than an
 intentional choice, and a too-broad entry silently makes every login on that IP version bypass
 2FA and the local-account restriction alike.
+
+### Effect on open sessions
+
+These rules are checked at sign-in, so a save that makes them stricter signs out the accounts it
+concerns, except the administrator's own browser:
+
+- a trusted network removed, or two-factor authentication switched on: the accounts with 2FA active;
+- a trusted network removed, or the first one added (until then the
+  [fallback rule](#local-vs-global-accounts) applied): the `local` accounts.
 
 ---
 
@@ -281,14 +306,22 @@ These are managed in **App settings -> Configuration** in the admin UI, or via `
 
 - Session cookies are `HttpOnly` by default (not accessible by JavaScript).
 - Enable `session_cookie_secure = true` + `trust_proxy_headers = true` when deploying with HTTPS behind a reverse proxy.
-- **Password sign-in is throttled**: after 5 failed attempts for the same username from the same IP
-  address, or 20 failed attempts from one IP address across any usernames, within 15 minutes,
+- **Password sign-in is throttled**: after 5 failed attempts for the same username from the same
+  address, or 20 failed attempts from one address across any usernames, within 15 minutes,
   `POST /api/auth/login` answers `429` with a `Retry-After` header until the window has passed. A
-  successful sign-in resets that username's counter. Counting per IP + username means a stranger
-  cannot lock a user out from the user's own address. The counters live in memory per worker process
+  successful sign-in resets that username's counter. An IPv6 address counts with its whole `/64`
+  network, which one connection holds, and a username is one whatever its case. The counters live in memory per worker process
   (one or two, see [Workers and threads](1.INSTALLATION.md#workers-and-threads); N processes multiply the ceiling by N) and reset on restart, so a reverse proxy with its own
   rate limit remains a good complement for public-facing deployments. `POST /api/auth/login/verify-2fa`
-  has its own, tighter 5-attempt, 5-minute limit (see [Two-factor authentication](#two-factor-authentication)).
+  has its own limits (see [Two-factor authentication](#two-factor-authentication)).
+- **Known browsers**: an address can stand for several people - a household, or every visitor when the
+  server only sees a proxy or the Docker gateway. A browser that signed in to an account before
+  therefore has its own 5 attempts, for the password and for the code, and somebody else's mistakes at the same address do
+  not keep it out. The known browsers of one account share the wider limits (20 passwords, 40 codes).
+  They are recognized by a signed cookie, `myastroboard_known_browser`, kept a year after the last
+  sign-in: it replaces neither the password nor the code (`backend/utils/known_browsers.py`). A browser
+  that never signed in still waits while its address is over the limit.
+- A sign-in is refused in the same way, and after the same work, whether the username exists or not.
 - There is no email-based password reset: an admin must reset passwords via the Users panel.
 - Network and 2FA checks in `POST /api/auth/login` run strictly **after** password verification. Checking them first would let an unauthenticated caller probe account existence or configuration (local scope, 2FA status) without a valid credential.
 - Two-factor secrets live directly on the `User` record, the same record and precedent as `password_hash` (already a sensitive field included in backups) - not in the separate secrets store used for connector credentials, since that pattern exists specifically to keep those out of backups.
@@ -297,15 +330,48 @@ These are managed in **App settings -> Configuration** in the admin UI, or via `
 
 ## Sessions
 
-MyAstroBoard uses Flask's default sessions: the session lives in a cookie signed with a persistent `SECRET_KEY`, nothing is stored server-side.
+**Module**: `backend/utils/account_sessions.py`
+
+MyAstroBoard uses Flask's sessions: the session lives in a cookie signed with a persistent `SECRET_KEY`. The server
+stores on each account what the cookie is compared with on every request, so that it can end a session:
+
+- `session_version`, a random value copied into the session at sign-in. A new one ends every session of the account;
+- `ended_sessions`, the ids of the sessions signed out one by one, kept 31 days (a cookie lasts at most 30). Past 500
+  of them, every session of the account ends instead.
+
+The account is found by its id: a session never moves to another account that takes the same name.
 
 The `SECRET_KEY` is generated once on first startup and stored in the database. It persists across container restarts so existing sessions remain valid; deleting the database invalidates all active sessions.
 
-The session cookie name is `session` (`myastroboard_session` in the Home Assistant sidebar panel, where every app shares the Home Assistant origin). Without *Remember me* it is a browser session (gone when the browser closes); with it the session is permanent and lasts 30 days (`PERMANENT_SESSION_LIFETIME`). `SESSION_COOKIE_SECURE` (App settings) only restricts the cookie to HTTPS, it does not change its lifetime.
+The session cookie name is `session`. Under a sub-path (the Home Assistant sidebar panel, or a reverse proxy serving `/myastroboard/`) it is `myastroboard_session`, limited to that path, because other applications share the host. Without *Remember me* it is a browser session (gone when the browser closes); with it the session is permanent and lasts 30 days from the last visit (`PERMANENT_SESSION_LIFETIME`; the cookie is sent again once a day). `SESSION_COOKIE_SECURE` (App settings) only restricts the cookie to HTTPS, it does not change its lifetime.
 
-A session is only valid while its account exists. When an admin deletes an account, or a backup restore
-replaces it, the next request from that browser is answered `401` and its session is cleared: the user is
-back on the sign-in page and reads nothing more, install-wide data included.
+### When sessions end
+
+A request whose session has ended is answered `401`: the browser goes back to the sign-in page and reads nothing
+more, install-wide data included.
+
+| Event | Sessions that end |
+|-------|-------------------|
+| Sign-out | That one. A sign-out that cannot reach the server is reported, and completed at the next page load |
+| Password changed by the user | The account's, except the browser making the change |
+| Password reset by an admin or from the [command line](DATABASE.md#recovery-from-the-command-line), account renamed, or limited to the trusted networks | All of the account's |
+| Two-factor authentication turned on by the user | The account's, except the browser making the change |
+| Stricter [security settings](#effect-on-open-sessions) | Those of the accounts concerned |
+| Backup restore with accounts | Everyone's, except the administrator restoring it when the backup holds the same account |
+| Account deleted | All of the account's |
+
+A role change needs no new sign-in: it applies to the next request.
+
+What was opened from these sessions goes with them:
+
+- the [push subscriptions](NOTIFICATIONS.md#push-subscription-flow) registered from them are removed; a browser registers
+  again by itself once the same account signs in there;
+- the [MyAstroDisplay screens](MYASTRODISPLAY.md#pair-it-with-your-account) of the account have their own token. They are
+  removed when the password changes or is reset, and have to be paired again.
+
+The session only acts from MyAstroBoard's own pages: a change requested by a page of another service or
+site is refused with a `403` (see
+[6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#requests-from-other-pages)).
 
 ---
 
@@ -332,7 +398,9 @@ Each user has a `preferences` object stored on their account. These are saved vi
 | `dso_saved_views` | list of `{id, name, filters}`, at most 20 | `[]` | Named SkyTonight DSO filter views (see [SKYTONIGHT.md](SKYTONIGHT.md#saved-filter-views)) |
 | `wizard` | Object (`completed`, `skipped` booleans) | both `false` | Guided setup wizard completion state (see [BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | `notifications` | Object (see [NOTIFICATIONS.md](NOTIFICATIONS.md)) | enabled, defaults per trigger | Push and in-browser notification settings; includes `disabled_location_ids` per-location mutes (v1.2) |
-| `location` | Object (see [LOCATIONS.md](LOCATIONS.md)) | empty attribution, install default | v1.2 multi-location block: `attributed_location_ids` (admin-set), `default_location_id` (user's "what I see when I connect"), `active_location_id` (session-scoped, reset to default at login), `order` |
+| `location` | Object (see [LOCATIONS.md](LOCATIONS.md)) | empty attribution, install default | v1.2 multi-location block: `attributed_location_ids` (set by administrators only, ignored in the user's own update), `default_location_id` (user's "what I see when I connect"), `active_location_id` (session-scoped, reset to default at login), `order` |
+
+An update holding a value of the wrong type or outside the allowed ones is refused with `400` and changes nothing. `null` sets a preference back to its default, and unknown keys are never stored. If an account was stored with malformed preferences, the valid ones are kept and the others are read as their default.
 
 ---
 
@@ -354,18 +422,21 @@ All user accounts are stored in the database (`data/myastroboard.db`, `users` ta
     "account_scope": "global",
     "totp_secret": null,
     "totp_enabled": false,
-    "totp_confirmed_at": null
+    "totp_confirmed_at": null,
+    "totp_last_step": null,
+    "session_version": "<random>",
+    "ended_sessions": { "<session id>": 1798761600 }
   }
 ]
 ```
 
-Passwords are hashed using **Werkzeug's `generate_password_hash`** (PBKDF2-SHA256 by default). Plain-text passwords are never stored.
+Passwords are hashed using **Werkzeug's `generate_password_hash`** (scrypt by default). Plain-text passwords are never stored.
 
-`account_scope`, `totp_secret`, `totp_enabled` and `totp_confirmed_at` are documented in full under
+`account_scope`, `totp_secret`, `totp_enabled`, `totp_confirmed_at` and `totp_last_step` are documented in full under
 [Two-factor authentication](#two-factor-authentication) and
 [Local vs. global accounts](#local-vs-global-accounts) above. Entries written before these fields
-existed load with `account_scope: "global"` and the three 2FA fields falsy - no migration script
-is needed.
+existed load with `account_scope: "global"` and the 2FA fields falsy - no migration script
+is needed. `session_version` and `ended_sessions` are described under [Sessions](#sessions).
 
 ---
 
@@ -375,14 +446,14 @@ is needed.
 |--------|------|------|-------------|
 | `POST` | `/api/auth/login` | Public | Submit `{"username": ..., "password": ...}` -> sets session cookie, or returns `{"status": "2fa_required"}` when a second step is needed (see [Two-factor authentication](#two-factor-authentication)), `403` when a local-scoped account signs in from an untrusted network or, on a [demo instance](DEMO_MODE.md), for the demo account and any account on the default password, or `429` after too many failures (see [Security notes](#security-notes)) |
 | `POST` | `/api/auth/login/verify-2fa` | pending session | Second login step: submit `{"code": "123456"}` to complete a login that returned `2fa_required` |
-| `POST` | `/api/auth/logout` | login | Clears session |
+| `POST` | `/api/auth/logout` | login | Ends the session, in this browser and on the server |
 | `GET` | `/api/auth/status` | Public | Returns `{"authenticated": bool, "role": ..., "username": ..., "two_factor_available": bool, "totp_enabled": bool, "account_scope": ..., "demo_mode": bool}` (`demo_mode` is true for a visitor of a [demo instance](DEMO_MODE.md)) |
-| `POST` | `/api/auth/change-password` | login | Change own password |
+| `POST` | `/api/auth/change-password` | login | Change own password; [ends the other sessions](#when-sessions-end) |
 | `GET` | `/api/users/me/export` | login | ZIP of everything stored about the signed-in user (any role) |
 | `GET` | `/api/auth/preferences` | login | Get current user's preferences |
 | `PUT` | `/api/auth/preferences` | login | Update preferences (partial update supported). On a [demo instance](DEMO_MODE.md) the demo account's changes go to the visitor's session, not the account |
-| `POST` | `/api/auth/2fa/setup` | login | Generate this user's TOTP secret, returns `{"secret": ..., "otpauth_uri": ...}`; `400` if 2FA is already active for this user (disable it first) |
-| `POST` | `/api/auth/2fa/confirm` | login | Submit `{"code": "123456"}` to activate 2FA after setup |
+| `POST` | `/api/auth/2fa/setup` | login | Submit `{"password": ...}` (re-authenticates) to generate this user's TOTP secret, returns `{"secret": ..., "otpauth_uri": ...}`; `400` if the password is wrong or 2FA is already active for this user (disable it first) |
+| `POST` | `/api/auth/2fa/confirm` | login | Submit `{"code": "123456"}` to activate 2FA after setup; [ends the other sessions](#when-sessions-end) |
 | `POST` | `/api/auth/2fa/disable` | login | Submit `{"password": ...}` to turn 2FA off (self-service, re-authenticates) |
 | `GET` | `/api/auth/security-settings` | admin | Read the trusted-network list and the instance-wide 2FA switch |
 | `POST` | `/api/auth/security-settings` | admin | Save the trusted-network list and the instance-wide 2FA switch (validation rules under [Trusted networks](#trusted-networks)) |

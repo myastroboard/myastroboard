@@ -13,9 +13,9 @@ The Astrodex <-> MyAstroShine image round-trip (see docs/MYASTROSHINE.md):
   handoff signature is checked first, in constant time, before any disk access.
 """
 
-import json
 import time
 from collections import deque
+from collections.abc import Callable
 from threading import Lock
 from typing import Any
 
@@ -24,13 +24,19 @@ from flask import Blueprint, jsonify, request, send_file
 from connectors.myastroshine_connector import MyAstroShineConnector
 from observation import astrodex
 from observation import myastroshine_integration as integration
-from utils.auth import get_current_user, login_required, user_required
+from utils import image_decode, uploads
+from utils.auth import admin_required, get_current_user, login_required, user_required
 from utils.ingress import external_base_url
+from utils.json_values import loads_strict
 from utils.logging_config import get_logger
+from utils.rate_limit import client_network
 
 logger = get_logger(__name__)
 
 connectors_myastroshine_bp = Blueprint('connectors_myastroshine', __name__)
+
+# The return payload holds the edit settings, the MyAstroShine version and a note: a few KB
+MAX_PAYLOAD_CHARACTERS = 256 * 1024
 
 # In-process sliding-window rate limit for the three cookieless endpoints.
 _rate_lock = Lock()
@@ -56,7 +62,7 @@ def _rate_limited(client_key: str) -> bool:
 
 
 def _client_key() -> str:
-    return request.remote_addr or 'unknown'
+    return client_network(request.remote_addr)
 
 
 def _verify_handoff_or_none(token: str):
@@ -83,25 +89,32 @@ def integration_status():
         return jsonify({'error': 'Internal server error'}), 500
 
 
-@connectors_myastroshine_bp.route('/api/connectors/myastroshine/health', methods=['GET', 'POST'])
+@connectors_myastroshine_bp.route('/api/connectors/myastroshine/health', methods=['POST'])
+@admin_required
+def myastroshine_test_api():
+    """Reachability probe of ``{"url": "..."}``, for the test button before saving.
+
+    For administrators, who are the only ones to save a connector.
+    """
+    data = request.get_json(silent=True)
+    return _probe_response(lambda: data.get('url') if isinstance(data, dict) else None)
+
+
+@connectors_myastroshine_bp.route('/api/connectors/myastroshine/health', methods=['GET'])
 @login_required
 def myastroshine_health_api():
-    """Reachability probe against ``<url>/api/health``, in the shape every connector uses.
+    """Reachability probe of the saved URL."""
+    return _probe_response(lambda: integration.get_integration_config().get('url'))
 
-    POST {"url": "..."} - probe an arbitrary URL, for the test button before saving.
-    GET - probe the saved URL.
+
+def _probe_response(read_url: Callable[[], Any]):
+    """Answer of a probe against ``<url>/api/health``, in the shape every connector uses.
 
     MyAstroShine is LAN-only, so "unreachable" is expected and normal when the board runs on
-    a different network. The probe itself (host resolution, SSRF guards) lives on the
-    connector class.
+    a different network.
     """
     try:
-        if request.method == 'POST':
-            data = request.get_json(silent=True) or {}
-            url = str(data.get('url') or '').strip().rstrip('/')
-        else:
-            url = str(integration.get_integration_config().get('url') or '').strip().rstrip('/')
-
+        url = str(read_url() or '').strip().rstrip('/')
         if not url:
             return jsonify({'reachable': False, 'modules': {}, 'error': 'url required'}), 400
 
@@ -214,36 +227,37 @@ def integration_enhanced_api():
     if _rate_limited(_client_key()):
         return jsonify({'error': 'Too many requests'}), 429
 
-    cfg, claims = _verify_handoff_or_none(request.form.get('handoff', ''))
+    handoff = request.form.get('handoff', '')
+    cfg, claims = _verify_handoff_or_none(handoff)
     if not claims:
         return jsonify({'error': 'Invalid or expired handoff'}), 401
-
-    content_length = request.content_length or 0
-    if content_length and content_length > MyAstroShineConnector.MAX_IMAGE_BYTES + 1024 * 1024:
-        return jsonify({'error': 'Payload too large'}), 413
 
     upload = request.files.get('image')
     if upload is None or not upload.filename:
         return jsonify({'error': 'image part is required'}), 400
-    image_bytes = upload.read()
-    if not image_bytes:
+    image_size = uploads.upload_size(upload)
+    if not image_size:
         return jsonify({'error': 'image part is empty'}), 400
-    if len(image_bytes) > MyAstroShineConnector.MAX_IMAGE_BYTES:
+    if image_size > MyAstroShineConnector.MAX_IMAGE_BYTES:
         return jsonify({'error': 'Image too large'}), 413
 
+    payload_text = request.form.get('payload', '') or '{}'
+    if len(payload_text) > MAX_PAYLOAD_CHARACTERS:
+        return jsonify({'error': 'Payload too large'}), 413
     try:
-        payload_obj = json.loads(request.form.get('payload', '') or '{}')
+        payload_obj = loads_strict(payload_text)
         if not isinstance(payload_obj, dict):
             raise ValueError('payload must be a JSON object')
-    except ValueError, json.JSONDecodeError:
+    except ValueError:
         return jsonify({'error': 'payload must be valid JSON'}), 400
 
     signature = request.headers.get('X-Webhook-Signature', '')
-    if not integration.verify_return_signature(cfg, payload_obj, image_bytes, signature):
-        return jsonify({'error': 'Invalid signature'}), 401
-
     try:
-        result = integration.create_enhanced_duplicate(claims, image_bytes, payload_obj)
+        with image_decode.picture_memory(2 * image_size):  # the file as received, and cleaned
+            image_bytes = upload.read()
+            if not integration.verify_return_signature(cfg, handoff, payload_obj, image_bytes, signature):
+                return jsonify({'error': 'Invalid signature'}), 401
+            result = integration.create_enhanced_duplicate(claims, image_bytes, payload_obj)
         return jsonify(result), 201
     except integration.EnhancedDuplicateError as exc:
         return jsonify({'error': exc.message}), exc.status

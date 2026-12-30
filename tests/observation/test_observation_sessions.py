@@ -642,6 +642,24 @@ class TestFilterBreakdown:
         assert updated_row['filter_id'] == 'flt-1'
         assert updated['frame_count'] == 30
 
+    def test_pdf_shows_a_placeholder_for_a_picture_too_costly_to_decode(self, tmp_path):
+        """The export goes on with "No photo" in the place of that one picture."""
+        from matplotlib.figure import Figure
+        from PIL import Image
+
+        from tests.utils.picture_files import png_announcing
+
+        costly = tmp_path / 'huge.png'
+        costly.write_bytes(png_announcing(20_000, 20_000))
+        ok = tmp_path / 'ok.png'
+        Image.new('RGB', (2000, 1000), 'navy').save(ok)
+        figure = Figure()
+        for path, images, texts in ((costly, [], ['No photo']), (ok, [(450, 900, 3)], [])):
+            axes = figure.add_subplot()
+            observation_sessions._pdf_draw_thumbnail(axes, str(path), lambda _key, **_values: '')
+            assert [image.get_array().shape for image in axes.images] == images
+            assert [text.get_text() for text in axes.texts] == texts
+
     def test_pdf_lists_the_breakdown(self, monkeypatch):
         """The session PDF writes one "filter frames x sub-exposure" item per row."""
         import matplotlib
@@ -1022,6 +1040,31 @@ class TestEntryCrud:
 
 class TestAstrodexLink:
     """link_entry_to_astrodex is a pure setter, never a synchroniser."""
+
+    def test_many_entries_are_linked_with_one_save(self, user_id, monkeypatch):
+        """Entries of several sessions get their item; the others are left as they are."""
+        first = observation_sessions.create_session(user_id, 'someone', {'date': '2026-01-01'})
+        second = observation_sessions.create_session(user_id, 'someone', {'date': '2026-01-02'})
+        entries = [
+            (session['id'], observation_sessions.add_entry(user_id, session['id'], {'name': name})['id'])
+            for session, name in ((first, 'M 1'), (first, 'M 2'), (second, 'M 3'))
+        ]
+        saves = []
+        save = observation_sessions.save_user_sessions
+        monkeypatch.setattr(
+            observation_sessions, 'save_user_sessions', lambda *args, **kwargs: saves.append(1) or save(*args, **kwargs)
+        )
+        links = {entries[0]: 'item-1', entries[2]: 'item-3', (first['id'], 'unknown'): 'item-x'}
+        assert observation_sessions.link_entries_to_astrodex(user_id, links)
+        assert len(saves) == 1
+        stored = {
+            (session['id'], entry['id']): entry['astrodex_item_id']
+            for session in observation_sessions.get_user_sessions(user_id)
+            for entry in session['entries']
+        }
+        assert stored == {entries[0]: 'item-1', entries[1]: None, entries[2]: 'item-3'}
+        assert not observation_sessions.link_entries_to_astrodex(user_id, {(first['id'], 'unknown'): 'item-x'})
+        assert len(saves) == 1
 
     def test_link_sets_item_id(self, temp_data_dir, user_id):
         """Linking stores the item id and leaves the picture id untouched."""
@@ -1905,3 +1948,51 @@ class TestGenerateSessionsPdf:
 
         result = observation_sessions.generate_sessions_pdf(sessions, {}, _DummyI18n())
         assert result.getvalue().startswith(b'%PDF')
+
+
+class TestImpossibleFigures:
+    """Figures no night can reach are dropped: they are summed over a log, and over all members."""
+
+    @pytest.mark.parametrize('value', ['nan', 'inf', float('inf'), 10**400, 1e300, -5])
+    def test_entry_figures(self, temp_data_dir, user_id, value):
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {
+                'name': 'M31',
+                'integration_minutes': value,
+                'frame_count': value,
+                'sub_exposure_seconds': value,
+                'planned_minutes': value,
+                'rating': value,
+            },
+        )
+        for field in ('integration_minutes', 'frame_count', 'sub_exposure_seconds', 'planned_minutes', 'rating'):
+            assert entry[field] is None, field
+
+        updated = observation_sessions.update_entry(
+            user_id, session['id'], entry['id'], {'integration_minutes': value, 'frame_count': value}
+        )
+        assert updated['integration_minutes'] is None
+        assert updated['frame_count'] is None
+
+    def test_target_identity_is_plain_data(self, temp_data_dir, user_id):
+        """Coordinates are a number or a short text, other names a flat list of texts."""
+        session = _create_session(user_id)
+        entry = observation_sessions.add_entry(
+            user_id,
+            session['id'],
+            {
+                'name': 'M31',
+                'ra': ['00h42m'],
+                'dec': float('nan'),
+                'mag': 3.4,
+                'size': "190' x 60'",
+                'catalogue_aliases': {'Messier': 'M 31', 'OpenNGC': ['NGC 224'], 'Odd': {'a': 1}},
+                'combination_used_components': {'telescope': True, 'camera': 'yes', 'filter_ids': ['f1', 3]},
+            },
+        )
+        assert (entry['ra'], entry['dec'], entry['mag'], entry['size']) == (None, None, 3.4, "190' x 60'")
+        assert entry['catalogue_aliases'] == {'Messier': 'M 31'}
+        assert entry['combination_used_components'] == {'telescope': True, 'filter_ids': ['f1']}

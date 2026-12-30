@@ -584,7 +584,6 @@ def _build_plan(
             night_end=end,
             duration_hours=hours,
             combination_id=combination['id'],
-            combination_name=combination.get('name'),
             location_id=metadata.get('location_id'),
             location_name=metadata.get('location_name'),
         )

@@ -21,6 +21,7 @@ an entry to an Astrodex item is the blueprint layer's job (see
 """
 
 import io
+import math
 import os
 import textwrap
 import uuid
@@ -33,6 +34,14 @@ from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 
 from db import documents, queries
+from observation.record_fields import (
+    MAX_FRAMES,
+    MAX_INTEGRATION_MINUTES,
+    MAX_SUB_EXPOSURE_SECONDS,
+    clean_aliases,
+    clean_used_components,
+    number_or_label,
+)
 from utils.constants import DATA_DIR
 from utils.logging_config import get_logger
 
@@ -143,7 +152,9 @@ def _coerce_optional_float(value: Any, minimum: float | None = None, maximum: fl
         return None
     try:
         parsed = float(value)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
+        return None
+    if not math.isfinite(parsed):
         return None
     if minimum is not None and parsed < minimum:
         return None
@@ -158,7 +169,7 @@ def _coerce_optional_int(value: Any, minimum: int | None = None, maximum: int | 
         return None
     try:
         parsed = int(float(value))
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return None
     if minimum is not None and parsed < minimum:
         return None
@@ -498,7 +509,7 @@ def _apply_session_fields(
         elif field == 'location_longitude':
             session[field] = _coerce_optional_float(value, -180, 180)
         elif field == 'location_elevation':
-            session[field] = _coerce_optional_float(value)
+            session[field] = _coerce_optional_float(value, -20_000, 20_000)
         elif field == 'equipment_snapshot':
             session[field] = _coerce_snapshot(value)
         else:
@@ -797,12 +808,18 @@ def _resolve_attachment_file_path(filename: str | None) -> str | None:
     return file_path
 
 
+def _clean_file_name(value: str, max_length: int = 200) -> str:
+    """A file name of a bounded length; a long one loses the end of its stem, not its extension."""
+    stem, extension = os.path.splitext(value)
+    return _clean_text(stem, max(0, max_length - len(extension))) + extension[:max_length]
+
+
 def _build_attachment_payload(filename: str, original_name: str, content_type: str) -> dict[str, Any]:
     now = _now_iso()
     return {
         'id': str(uuid.uuid4()),
         'filename': filename,
-        'original_name': _clean_text(original_name, 200),
+        'original_name': _clean_file_name(original_name),
         'content_type': _clean_text(content_type, 100),
         'display_name': None,
         'uploaded_at': now,
@@ -901,8 +918,6 @@ def _build_entry_payload(entry_data: dict[str, Any]) -> dict[str, Any]:
     frozen snapshot: they are never re-resolved against SkyTonight afterwards.
     """
     now = _now_iso()
-    catalogue_aliases = entry_data.get('catalogue_aliases')
-    used_components = entry_data.get('combination_used_components')
 
     entry = {
         'id': str(uuid.uuid4()),
@@ -911,23 +926,27 @@ def _build_entry_payload(entry_data: dict[str, Any]) -> dict[str, Any]:
         'catalogue': _clean_text(entry_data.get('catalogue'), 80),
         'type': _clean_text(entry_data.get('type'), 80),
         'constellation': _clean_text(entry_data.get('constellation'), 80),
-        'ra': entry_data.get('ra'),
-        'dec': entry_data.get('dec'),
-        'mag': entry_data.get('mag'),
-        'size': entry_data.get('size'),
+        'ra': number_or_label(entry_data.get('ra')),
+        'dec': number_or_label(entry_data.get('dec')),
+        'mag': number_or_label(entry_data.get('mag')),
+        'size': number_or_label(entry_data.get('size')),
         'catalogue_group_id': _clean_text(entry_data.get('catalogue_group_id'), 80),
-        'catalogue_aliases': catalogue_aliases if isinstance(catalogue_aliases, dict) else {},
+        'catalogue_aliases': clean_aliases(entry_data.get('catalogue_aliases')),
         'alttime_file': _optional_text(entry_data.get('alttime_file'), 120),
         'source_plan_entry_id': _optional_text(entry_data.get('source_plan_entry_id'), 80),
-        'planned_minutes': _coerce_optional_float(entry_data.get('planned_minutes'), 0),
-        'frame_count': _coerce_optional_int(entry_data.get('frame_count'), 0),
-        'sub_exposure_seconds': _coerce_optional_float(entry_data.get('sub_exposure_seconds'), 0),
-        'integration_minutes': _coerce_optional_float(entry_data.get('integration_minutes'), 0),
+        'planned_minutes': _coerce_optional_float(entry_data.get('planned_minutes'), 0, MAX_INTEGRATION_MINUTES),
+        'frame_count': _coerce_optional_int(entry_data.get('frame_count'), 0, MAX_FRAMES),
+        'sub_exposure_seconds': _coerce_optional_float(
+            entry_data.get('sub_exposure_seconds'), 0, MAX_SUB_EXPOSURE_SECONDS
+        ),
+        'integration_minutes': _coerce_optional_float(
+            entry_data.get('integration_minutes'), 0, MAX_INTEGRATION_MINUTES
+        ),
         'rating': _coerce_optional_float(entry_data.get('rating'), 0, 5),
         'notes': _clean_text(entry_data.get('notes')),
         'combination_id': _optional_text(entry_data.get('combination_id')),
         'combination_name': _optional_text(entry_data.get('combination_name')),
-        'combination_used_components': used_components if isinstance(used_components, dict) else None,
+        'combination_used_components': clean_used_components(entry_data.get('combination_used_components')),
         'equipment_snapshot': _coerce_snapshot(entry_data.get('equipment_snapshot')),
         'filter_breakdown': _coerce_filter_breakdown(entry_data.get('filter_breakdown')),
         'project_id': _optional_text(entry_data.get('project_id'), 64),
@@ -990,15 +1009,15 @@ def update_entry(user_id: str, session_id: str, entry_id: str, updates: dict[str
                     continue
                 value = entry_updates[field]
                 if field == 'frame_count':
-                    entry[field] = _coerce_optional_int(value, 0)
+                    entry[field] = _coerce_optional_int(value, 0, MAX_FRAMES)
                 elif field == 'sub_exposure_seconds':
-                    entry[field] = _coerce_optional_float(value, 0)
+                    entry[field] = _coerce_optional_float(value, 0, MAX_SUB_EXPOSURE_SECONDS)
                 elif field == 'integration_minutes':
-                    entry[field] = _coerce_optional_float(value, 0)
+                    entry[field] = _coerce_optional_float(value, 0, MAX_INTEGRATION_MINUTES)
                 elif field == 'rating':
                     entry[field] = _coerce_optional_float(value, 0, 5)
                 elif field == 'combination_used_components':
-                    entry[field] = value if isinstance(value, dict) else None
+                    entry[field] = clean_used_components(value)
                 elif field == 'equipment_snapshot':
                     entry[field] = _coerce_snapshot(value)
                 elif field == 'filter_breakdown':
@@ -1283,6 +1302,26 @@ def link_entry_to_astrodex(
     return None
 
 
+def link_entries_to_astrodex(user_id: str, item_ids: dict[tuple[str, str], str]) -> bool:
+    """``link_entry_to_astrodex`` for many entries, with one read and one write of the log.
+
+    *item_ids* gives the Astrodex item of each ``(session id, entry id)``.
+    """
+    data = load_user_sessions(user_id)
+    now = _now_iso()
+    linked = False
+    for session in data.get('sessions', []):
+        if not isinstance(session, dict):
+            continue
+        for entry in session.get('entries', []):
+            item_id = item_ids.get((str(session.get('id')), str(entry.get('id')))) if isinstance(entry, dict) else None
+            if item_id:
+                entry['astrodex_item_id'] = item_id
+                entry['updated_at'] = session['updated_at'] = now
+                linked = True
+    return linked and save_user_sessions(user_id, data)
+
+
 def get_session_stats(user_id: str) -> dict[str, Any]:
     """Aggregate the user's own sessions into the Observation Log's header counters.
 
@@ -1319,8 +1358,8 @@ def get_session_stats(user_id: str) -> dict[str, Any]:
     }
 
 
-def count_sessions_for_combination(combination_id: str) -> int:
-    """Count sessions (all users) referencing an equipment combination - pre-delete check.
+def count_sessions_for_combination(combination_id: str, user_id: str | None = None) -> int:
+    """Count sessions (of one user, or of all) referencing an equipment combination - pre-delete check.
 
     A session counts once whether it's the session-level ``combination_id`` that
     matches, any of its entries' own optional per-entry override, or both - an entry's
@@ -1332,7 +1371,7 @@ def count_sessions_for_combination(combination_id: str) -> int:
     """
     if not combination_id:
         return 0
-    return queries.count_sessions_for_combination(combination_id)
+    return queries.count_sessions_for_combination(combination_id, user_id)
 
 
 def count_sessions_for_location(location_id: str) -> int:
@@ -1392,6 +1431,7 @@ _PDF_INFO_PANEL_H_COMPACT = 0.20  # multi-night session panel: no per-night fiel
 _PDF_NIGHT_HEADER_H = 0.11
 _PDF_ENTRY_ROW_H = 0.19
 _PDF_ENTRY_IMG_W = 0.20
+_PDF_IMAGE_MAX_SIDE = 900  # pixels
 _PDF_SUMMARY_ROW_H = 0.028
 _PDF_SUMMARY_ROWS_PER_PAGE = 28
 
@@ -1526,13 +1566,9 @@ def _pdf_draw_thumbnail(ax_img: Axes, image_path: str | None, t: Callable[..., A
     ax_img.axis('off')
     if image_path:
         try:
-            from PIL import Image, ImageOps
+            from utils import image_decode
 
-            with Image.open(image_path) as raw:
-                img = ImageOps.exif_transpose(raw)
-                img = img.convert('RGB')
-                img.thumbnail((900, 900))
-                ax_img.imshow(img)
+            ax_img.imshow(image_decode.fit_inside(image_decode.PictureFile(image_path), _PDF_IMAGE_MAX_SIDE))
             return
         except Exception as error:
             logger.warning(f'Observation Log PDF: failed to load image {image_path}: {error}')

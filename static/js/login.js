@@ -120,6 +120,7 @@ async function persistLoginLanguageChoice() {
 }
 
 async function redirectAfterLogin() {
+    setSignOutPending(false);  // it was about the session this sign-in replaces
     showMessage(successMessage, i18n.t('auth.login_success_redirecting'), 2000);
     await persistLoginLanguageChoice();
     setTimeout(() => {

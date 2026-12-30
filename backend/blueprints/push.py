@@ -1,11 +1,16 @@
 """Web Push notifications Blueprint. Routes: /api/push/*"""
 
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from flask import Blueprint, jsonify, request
 
+from utils import account_sessions
 from utils.auth import get_current_user, login_required, user_manager
 from utils.logging_config import get_logger
+from utils.push_subscriptions import MAX_SUBSCRIPTIONS, parse_subscription, push_service
 
 if TYPE_CHECKING:
     from utils.auth import User
@@ -13,6 +18,24 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 push_bp = Blueprint('push', __name__)
+
+# A test waits for the push services: an account runs one at a time
+_testing_accounts: set[str] = set()
+_testing_lock = threading.Lock()
+
+
+@contextmanager
+def _only_test_of(user: User) -> Iterator[bool]:
+    """Whether this test may run: False while another one of the same account does."""
+    with _testing_lock:
+        allowed = user.user_id not in _testing_accounts
+        _testing_accounts.add(user.user_id)
+    try:
+        yield allowed
+    finally:
+        if allowed:
+            with _testing_lock:
+                _testing_accounts.discard(user.user_id)
 
 
 def _remove_endpoints(user: User, endpoints: list[str]):
@@ -57,37 +80,33 @@ def get_vapid_config_status():
 @push_bp.route('/api/push/subscribe', methods=['POST'])
 @login_required
 def push_subscribe():
-    """Store a push subscription for the current user."""
+    """Send the notifications of the current user to this browser, which has given its subscription.
+
+    ``renewal`` tells that the browser replaced its subscription on its own: it is refused when the
+    current session had none.
+    """
     try:
         current_user = get_current_user()
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required'}), 401
 
-        data = request.json or {}
-        subscription = data.get('subscription')
-        if not isinstance(subscription, dict) or not subscription.get('endpoint'):
+        data = request.json
+        subscription = parse_subscription(data.get('subscription')) if isinstance(data, dict) else None
+        if subscription is None:
             return jsonify({'error': 'Invalid subscription object'}), 400
 
-        endpoint = subscription['endpoint']
+        # Sent again at each page load: nothing to write when this session registered it already
+        registered = (subscription['endpoint'], account_sessions.session_id())
+        if any(
+            (known.get('endpoint'), known.get('session_id')) == registered
+            for known in current_user.push_subscriptions[-MAX_SUBSCRIPTIONS:]
+        ):
+            return jsonify({'status': 'subscribed'})
 
-        def _add(user: User):
-            if any(s.get('endpoint') == endpoint for s in user.push_subscriptions):
-                return False
-            from datetime import datetime as _dt
-
-            user.push_subscriptions.append(
-                {
-                    'endpoint': endpoint,
-                    'keys': subscription.get('keys', {}),
-                    'created_at': _dt.now().isoformat(),
-                }
-            )
-            return True
-
-        if not any(s.get('endpoint') == endpoint for s in current_user.push_subscriptions):
-            if user_manager.modify_user(current_user.user_id, _add):
-                logger.info(f"Push subscription added for user {current_user.username}")
-
+        renewal = data.get('renewal') is True
+        if not user_manager.register_push_subscription(current_user.user_id, subscription, renewal=renewal):
+            return jsonify({'error': 'This session has no subscription to replace, or has ended'}), 409
+        logger.info(f"Push subscription registered for user {current_user.username}")
         return jsonify({'status': 'subscribed'})
     except Exception as e:
         logger.error(f"Error storing push subscription: {e}")
@@ -103,25 +122,10 @@ def push_list_subscriptions():
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required'}), 401
 
-        def _provider(endpoint: str):
-            from urllib.parse import urlparse
-
-            try:
-                host = urlparse(endpoint).hostname or ''
-            except Exception:
-                host = ''
-            if host == 'web.push.apple.com' or host.endswith('.push.apple.com'):
-                return 'apple'
-            if host == 'fcm.googleapis.com' or host.endswith('.googleapis.com'):
-                return 'google'
-            if host == 'push.services.mozilla.com' or host.endswith('.mozilla.com'):
-                return 'mozilla'
-            return 'other'
-
         subs = [
             {
                 'index': i,
-                'provider': _provider(s.get('endpoint', '')),
+                'provider': push_service(s.get('endpoint')) or 'other',
                 'created_at': s.get('created_at', ''),
                 'endpoint_tail': s.get('endpoint', '')[-20:],
             }
@@ -216,7 +220,7 @@ def push_test_trigger(trigger_id: str):
             return jsonify({'error': 'No push subscriptions for this user'}), 400
 
         from utils.i18n_utils import get_translated_message
-        from utils.push_manager import send_push
+        from utils.push_manager import DeliveryRound
 
         lang = current_user.preferences.get('language', 'en')
 
@@ -234,16 +238,12 @@ def push_test_trigger(trigger_id: str):
         }
 
         n = len(current_user.push_subscriptions)
-        delivered = 0
-        dead_endpoints = []
-        for sub in current_user.push_subscriptions:
-            ok = send_push(
-                {'endpoint': sub['endpoint'], 'keys': sub.get('keys', {})}, payload, ttl=300, urgency=urgency
+        with _only_test_of(current_user) as allowed:
+            if not allowed:
+                return jsonify({'error': 'A test is already running'}), 429
+            delivered, dead_endpoints = DeliveryRound().send(
+                current_user.user_id, current_user.push_subscriptions, payload, 300, urgency
             )
-            if ok:
-                delivered += 1
-            else:
-                dead_endpoints.append(sub['endpoint'])
 
         if dead_endpoints:
             _remove_endpoints(current_user, dead_endpoints)
@@ -276,29 +276,23 @@ def push_test():
         if not current_user.push_subscriptions:
             return jsonify({'error': 'No push subscriptions for this user'}), 400
 
-        from utils.push_manager import send_push
+        from utils.push_manager import DeliveryRound
 
+        payload = {
+            'title': 'MyAstroBoard test',
+            'body': 'Push notifications are working!',
+            'icon': '/static/ico/android/launchericon-192x192.png',
+            'badge': '/static/ico/android/launchericon-72x72.png',
+            'tag': 'push-test',
+            'data': {'url': '/#my-settings/notifications'},
+        }
         n = len(current_user.push_subscriptions)
-        delivered = 0
-        dead_endpoints = []
-        for sub in current_user.push_subscriptions:
-            ok = send_push(
-                {'endpoint': sub['endpoint'], 'keys': sub.get('keys', {})},
-                {
-                    'title': 'MyAstroBoard test',
-                    'body': 'Push notifications are working!',
-                    'icon': '/static/ico/android/launchericon-192x192.png',
-                    'badge': '/static/ico/android/launchericon-72x72.png',
-                    'tag': 'push-test',
-                    'data': {'url': '/#my-settings/notifications'},
-                },
-                ttl=60,
-                urgency='high',
+        with _only_test_of(current_user) as allowed:
+            if not allowed:
+                return jsonify({'error': 'A test is already running'}), 429
+            delivered, dead_endpoints = DeliveryRound().send(
+                current_user.user_id, current_user.push_subscriptions, payload, 60, 'high'
             )
-            if ok:
-                delivered += 1
-            else:
-                dead_endpoints.append(sub['endpoint'])
         if dead_endpoints:
             _remove_endpoints(current_user, dead_endpoints)
             logger.info(f"Removed {len(dead_endpoints)} dead subscription(s) for {current_user.username}")
@@ -312,20 +306,23 @@ def push_test():
 @push_bp.route('/api/push/unsubscribe', methods=['DELETE'])
 @login_required
 def push_unsubscribe():
-    """Remove a push subscription for the current user."""
+    """Stop sending notifications to a browser, which gives its endpoint.
+
+    Whichever account they were from: the member who used this browser before may not have signed out.
+    Only that browser and the server know its endpoint.
+    """
     try:
         current_user = get_current_user()
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required'}), 401
 
-        data = request.json or {}
-        endpoint = data.get('endpoint')
-        if not endpoint:
+        data = request.json
+        endpoint = data.get('endpoint') if isinstance(data, dict) else None
+        if not isinstance(endpoint, str) or not endpoint:
             return jsonify({'error': 'endpoint is required'}), 400
 
-        if any(s.get('endpoint') == endpoint for s in current_user.push_subscriptions):
-            _remove_endpoints(current_user, [endpoint])
-            logger.info(f"Push subscription removed for user {current_user.username}")
+        if user_manager.forget_push_endpoint(endpoint):
+            logger.info(f"Push subscription removed by user {current_user.username}")
 
         return jsonify({'status': 'unsubscribed'})
     except Exception as e:

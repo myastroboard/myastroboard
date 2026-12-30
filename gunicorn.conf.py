@@ -89,8 +89,14 @@ workers = choose_workers()
 # Concurrent requests per worker. A browser opens about six connections per page; the threads
 # share one interpreter, so more of them adds queueing, not throughput - but a request waiting
 # on a slow upstream service (survey images) holds a thread, and eight leave room for that.
-worker_class = "gthread"
+# The worker is gunicorn's threaded one ("gthread"), where a thread only takes a request that has
+# been received: a slow client does not hold one.
+worker_class = "backend.server.request_worker.RequestWorker"
 threads = 8
+
+# Open connections per worker, idle ones included (browsers keep a few open). Each one is an open
+# file, and a container often allows 1024 of them per process.
+worker_connections = 400
 
 # Told to the application, which logs them in its "Host:" line at startup.
 os.environ["MAB_GUNICORN_WORKERS"] = str(workers)

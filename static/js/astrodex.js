@@ -63,7 +63,7 @@ function populateObjectTypeSelect(selectEl, selectedType = '') {
  * options. Shared by Astrodex's and the Observation Log's "add item" catalogue search. */
 function mapCatalogueObjectType(rawType) {
     if (!rawType) return '';
-    const t = rawType.toLowerCase();
+    const t = String(rawType).toLowerCase();
     if (t.includes('open cluster')) return 'Open Cluster';
     if (t.includes('globular')) return 'Globular Cluster';
     if (t.includes('galaxy')) return 'Galaxy';
@@ -272,12 +272,12 @@ function _buildPictureCombinationOptions(forceIncludeId, selectedId) {
     const all = [...astrodexEquipmentCache.combinations, ...astrodexEquipmentCache.sharedCombinations];
     const visible = all
         .filter(combo => !combo.is_disabled || combo.id === forceIncludeId)
-        .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     return visible.map(combo => {
         const label = combo.owner_username
             ? `${escapeHtml(combo.name)} ${i18n.t('equipment.shared_fov_suffix', { username: escapeHtml(combo.owner_username) })}`
             : escapeHtml(combo.name);
-        return `<option value="${combo.id}" ${combo.id === selectedId ? 'selected' : ''}>${label}</option>`;
+        return `<option value="${escapeHtml(combo.id)}" ${combo.id === selectedId ? 'selected' : ''}>${label}</option>`;
     }).join('');
 }
 
@@ -753,7 +753,7 @@ function renderAstrodexGrid(items, isAllowedAstrodex) {
         const isOwnedByCurrentUser = item.is_owned_by_current_user !== false;
         const mainPicture = getCardMainPicture(item);
         const imageUrl = mainPicture
-            ? appUrl(`/api/astrodex/images/${mainPicture.filename}?size=medium`)
+            ? appUrl(`/api/astrodex/images/${encodeURIComponent(mainPicture.filename)}?size=medium`)
             : appUrl('/static/img/default_astro_object.svg');
 
         const photoCount = Number(item.total_pictures ?? (item.pictures ? item.pictures.length : 0));
@@ -934,9 +934,7 @@ function filterAndSortAstrodexItems() {
     if (astrodexFilters.search) {
         const searchLower = astrodexFilters.search.toLowerCase();
         items = items.filter(item =>
-            item.name.toLowerCase().includes(searchLower) ||
-            (item.type && item.type.toLowerCase().includes(searchLower)) ||
-            (item.constellation && item.constellation.toLowerCase().includes(searchLower))
+            [item.name, item.type, item.constellation].some(text => String(text || '').toLowerCase().includes(searchLower))
         );
     }
 
@@ -1447,8 +1445,8 @@ function renderCatalogueAliasesSection(item) {
                         type="button"
                         class="btn btn-sm btn-outline-primary"
                         data-action="switch-catalogue-name"
-                        data-item-id="${escapeForJs(item.id)}"
-                        data-catalogue="${escapeForJs(catalogueName)}"
+                        data-item-id="${escapeHtml(item.id)}"
+                        data-catalogue="${escapeHtml(catalogueName)}"
                         ${isCurrent ? 'disabled' : ''}
                         title="${i18n.t('astrodex.use_this_name')}"
                     ><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
@@ -1600,7 +1598,7 @@ function renderPicturesGrid(item) {
                 <div class="card h-100">
                     <div class="card-body text-center">
                         <p>${i18n.t('astrodex.no_personal_photos_yet')}</p>
-                        <button class="btn btn-primary" data-action="add-picture" data-item-id="${item.id}">${i18n.t('astrodex.add_first_picture')}</button>
+                        <button class="btn btn-primary" data-action="add-picture" data-item-id="${escapeHtml(item.id)}">${i18n.t('astrodex.add_first_picture')}</button>
                     </div>
                 </div>
             </div>
@@ -1609,7 +1607,7 @@ function renderPicturesGrid(item) {
 
     return editablePictures.map(picture => {
         // A card preview; the slideshow shows the original.
-        const imageUrl = appUrl(`/api/astrodex/images/${picture.filename}?size=medium`);
+        const imageUrl = appUrl(`/api/astrodex/images/${encodeURIComponent(picture.filename)}?size=medium`);
         const escapedImageUrl = escapeHtml(imageUrl);
 
         // Equipment line: a linked combination wins over the free-text device
@@ -1635,12 +1633,12 @@ function renderPicturesGrid(item) {
                         </p>
                     </div>
                     <div class="card-footer astrodex-picture-actions">
-                        ${picture.observation_session ? `<button class="btn btn-outline-secondary" data-action="view-observation-session" data-session-id="${escapeForJs(picture.observation_session.session_id)}" title="${i18n.t('astrodex.observation_log_picture_tooltip', { date: escapeHtml(picture.observation_session.session_date || '') })}"><i class="bi bi-journal-text" aria-hidden="true"></i></button>` : ''}
-                        ${!picture.is_main ? `<button class="btn btn-outline-secondary" data-action="set-main-picture" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('astrodex.set_as_main')}"><i class="bi bi-star text-warning" aria-hidden="true"></i></button>` : ''}
-                        ${_myAstroShineEnabled ? `<button class="btn btn-outline-secondary" data-action="send-to-myastroshine" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('astrodex.send_to_myastroshine')}"><i class="bi bi-stars text-info" aria-hidden="true"></i></button>` : ''}
-                        <button class="btn btn-outline-secondary" data-action="share-picture" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('share.open')}" aria-label="${i18n.t('share.open')}"><i class="bi bi-share" aria-hidden="true"></i></button>
-                        <button class="btn btn-outline-secondary" data-action="edit-picture" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('astrodex.edit')}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
-                        <button class="btn btn-danger" data-action="delete-picture" data-item-id="${escapeForJs(item.id)}" data-picture-id="${escapeForJs(picture.id)}" title="${i18n.t('astrodex.delete')}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        ${picture.observation_session ? `<button class="btn btn-outline-secondary" data-action="view-observation-session" data-session-id="${escapeHtml(picture.observation_session.session_id)}" title="${i18n.t('astrodex.observation_log_picture_tooltip', { date: escapeHtml(picture.observation_session.session_date || '') })}"><i class="bi bi-journal-text" aria-hidden="true"></i></button>` : ''}
+                        ${!picture.is_main ? `<button class="btn btn-outline-secondary" data-action="set-main-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.set_as_main')}"><i class="bi bi-star text-warning" aria-hidden="true"></i></button>` : ''}
+                        ${_myAstroShineEnabled ? `<button class="btn btn-outline-secondary" data-action="send-to-myastroshine" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.send_to_myastroshine')}"><i class="bi bi-stars text-info" aria-hidden="true"></i></button>` : ''}
+                        <button class="btn btn-outline-secondary" data-action="share-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('share.open')}" aria-label="${i18n.t('share.open')}"><i class="bi bi-share" aria-hidden="true"></i></button>
+                        <button class="btn btn-outline-secondary" data-action="edit-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.edit')}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
+                        <button class="btn btn-danger" data-action="delete-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.delete')}"><i class="bi bi-trash" aria-hidden="true"></i></button>
                     </div>
                 </div>
             </div>
@@ -2052,6 +2050,11 @@ async function uploadPicture(itemId) {
         showMessage('error', i18n.t('astrodex.please_select_image'));
         return;
     }
+    const tooLarge = fileTooLargeText(file);
+    if (tooLarge) {
+        showMessage('error', tooLarge);
+        return;
+    }
 
     // Find the submit button and disable it to prevent multiple submissions
     const submitButton = document.querySelector('#add-picture-form button[type="submit"]');
@@ -2076,7 +2079,9 @@ async function uploadPicture(itemId) {
         });
 
         if (!uploadResponse.ok) {
-            throw new Error('Upload failed');
+            const refused = new Error('Upload failed');
+            refused.data = await uploadResponse.json().catch(() => null);
+            throw refused;
         }
 
         const uploadResult = await uploadResponse.json();
@@ -2113,7 +2118,7 @@ async function uploadPicture(itemId) {
         }
     } catch (error) {
         console.error('Error uploading picture:', error);
-        showMessage('error', i18n.t('astrodex.failed_to_upload_photo'));
+        showMessage('error', uploadRefusalText(error.data, 'astrodex.failed_to_upload_photo'));
         // Re-enable button on error so user can retry
         submitButton.disabled = false;
         submitButton.textContent = originalButtonText;
@@ -2482,7 +2487,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
 
     function updateModalContent() {
         const picture = slideshowPictures[currentIndex];
-        const imageUrl = appUrl(`/api/astrodex/images/${picture.filename}`);
+        const imageUrl = appUrl(`/api/astrodex/images/${encodeURIComponent(picture.filename)}`);
         const ownerUsername = picture.owner_username || '';
         const showOwner = !!ownerUsername && picture.is_owned_by_current_user === false;
 

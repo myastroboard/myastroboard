@@ -20,7 +20,7 @@ def conf(monkeypatch):
 
 def test_threaded_workers(conf):
     """Workers serve requests from threads, and tell the application what was chosen."""
-    assert conf['worker_class'] == 'gthread'
+    assert conf['worker_class'] == 'backend.server.request_worker.RequestWorker'
     assert conf['threads'] >= 4
     assert conf['workers'] in (1, 2)
     assert os.environ['MAB_GUNICORN_WORKERS'] == str(conf['workers'])

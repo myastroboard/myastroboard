@@ -25,8 +25,7 @@ import unicodedata
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
-from PIL import Image, ImageOps
-
+from utils import image_decode
 from utils.constants import DATA_DIR
 from utils.image_privacy import strip_image_metadata
 from utils.logging_config import get_logger
@@ -40,8 +39,6 @@ BIO_MAX_LENGTH = 280
 # Avatars are re-encoded to one small square: enough for a profile header on a phone.
 AVATAR_SIZE = 256
 AVATAR_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
-# Refuse decompression bombs before decoding: a 4000 x 4000 phone photo is 16 Mpx.
-AVATAR_MAX_PIXELS = 50_000_000
 AVATAR_EXTENSIONS = frozenset({'png', 'jpg', 'jpeg', 'webp', 'gif'})
 
 # The profile blocks a member can show to the others, once they join the Community.
@@ -64,6 +61,66 @@ DEFAULT_PROFILE: dict[str, Any] = {
 
 _AVATAR_FILENAME = re.compile(r'^[A-Za-z0-9-]+_avatar_[0-9a-f]{16}\.webp$')
 _WHITESPACE = re.compile(r'\s+')
+# Characters that take no room on screen, or are blank, without being spaces: joiners, direction
+# marks, fillers, variation selectors, tags (Unicode "default ignorable", and the empty Braille cell).
+_UNSEEN = re.compile(
+    '['
+    + ''.join(
+        f'{chr(first)}-{chr(last)}'
+        for first, last in (
+            (0x00AD, 0x00AD),
+            (0x034F, 0x034F),
+            (0x061C, 0x061C),
+            (0x115F, 0x1160),
+            (0x17B4, 0x17B5),
+            (0x180B, 0x180F),
+            (0x200B, 0x200F),
+            (0x202A, 0x202E),
+            (0x2060, 0x206F),
+            (0x2800, 0x2800),
+            (0x3164, 0x3164),
+            (0xFE00, 0xFE0F),
+            (0xFEFF, 0xFEFF),
+            (0xFFA0, 0xFFA0),
+            (0xFFF0, 0xFFF8),
+            (0x1BCA0, 0x1BCA3),
+            (0x1D173, 0x1D17A),
+            (0xE0000, 0xE0FFF),
+        )
+    )
+    + ']'
+)
+# Greek, Cyrillic and phonetic letters drawn like a Latin one, capitals by the look of the capital
+_LOOKALIKES = {
+    code: letter
+    for letter, codes in {
+        'a': (0x0251, 0x0391, 0x03B1, 0x0410, 0x0430),
+        'b': (0x0392, 0x0412),
+        'c': (0x03F2, 0x03F9, 0x0421, 0x0441),
+        'd': (0x0501,),
+        'e': (0x0395, 0x0415, 0x0435),
+        'g': (0x0261,),
+        'h': (0x0397, 0x041D, 0x04BB),
+        'i': (0x0131, 0x0399, 0x03B9, 0x0406, 0x0456),
+        'j': (0x0237, 0x03F3, 0x0408, 0x0458),
+        'k': (0x039A, 0x03BA, 0x041A, 0x043A),
+        'l': (0x04C0, 0x04CF),
+        'm': (0x039C, 0x041C),
+        'n': (0x039D,),
+        'o': (0x039F, 0x03BF, 0x041E, 0x043E),
+        'p': (0x03A1, 0x03C1, 0x0420, 0x0440),
+        'q': (0x051B,),
+        's': (0x0405, 0x0455),
+        't': (0x03A4, 0x0422),
+        'u': (0x03C5,),
+        'v': (0x03BD,),
+        'w': (0x051D,),
+        'x': (0x03A7, 0x03C7, 0x0425, 0x0445),
+        'y': (0x03A5, 0x0423, 0x0443),
+        'z': (0x0396,),
+    }.items()
+    for code in codes
+}
 
 # Background colours of the generated initials avatar; white text reads on each of them.
 _INITIALS_COLOURS = ('#4f46e5', '#0e7490', '#047857', '#b45309', '#be123c', '#7c3aed', '#1d4ed8', '#0f766e')
@@ -133,6 +190,19 @@ def normalize_display_name(value: Any) -> str | None:
     return text
 
 
+def name_key(name: Any) -> str:
+    """How a name reads, whatever it is made of: two names with one key look the same on screen.
+
+    Case, width and font variants, unseen characters and lookalike letters make no difference.
+    Only for comparing: names are stored and shown as typed. Empty for a name that shows nothing.
+    """
+    if not isinstance(name, str):
+        return ''
+    text = _UNSEEN.sub('', unicodedata.normalize('NFKC', name)).translate(_LOOKALIKES)
+    text = _UNSEEN.sub('', unicodedata.normalize('NFKC', text.casefold()))
+    return _WHITESPACE.sub(' ', text).strip()
+
+
 def _clean_bio(value: str) -> str:
     """Bio text: line breaks kept (at most two in a row), other control characters removed."""
     text = unicodedata.normalize('NFC', value).replace('\r\n', '\n').replace('\r', '\n')
@@ -151,6 +221,8 @@ def apply_profile_update(profile: dict[str, Any], updates: Any) -> dict[str, Any
     result = sanitize_profile(profile)
     if 'display_name' in updates:
         result['display_name'] = normalize_display_name(updates['display_name'])
+        if result['display_name'] and not name_key(result['display_name']):
+            raise ProfileError('Display name shows nothing', 'profile.error_display_name_invalid')
     if 'bio' in updates:
         bio = updates['bio']
         if bio is None:
@@ -188,9 +260,14 @@ def _field(user: Any, name: str) -> Any:
     return user.get(name) if isinstance(user, dict) else getattr(user, name, None)
 
 
+def chosen_name_of(user: Any) -> str | None:
+    """The display name the user chose, None without one: for what is seen without signing in."""
+    return _profile_of(user).get('display_name')
+
+
 def display_name_of(user: Any) -> str:
-    """The name shown to others: the display name, or the login name when none is set."""
-    return _profile_of(user).get('display_name') or str(_field(user, 'username') or '')
+    """The name shown to other members: the display name, or the login name when none is set."""
+    return chosen_name_of(user) or str(_field(user, 'username') or '')
 
 
 def avatar_url(user: Any) -> str:
@@ -266,21 +343,12 @@ def process_avatar(data: bytes) -> bytes:
     if len(data) > AVATAR_MAX_UPLOAD_BYTES:
         raise ProfileError('Picture is too large', 'profile.error_avatar_too_large')
     try:
-        cleaned = strip_image_metadata(data)
-        with Image.open(io.BytesIO(cleaned)) as probe:
-            width, height = probe.size
-            if width <= 0 or height <= 0 or width * height > AVATAR_MAX_PIXELS:
-                raise ProfileError('Picture is too large', 'profile.error_avatar_too_large')
-            probe.seek(0)
-            image = ImageOps.exif_transpose(probe) or probe
-            image.load()
-            image = image.convert('RGBA') if image.mode in ('RGBA', 'LA', 'P') else image.convert('RGB')
-    except ProfileError:
-        raise
+        square = image_decode.fill_frame(strip_image_metadata(data), AVATAR_SIZE, AVATAR_SIZE, alpha=True)
+    except image_decode.PictureTooLargeError as error:
+        raise ProfileError('Picture is too large', 'profile.error_avatar_too_large') from error
     except Exception as error:
         raise ProfileError(f'Not a readable picture: {error}', 'profile.error_avatar_invalid') from error
 
-    square = ImageOps.fit(image, (AVATAR_SIZE, AVATAR_SIZE), method=Image.Resampling.LANCZOS)
     output = io.BytesIO()
     square.save(output, format='WEBP', quality=86, method=4)
     return output.getvalue()

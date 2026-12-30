@@ -30,6 +30,7 @@ if "psutil" not in sys.modules:
 from connectors.myastroshine_connector import MyAstroShineConnector
 from observation import astrodex
 from observation import myastroshine_integration as integration
+from tests.session_helpers import fill_session
 from utils.auth import user_manager
 
 _TOKEN = "mas_abcdef123456extrachars"
@@ -65,9 +66,7 @@ def client_admin():
     with flask_app.test_client() as c:
         user = user_manager.get_user_by_username("admin")
         with c.session_transaction() as sess:
-            sess["user_id"] = user.user_id
-            sess["username"] = user.username
-            sess["role"] = user.role
+            fill_session(sess, user)
         yield c
 
 
@@ -127,10 +126,13 @@ def _handoff_for(item, picture, user_id, **cfg_overrides):
     )["handoff"]
 
 
-def _sign_enhanced(payload, image_bytes):
-    canon = integration.canonical_json(payload)
-    signing_input = f"{canon}\n{hashlib.sha256(image_bytes).hexdigest()}".encode()
-    return "sha256=" + hmac.new(_SECRET.encode(), signing_input, hashlib.sha256).hexdigest()
+def _sign_enhanced(payload, image_bytes, handoff=None):
+    """The signature of a return: its second version, which covers the handoff, when one is given."""
+    signing_input = f"{integration.canonical_json(payload)}\n{hashlib.sha256(image_bytes).hexdigest()}"
+    if handoff is not None:
+        signing_input = f"v2\n{hashlib.sha256(handoff.encode()).hexdigest()}\n{signing_input}"
+    digest = hmac.new(_SECRET.encode(), signing_input.encode(), hashlib.sha256).hexdigest()
+    return f"{'sha256' if handoff is None else 'v2'}={digest}"
 
 
 # ---------------------------------------------------------------------------
@@ -311,8 +313,8 @@ def test_config_post_save_failure_is_500(client_admin, env, monkeypatch):
 
 
 _PROBE = "/api/connectors/myastroshine/health"
-_RESOLVE = "connectors.myastroshine_connector.socket.getaddrinfo"
-_REQUESTS_GET = "connectors.myastroshine_connector.requests.get"
+_RESOLVE = "socket.getaddrinfo"
+_REQUESTS_GET = "requests.get"
 
 
 def test_probe_blocks_loopback(client_admin, env):
@@ -324,6 +326,9 @@ def test_probe_blocks_loopback(client_admin, env):
 def test_probe_reports_reachable(client_admin, env, monkeypatch):
     class _Resp:
         status_code = 200
+
+        def close(self):
+            pass
 
     monkeypatch.setattr(_RESOLVE, lambda *a, **k: [(2, 1, 6, "", ("93.184.216.34", 443))])
     monkeypatch.setattr(_REQUESTS_GET, lambda *a, **k: _Resp())
@@ -377,8 +382,36 @@ def test_probe_explicit_port_and_connection_error(client_admin, env, monkeypatch
 
 
 def test_probe_internal_error(client_admin, env, monkeypatch):
-    monkeypatch.setattr("connectors.myastroshine_connector.urlparse", _raise)
+    monkeypatch.setattr("connectors.myastroshine_connector.outbound.probe", _raise)
     assert client_admin.post(_PROBE, json={"url": "http://x:1"}).status_code == 500
+
+
+def test_probe_get_reports_an_unreadable_configuration(client_admin, env, monkeypatch):
+    """A failure to read the saved address is a JSON 500, like any other error of this route."""
+    monkeypatch.setattr(integration, "get_integration_config", _raise)
+    resp = client_admin.get(_PROBE)
+    assert resp.status_code == 500
+    assert resp.get_json() == {"error": "Internal server error"}
+
+
+@pytest.mark.parametrize("role", ["user", "read-only"])
+def test_probe_of_a_typed_address_is_for_administrators(client, env, monkeypatch, role):
+    """The test button belongs to who can save the connector; everyone may see the saved one's state."""
+    sent = []
+    monkeypatch.setattr(_REQUESTS_GET, lambda *a, **k: sent.append(a))
+    with client.session_transaction() as session:
+        fill_session(session, user_manager.create_user(f"shine-{role}", "a-long-password", role))
+    assert client.post(_PROBE, json={"url": "http://192.168.1.42:8002"}).status_code == 403
+    assert sent == []
+    monkeypatch.setattr(integration, "get_integration_config", lambda config=None: _cfg(url=""))
+    assert client.get(_PROBE).get_json()["error"] == "url required"
+
+
+@pytest.mark.parametrize("body", [[], "http://192.168.1.42:8002", 3])
+def test_probe_body_that_is_not_an_object(client_admin, env, body):
+    resp = client_admin.post(_PROBE, json=body)
+    assert resp.status_code == 400
+    assert resp.get_json()["error"] == "url required"
 
 
 def test_connector_health_check_requires_a_url():
@@ -541,6 +574,27 @@ def test_enhanced_nominal_creates_duplicate(client, env, admin_id):
     assert len(stored["pictures"]) == 2
     assert stored["pictures"][1]["enhanced_by"] == "myastroshine"
     assert stored["pictures"][1]["is_main"] is False
+
+
+def test_enhanced_signature_covers_the_handoff(client, env, admin_id):
+    """A return signed for one handoff is refused with another one of the same picture."""
+    item, picture = _seed(admin_id)
+    payload, image = {"parameters": {}}, b"\xff\xd8\xff enhanced result"
+    first, second = (_handoff_for(item, picture, admin_id) for _ in range(2))
+    signature = _sign_enhanced(payload, image, first)
+
+    assert _post_enhanced(client, second, json.dumps(payload), signature, image).status_code == 401
+    assert _post_enhanced(client, first, json.dumps(payload), signature, image).status_code == 201
+
+
+@pytest.mark.parametrize("path", ["source", "source/image"])
+def test_a_handoff_made_elsewhere_opens_nothing(client, env, admin_id, path):
+    """Signed with the shared key, but not issued by this board for that account and picture."""
+    item, picture = _seed(admin_id)
+    handoff = _handoff_for(item, picture, admin_id)
+    assert client.get(f"/api/astrodex/integration/{path}?handoff={handoff}").status_code == 200
+    integration.settings_store.put_setting(integration.ISSUED_HANDOFFS_KEY, {})
+    assert client.get(f"/api/astrodex/integration/{path}?handoff={handoff}").status_code == 401
 
 
 def test_enhanced_replay_is_409(client, env, admin_id):
@@ -790,3 +844,47 @@ def test_enhanced_internal_error(client, env, admin_id, monkeypatch):
         content_type="multipart/form-data",
     )
     assert resp.status_code == 500
+
+
+# ---------------------------------------------------------------------------
+# What the return payload may hold
+# ---------------------------------------------------------------------------
+
+
+def _post_enhanced(client, handoff, payload_text, signature="sha256=wrong", image=b"\xff\xd8\xff result"):
+    return client.post(
+        "/api/astrodex/integration/enhanced",
+        data={"handoff": handoff, "payload": payload_text, "image": (io.BytesIO(image), "enhanced.jpg")},
+        headers={"X-Webhook-Signature": signature},
+        content_type="multipart/form-data",
+    )
+
+
+@pytest.mark.parametrize("text", ['{"parameters": NaN}', '{"parameters": 1e999}', "[]", "[" * 5000, '{"a": 1'])
+def test_enhanced_payload_must_be_a_plain_json_object(client, env, admin_id, text):
+    """Numbers JSON does not have, and values nested without end, are refused before any use."""
+    item, picture = _seed(admin_id)
+    assert _post_enhanced(client, _handoff_for(item, picture, admin_id), text).status_code == 400
+
+
+def test_enhanced_payload_is_bounded(client, env, admin_id):
+    item, picture = _seed(admin_id)
+    text = json.dumps({"parameters": {"note": "x" * 300_000}})
+    assert _post_enhanced(client, _handoff_for(item, picture, admin_id), text).status_code == 413
+
+
+def test_enhanced_version_is_kept_as_a_short_text(client, env, admin_id):
+    item, picture = _seed(admin_id)
+    payload = {"parameters": {"denoise": 0.3}, "myastroshine_version": ["0.3.0"]}
+    image = b"\xff\xd8\xff result"
+    response = _post_enhanced(
+        client,
+        _handoff_for(item, picture, admin_id),
+        json.dumps(payload),
+        signature=_sign_enhanced(payload, image),
+        image=image,
+    )
+    assert response.status_code == 201
+    enhanced = astrodex.get_astrodex_item(admin_id, item["id"])["pictures"][1]
+    assert enhanced["enhanced_parameters"] == {"denoise": 0.3}
+    assert enhanced.get("enhanced_source_version") is None

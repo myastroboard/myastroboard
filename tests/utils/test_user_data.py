@@ -48,17 +48,17 @@ def _user(user_id=None, username='alice'):
     )
 
 
-def _populate(root, user_id):
+def _populate(root, user_id, older_picture='legacy_m42.jpg'):
     """Documents in the database, pictures and attachments on disk."""
     documents.put_document(
-        user_id, 'astrodex', {'items': [{'id': 'i', 'name': 'M 42', 'pictures': [{'filename': 'legacy_m42.jpg'}]}]}
+        user_id, 'astrodex', {'items': [{'id': 'i', 'name': 'M 42', 'pictures': [{'filename': older_picture}]}]}
     )
     documents.put_document(user_id, 'equipment.telescopes', {'items': []})
     documents.put_document(user_id, 'observation_sessions', {'sessions': []})
     documents.put_document(user_id, 'plan', {'plan': None}, doc_key='default')
     documents.put_document(user_id, 'wishlist', {'items': []})
     (root / 'astrodex_images' / f'{user_id}_photo.jpg').write_bytes(b'\xff\xd8jpeg')
-    (root / 'astrodex_images' / 'legacy_m42.jpg').write_bytes(b'\xff\xd8legacy')
+    (root / 'astrodex_images' / older_picture).write_bytes(b'\xff\xd8legacy')
     (root / 'observation_sessions' / 'attachments' / f'{user_id}_notes.txt').write_text('n', encoding='utf-8')
     (root / 'observation_sessions' / 'attachments' / f'{user_id}_draft.tmp').write_text('', encoding='utf-8')
     (root / 'avatars' / f'{user_id}_avatar_0123456789abcdef.webp').write_bytes(b'RIFFwebp')
@@ -84,7 +84,7 @@ class TestExport:
         monkeypatch.setattr('utils.repo_config.get_locations_for_user', lambda config, user: [{'name': 'Home'}])
         alice, bob = _user(), _user(username='bob')
         _populate(data_dirs, alice.user_id)
-        _populate(data_dirs, bob.user_id)
+        _populate(data_dirs, bob.user_id, older_picture='legacy_bob.jpg')
 
         archive_file, download_name = user_data.build_user_export(alice)
         try:
@@ -220,7 +220,7 @@ class TestExport:
             raise OSError('database locked')
 
         monkeypatch.setattr('observation.astrodex.load_user_astrodex', failing_load)
-        assert user_data._legacy_astrodex_pictures(str(uuid.uuid4())) == []
+        assert user_data.legacy_astrodex_pictures(str(uuid.uuid4())) == []
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +259,7 @@ _SHARED_DIRS = {
     ('space/css_passes.py', 'SKYFIELD_CACHE_DIR'): 'ephemeris cache',
     ('space/iss_passes.py', 'SKYFIELD_CACHE_DIR'): 'ephemeris cache',
     ('space/spaceflight_tracker.py', '_SPACEFLIGHT_IMAGES_DIR'): 'launch images cache',
+    ('utils/backup_files.py', 'WORKING_DIR'): 'name of a folder a restore makes in a covered one, and removes',
 }
 
 # Modules allowed to build ``<user_id>_...`` file names (all write into _PER_USER_DIRS)
@@ -266,6 +267,7 @@ _USER_FILE_MODULES = {
     'blueprints/astrodex.py',
     'blueprints/observation_sessions.py',
     'demo/demo_life.py',
+    'observation/astrodex.py',
     'observation/myastroshine_integration.py',
     'utils/user_data.py',
     'utils/user_identity.py',

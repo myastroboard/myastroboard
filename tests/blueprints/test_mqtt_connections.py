@@ -14,6 +14,7 @@ import pytest
 
 from connectors.mqtt_connector import MqttConnector
 from utils.connector_secrets import load_secrets, save_secrets
+from utils.mqtt_connections import bind_passwords
 
 
 @pytest.fixture
@@ -101,7 +102,7 @@ class TestCreate:
         assert body['name'] == 'AllSky' and body['has_password'] is True and body['used_by'] == []
         assert store['saves'] == 1
         assert [c['name'] for c in store['config']['mqtt_connections']] == ['Home', 'Spare', 'AllSky']
-        assert load_secrets(f'mqtt_connection:{body["id"]}') == {'password': 'p'}
+        assert load_secrets(f'mqtt_connection:{body["id"]}') == {'password': 'p', 'server': 'mqtt://sky.lan:1883'}
 
     def test_invalid_create_is_a_400(self, client_admin, store):
         """Validation errors come back as 400 with the reason, and nothing is saved."""
@@ -121,12 +122,25 @@ class TestUpdate:
     def test_update_keeps_a_masked_password(self, client_admin, store):
         """Saving the form unchanged (masked password) keeps the stored password."""
         resp = client_admin.put(
-            '/api/mqtt-connections/c1', json={'name': 'Home 2', 'url': 'mqtt://broker.lan:1884', 'password': '********'}
+            '/api/mqtt-connections/c1', json={'name': 'Home 2', 'url': 'mqtt://broker.lan:1883', 'password': '********'}
         )
         assert resp.status_code == 200
-        assert resp.get_json()['name'] == 'Home 2'
-        assert store['config']['mqtt_connections'][0]['url'] == 'mqtt://broker.lan:1884'
-        assert load_secrets('mqtt_connection:c1') == {'password': 'saved-pw'}
+        assert resp.get_json()['name'] == 'Home 2' and resp.get_json()['has_password'] is True
+        assert load_secrets('mqtt_connection:c1')['password'] == 'saved-pw'
+
+    def test_another_address_asks_for_the_password(self, client_admin, store):
+        """The stored password does not follow the connection to another broker."""
+        bind_passwords(store['config'])
+        resp = client_admin.put(
+            '/api/mqtt-connections/c1', json={'url': 'mqtt://other.lan:1883', 'password': '********'}
+        )
+        assert resp.status_code == 400
+        assert resp.get_json() == {'error': 'password required for this broker'}
+        assert store['saves'] == 0
+
+        resp = client_admin.put('/api/mqtt-connections/c1', json={'url': 'mqtt://other.lan:1883', 'password': 'new'})
+        assert resp.status_code == 200
+        assert load_secrets('mqtt_connection:c1') == {'password': 'new', 'server': 'mqtt://other.lan:1883'}
 
     def test_update_unknown_is_a_404_and_invalid_a_400(self, client_admin, store):
         """An unknown id and an invalid field are told apart."""
@@ -183,7 +197,8 @@ class TestHealth:
         ]
 
     def test_stored_password_only_for_the_saved_url(self, client_admin, store, probe):
-        """A blank or masked password uses the stored one only toward the connection's own URL."""
+        """A blank or masked password uses the stored one only toward the connection's own broker."""
+        bind_passwords(store['config'])
         client_admin.post('/api/mqtt-connections/health', json={'id': 'c1', 'url': 'mqtt://broker.lan:1883'})
         client_admin.post(
             '/api/mqtt-connections/health', json={'id': 'c1', 'url': 'mqtt://broker.lan:1883', 'password': '********'}
@@ -191,6 +206,17 @@ class TestHealth:
         client_admin.post('/api/mqtt-connections/health', json={'id': 'c1', 'url': 'mqtt://attacker.lan:1883'})
         client_admin.post('/api/mqtt-connections/health', json={'url': 'mqtt://broker.lan:1883'})
         assert [c['password'] for c in probe['calls']] == ['saved-pw', 'saved-pw', '', '']
+
+    def test_stored_password_not_sent_once_the_certificate_check_is_off(self, client_admin, store, probe):
+        """The form can point to the same address without checking who answers there."""
+        store['config']['mqtt_connections'][0]['url'] = 'mqtts://broker.lan'
+        bind_passwords(store['config'])
+        for tls_insecure in (False, True):
+            client_admin.post(
+                '/api/mqtt-connections/health',
+                json={'id': 'c1', 'url': 'mqtts://broker.lan', 'tls_insecure': tls_insecure},
+            )
+        assert [c['password'] for c in probe['calls']] == ['saved-pw', '']
 
     def test_unreachable_is_a_200_with_the_error(self, client_admin, store, probe):
         """A failed probe is reported in the body."""

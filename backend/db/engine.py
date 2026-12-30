@@ -7,7 +7,6 @@ across workers - what ``interprocess_lock`` + ``.tmp``/``os.replace`` did for th
 files.
 """
 
-import json
 import os
 import sqlite3
 import threading
@@ -20,6 +19,7 @@ from sqlalchemy.engine import Connection, Engine, create_engine
 from sqlalchemy.pool import ConnectionPoolEntry
 
 from db import schema
+from utils.json_values import dumps_finite, loads_tolerant
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -59,7 +59,16 @@ def _json_default(value: Any) -> Any:
 
 
 def _json_serializer(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, default=_json_default)
+    return dumps_finite(value, ensure_ascii=False, default=_json_default)
+
+
+def _json_deserializer(text: str) -> Any:
+    """One row's JSON. A row that cannot be walked reads as None instead of failing the whole query."""
+    try:
+        return loads_tolerant(text)
+    except RecursionError:
+        logger.error('A stored JSON value is nested too deeply to be read; it is ignored')
+        return None
 
 
 def _connect_listener(enforce_foreign_keys: bool) -> Callable[[sqlite3.Connection, ConnectionPoolEntry], None]:
@@ -104,7 +113,9 @@ def _build_engine(url: str, enforce_foreign_keys: bool = True) -> Engine:
     # The default queue pool reuses connections (and their PRAGMA setup) across requests.
     # Each gunicorn worker builds its engine after the fork, so no pooled connection is
     # ever shared between processes.
-    engine = create_engine(url, pool_size=5, max_overflow=10, json_serializer=_json_serializer)
+    engine = create_engine(
+        url, pool_size=5, max_overflow=10, json_serializer=_json_serializer, json_deserializer=_json_deserializer
+    )
     event.listen(engine, 'connect', _connect_listener(enforce_foreign_keys))
     event.listen(engine, 'begin', _on_begin)
     return engine

@@ -148,7 +148,7 @@ Stored separately (database setting `app_settings`, see [AUTHENTICATION.md](AUTH
 
 The MQTT brokers the MQTT connectors talk to, stored under `mqtt_connections`; each connector
 picks one by id (`connectors.mqtt.mqtt_connection_id`). The password is kept in the connector
-secrets store, never in the configuration. See
+secrets store, never in the configuration, and used for the broker it was typed for only. See
 [HOME_ASSISTANT.md](HOME_ASSISTANT.md#mqtt-connections) and
 [CONNECTORS.md](CONNECTORS.md#mqtt-connections).
 
@@ -214,21 +214,42 @@ layout as 1.6 backups:
 | `equipments/` | All equipment profiles (one JSON per user per equipment type) |
 | `observation_sessions/` | All observation logs (one JSON per user + `attachments/` subdirectory) |
 | `wishlist/` | All wishlists (one JSON per user) |
+| `imaging_projects/` | All imaging projects (one JSON per user) |
+| `fits_import/` | Names matched during FITS imports (one JSON per user) |
 | `myastrodisplay/` | MyAstroDisplay screens (one JSON per user) |
 
-The archive is named `myastroboard_backup_<timestamp>.zip`.
+The archive is named `myastroboard_backup_<timestamp>.zip`. One backup or restore runs at a time: a
+request made meanwhile is answered `409`. A picture deleted while the archive is prepared is left out
+of it.
 
-**Not included**: Plan My Night plans (they last one night), the connector secrets, the session secret key and the VAPID keys (host-specific or secret), and the security settings (trusted networks, instance-wide 2FA switch) are
-deliberately excluded from both the backup ZIP and `/api/config/export`, for the same reason as
-`trust_proxy_headers`: a LAN CIDR block from one install is meaningless - or actively wrong - on a
-restored host. Re-configure trusted networks by hand after a restore on a different machine. See
-also [docs/AUTHENTICATION.md](AUTHENTICATION.md).
+**Not included**: Plan My Night plans (they last one night), profile pictures, the connector secrets,
+the session secret key and the VAPID keys (host-specific or secret). The security settings (trusted
+networks, instance-wide 2FA switch) and *Trust proxy headers* are not included either: they describe
+the network around one host, and would be meaningless, or actively wrong, on another one. Set them by
+hand after a restore on a different machine. See also [docs/AUTHENTICATION.md](AUTHENTICATION.md).
 
 ### Restore backup
 
-`POST /api/backup/restore` (multipart form, field `file`) accepts a backup ZIP (from 1.7 or 1.6) and restores its contents. Every entry is validated before anything is written, then the database is updated in one transaction: each folder present in the archive replaces that kind of data, and `users.json` replaces the account list (accounts absent from it are deleted with their data). Documents of accounts that are not in the database are skipped.
+`POST /api/backup/restore` (multipart form, field `file`) accepts a backup ZIP (from 1.6 or later) and restores its contents. Every entry is validated before anything is written, then the database is updated in one transaction: each folder present in the archive replaces that kind of data, and `users.json` replaces the account list (accounts absent from it are deleted with their data, pictures and attachments included). Documents and files of accounts that are not in the database are skipped.
 
-> **After a restore**: the application picks the restored data up on its next request. A page reload is required to reflect restored user accounts.
+- **A restore that fails changes nothing.** The files are unpacked next to the current ones, which are
+  only replaced once everything is ready. This takes the free disk space of the pictures that differ
+  from the current ones; the restore says so when there is not enough.
+- **Pictures lose their metadata**, as when they are uploaded ([PRIVACY.md](PRIVACY.md#photo-metadata)).
+- **Settings of the host stay as they are**: *Trust proxy headers*, trusted networks and connector
+  secrets are the ones of the instance that restores. Credentials that a configuration of version 1.5
+  or earlier still holds go to the connector secrets, unless the instance already has its own. An MQTT
+  password is only used for the broker it was typed for: enter it again if the backup names another one.
+- **Screens**: on the instance that made the backup, a MyAstroDisplay screen disconnected since then
+  stays disconnected. On a new host, the screens of the backup work again.
+
+A backup brings accounts back as they were. When something deserves a look, the page lists it instead
+of reloading by itself: accounts that had been deleted, accounts whose role, password, two-factor
+authentication or choice of networks is an earlier one, screens left out, pictures whose metadata could
+not be removed, and *Trust proxy headers* if the backup had it on. If a password was changed because
+someone else knew it, change it again.
+
+> **After a restore**: the application picks the restored data up on its next request. When the archive holds the accounts, everyone signs in again, except the administrator restoring it if their account is in the archive; notifications resume in each browser at its next visit. A page reload is required to reflect restored user accounts.
 
 ---
 
@@ -249,7 +270,11 @@ right away, without a restart (with several gunicorn workers, the others follow 
 `CONSOLE_LOG_LEVEL` environment variables still work and, when set, take precedence: the matching setting is
 then shown disabled in the UI.
 
-Log lines are JSONL-formatted (one JSON object per line): `{"level": "INFO", "time": "...", "msg": "...", "module": "..."}`.
+In `myastroboard.log`, each event is one line: time, module, level, function and line number, message. A line break
+or a control character inside a message is written as an escape (`\n`), and a message over 2,000 characters is cut, with
+its full length. A traceback follows its event; its lines start with `| `, and the middle of one over 20,000 characters
+is left out. The SkyTonight calculation log (`last_calculation.log`) has one JSON object per line:
+`{"level": "INFO", "time": "...", "msg": "...", "module": "..."}`.
 
 ### Export logs
 
@@ -257,7 +282,10 @@ Log lines are JSONL-formatted (one JSON object per line): `{"level": "INFO", "ti
 - `myastroboard.log` - main application log
 - `skytonight/logs/last_calculation.log` - last SkyTonight run log
 
-Attach this file to GitHub issues to help maintainers diagnose problems.
+Attach this file to GitHub issues to help maintainers diagnose problems. Exact coordinates are masked (`***`) when a
+line is written, and a failed weather request is logged by its error type and HTTP status only. Location names, usernames
+and IP addresses do appear: read the file before posting it. Lines written before this masking existed keep what they
+held until they expire ([Retention](#retention)) or are cleared.
 
 ### Clear logs
 
@@ -289,7 +317,7 @@ The metrics tab is the first place to check if a cache job is repeatedly failing
 
 ## App restart
 
-`POST /api/admin/restart` (admin only) triggers a graceful application restart. This is needed after changes to the app settings that affect Flask configuration (e.g. enabling `session_cookie_secure`).
+`POST /api/admin/restart` (admin only) triggers a graceful application restart. This is needed after changing `trust_proxy_headers`; every other app setting, `session_cookie_secure` included, applies without a restart.
 
 ---
 
@@ -297,8 +325,8 @@ The metrics tab is the first place to check if a cache job is repeatedly failing
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/config` | login | Read full config; also exposes the caller's *active* location under `location` (compat shim) |
-| `POST` | `/api/config` | admin | Save global config; a legacy `location` payload updates the install default preset (its caches only are reset) |
+| `GET` | `/api/config` | login | Administrators read the full config. Other accounts get the sections the interface needs (`astrodex`, `community`, `skytonight`, `location_configured`) and, under `locations`, the presets they can use. Both get the caller's *active* location under `location` (compat shim) |
+| `POST` | `/api/config` | admin | Save global config; a section or a sharing switch (`astrodex.private`, `astrodex.map_private`, `community.enabled`: `true` or `false`) that is not sent stays as it is; a legacy `location` payload updates the install default preset (its caches only are reset) |
 | - | `/api/locations*` | admin/login | Location preset CRUD, attribution, switcher - see [LOCATIONS.md](LOCATIONS.md) and [API_ENDPOINTS.md](API_ENDPOINTS.md) |
 | `GET` | `/api/config/export` | admin | Download the configuration as `config.json` |
 | `GET` | `/api/skyquality` | login | Current sky quality parameters and computed LP factor |

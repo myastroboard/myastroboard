@@ -11,7 +11,7 @@ answers 404, so an instance that does not use the screens exposes nothing more.
   code, renames their screens, picks what location they follow, revokes them
   (My settings -> My screens). An admin also lists and revokes everybody's.
 
-Rate limits (``utils/rate_limit``, per worker): 5 pairing attempts per minute per IP, on both
+Rate limits (``utils/rate_limit``, per worker): 5 pairing attempts per minute per client network, on both
 sides; one summary per 30 s per device; a 429 carries ``Retry-After``.
 """
 
@@ -31,11 +31,12 @@ from connectors.myastrodisplay_summary import (
     labels,
     resolve_locations,
 )
+from utils import account_sessions
 from utils.auth import admin_required, get_current_user, login_required, user_manager
 from utils.i18n_utils import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from utils.ingress import external_base_url
 from utils.logging_config import get_logger
-from utils.rate_limit import SlidingWindowCounter
+from utils.rate_limit import SlidingWindowCounter, client_network
 from utils.repo_config import get_locations_for_user, load_config
 
 logger = get_logger(__name__)
@@ -78,8 +79,8 @@ def _limited(counter: SlidingWindowCounter, key: str) -> bool:
     return False
 
 
-def _client_ip() -> str:
-    return request.remote_addr or 'unknown'
+def _client_network() -> str:
+    return client_network(request.remote_addr)
 
 
 def _bearer() -> str | None:
@@ -134,12 +135,12 @@ def device_pair_start():
     """Open a pairing: a 6-digit code to display, and a secret the screen keeps to poll with."""
     if not _connector().is_enabled():
         return _not_found()
-    key = f'start|{_client_ip()}'
+    key = f'start|{_client_network()}'
     if _limited(_pair_attempts, key):
         return _too_many(_pair_attempts, key)
     payload = request.get_json(silent=True) or {}
     try:
-        pairing = devices.start_pairing(payload.get('firmware'), payload.get('hardware'))
+        pairing = devices.start_pairing(payload.get('firmware'), payload.get('hardware'), _client_network())
     except devices.PairingError as exc:
         response = jsonify({'error': exc.code})
         response.status_code = 503
@@ -151,12 +152,13 @@ def device_pair_start():
 @connectors_myastrodisplay_bp.route('/api/myastrodisplay/v1/pair/poll', methods=['GET'])
 def device_pair_poll():
     """202 while the code waits for its user, 200 with the token once (then never again), 410 expired."""
-    if not _connector().is_enabled():
+    connector = _connector()
+    if not connector.is_enabled():
         return _not_found()
-    key = f'poll|{_client_ip()}'
+    key = f'poll|{_client_network()}'
     if _limited(_pair_polls, key):
         return _too_many(_pair_polls, key)
-    result = devices.poll_pairing(_bearer())
+    result = devices.poll_pairing(_bearer(), connector.settings()['max_devices_per_user'])
     status = result['status']
     if status == 'paired':
         return jsonify(result), 200
@@ -262,13 +264,17 @@ def claim_pairing_code():
     user = get_current_user()
     if user is None:  # pragma: no cover - login_required already checked
         return jsonify({'error': 'User not authenticated'}), 401
-    key = f'claim|{_client_ip()}'
+    key = f'claim|{_client_network()}'
     if _limited(_pair_attempts, key):
         return _too_many(_pair_attempts, key)
     payload = request.get_json(silent=True) or {}
     try:
         devices.confirm_pairing(
-            user.user_id, payload.get('code'), payload.get('name'), connector.settings()['max_devices_per_user']
+            user.user_id,
+            account_sessions.session_version(),
+            payload.get('code'),
+            payload.get('name'),
+            connector.settings()['max_devices_per_user'],
         )
     except devices.PairingError as exc:
         status = 409 if exc.code == 'too_many_devices' else 400

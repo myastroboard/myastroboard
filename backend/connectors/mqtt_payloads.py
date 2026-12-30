@@ -72,6 +72,7 @@ class Device:
     entity_count: int = 0
     image_topic: str | None = None
     image_id: str | None = None  # the picture id behind image_topic, for change detection
+    image_ids: frozenset[str] = frozenset()  # every picture the user still has
     image_loader: Callable[[], bytes | None] | None = field(default=None, repr=False)
 
 
@@ -966,7 +967,11 @@ def _astrodex_state(user_id: str, username: str, state: dict[str, Any]) -> dict[
         "rating": num(pic.get("rating"), 1),
         "integration_minutes": num(pic.get("integration_minutes"), 1),
     }
-    return {"picture": pic, "item": item}
+    return {"picture": pic, "item": item, "picture_ids": frozenset(_picture_id(entry[1]) for entry in pictures)}
+
+
+def _picture_id(picture: dict[str, Any]) -> str:
+    return str(picture.get("id") or picture.get("filename") or "")
 
 
 def _plan_state(user_id: str, username: str, config: dict[str, Any], state: dict[str, Any]) -> str | None:
@@ -1028,8 +1033,9 @@ def _plan_state(user_id: str, username: str, config: dict[str, Any], state: dict
         try:
             from utils.repo_config import get_location_by_id
 
-            loc = get_location_by_id(config, location_id)
-            state["plan_location"] = text((loc or {}).get("name"))
+            # The plan's own copy of the name once its owner can no longer use the preset
+            loc = get_location_by_id(config, location_id) if payload.get("site_available", True) else None
+            state["plan_location"] = text((loc or {}).get("name") or plan.get("location_name"))
         except Exception:
             state["plan_location"] = None
     return plan.get("combination_id") or None
@@ -1102,14 +1108,14 @@ def _sessions_state(user_id: str, state: dict[str, Any]) -> None:
     state["last_session_date"] = to_date(last_date)
 
 
-def _image_loader(connector: MqttConnector, picture: dict[str, Any]) -> Callable[[], bytes | None]:
+def _image_loader(connector: MqttConnector, user_id: str, picture: dict[str, Any]) -> Callable[[], bytes | None]:
     """Encode the picture as a bounded JPEG when (and only when) the publisher asks for it."""
 
     def _load() -> bytes | None:
         try:
             from observation import astrodex  # lazy: observation/ imports connectors/ at module level
 
-            path = astrodex._resolve_image_file_path(picture.get("filename"))
+            path = astrodex.picture_file_path(user_id, picture.get("filename"))
         except Exception as exc:
             logger.debug("MQTT: picture path unavailable: %s", exc)
             return None
@@ -1127,20 +1133,19 @@ def encode_thumbnail(path: str, max_edge: int, max_bytes: int, quality: int) -> 
     try:
         import io
 
-        from PIL import Image, ImageOps  # lazy, like the Observation Log PDF export
+        from utils import image_decode  # lazy, like the Observation Log PDF export (loads Pillow)
 
-        with Image.open(path) as raw:
-            img = ImageOps.exif_transpose(raw).convert("RGB")
-            for edge in (max_edge, 1024, 800, 640):
-                if edge > max_edge:
-                    continue
-                work = img.copy()
-                work.thumbnail((edge, edge))
-                buffer = io.BytesIO()
-                work.save(buffer, format="JPEG", quality=quality, optimize=True)
-                data = buffer.getvalue()
-                if len(data) <= max_bytes:
-                    return data
+        img = image_decode.fit_inside(image_decode.PictureFile(path), max_edge)
+        for edge in (max_edge, 1024, 800, 640):
+            if edge > max_edge:
+                continue
+            work = img.copy()
+            work.thumbnail((edge, edge))
+            buffer = io.BytesIO()
+            work.save(buffer, format="JPEG", quality=quality, optimize=True)
+            data = buffer.getvalue()
+            if len(data) <= max_bytes:
+                return data
         logger.warning("MQTT: picture %s exceeds %d bytes even at 640 px, not published", path, max_bytes)
     except Exception as exc:
         logger.warning("MQTT: could not encode picture %s: %s", path, exc)
@@ -1186,8 +1191,8 @@ def build_user_device(
         state["latest_picture_attributes"] = {}
         if latest:
             pic = latest["picture"]
-            image_id = str(pic.get("id") or pic.get("filename") or "")
-            loader = _image_loader(connector, pic)
+            image_id = _picture_id(pic)
+            loader = _image_loader(connector, user_id, pic)
             state["latest_picture_attributes"] = {
                 "object": text(latest["item"].get("name")),
                 "catalogue": latest["item"].get("catalogue"),
@@ -1222,6 +1227,7 @@ def build_user_device(
     if image_wanted:
         device.image_topic = image_topic
         device.image_id = image_id or None
+        device.image_ids = latest["picture_ids"] if latest else frozenset()
         device.image_loader = loader
     return device
 

@@ -93,6 +93,12 @@ function isOfflineOrNetworkError(error) {
 
 // Check authentication status on page load
 async function checkAuthStatus() {
+    // A sign-out asked for while the server could not be reached comes first
+    if (isSignOutPending() && await completeSignOut()) {
+        window.location.href = appUrl('/login');
+        return;
+    }
+
     try {
         const data = await fetchJSONWithRetry('/api/auth/status', {
             credentials: 'include'
@@ -111,6 +117,9 @@ async function checkAuthStatus() {
             // Show warning if using default password
             if (data.using_default_password) {
                 showDefaultPasswordWarning();
+            }
+            if (isSignOutPending()) {
+                showMessage('error', i18n.t('auth.sign_out_failed'));
             }
         } else {
             // Not authenticated, redirect to login
@@ -652,6 +661,7 @@ function setupSecurityPasswordForm() {
             form.reset();
             populateSecurityUsername();
             setSecurityPasswordMessage('success', i18n.t('users.password_updated'));
+            registerPushIfGranted();
 
             // Hide default-password warning once password changed successfully.
             const warningBanner = document.getElementById('default-password-warning');
@@ -673,10 +683,9 @@ function showDefaultPasswordWarning() {
     }
 }
 
-// Logout handler
-async function handleLogout(event) {
-    // Prevent default link behavior
-    event.preventDefault();
+// Ask the server to end the session. Returns true once it is over: only the server can tell, and
+// the sign-in page must not be shown before, as it would look like a completed sign-out.
+async function completeSignOut() {
     try {
         await fetchJSONWithRetry('/api/auth/logout', {
             method: 'POST',
@@ -685,10 +694,28 @@ async function handleLogout(event) {
             maxAttempts: 1,
             timeoutMs: 10000
         });
-        window.location.href = appUrl('/login');
     } catch (error) {
-        console.error('Logout error:', error);
+        // 401: the session was over already
+        if (error?.status !== 401) {
+            console.error('Logout error:', error);
+            return false;
+        }
+    }
+    setSignOutPending(false);
+    await dropPushAfterSignOut();
+    return true;
+}
+
+// Logout handler
+async function handleLogout(event) {
+    // Prevent default link behavior
+    event.preventDefault();
+    // Remembered until the server confirms it: the next page load finishes what could not be done now
+    setSignOutPending(true);
+    if (await completeSignOut()) {
         window.location.href = appUrl('/login');
+    } else if (!offlineRedirectInProgress) {
+        showMessage('error', i18n.t('auth.sign_out_failed'));
     }
 }
 
@@ -1301,6 +1328,7 @@ function openEditFieldModal({
                 showMessage('success', i18n.t(successKey));
                 loadUsers();
                 closeModal('#modal_lg_close');
+                if (userId === currentUser?.user_id) registerPushIfGranted();
             } else {
                 errorAlert.textContent = localizeApiError(data, errorFallbackKey);
                 errorAlert.style.display = 'block';
@@ -1352,6 +1380,10 @@ function changePassword(userId, username) {
     const strong = document.createElement('strong');
     strong.id = 'password-modal-username';
     infoAlert.appendChild(strong);
+    const effects = document.createElement('div');
+    effects.className = 'mt-1';
+    effects.textContent = i18n.t('users.change_password_effects');
+    infoAlert.appendChild(effects);
 
     const errorAlert = document.createElement('div');
     errorAlert.id = 'password-modal-error';
@@ -1507,6 +1539,7 @@ function setupPasswordChangeModal(userId) {
 
                     // Close bootstrap modal
                     closeModal('#modal_lg_close');
+                    if (userId === currentUser?.user_id) registerPushIfGranted();
 
                 } else {
                     errorDiv.textContent = localizeApiError(data, 'users.error_update_password');
@@ -1752,14 +1785,15 @@ function buildTwoFactorSetupModal(secret, otpauthUri) {
     return form;
 }
 
-async function startTwoFactorSetup() {
+async function startTwoFactorSetup(password) {
     setSecurityTwoFactorMessage(null);
 
     try {
         const response = await fetchWithRetry('/api/auth/2fa/setup', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            credentials: 'include'
+            credentials: 'include',
+            body: JSON.stringify({ password })
         }, {
             maxAttempts: 1,
             timeoutMs: 15000
@@ -1824,6 +1858,7 @@ async function confirmTwoFactorSetup(code) {
         closeModal('#modal_lg_close');
         renderTwoFactorState();
         setSecurityTwoFactorMessage('success', i18n.t('settings.2fa_activated'));
+        registerPushIfGranted();
     } catch (error) {
         console.error('Error confirming 2FA setup:', error);
         showModalError(i18n.t('settings.2fa_setup_error'));
@@ -1875,20 +1910,22 @@ function setupMyDataExport() {
 }
 
 function setupTwoFactorPanel() {
-    document.getElementById('security-2fa-enable-btn')?.addEventListener('click', startTwoFactorSetup);
-
-    const disableForm = document.getElementById('security-2fa-disable-form');
-    disableForm?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const passwordInput = document.getElementById('security-2fa-password');
-        const password = passwordInput?.value || '';
-        if (!password) {
-            setSecurityTwoFactorMessage('error', i18n.t('users.current_password_incorrect'));
-            return;
-        }
-        await disableTwoFactor(password);
-        disableForm.reset();
-    });
+    // Turning it on or off both ask for the current password
+    const onPasswordConfirmed = (formId, inputId, action) => {
+        const form = document.getElementById(formId);
+        form?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const password = document.getElementById(inputId)?.value || '';
+            if (!password) {
+                setSecurityTwoFactorMessage('error', i18n.t('users.current_password_incorrect'));
+                return;
+            }
+            await action(password);
+            form.reset();
+        });
+    };
+    onPasswordConfirmed('security-2fa-enable-form', 'security-2fa-enable-password', startTwoFactorSetup);
+    onPasswordConfirmed('security-2fa-disable-form', 'security-2fa-password', disableTwoFactor);
 }
 
 // ============================================================
@@ -2155,6 +2192,7 @@ async function saveSecuritySettings() {
         }
         renderTrustedNetworksList();
         renderLocalScopeWarning();
+        registerPushIfGranted();
 
         const feedback = document.getElementById('security-settings-feedback');
         if (feedback) {

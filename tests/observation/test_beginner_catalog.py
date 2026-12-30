@@ -12,6 +12,7 @@ if 'psutil' not in sys.modules:
 import app as app_module  # noqa: E402
 from blueprints import astrodex as astrodex_bp_module  # noqa: E402
 from observation import beginner_catalog  # noqa: E402
+from tests.session_helpers import fill_session
 from utils.auth import user_manager  # noqa: E402
 
 app = app_module.app
@@ -25,9 +26,7 @@ def client_admin():
             user = user_manager.get_user_by_username('admin')
             assert user is not None
             with test_client.session_transaction() as session:
-                session['user_id'] = user.user_id
-                session['username'] = user.username
-                session['role'] = user.role
+                fill_session(session, user)
             yield test_client
 
 

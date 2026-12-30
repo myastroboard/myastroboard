@@ -3,13 +3,28 @@
 Counts events (typically failures) per key over a time window. State lives in the
 process: under ``gunicorn -w N`` each worker keeps its own counts, so the effective
 ceiling is ``max_events`` per worker - still bounded, and the same trade-off the
-existing OTP and connector rate limiters accept.
+existing connector rate limiters accept.
 """
 
+import ipaddress
 import time
 from collections import deque
 from threading import Lock
 from typing import Any
+
+
+def client_network(address: str | None) -> str:
+    """What a client address counts as in a limit: an IPv4 address, or the /64 network of an IPv6 one.
+
+    A single IPv6 connection holds a whole /64 and can use another address of it for each request.
+    """
+    try:
+        ip = ipaddress.ip_address(address or '')
+    except ValueError:
+        return 'unknown'
+    if isinstance(ip, ipaddress.IPv6Address):
+        return str(ip.ipv4_mapped or ipaddress.ip_network((int(ip), 64), strict=False))
+    return str(ip)
 
 
 class SlidingWindowCounter:

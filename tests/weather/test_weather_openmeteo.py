@@ -4,6 +4,7 @@ import time
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from weather import weather_openmeteo as wom
 
@@ -155,7 +156,7 @@ class TestGetHourlyForecastCooldowns:
         wom._FORECAST_LAST_FAILURE_TS = 0.0
 
         monkeypatch.setattr(wom, 'fetch_weather', lambda **kw: (_ for _ in ()).throw(Exception("API down")))
-        monkeypatch.setattr(wom.requests, 'get', lambda *a, **kw: (_ for _ in ()).throw(Exception("API down")))
+        monkeypatch.setattr('requests.get', lambda *a, **kw: (_ for _ in ()).throw(Exception("API down")))
         monkeypatch.setattr(
             wom,
             'load_config',
@@ -181,7 +182,7 @@ class TestGetHourlyForecastCooldowns:
             wom, 'fetch_weather', lambda **kw: (_ for _ in ()).throw(Exception("503 Service Unavailable"))
         )
         monkeypatch.setattr(
-            wom.requests, 'get', lambda *a, **kw: (_ for _ in ()).throw(Exception("503 Service Unavailable"))
+            'requests.get', lambda *a, **kw: (_ for _ in ()).throw(Exception("503 Service Unavailable"))
         )
         monkeypatch.setattr(
             wom,
@@ -270,6 +271,8 @@ class TestGetHourlyForecastCooldowns:
             raise Exception("Invalid value '[ 6.95 ... ]' for")
 
         class _MockJsonResponse:
+            status_code = 200
+
             def raise_for_status(self):
                 return None
 
@@ -302,7 +305,7 @@ class TestGetHourlyForecastCooldowns:
                 }
 
         monkeypatch.setattr(wom, 'fetch_weather', fake_fetch_weather)
-        monkeypatch.setattr(wom.requests, 'get', lambda *a, **kw: _MockJsonResponse())
+        monkeypatch.setattr('requests.get', lambda *a, **kw: _MockJsonResponse())
         monkeypatch.setattr(
             wom,
             'load_config',
@@ -408,6 +411,29 @@ class TestFetchWeather:
         monkeypatch.setattr(wom, 'create_weather_client', lambda: mock_client)
         result = wom.fetch_weather(45.5, -73.5, "UTC", ["temperature_2m"], use_cache=True)
         assert result is mock_response
+
+
+class TestRequestErrorsInLogs:
+    """What a failed Open-Meteo request leaves in the logs."""
+
+    def test_failures_are_logged_without_the_request_url(self, monkeypatch, caplog):
+        """Every step of the fallback chain names its failure without the URL and its coordinates."""
+        location = {'id': 'log-test-loc', 'latitude': 45.5123, 'longitude': -73.5432, 'timezone': 'UTC', 'name': 'T'}
+
+        def _fail(*_args, **_kwargs):
+            raise requests.ConnectionError('Max retries exceeded with url: /v1?latitude=45.5123&longitude=-73.5432')
+
+        monkeypatch.setattr(wom, '_FORECAST_LAST_FAILURE_TS', 0.0)
+        monkeypatch.setattr(wom, 'fetch_weather', _fail)
+        monkeypatch.setattr(wom, 'fetch_weather_json', _fail)
+
+        with caplog.at_level('DEBUG'):
+            wom.get_hourly_forecast(location=location)
+            wom.get_skytonight_conditions(location=location)
+
+        messages = [record.getMessage() for record in caplog.records]
+        assert sum('ConnectionError' in message for message in messages) >= 3
+        assert not any('45.5123' in message or '/v1?' in message for message in messages)
 
 
 class TestParseHourly:
@@ -690,25 +716,29 @@ class TestFetchWeatherJson:
 
     def test_raises_when_hourly_payload_missing(self, monkeypatch):
         class _MockResponse:
+            status_code = 200
+
             def raise_for_status(self):
                 return None
 
             def json(self):
                 return {"latitude": 1.0, "longitude": 2.0}  # no 'hourly' key
 
-        monkeypatch.setattr(wom.requests, 'get', lambda *a, **kw: _MockResponse())
+        monkeypatch.setattr('requests.get', lambda *a, **kw: _MockResponse())
         with pytest.raises(ValueError, match="missing hourly payload"):
             wom.fetch_weather_json(1.0, 2.0, "UTC", ["temperature_2m"])
 
     def test_raises_when_payload_not_a_dict(self, monkeypatch):
         class _MockResponse:
+            status_code = 200
+
             def raise_for_status(self):
                 return None
 
             def json(self):
                 return ["not", "a", "dict"]
 
-        monkeypatch.setattr(wom.requests, 'get', lambda *a, **kw: _MockResponse())
+        monkeypatch.setattr('requests.get', lambda *a, **kw: _MockResponse())
         with pytest.raises(ValueError, match="missing hourly payload"):
             wom.fetch_weather_json(1.0, 2.0, "UTC", ["temperature_2m"])
 
@@ -870,7 +900,7 @@ class TestCoreFallbackConcurrencyReraise:
             raise Exception("Too many concurrent requests")  # concurrency error on the core retry
 
         json_calls = []
-        monkeypatch.setattr(wom.requests, 'get', lambda *a, **kw: json_calls.append(1))
+        monkeypatch.setattr('requests.get', lambda *a, **kw: json_calls.append(1))
         monkeypatch.setattr(wom, 'fetch_weather', fake_fetch_weather)
 
         result = wom.get_hourly_forecast(location=location)

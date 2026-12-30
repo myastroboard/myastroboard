@@ -17,10 +17,12 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
 from utils.logging_config import get_logger
+from utils.push_manager import DeliveryRound
 
 if sys.platform == 'win32':
     import msvcrt
@@ -41,6 +43,9 @@ _n2_notified: dict[str, set[Any]] = {}
 
 # True when any user has an active or near (≤30 min) observation session
 _any_active_night: bool = False
+
+# The deliveries of the current poll cycle
+_round = DeliveryRound()
 
 _scheduler_thread: threading.Thread | None = None
 _stop_event = threading.Event()
@@ -81,8 +86,6 @@ def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int 
     if not user.push_subscriptions:
         return
 
-    from utils.push_manager import send_push
-
     icon = '/static/ico/android/launchericon-192x192.png'
     badge = '/static/ico/android/launchericon-72x72.png'
     payload = {
@@ -97,16 +100,7 @@ def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int 
     n_subs = len(user.push_subscriptions)
     logger.info(f"[{trigger_id}] Sending push to {user.username} ({n_subs} sub(s)): {title} - {body}")
 
-    dead_endpoints = []
-    delivered = 0
-    for sub in user.push_subscriptions:
-        endpoint = sub.get('endpoint', '')
-        subscription_info = {'endpoint': endpoint, 'keys': sub.get('keys', {})}
-        ok = send_push(subscription_info, payload, ttl=ttl, urgency=urgency)
-        if ok:
-            delivered += 1
-        else:
-            dead_endpoints.append(endpoint)
+    delivered, dead_endpoints = _round.send(user.user_id, user.push_subscriptions, payload, ttl, urgency)
 
     logger.info(f"[{trigger_id}] Delivered to {delivered}/{n_subs} subscription(s) for {user.username}")
 
@@ -114,8 +108,8 @@ def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int 
         _cleanup_dead_subscriptions(user, dead_endpoints)
 
     # Only record the cooldown when at least one device actually received the push.
-    # If every subscription failed, skip marking so the next poll can retry once
-    # the user re-subscribes (page-load auto-resubscription).
+    # If every subscription failed, skip marking so the next poll can retry: the push
+    # service answers again, or the user re-subscribed (page-load auto-resubscription).
     if delivered > 0:
         _mark_notified(user.user_id, trigger_id)
 
@@ -711,6 +705,64 @@ def _pick_active_plan(user_id: str, username: str) -> dict[str, Any] | None:
     return pick_active_plan(user_id, username)
 
 
+def _wants_push(user: Any) -> bool:
+    """Whether the user has notifications turned on and at least one device to send them to."""
+    if not user.preferences.get('notifications', {}).get('enabled', True):
+        logger.debug(f"Skipping {user.username}: notifications disabled")
+        return False
+    if not user.push_subscriptions:
+        logger.debug(f"Skipping {user.username}: no push subscriptions")
+        return False
+    return True
+
+
+def _is_night_near(plan_payload: dict[str, Any] | None) -> bool:
+    """Whether the plan's night is running or starts within 30 minutes (fast polling)."""
+    if not plan_payload or plan_payload.get('state') == 'none':
+        return False
+    if plan_payload.get('timeline', {}).get('is_inside_night'):
+        return True
+    night_start_str = (plan_payload.get('plan') or {}).get('night_start')
+    if not night_start_str:
+        return False
+    try:
+        night_start = datetime.fromisoformat(night_start_str)
+        if night_start.tzinfo is None:
+            night_start = night_start.replace(tzinfo=UTC)
+        return 0 < (night_start - datetime.now(UTC)).total_seconds() < 30 * 60
+    except Exception:
+        return False  # malformed night_start timestamp
+
+
+def _poll_user(user: Any, locations: list[Any], caches_for: Callable[[str], dict[str, dict[str, Any] | None]]) -> bool:
+    """Evaluate every trigger for one user; True when their night is running or about to start."""
+    logger.debug(f"Evaluating {user.username}: {len(user.push_subscriptions)} subscription(s)")
+
+    # Locations this user watches: attributed set minus per-location mutes
+    muted = _get_muted_location_ids(user)
+    watched = [loc for loc in locations if loc.get('id') and loc['id'] not in muted]
+    multi_location = len(watched) > 1
+
+    # Plan data is per-user - pick the most active plan across all
+    # combination-specific plan files (not just the default one).
+    plan_payload = _pick_active_plan(user.user_id, user.username)
+
+    _check_n1_plan_start(user, plan_payload, multi_location)
+    _check_n2_next_target(user, plan_payload, multi_location)
+
+    for location in watched:
+        caches = caches_for(location['id'])
+        loc_ctx = {'id': location['id'], 'name': location.get('name'), 'multi': multi_location}
+        _check_n7_aurora(user, caches['aurora'], loc_ctx)
+        _check_n6_darkness(user, caches['sun_report'], loc_ctx)
+        _check_n3_iss(user, caches['iss_passes'], loc_ctx)
+        _check_n8_css(user, caches['css_passes'], loc_ctx)
+        _check_n4_n5_eclipse(user, caches['solar_eclipse'], caches['lunar_eclipse'], loc_ctx)
+        _check_n9_solsys_window(user, caches['solar_system_events'], loc_ctx)
+
+    return _is_night_near(plan_payload)
+
+
 def _poll() -> None:
     """Single poll cycle: evaluate all triggers for all users.
 
@@ -720,8 +772,9 @@ def _poll() -> None:
     preloaded once per cycle. Plan triggers (N1/N2) stay per-plan (the plan is
     pinned to its own location).
     """
-    global _any_active_night
+    global _any_active_night, _round
     any_active = False
+    _round = DeliveryRound()
 
     try:
         from utils.auth import user_manager
@@ -749,57 +802,16 @@ def _poll() -> None:
             return location_caches[location_id]
 
         user_manager._reload_users_if_changed()
-        logger.debug(f"Poll cycle: {len(user_manager.users)} user(s) loaded")
-        for user in user_manager.users.values():
-            notif_prefs = user.preferences.get('notifications', {})
-            if not notif_prefs.get('enabled', True):
-                logger.debug(f"Skipping {user.username}: notifications disabled")
-                continue
-            if not user.push_subscriptions:
-                logger.debug(f"Skipping {user.username}: no push subscriptions")
-                continue
-            logger.debug(f"Evaluating {user.username}: {len(user.push_subscriptions)} subscription(s)")
-
-            # Locations this user watches: attributed set minus per-location mutes
-            muted = _get_muted_location_ids(user)
-            watched = [loc for loc in get_locations_for_user(config, user) if loc.get('id') and loc['id'] not in muted]
-            multi_location = len(watched) > 1
-
-            # Plan data is per-user - pick the most active plan across all
-            # combination-specific plan files (not just the default one).
-            plan_payload = _pick_active_plan(user.user_id, user.username)
-
-            # Fast-mode detection: active night OR night starting within 30 min
-            if plan_payload and plan_payload.get('state') != 'none':
-                timeline = plan_payload.get('timeline', {})
-                plan = plan_payload.get('plan') or {}
-                if timeline.get('is_inside_night'):
+        # A copy: an account may be added or deleted by a request during the cycle
+        users = list(user_manager.users.values())
+        logger.debug(f"Poll cycle: {len(users)} user(s) loaded")
+        for user in users:
+            # One account whose data cannot be read costs its own alerts only, not everybody's
+            try:
+                if _wants_push(user) and _poll_user(user, get_locations_for_user(config, user), _caches_for):
                     any_active = True
-                else:
-                    night_start_str = plan.get('night_start')
-                    if night_start_str:
-                        try:
-                            ns = datetime.fromisoformat(night_start_str)
-                            if ns.tzinfo is None:
-                                ns = ns.replace(tzinfo=UTC)
-                            secs_until = (ns - datetime.now(UTC)).total_seconds()
-                            if 0 < secs_until < 30 * 60:
-                                any_active = True
-                        except Exception:
-                            pass  # malformed night_start timestamp - skip this entry
-
-            _check_n1_plan_start(user, plan_payload, multi_location)
-            _check_n2_next_target(user, plan_payload, multi_location)
-
-            for location in watched:
-                caches = _caches_for(location['id'])
-                loc_ctx = {'id': location['id'], 'name': location.get('name'), 'multi': multi_location}
-                _check_n7_aurora(user, caches['aurora'], loc_ctx)
-                _check_n6_darkness(user, caches['sun_report'], loc_ctx)
-                _check_n3_iss(user, caches['iss_passes'], loc_ctx)
-                _check_n8_css(user, caches['css_passes'], loc_ctx)
-                _check_n4_n5_eclipse(user, caches['solar_eclipse'], caches['lunar_eclipse'], loc_ctx)
-                _check_n9_solsys_window(user, caches['solar_system_events'], loc_ctx)
+            except Exception as e:
+                logger.error(f"Push notification check failed for {user.username}: {e}")
 
     except Exception as e:
         logger.error(f"Push scheduler poll error: {e}")

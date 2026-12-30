@@ -474,6 +474,7 @@ class TestRunSkytonigtRefresh:
         mock_dataset_result = {"metadata": {"generated_at": None, "sources": [], "counts": {}}}
         default_loc = {"id": "loc-default", "name": "Default"}
         other_loc = {"id": "loc-other", "name": "Other"}
+        config = {"locations": [default_loc, other_loc]}
 
         calc_results = {
             "loc-default": {"counts": {"deep_sky": 5}},
@@ -481,7 +482,7 @@ class TestRunSkytonigtRefresh:
         }
 
         with patch("skytonight.skytonight_scheduler_manager.ensure_skytonight_directories"):
-            with patch("skytonight.skytonight_scheduler_manager.load_config", return_value={}):
+            with patch("skytonight.skytonight_scheduler_manager.load_config", return_value=config):
                 with patch("utils.repo_config.get_scheduler_locations", return_value=[default_loc, other_loc]):
                     with patch("utils.repo_config.get_install_default_location", return_value=default_loc):
                         with patch(
@@ -500,6 +501,49 @@ class TestRunSkytonigtRefresh:
 
         assert result["calculation"] == calc_results["loc-default"]
         assert result["calculations"] == calc_results
+
+    @pytest.mark.parametrize("change", ["moved", "deleted"])
+    def test_results_of_a_preset_changed_during_its_calculation_are_dropped(self, change):
+        """A preset moved or deleted while it is being computed keeps no result of its previous position."""
+        from skytonight.skytonight_scheduler_manager import _run_skytonight_refresh
+
+        def _preset(location_id, latitude):
+            return {
+                "id": location_id,
+                "name": location_id,
+                "latitude": latitude,
+                "longitude": 2.0,
+                "elevation": 100,
+                "timezone": "Europe/Paris",
+            }
+
+        stays, changes = _preset("loc-stays", 45.0), _preset("loc-changes", 46.0)
+        before = {"locations": [stays, changes]}
+        after = {"locations": [stays] + ([_preset("loc-changes", 47.0)] if change == "moved" else [])}
+        current = {"config": before}
+
+        def _run(_config, location):
+            if location["id"] == "loc-changes":
+                current["config"] = after  # an administrator saves while this one runs
+            return {"counts": {"deep_sky": 5}}
+
+        module = "skytonight.skytonight_scheduler_manager"
+        with (
+            patch(f"{module}.ensure_skytonight_directories"),
+            patch(f"{module}.load_config", side_effect=lambda: current["config"]),
+            patch("utils.repo_config.get_scheduler_locations", return_value=[stays, changes]),
+            patch("utils.repo_config.get_install_default_location", return_value=stays),
+            patch(f"{module}.build_and_save_default_dataset", return_value={"metadata": {}}),
+            patch(f"{module}.invalidate_targets_dataset_cache"),
+            patch(f"{module}.run_calculations", side_effect=lambda config, location: _run(config, location)),
+            patch(f"{module}._append_skytonight_calculation_log"),
+            patch(f"{module}.drop_location_results") as dropped,
+        ):
+            result = _run_skytonight_refresh()
+
+        dropped.assert_called_once_with("loc-changes")
+        assert result["calculations"] == {"loc-stays": {"counts": {"deep_sky": 5}}, "loc-changes": {}}
+        assert result["calculation"] == {"counts": {"deep_sky": 5}}
 
     def test_refresh_with_default_comet_source(self):
         """Covers config path where comets source is missing (defaults to mpc+jpl)."""

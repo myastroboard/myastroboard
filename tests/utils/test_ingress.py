@@ -8,10 +8,12 @@ import sys
 import types
 
 import pytest
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
+from tests.session_helpers import fill_session
 from utils import app_settings, ingress
 
 PREFIX = '/api/hassio_ingress/tok3n-XyZ'
@@ -155,13 +157,78 @@ class TestClientIp:
             ('2001:db8::1, 172.30.33.5', '2001:db8::1'),
             # IPv4-mapped hops: HA core's own hop must still count as hassio, the client unwrapped
             ('::ffff:203.0.113.7, ::ffff:172.30.32.1', '203.0.113.7'),
+            # A proxy installed as a Home Assistant app may join by the IPv6 side of that network
+            ('203.0.113.7, fd0c:ac1e:2100::5, 172.30.32.1', '203.0.113.7'),
             ('203.0.113.7, not-an-ip, 172.30.32.1', '203.0.113.7'),
             ('172.30.32.1, 172.30.32.2', None),
             ('', None),
         ],
     )
     def test_rightmost_hop_outside_the_hassio_network(self, forwarded, expected):
-        assert ingress._client_ip(forwarded) == expected
+        assert ingress._client_ip(ingress._client_route(forwarded)) == expected
+
+
+class TestTrustedNetwork:
+    SETTINGS = {'trusted_networks': ['192.168.1.0/24', '2001:db8:5::/48', '127.0.0.0/8'], 'two_factor_enabled': True}
+
+    @staticmethod
+    def _request(flask_app, forwarded):
+        """The request the application gets, once through the middleware."""
+        environ = _run(_supervisor_environ(HTTP_X_FORWARDED_FOR=forwarded))
+        return flask_app.test_request_context('/', environ_overrides=environ)
+
+    @pytest.mark.parametrize(
+        'forwarded, trusted',
+        [
+            # A browser of the local network, directly or through a proxy that says so
+            ('192.168.1.42, 172.30.32.1', True),
+            ('192.168.1.42', True),
+            ('2001:db8:5::42, 172.30.32.1', True),
+            ('192.168.1.42, 192.168.1.10, 172.30.32.1', True),
+            ('192.168.1.42, 172.30.33.4, 172.30.32.1', True),
+            ('203.0.113.7, 172.30.32.1', False),
+            # Forwarded by a proxy of the local network for somebody who is not there
+            ('203.0.113.7, 192.168.1.10, 172.30.32.1', False),
+            ('203.0.113.7, 192.168.1.20, 192.168.1.10, 172.30.32.1', False),
+            ('192.168.1.42, 203.0.113.7, 192.168.1.10, 172.30.32.1', False),
+            # Remote access arrives from the Home Assistant machine itself, whatever is said before
+            ('127.0.0.1, 172.30.32.1', False),
+            ('::1, 172.30.32.1', False),
+            ('::ffff:127.0.0.1, 172.30.32.1', False),
+            ('192.168.1.42, 127.0.0.1, 172.30.32.1', False),
+            # Nothing is known about the way, or about a part of it
+            ('172.30.33.4, 172.30.32.1', False),
+            ('172.30.32.1', False),
+            ('unknown, 192.168.1.10, 172.30.32.1', False),
+        ],
+    )
+    def test_every_address_of_the_way_is_trusted(self, flask_app, forwarded, trusted):
+        with self._request(flask_app, forwarded):
+            assert ingress.from_trusted_network(self.SETTINGS) is trusted
+
+    def test_without_a_forwarded_address_nothing_is_trusted(self, flask_app):
+        """Not even with the internal network of Home Assistant in the list."""
+        with self._request(flask_app, ''):
+            assert ingress.from_trusted_network({'trusted_networks': ['172.30.32.0/23']}) is False
+
+    @pytest.mark.parametrize('address, trusted', [('192.168.1.42', True), ('127.0.0.1', True), ('203.0.113.7', False)])
+    def test_a_direct_request_is_judged_on_its_address(self, flask_app, address, trusted):
+        with flask_app.test_request_context('/', environ_base={'REMOTE_ADDR': address}):
+            assert ingress.from_trusted_network(self.SETTINGS) is trusted
+
+    @pytest.mark.parametrize(
+        'forwarded, expected',
+        [
+            ('203.0.113.7, 172.30.32.1', "'203.0.113.7' (through Home Assistant)"),
+            (
+                '203.0.113.7, 192.168.1.10, 172.30.32.1',
+                "'192.168.1.10' (through Home Assistant, forwarded for 203.0.113.7)",
+            ),
+        ],
+    )
+    def test_the_log_tells_who_a_proxy_speaks_for(self, flask_app, forwarded, expected):
+        with self._request(flask_app, forwarded):
+            assert ingress.client_description() == expected
 
 
 class TestEnabledFlag:
@@ -226,9 +293,7 @@ class TestPagesUnderIngress:
         assert user is not None
         with flask_app.test_client() as c:
             with c.session_transaction(environ_overrides={'myastroboard.ingress': True, 'SCRIPT_NAME': PREFIX}) as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
             resp = c.get(PREFIX + '/', headers=INGRESS_HEADERS, environ_base=SUPERVISOR)
         html = resp.get_data(as_text=True)
         assert resp.status_code == 200
@@ -237,10 +302,61 @@ class TestPagesUnderIngress:
         assert '"/static/' not in html
 
 
+class TestSubPath:
+    """The prefix ends up in script addresses, redirects and the cookie: only a plain path is used."""
+
+    @pytest.fixture
+    def proxied_client(self, flask_app, monkeypatch):
+        monkeypatch.setattr(flask_app, 'wsgi_app', ProxyFix(flask_app.wsgi_app, 1, 1, 1, 1, 1))
+        with flask_app.test_client() as client:
+            yield client
+
+    @pytest.mark.parametrize(
+        'prefix',
+        [
+            '//files.example.org',
+            'https://files.example.org',
+            '/a//b',
+            '/a b',
+            '/a"b',
+            '/a;b',
+            '/../b',
+            '/a/./b',
+            '/a\\b',
+            'myastroboard',
+            '/ok, //files.example.org',
+        ],
+    )
+    def test_anything_but_a_plain_path_is_ignored(self, proxied_client, prefix):
+        """The page is then served as if the app were at the root."""
+        page = proxied_client.get('/login', headers={'X-Forwarded-Prefix': prefix})
+        html = page.get_data(as_text=True)
+        assert page.status_code == 200
+        assert '<meta name="app-base" content="">' in html
+        assert 'src="/static/js/api_helper.js' in html
+        assert 'files.example.org' not in html
+        redirect = proxied_client.get('/', headers={'X-Forwarded-Prefix': prefix})
+        assert redirect.headers['Location'] == '/login'
+
+    @pytest.mark.parametrize(
+        'prefix, base', [('/myastroboard', '/myastroboard'), ('/apps/board/', '/apps/board'), ('/', ''), ('', '')]
+    )
+    def test_documented_prefixes_keep_working(self, proxied_client, prefix, base):
+        html = proxied_client.get('/login', headers={'X-Forwarded-Prefix': prefix}).get_data(as_text=True)
+        assert f'<meta name="app-base" content="{base}">' in html
+        assert f'src="{base}/static/js/api_helper.js' in html
+
+    def test_the_prefix_given_by_the_web_server_is_checked_too(self, flask_app):
+        """Whatever set SCRIPT_NAME, not only the proxy header."""
+        with flask_app.test_client() as client:
+            html = client.get('/login', environ_overrides={'SCRIPT_NAME': '//files.example.org'}).get_data(as_text=True)
+        assert 'files.example.org' not in html
+
+
 class TestSessionCookie:
     def test_ingress_cookie_has_its_own_name_and_the_prefix_as_path(self, flask_app):
         with flask_app.test_request_context(environ_overrides={'myastroboard.ingress': True, 'SCRIPT_NAME': PREFIX}):
-            assert flask_app.session_interface.get_cookie_name(flask_app) == ingress.INGRESS_SESSION_COOKIE_NAME
+            assert flask_app.session_interface.get_cookie_name(flask_app) == ingress.PREFIXED_SESSION_COOKIE_NAME
             assert flask_app.session_interface.get_cookie_path(flask_app) == PREFIX
 
     def test_direct_access_keeps_the_flask_defaults(self, flask_app):
@@ -248,6 +364,33 @@ class TestSessionCookie:
         with flask_app.test_request_context():
             assert flask_app.session_interface.get_cookie_name(flask_app) == 'session'
             assert flask_app.session_interface.get_cookie_path(flask_app) == '/'
+
+    def test_sub_path_cookie_is_scoped_like_the_ingress_one(self, flask_app):
+        """Served under /myastroboard by a proxy, the cookie stays out of the other apps of that host."""
+        with flask_app.test_request_context(environ_overrides={'SCRIPT_NAME': '/myastroboard'}):
+            assert flask_app.session_interface.get_cookie_name(flask_app) == ingress.PREFIXED_SESSION_COOKIE_NAME
+            assert flask_app.session_interface.get_cookie_path(flask_app) == '/myastroboard'
+
+    def test_sub_path_session_works(self, flask_app, monkeypatch):
+        """Signing in behind a trusted proxy that serves the app under a sub-path."""
+        from utils.auth import user_manager
+
+        username = 'sub_path_user'
+        if not user_manager.get_user_by_username(username):
+            user_manager.create_user(username, 'password123', 'user')
+        monkeypatch.setattr(flask_app, 'wsgi_app', ProxyFix(flask_app.wsgi_app, 1, 1, 1, 1, 1))
+        with flask_app.test_client() as client:
+            resp = client.post(
+                '/api/auth/login',
+                json={'username': username, 'password': 'password123'},
+                headers={'X-Forwarded-Prefix': '/myastroboard'},
+            )
+        cookies = resp.headers.getlist('Set-Cookie')
+        assert {cookie.partition('=')[0] for cookie in cookies} == {
+            'myastroboard_session',
+            'myastroboard_known_browser',
+        }
+        assert all('Path=/myastroboard' in cookie for cookie in cookies)
 
     def test_login_sets_the_prefixed_cookie(self, ingress_client):
         from utils.auth import user_manager
@@ -301,9 +444,36 @@ class TestSecureCookie:
         with flask_app.test_request_context('/', base_url='http://localhost:5000'):
             assert ingress.browser_keeps_secure_cookies() is False
 
+    @pytest.mark.parametrize(
+        'headers, keeps',
+        [
+            ({'Sec-Fetch-Site': 'same-origin'}, True),
+            ({'Sec-Fetch-Site': 'none'}, True),
+            ({'X-Forwarded-Proto': 'https'}, True),
+            ({'X-Forwarded-Proto': 'https, http'}, True),
+            ({'X-Forwarded-Proto': 'http'}, False),
+            ({'Origin': 'http://demo.example.org'}, False),
+        ],
+    )
+    def test_rule_sees_https_through_a_proxy_that_is_not_trusted(self, flask_app, headers, keeps):
+        """The app only sees plain HTTP from the proxy, but the browser sends Sec-Fetch-* to HTTPS and
+        loopback addresses only, and the proxy usually names the scheme."""
+        with flask_app.test_request_context('/', base_url='http://demo.example.org', headers=headers):
+            assert ingress.browser_keeps_secure_cookies() is keeps
+
+    @staticmethod
+    def _save_setting(secure):
+        app_settings.save_app_settings({**app_settings.get_app_settings(), 'session_cookie_secure': secure})
+
+    @pytest.fixture(autouse=True)
+    def restore_setting(self):
+        before = app_settings.get_app_settings()
+        yield
+        app_settings.save_app_settings(before)
+
     @pytest.fixture
-    def secure_setting_on(self, flask_app, monkeypatch):
-        monkeypatch.setitem(flask_app.config, 'SESSION_COOKIE_SECURE', True)
+    def secure_setting_on(self):
+        self._save_setting(True)
 
     @staticmethod
     def _sign_in(client, base_url):
@@ -333,9 +503,36 @@ class TestSecureCookie:
         assert '; Secure' not in cookie
         assert status['authenticated'] is True
 
-    def test_setting_off_never_flags_the_cookie(self, flask_app, monkeypatch):
-        """With the setting off the cookie is never Secure, even over HTTPS (Flask's default)."""
+    def test_https_behind_an_untrusted_proxy_gets_a_secure_cookie(self, flask_app, secure_setting_on):
+        """HTTPS-only cookie on, proxy headers not trusted: the flag is set all the same."""
+        from utils.auth import user_manager
+
+        username = 'secure_cookie_user'
+        if not user_manager.get_user_by_username(username):
+            user_manager.create_user(username, 'password123', 'user')
+        with flask_app.test_client() as client:
+            resp = client.post(
+                '/api/auth/login',
+                json={'username': username, 'password': 'password123'},
+                base_url='http://demo.example.org',
+                headers={'Sec-Fetch-Site': 'same-origin', 'Origin': 'https://demo.example.org'},
+            )
+        assert resp.status_code == 200
+        assert '; Secure' in resp.headers['Set-Cookie']
+
+    def test_a_change_saved_by_another_worker_applies_here(self, flask_app, secure_setting_on, monkeypatch):
+        """Each worker process follows the saved setting, whichever one handled the change."""
         monkeypatch.setitem(flask_app.config, 'SESSION_COOKIE_SECURE', False)
+        with flask_app.test_client() as client:
+            assert '; Secure' in self._sign_in(client, 'https://demo.example.org')
+        self._save_setting(False)
+        monkeypatch.setitem(flask_app.config, 'SESSION_COOKIE_SECURE', True)
+        with flask_app.test_client() as client:
+            assert '; Secure' not in self._sign_in(client, 'https://demo.example.org')
+
+    def test_setting_off_never_flags_the_cookie(self, flask_app):
+        """With the setting off the cookie is never Secure, even over HTTPS (Flask's default)."""
+        self._save_setting(False)
         with flask_app.test_client() as client:
             cookie = self._sign_in(client, 'https://demo.example.org')
         assert '; Secure' not in cookie
@@ -359,6 +556,30 @@ class TestClientIpReachesTheApp:
         keys = set(auth_bp_module._login_failures_by_ip._events)
         assert '203.0.113.7' in keys
         assert ingress.SUPERVISOR_IP not in keys
+
+    @pytest.mark.parametrize(
+        'forwarded, status',
+        [
+            ('192.168.1.42, 172.30.32.1', 200),
+            ('127.0.0.1, 172.30.32.1', 403),
+            ('203.0.113.7, 192.168.1.10, 172.30.32.1', 403),
+        ],
+    )
+    def test_a_local_account_signs_in_from_the_local_network_only(self, ingress_client, forwarded, status):
+        from utils import security_settings
+        from utils.auth import ROLE_USER, user_manager
+
+        security_settings.save_security_settings({'trusted_networks': ['192.168.1.0/24']})
+        user_manager.create_user('stay-home', 'test-password', ROLE_USER, 'local')
+
+        resp = ingress_client.post(
+            '/api/auth/login',
+            json={'username': 'stay-home', 'password': 'test-password'},
+            headers={**INGRESS_HEADERS, 'X-Forwarded-For': forwarded},
+            environ_base=SUPERVISOR,
+        )
+
+        assert resp.status_code == status
 
 
 # ---------------------------------------------------------------------------

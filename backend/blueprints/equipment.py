@@ -8,6 +8,7 @@ from flask import Blueprint, jsonify, request
 from equipment import equipment_profiles
 from observation import astrodex
 from utils.auth import get_current_user, user_manager, user_required
+from utils.json_values import text_error
 from utils.logging_config import get_logger
 from utils.repo_config import load_config
 
@@ -48,14 +49,48 @@ def _validate_numeric_ranges(data: dict[str, Any], specs: list[Any]):
                 val = float(data[field])
                 if not (lo <= val <= hi):
                     return f'{field} must be between {lo} and {hi} {unit}'.strip()
-            except TypeError, ValueError:
+            except TypeError, ValueError, OverflowError:
                 return f'{field} must be a number'
     return None
 
 
-def _validate_telescope_data(data: dict[str, Any]):
-    """Return an error message string if telescope numeric fields are out of range, else None."""
-    return _validate_numeric_ranges(
+def _in_use_answer(use: equipment_profiles.EquipmentUse):
+    """409: the item is part of combinations, those of other members being counted but not named."""
+    body = {'error': 'in_use_by_combination', 'combinations': use.own, 'other_members': use.others}
+    return jsonify(body), 409
+
+
+def _unavailable_equipment_answer():
+    """400: a component of the submitted combination is not the user's, nor shared with them."""
+    body = {'error': 'Equipment not available', 'error_key': 'equipment.component_not_available'}
+    return jsonify(body), 400
+
+
+def _request_body() -> Any:
+    """The JSON sent with the request, or None; its shape is checked by the _validate_* helpers below."""
+    return request.get_json(silent=True)
+
+
+_LABEL_MAX_LENGTH = 200
+# Texts longer than a label; every other text field is one line
+_LONG_TEXTS = {'notes': 50_000, 'transmission_curve': 100_000}
+_MAX_LINKED_ITEMS = 100
+
+
+def _validate_texts(data: Any, texts: tuple[str, ...]) -> str | None:
+    """Check that an equipment record is an object and that its text fields are short texts.
+
+    Shared equipment is listed on everyone's pages, so a field of the wrong type is refused
+    here rather than stored.
+    """
+    if not isinstance(data, dict):
+        return 'A JSON object is required'
+    return text_error(data, {field: _LONG_TEXTS.get(field, _LABEL_MAX_LENGTH) for field in ('name', 'notes', *texts)})
+
+
+def _validate_telescope_data(data: Any) -> str | None:
+    """Return an error message string if a telescope field is of the wrong type or out of range, else None."""
+    return _validate_texts(data, ('manufacturer', 'telescope_type')) or _validate_numeric_ranges(
         data,
         [
             ('aperture_mm', 10, 5000, 'mm'),
@@ -66,9 +101,9 @@ def _validate_telescope_data(data: dict[str, Any]):
     )
 
 
-def _validate_camera_data(data: dict[str, Any]):
-    """Return an error message string if camera numeric fields are out of range, else None."""
-    return _validate_numeric_ranges(
+def _validate_camera_data(data: Any) -> str | None:
+    """Return an error message string if a camera field is of the wrong type or out of range, else None."""
+    return _validate_texts(data, ('manufacturer', 'sensor_type')) or _validate_numeric_ranges(
         data,
         [
             ('sensor_width_mm', 1, 100, 'mm'),
@@ -77,14 +112,16 @@ def _validate_camera_data(data: dict[str, Any]):
             ('resolution_width_px', 640, 16000, 'px'),
             ('resolution_height_px', 480, 12000, 'px'),
             ('min_temperature_c', -50, 0, 'C'),
+            ('read_noise_e', 0, 1000, 'e-'),
+            ('quantum_efficiency', 0, 100, '%'),
             ('weight_kg', 0, 50, 'kg'),
         ],
     )
 
 
-def _validate_mount_data(data: dict[str, Any]):
-    """Return an error message string if mount numeric fields are out of range, else None."""
-    return _validate_numeric_ranges(
+def _validate_mount_data(data: Any) -> str | None:
+    """Return an error message string if a mount field is of the wrong type or out of range, else None."""
+    return _validate_texts(data, ('manufacturer', 'mount_type')) or _validate_numeric_ranges(
         data,
         [
             ('payload_capacity_kg', 0.1, 100, 'kg'),
@@ -95,9 +132,11 @@ def _validate_mount_data(data: dict[str, Any]):
     )
 
 
-def _validate_filter_data(data: dict[str, Any]):
-    """Return an error message string if filter numeric fields are out of range, else None."""
-    return _validate_numeric_ranges(
+def _validate_filter_data(data: Any) -> str | None:
+    """Return an error message string if a filter field is of the wrong type or out of range, else None."""
+    return _validate_texts(
+        data, ('manufacturer', 'filter_type', 'intended_use', 'transmission_curve')
+    ) or _validate_numeric_ranges(
         data,
         [
             ('central_wavelength_nm', 300, 2000, 'nm'),
@@ -106,20 +145,37 @@ def _validate_filter_data(data: dict[str, Any]):
     )
 
 
-def _validate_accessory_data(data: dict[str, Any]):
-    """Return an error message string if accessory numeric fields are out of range, else None."""
-    return _validate_numeric_ranges(data, [('weight_kg', 0, 50, 'kg')])
+def _validate_accessory_data(data: Any) -> str | None:
+    """Return an error message string if an accessory field is of the wrong type or out of range, else None."""
+    return _validate_texts(data, ('manufacturer', 'accessory_type')) or _validate_numeric_ranges(
+        data, [('weight_kg', 0, 50, 'kg')]
+    )
 
 
-def _validate_combination_data(data: dict[str, Any]):
-    """Return an error message string if combination numeric fields are out of range, else None."""
-    return _validate_numeric_ranges(
+def _validate_combination_data(data: Any) -> str | None:
+    """Return an error message string if a combination field is of the wrong type or out of range, else None."""
+    error = _validate_texts(
+        data, ('telescope_id', 'camera_id', 'guide_camera_id', 'mount_id')
+    ) or _validate_numeric_ranges(
         data,
         [
             ('lens_focal_length_mm', 1, 2000, 'mm'),
             ('lens_focal_ratio', 0.5, 32, ''),
         ],
     )
+    if error:
+        return error
+    for field in ('filter_ids', 'accessory_ids'):
+        ids = data.get(field)
+        if ids is None:
+            continue
+        if not isinstance(ids, list) or not all(
+            isinstance(item, str) and len(item) <= _LABEL_MAX_LENGTH for item in ids
+        ):
+            return f'{field} must be a list of ids'
+        if len(ids) > _MAX_LINKED_ITEMS:
+            return f'{field} is too long ({_MAX_LINKED_ITEMS} items at most)'
+    return None
 
 
 # Telescopes
@@ -158,7 +214,7 @@ def create_telescope():
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        telescope_data = request.json
+        telescope_data = _request_body()
         err = _validate_telescope_data(telescope_data)
         if err:
             return jsonify({'error': err}), 400
@@ -204,7 +260,7 @@ def update_telescope(telescope_id: str):
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        telescope_data = request.json
+        telescope_data = _request_body()
         err = _validate_telescope_data(telescope_data)
         if err:
             return jsonify({'error': err}), 400
@@ -237,9 +293,11 @@ def delete_telescope(telescope_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete telescope'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Telescope not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting telescope: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -281,7 +339,7 @@ def create_camera():
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        camera_data = request.json
+        camera_data = _request_body()
         err = _validate_camera_data(camera_data)
         if err:
             return jsonify({'error': err}), 400
@@ -327,7 +385,7 @@ def update_camera(camera_id: str):
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        camera_data = request.json
+        camera_data = _request_body()
         err = _validate_camera_data(camera_data)
         if err:
             return jsonify({'error': err}), 400
@@ -360,9 +418,11 @@ def delete_camera(camera_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete camera'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Camera not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting camera: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -407,7 +467,7 @@ def create_mount():
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        mount_data = request.json
+        mount_data = _request_body()
         err = _validate_mount_data(mount_data)
         if err:
             return jsonify({'error': err}), 400
@@ -453,7 +513,7 @@ def update_mount(mount_id: str):
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        mount_data = request.json
+        mount_data = _request_body()
         err = _validate_mount_data(mount_data)
         if err:
             return jsonify({'error': err}), 400
@@ -486,9 +546,11 @@ def delete_mount(mount_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete mount'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Mount not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting mount: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -530,7 +592,7 @@ def create_filter():
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        filter_data = request.json
+        filter_data = _request_body()
         err = _validate_filter_data(filter_data)
         if err:
             return jsonify({'error': err}), 400
@@ -576,7 +638,7 @@ def update_filter(filter_id: str):
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        filter_data = request.json
+        filter_data = _request_body()
         err = _validate_filter_data(filter_data)
         if err:
             return jsonify({'error': err}), 400
@@ -609,9 +671,11 @@ def delete_filter(filter_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete filter'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Filter not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting filter: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -653,7 +717,7 @@ def create_accessory():
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        accessory_data = request.json
+        accessory_data = _request_body()
         err = _validate_accessory_data(accessory_data)
         if err:
             return jsonify({'error': err}), 400
@@ -699,7 +763,7 @@ def update_accessory(accessory_id: str):
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        accessory_data = request.json
+        accessory_data = _request_body()
         err = _validate_accessory_data(accessory_data)
         if err:
             return jsonify({'error': err}), 400
@@ -732,9 +796,11 @@ def delete_accessory(accessory_id: str):
         if success:
             return jsonify({'status': 'success'})
         elif blocked_by:
-            return jsonify({'error': 'in_use_by_combination', 'combinations': blocked_by}), 409
+            return _in_use_answer(blocked_by)
         else:
             return jsonify({'error': 'Failed to delete accessory'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Accessory not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting accessory: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -790,7 +856,7 @@ def create_combination():
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        combination_data = request.json
+        combination_data = _request_body()
         err = _validate_combination_data(combination_data)
         if err:
             return jsonify({'error': err}), 400
@@ -803,6 +869,8 @@ def create_combination():
                 jsonify({'error': 'Failed to create combination. At minimum a telescope or camera must be selected.'}),
                 400,
             )
+    except equipment_profiles.UnavailableEquipmentError:
+        return _unavailable_equipment_answer()
     except Exception as e:
         logger.error(f"Error creating combination: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -859,7 +927,7 @@ def update_combination(combination_id: str):
         if not user_id:  # pragma: no cover
             return jsonify({'error': 'User not authenticated'}), 401
 
-        combination_data = request.json
+        combination_data = _request_body()
         err = _validate_combination_data(combination_data)
         if err:
             return jsonify({'error': err}), 400
@@ -869,6 +937,8 @@ def update_combination(combination_id: str):
             return jsonify({'status': 'success', 'data': updated_combination})
         else:
             return jsonify({'error': 'Combination not found or update failed'}), 404
+    except equipment_profiles.UnavailableEquipmentError:
+        return _unavailable_equipment_answer()
     except Exception as e:
         logger.error(f"Error updating combination: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -896,6 +966,8 @@ def delete_combination(combination_id: str):
             return jsonify({'error': 'in_use_by_session'}), 409
         else:
             return jsonify({'error': 'Failed to delete combination'}), 500
+    except equipment_profiles.EquipmentNotFoundError:
+        return jsonify({'error': 'Combination not found'}), 404
     except Exception as e:
         logger.error(f"Error deleting combination: {e}")
         return jsonify({'error': 'Internal server error'}), 500

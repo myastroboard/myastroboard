@@ -11,7 +11,7 @@ from typing import Any
 from flask import Blueprint, jsonify, request, send_from_directory
 
 from cache import cache_store
-from space import css_passes, iss_passes
+from space import css_passes, iss_passes, spaceflight_tracker
 from utils.auth import admin_required, login_required
 from utils.constants import (
     CACHE_TTL_CSS_PASSES,
@@ -346,14 +346,7 @@ def spaceflight_image(filename: str):
                 try:
                     with open(_safe_cache_path(img_dir, sidecar_name), encoding='utf-8') as sf:
                         original_url = sf.read().strip()
-                    import requests as _req
-
-                    resp = _req.get(original_url, timeout=15, stream=True)
-                    resp.raise_for_status()
-                    os.makedirs(img_dir, exist_ok=True)
-                    with open(_safe_cache_path(img_dir, filename), 'wb') as fh:
-                        for chunk in resp.iter_content(chunk_size=8192):
-                            fh.write(chunk)
+                    spaceflight_tracker.download_image(original_url, _safe_cache_path(img_dir, filename))
                     logger.info("Re-downloaded missing spaceflight image: %s", filename)
                 except Exception as exc:
                     logger.warning("Could not re-download spaceflight image %s: %s", filename, exc)
@@ -369,15 +362,20 @@ def spaceflight_image(filename: str):
 @login_required
 def get_spaceflight_launch_vidurls(launch_id: str):
     """Return live video URLs for a specific launch from the LL2 detail endpoint.
-    Results are cached in-process for 5 minutes to protect the free-tier rate limit.
-    Only call this for launches where webcast_live=true."""
+    Results are cached in-process for 15 minutes to protect the free-tier rate limit.
+    The list is empty unless the launch is one of the cached ones and has webcast_live=true."""
     if not re.match(r'^[0-9a-f-]{36}$', launch_id):
         return jsonify({"error": "Invalid launch ID"}), 400
     try:
-        from space.spaceflight_tracker import get_launch_vidurls
+        from space.spaceflight_tracker import get_launch_vidurls, is_live_launch
 
-        vidurls = get_launch_vidurls(launch_id)
-        return jsonify({"vidURLs": vidurls})
+        launches = cache_store._spaceflight_launches_cache
+        if not cache_store.is_cache_valid(launches, CACHE_TTL_SPACEFLIGHT_LAUNCHES):
+            cache_store.sync_cache_from_shared("spaceflight_launches", launches)
+        # The quota of the API is small and shared by everyone: it is only for a launch that can have a video
+        if not is_live_launch(launches.get("data"), launch_id):
+            return jsonify({"vidURLs": []})
+        return jsonify({"vidURLs": get_launch_vidurls(launch_id)})
     except Exception as exc:
         logger.error(f"Error fetching vidURLs for launch {launch_id}: {exc}")
         return jsonify({"vidURLs": []}), 200

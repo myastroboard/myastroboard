@@ -7,11 +7,13 @@ blueprints/connectors.py.
 import re
 import time
 
+import requests
 from flask import Blueprint, Response, abort, jsonify, request, stream_with_context
 
 from cache import cache_store
-from connectors.allsky_connector import AllSkyConnector
-from utils.auth import login_required
+from connectors.allsky_connector import AllSkyConnector, fetch_from_camera
+from utils import outbound
+from utils.auth import admin_required, login_required
 from utils.logging_config import get_logger
 from utils.mqtt_connections import connection_for
 from utils.repo_config import load_config
@@ -29,6 +31,29 @@ _HEALTH_CACHE_TTL = AllSkyConnector.HEALTH_CACHE_TTL
 # friends) which the backend then fetches server-side - an unvalidated value would let a
 # caller inject path segments (e.g. "..") into a request made on the server's behalf.
 _ALLSKY_DATE_PATTERN = re.compile(r'^\d{8}$')
+
+# What the proxy hands over for each module. The first type is AllSky's own, declared when its web
+# server names none.
+_IMAGE_TYPES = ('image/jpeg', 'image/png', 'image/webp', 'image/gif')
+_VIDEO_TYPES = ('video/mp4', 'video/webm')
+_MODULE_TYPES = {
+    'live_image': _IMAGE_TYPES,
+    'keogram': _IMAGE_TYPES,
+    'startrails': _IMAGE_TYPES,
+    'daily_timelapse': _VIDEO_TYPES,
+}
+_UNNAMED_TYPES = frozenset({'', 'application/octet-stream', 'binary/octet-stream'})
+_OTHER_NAMES = {'image/jpg': 'image/jpeg', 'application/mp4': 'video/mp4'}
+# The other headers handed over, and what each may hold
+_RELAYED_HEADERS = {
+    'Content-Length': re.compile(r'\d+'),
+    'Content-Range': re.compile(r'bytes [\d*/-]+'),
+    'Accept-Ranges': re.compile(r'bytes|none'),
+}
+# The largest file handed over, and the time the camera has to send each 64 KB of it. A paused video
+# is not concerned: the browser is then the one that waits.
+_MAX_BYTES = {'image': 100 * 1024 * 1024, 'video': 2 * 1024 * 1024 * 1024}
+_PIECE_SECONDS = 30
 
 
 @connectors_allsky_bp.route('/api/connectors/allsky/status', methods=['GET'])
@@ -51,55 +76,33 @@ def allsky_status_api():
     return jsonify(connector.fetch_sensor_data())
 
 
-@connectors_allsky_bp.route('/api/connectors/allsky/health', methods=['GET', 'POST'])
+@connectors_allsky_bp.route('/api/connectors/allsky/health', methods=['POST'])
+@admin_required
+def allsky_test_api():
+    """Quick reachability probe of ``{"url": "..."}``, for the test button before saving.
+
+    For administrators, who are the only ones to save a connector. ``outbound.probe`` decides
+    which addresses may be probed.
+    """
+    data = request.get_json(silent=True)
+    test_url = str((data.get("url") if isinstance(data, dict) else None) or "").strip()
+    if not test_url:
+        return jsonify({"reachable": False, "error": "url required"}), 400
+    try:
+        status = outbound.probe('HEAD', test_url, '/', timeout=5)
+        if status == 405:
+            status = outbound.probe('GET', test_url, '/', timeout=5)
+    except outbound.AddressRefused as refused:
+        return jsonify({"reachable": False, "error": refused.reason}), 400
+    except requests.RequestException:
+        return jsonify({"reachable": False})
+    return jsonify({"reachable": status < 500})
+
+
+@connectors_allsky_bp.route('/api/connectors/allsky/health', methods=['GET'])
 @login_required
 def allsky_health_api():
-    """Run a per-module health check against the AllSky instance.
-
-    POST {"url": "..."} - quick reachability probe against an arbitrary URL
-    (used by the test button before saving).
-    GET - full module health check using saved config, with 2-minute cache.
-    """
-    if request.method == 'POST':
-        data = request.get_json(silent=True) or {}
-        test_url = (data.get("url") or "").strip().rstrip("/")
-        if not test_url:
-            return jsonify({"reachable": False, "error": "url required"}), 400
-        import ipaddress as _ipaddress
-        import socket as _socket
-        from urllib.parse import urlparse as _urlparse
-
-        parsed = _urlparse(test_url)
-        if parsed.scheme not in ('http', 'https'):
-            return jsonify({"reachable": False, "error": "url must use http or https"}), 400
-        if not parsed.hostname:
-            return jsonify({"reachable": False, "error": "url must include a valid host"}), 400
-        # Resolve hostname to IP, validate it is not a dangerous range (loopback, link-local
-        # which covers cloud metadata endpoints like 169.254.169.254, unspecified, multicast),
-        # then make the request to the resolved IP, not the original URL, to break the
-        # user-controlled data flow and prevent DNS rebinding.
-        try:
-            port = parsed.port or (443 if parsed.scheme == "https" else 80)
-            addrinfo = _socket.getaddrinfo(parsed.hostname, port, type=_socket.SOCK_STREAM)
-            resolved_ip = addrinfo[0][4][0]
-            ip_obj = _ipaddress.ip_address(resolved_ip)
-            if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_unspecified or ip_obj.is_multicast:
-                return jsonify({"reachable": False, "error": "url host is not allowed"}), 400
-        except _socket.gaierror, ValueError:
-            return jsonify({"reachable": False, "error": "unable to resolve host"}), 400
-        safe_scheme = 'https' if parsed.scheme == 'https' else 'http'
-        safe_url = f"{safe_scheme}://{resolved_ip}"
-        import requests as _req
-
-        try:
-            r = _req.head(safe_url, timeout=5, allow_redirects=True)
-            if r.status_code == 405:
-                r = _req.get(safe_url, timeout=5, stream=True)
-            reachable = r.status_code < 500
-        except _req.exceptions.RequestException:
-            reachable = False
-        return jsonify({"reachable": reachable})
-
+    """Run a per-module health check of the saved AllSky instance (cached)."""
     config = load_config()
     allsky_cfg = config.get("connectors", {}).get("allsky", {})
     if not allsky_cfg.get("url"):
@@ -141,6 +144,19 @@ def allsky_urls_api():
     return jsonify(proxy_urls)
 
 
+def _media_type(module: str, declared: str) -> str | None:
+    """The type to serve a file of ``module`` under, or None when it is not a picture (or a video).
+
+    ``declared`` is what the AllSky web server says; the answer is always one of ``_MODULE_TYPES``.
+    """
+    accepted = _MODULE_TYPES[module]
+    name = declared.split(';')[0].strip().lower()
+    if name in _UNNAMED_TYPES:
+        return accepted[0]
+    name = _OTHER_NAMES.get(name, name)
+    return name if name in accepted else None
+
+
 @connectors_allsky_bp.route('/api/connectors/allsky/proxy', methods=['GET'])
 @login_required
 def allsky_proxy_api():
@@ -150,6 +166,9 @@ def allsky_proxy_api():
     The backend fetches the real AllSky URL and streams it back, so the browser
     only ever talks to MyAstroBoard, no mixed-content or local-network issues.
     Range requests (video seeking) are forwarded transparently.
+
+    Only the picture or the video asked for is handed over: an error page of the AllSky web server,
+    or any other kind of content, becomes an error of this route.
     """
     module = request.args.get("module")
     if not module:
@@ -163,29 +182,11 @@ def allsky_proxy_api():
     date_str = request.args.get("date")
     if date_str and not _ALLSKY_DATE_PATTERN.match(date_str):
         return jsonify({"error": "date must be in YYYYMMDD format"}), 400
-    import requests as _req
 
     direct_urls = AllSkyConnector(allsky_cfg).get_module_urls(date_str=date_str)
     target_url = direct_urls.get(module)
-    if not target_url:
+    if not target_url or module not in _MODULE_TYPES:
         return abort(404)
-
-    # Force IPv4 to avoid ENETUNREACH when the host resolves to an IPv6
-    # link-local address (common with .local mDNS names inside Docker).
-    import socket
-    from urllib.parse import urlparse, urlunparse
-
-    try:
-        parsed = urlparse(target_url)
-        hostname = parsed.hostname
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        infos = socket.getaddrinfo(hostname, port, socket.AF_INET, socket.SOCK_STREAM)
-        if infos:
-            ipv4 = infos[0][4][0]
-            netloc = f"{ipv4}:{parsed.port}" if parsed.port else ipv4
-            target_url = urlunparse(parsed._replace(netloc=netloc))
-    except OSError:
-        pass  # already an IP or DNS unavailable, proceed with original URL
 
     upstream_headers = {}
     range_header = request.headers.get("Range")
@@ -193,24 +194,33 @@ def allsky_proxy_api():
         upstream_headers["Range"] = range_header
 
     try:
-        r = _req.get(target_url, timeout=15, stream=True, headers=upstream_headers)
-    except _req.exceptions.Timeout:
+        r = fetch_from_camera(target_url, timeout=15, headers=upstream_headers)
+    except requests.exceptions.Timeout:
         logger.warning("AllSky proxy timeout for module %s", module)
         return abort(504)
-    except _req.exceptions.RequestException as exc:
+    except requests.exceptions.RequestException as exc:
         logger.debug("AllSky proxy error for module %s: %s", module, exc)
         return abort(502)
 
-    if r.status_code != 200:
-        logger.debug("AllSky proxy: %s → HTTP %s for %s", module, r.status_code, target_url)
+    if r.status_code not in (200, 206):
+        r.close()
+        logger.debug("AllSky proxy: HTTP %s for module %s", r.status_code, module)
+        return jsonify({"error": "Not available from AllSky"}), r.status_code if r.status_code in (404, 416) else 502
 
-    proxy_headers = {"Content-Type": r.headers.get("Content-Type", "application/octet-stream")}
-    for hdr in ("Content-Length", "Content-Range", "Accept-Ranges"):
-        if hdr in r.headers:
-            proxy_headers[hdr] = r.headers[hdr]
+    media_type = _media_type(module, r.headers.get("Content-Type", ""))
+    if media_type is None:
+        r.close()
+        logger.warning("AllSky proxy: the answer for module %s is not a picture or a video", module)
+        return jsonify({"error": "Unexpected content from AllSky"}), 502
+
+    proxy_headers = {"Content-Type": media_type}
+    for name, expected in _RELAYED_HEADERS.items():
+        value = r.headers.get(name, "")
+        if expected.fullmatch(value):
+            proxy_headers[name] = value
 
     return Response(
-        stream_with_context(r.iter_content(chunk_size=16384)),
+        stream_with_context(outbound.pieces(r, seconds=_PIECE_SECONDS, max_bytes=_MAX_BYTES[media_type.split("/")[0]])),
         status=r.status_code,
         headers=proxy_headers,
     )

@@ -6,6 +6,7 @@ import types
 import pytest
 from PIL import Image
 
+from tests.utils.picture_files import png_announcing
 from utils import user_identity
 from utils.user_identity import ProfileError
 
@@ -71,6 +72,54 @@ class TestDisplayName:
         assert user_identity.display_name_of(_user()) == 'alice'
         assert user_identity.display_name_of(_user(display_name='Alice A.')) == 'Alice A.'
         assert user_identity.display_name_of({'username': 'bob', 'profile': None}) == 'bob'
+
+    def test_a_chosen_name_never_falls_back_to_the_login_name(self):
+        assert user_identity.chosen_name_of(_user()) is None
+        assert user_identity.chosen_name_of(_user(display_name='Alice A.')) == 'Alice A.'
+
+
+class TestNameKey:
+    """Names that read the same have one key. The characters are given by their code point."""
+
+    @pytest.mark.parametrize(
+        ('codes', 'reads_as'),
+        [
+            ([0x41, 0x44, 0x4D, 0x49, 0x4E], 'admin'),  # capitals
+            ([0x61, 0x64, 0x34F, 0x6D, 0x69, 0x6E], 'admin'),  # combining grapheme joiner
+            ([0x61, 0x64, 0x3164, 0x6D, 0x69, 0x6E], 'admin'),  # Hangul filler
+            ([0x61, 0x64, 0xFFA0, 0x6D, 0x69, 0x6E], 'admin'),  # half-width Hangul filler
+            ([0x61, 0x64, 0x115F, 0x1160, 0x6D, 0x69, 0x6E], 'admin'),  # Hangul jamo fillers
+            ([0x61, 0x64, 0x6D, 0x69, 0x6E, 0xFE0F], 'admin'),  # variation selector
+            ([0x61, 0x64, 0x6D, 0x69, 0x6E, 0xE0100], 'admin'),  # supplementary variation selector
+            ([0x2800, 0x61, 0x64, 0x6D, 0x69, 0x6E], 'admin'),  # empty Braille cell
+            ([0x61, 0x64, 0x200B, 0x6D, 0x69, 0x6E], 'admin'),  # zero width space
+            ([0xFF21, 0xFF44, 0xFF4D, 0xFF49, 0xFF4E], 'admin'),  # full width
+            ([0x430, 0x64, 0x6D, 0x456, 0x6E], 'admin'),  # Cyrillic a and i
+            ([0x391, 0x64, 0x6D, 0x3B9, 0x6E], 'admin'),  # Greek capital alpha and iota
+            ([0x412, 0x4F, 0x412], 'bob'),  # Cyrillic capital, drawn like a B
+            ([0x53, 0x61, 0x6D, 0xA0, 0x2003, 0x4C, 0x65, 0x65], 'sam lee'),  # other spaces
+        ],
+    )
+    def test_the_same_reading_has_the_same_key(self, codes, reads_as):
+        assert user_identity.name_key(''.join(map(chr, codes))) == user_identity.name_key(reads_as)
+
+    def test_different_names_keep_different_keys(self):
+        names = ['admin', 'admin2', 'ad min', 'Adm\u00efn', 'Sam', 'Lee', chr(0x1F52D), chr(0x661F)]
+        assert len({user_identity.name_key(name) for name in names}) == len(names)
+
+    @pytest.mark.parametrize('name', [None, 7, '', ' ', chr(0x3164), chr(0x2800) + chr(0x34F)])
+    def test_a_name_that_shows_nothing_has_an_empty_key(self, name):
+        assert user_identity.name_key(name) == ''
+
+    @pytest.mark.parametrize('name', [chr(0x3164), chr(0x2800) * 3, chr(0x34F) + ' ' + chr(0xFFA0)])
+    def test_a_display_name_has_to_show_something(self, name):
+        with pytest.raises(ProfileError):
+            user_identity.apply_profile_update({}, {'display_name': name})
+
+    def test_names_are_stored_as_typed(self):
+        """The key is for comparing only: an emoji keeps its variation selector."""
+        name = 'Sam ' + chr(0x2600) + chr(0xFE0F)
+        assert user_identity.apply_profile_update({}, {'display_name': name})['display_name'] == name
 
 
 class TestApplyProfileUpdate:
@@ -146,9 +195,8 @@ class TestAvatarProcessing:
             user_identity.process_avatar(_image_bytes())
         assert raised.value.key == 'profile.error_avatar_too_large'
         monkeypatch.setattr(user_identity, 'AVATAR_MAX_UPLOAD_BYTES', 10_000_000)
-        monkeypatch.setattr(user_identity, 'AVATAR_MAX_PIXELS', 100)
         with pytest.raises(ProfileError) as raised:
-            user_identity.process_avatar(_image_bytes())
+            user_identity.process_avatar(png_announcing(20_000, 20_000))
         assert raised.value.key == 'profile.error_avatar_too_large'
 
 

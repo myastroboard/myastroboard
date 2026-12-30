@@ -194,7 +194,7 @@ async function loadPlanMyNight(options = {}) {
                     const groupA = a.state === 'current' ? 0 : (a.is_own !== false ? 1 : 2);
                     const groupB = b.state === 'current' ? 0 : (b.is_own !== false ? 1 : 2);
                     if (groupA !== groupB) return groupA - groupB;
-                    return (a.combination_name || '').localeCompare(b.combination_name || '');
+                    return String(a.combination_name || '').localeCompare(String(b.combination_name || ''));
                 });
             if (sorted.length > 0) currentPlanCombinationId = sorted[0].combination_id;
         }
@@ -1336,7 +1336,7 @@ function renderPlanMyNight(payload) {
             const groupA = a.state === 'current' ? 0 : (a.is_own !== false ? 1 : 2);
             const groupB = b.state === 'current' ? 0 : (b.is_own !== false ? 1 : 2);
             if (groupA !== groupB) return groupA - groupB;
-            return (a.combination_name || '').localeCompare(b.combination_name || '');
+            return String(a.combination_name || '').localeCompare(String(b.combination_name || ''));
         });
 
         const badgeWrap = document.createElement('div');

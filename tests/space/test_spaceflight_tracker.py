@@ -2,13 +2,25 @@
 
 import json
 import os
+import threading
 import time
 from contextlib import contextmanager
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from space import spaceflight_tracker
+from tests.http_answers import HttpAnswer, answering
+
+_JPEG = bytes.fromhex("ffd8ffe0") + b" jpeg"
+_PNG = bytes.fromhex("89504e470d0a1a0a") + b" png"
+
+
+def _picture(content):
+    """An answer holding *content*."""
+    return HttpAnswer(content)
 
 
 def _age_file(path, seconds_old=3600):
@@ -124,6 +136,15 @@ class TestNormaliseLaunch:
         with _no_cache():
             result = _normalise_launch(raw)
         assert result["video_url"] == "https://youtube.com/v/abc"
+
+    def test_only_web_addresses_become_links(self):
+        """The next video is used when the first address is not one of a web page."""
+        raw = self._raw(vidURL="javascript:1", infoURL="data:text/html,x")
+        raw["vidURLs"] = [{"url": "javascript:2"}, {"url": "https://example.com/live"}]
+        with _no_cache():
+            result = _normalise_launch(raw)
+        assert result["video_url"] == "https://example.com/live"
+        assert result["info_url"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +268,20 @@ class TestNormaliseExpedition:
 # ---------------------------------------------------------------------------
 
 
+class TestLinksOfOtherRecords:
+    """Astronauts, expeditions and events carry links as well."""
+
+    def test_only_web_addresses_become_links(self):
+        with _no_cache():
+            astronaut = _normalise_astronaut({"name": "A", "wiki": "javascript:1"})
+            expedition = _normalise_expedition({"name": "E", "wiki": "javascript:1"})
+            event = _normalise_event({"name": "V", "video_url": "javascript:1", "news_url": "file:///x"})
+        assert astronaut["wiki_url"] is None
+        assert expedition["wiki_url"] is None
+        assert event["video_url"] is None
+        assert event["news_url"] is None
+
+
 class TestNormaliseEvent:
     def _raw(self, **overrides):
         base = {
@@ -284,8 +319,18 @@ class TestNormaliseEvent:
     def test_feature_image_as_dict(self):
         raw = self._raw()
         raw["feature_image"] = {"image_url": "https://example.com/dict_event.jpg"}
-        result = _normalise_event(raw)
+        with _no_cache():
+            result = _normalise_event(raw)
         assert result["image_url"] == "https://example.com/dict_event.jpg"
+
+    def test_image_is_served_by_this_server(self):
+        """An event picture goes through the image cache, like those of launches and astronauts."""
+        raw = self._raw()
+        raw["feature_image"] = "https://example.com/event.jpg"
+        with patch("space.spaceflight_tracker._cache_image", return_value="/api/spaceflight/img/a.jpg") as cache:
+            result = _normalise_event(raw)
+        assert result["image_url"] == "/api/spaceflight/img/a.jpg"
+        cache.assert_called_once_with("https://example.com/event.jpg")
 
     def test_empty_raw(self):
         result = _normalise_event({})
@@ -409,8 +454,14 @@ class TestSpaceflightCacheImagesIntact:
             assert spaceflight_cache_images_intact(data) is False
 
     def test_non_spaceflight_url_ignored(self):
-        data = {"image": "https://cdn.example.com/some.jpg"}
+        data = {"image": "https://cdn.example.com/some.jpg", "news_url": "https://example.com/"}
         assert spaceflight_cache_images_intact(data) is True
+
+    def test_picture_left_at_its_original_address_returns_false(self):
+        """Data saved by an older version is refreshed, so that browsers stop loading it from there."""
+        for key in ("image_url", "profile_image"):
+            assert spaceflight_cache_images_intact({"results": [{key: "https://cdn.example.com/a.jpg"}]}) is False
+            assert spaceflight_cache_images_intact({"results": [{key: None}]}) is True
 
 
 # ---------------------------------------------------------------------------
@@ -427,61 +478,115 @@ class TestCacheImage:
         result = _cache_image("")
         assert result == ""
 
-    def test_successful_download(self, tmp_path):
-        """Cache a new image: downloads and writes file, returns local path."""
-        mock_resp = MagicMock()
-        mock_resp.iter_content.return_value = [b"fakebytes"]
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get", return_value=mock_resp):
-                result = _cache_image("https://example.com/test.jpg")
-        assert result.startswith("/api/spaceflight/img/")
-        assert result.endswith(".jpg")
+    @pytest.fixture
+    def images(self, tmp_path, monkeypatch):
+        """An image cache in a temporary directory, next to a picture host on the public Internet."""
+        folder = tmp_path / "images"
+        host = SimpleNamespace(folder=folder, address="93.184.216.34", requested=[], response=_picture(_JPEG))
 
-    def test_already_cached_file_not_redownloaded(self, tmp_path):
+        def answer(url, hooks=None, **_options):
+            host.requested.append(url)
+            if isinstance(host.response, Exception):
+                raise host.response
+            return host.response.deliver(url, hooks)
+
+        monkeypatch.setattr(spaceflight_tracker, "_SPACEFLIGHT_IMAGES_DIR", str(folder))
+        monkeypatch.setattr("socket.getaddrinfo", lambda *a, **kw: [(2, 1, 6, "", (host.address, 443))])
+        monkeypatch.setattr("requests.get", answer)
+        return host
+
+    def _files(self, images):
+        return sorted(path.name for path in images.folder.iterdir()) if images.folder.exists() else []
+
+    def test_successful_download(self, images):
+        """A new image is stored with its address next to it, and its local path returned."""
+        result = _cache_image("https://example.com/test.jpg")
+        name = result.removeprefix("/api/spaceflight/img/")
+        assert name.endswith(".jpg")
+        assert self._files(images) == [name, name + ".url"]
+        assert (images.folder / name).read_bytes() == _JPEG
+        assert (images.folder / (name + ".url")).read_text(encoding="utf-8") == "https://example.com/test.jpg"
+
+    def test_already_cached_file_not_redownloaded(self, images):
         """If file already exists, no request is made."""
-        url = "https://example.com/cached.jpg"
-        import hashlib
+        first = _cache_image("https://example.com/cached.jpg")
+        assert _cache_image("https://example.com/cached.jpg") == first
+        assert images.requested == ["https://example.com/cached.jpg"]
 
-        url_hash = hashlib.md5(url.encode()).hexdigest()
-        cached_file = tmp_path / f"{url_hash}.jpg"
-        cached_file.write_bytes(b"existing")
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get") as mock_get:
-                result = _cache_image(url)
-        mock_get.assert_not_called()
-        assert result.startswith("/api/spaceflight/img/")
-
-    def test_unknown_extension_defaults_to_jpg(self, tmp_path):
+    def test_unknown_extension_defaults_to_jpg(self, images):
         """Non-standard extension falls back to .jpg."""
-        mock_resp = MagicMock()
-        mock_resp.iter_content.return_value = [b"data"]
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get", return_value=mock_resp):
-                result = _cache_image("https://example.com/image.bmp")
-        assert result.endswith(".jpg")
+        assert _cache_image("https://example.com/image.bmp").endswith(".jpg")
 
-    def test_request_error_returns_original_url(self, tmp_path):
-        """On download failure, graceful fallback to original URL."""
-        url = "https://example.com/fail.jpg"
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get", side_effect=requests.RequestException("timeout")):
-                result = _cache_image(url)
-        assert result == url
+    def test_png_extension_preserved(self, images):
+        images.response = _picture(_PNG)
+        assert _cache_image("https://example.com/image.png").endswith(".png")
 
-    def test_makedirs_error_returns_original_url(self):
-        """If makedirs fails, fallback to original URL."""
-        url = "https://example.com/img.png"
+    @pytest.mark.parametrize(
+        "content",
+        [_JPEG, _PNG, b"GIF89a...", b"RIFF" + bytes(4) + b"WEBPVP8 ", bytes(4) + b"ftypavif" + bytes(8)],
+        ids=["jpeg", "png", "gif", "webp", "avif"],
+    )
+    def test_picture_formats(self, images, content):
+        """The formats Launch Library serves are stored, whatever the extension says."""
+        images.response = _picture(content)
+        assert _cache_image("https://example.com/image.jpg") is not None
+
+    @pytest.mark.parametrize(
+        "content", [b"", b"<html></html>", b"<svg xmlns='http://www.w3.org/2000/svg'/>", b"RIFF" + bytes(4) + b"WAVE"]
+    )
+    def test_answer_that_is_not_a_picture_is_not_stored(self, images, content):
+        images.response = _picture(content)
+        assert _cache_image("https://example.com/image.jpg") is None
+        assert self._files(images) == []
+
+    def test_picture_that_is_too_large_is_not_stored(self, images, monkeypatch):
+        """Past the limit the download is given up, and nothing of it is kept."""
+        monkeypatch.setattr(spaceflight_tracker, "_MAX_IMAGE_BYTES", 100)
+        images.response = _picture(_JPEG.ljust(101, b"x"))
+        assert _cache_image("https://example.com/image.jpg") is None
+        assert self._files(images) == []
+        assert images.response.closed
+
+    def test_failed_download_returns_none(self, images):
+        """Without its picture the card is shown without one: the browser never goes and gets it."""
+        images.response = requests.RequestException("timeout")
+        assert _cache_image("https://example.com/fail.jpg") is None
+        assert self._files(images) == []
+
+    @pytest.mark.parametrize("address", ["192.168.1.1", "127.0.0.1", "169.254.169.254", "fd00::1"])
+    def test_address_of_the_local_network_is_not_contacted(self, images, address):
+        images.address = address
+        assert _cache_image("https://example.com/image.jpg") is None
+        assert images.requested == []
+
+    @pytest.mark.parametrize(
+        "url", ["http://example.com/a.jpg", "https://example.com:8443/a.jpg", "file:///etc/passwd", "a.jpg"]
+    )
+    def test_address_that_is_not_plain_https_is_not_contacted(self, images, url):
+        assert _cache_image(url) is None
+        assert images.requested == []
+
+    def test_folder_that_cannot_be_created_returns_none(self, images):
         with patch("os.makedirs", side_effect=OSError("permission denied")):
-            result = _cache_image(url)
-        assert result == url
+            assert _cache_image("https://example.com/img.png") is None
 
-    def test_png_extension_preserved(self, tmp_path):
-        mock_resp = MagicMock()
-        mock_resp.iter_content.return_value = [b"pngdata"]
-        with patch("space.spaceflight_tracker._SPACEFLIGHT_IMAGES_DIR", str(tmp_path)):
-            with patch("requests.get", return_value=mock_resp):
-                result = _cache_image("https://example.com/image.png")
-        assert result.endswith(".png")
+    def test_failed_write_leaves_no_file(self, images, monkeypatch):
+        """The picture appears complete or not at all."""
+        monkeypatch.setattr(spaceflight_tracker.os, "replace", MagicMock(side_effect=OSError("disk full")))
+        assert _cache_image("https://example.com/img.png") is None
+        assert self._files(images) == []
+
+    def test_picture_stored_meanwhile_by_another_download(self, images, monkeypatch):
+        """Windows refuses to replace a file in use: the picture is there, so it is used."""
+
+        def refused(source, target):
+            with open(target, "wb") as handle:
+                handle.write(_JPEG)
+            raise PermissionError(5, "Access is denied")
+
+        monkeypatch.setattr(spaceflight_tracker.os, "replace", refused)
+        name = _cache_image("https://example.com/img.jpg").removeprefix("/api/spaceflight/img/")
+        assert self._files(images) == [name, name + ".url"]
 
 
 # ---------------------------------------------------------------------------
@@ -513,7 +618,7 @@ class TestGet:
         assert result == {"count": 1, "results": []}
 
     def test_backoff_active_returns_none(self):
-        """If backoff is active for a path, skip the request."""
+        """While a path is backed off, no request is made to it."""
         spaceflight_tracker._backoff_until["/launch/upcoming/"] = time.time() + 3600
         with patch("requests.get") as mock_get:
             result = _get("/launch/upcoming/")
@@ -536,7 +641,8 @@ class TestGet:
         assert result is None
         assert spaceflight_tracker._backoff_until.get("/timeout/", 0) > time.time()
 
-    def test_http_429_sets_long_backoff(self):
+    def test_http_429_stops_every_call_to_the_api(self):
+        """The quota is one for the whole API: another path is not asked either while it recovers."""
         mock_exc_resp = MagicMock()
         mock_exc_resp.status_code = 429
         mock_exc_resp.headers = {"Retry-After": "120"}
@@ -544,18 +650,47 @@ class TestGet:
         with patch("requests.get", side_effect=exc):
             result = _get("/rate-limited/")
         assert result is None
-        remaining = spaceflight_tracker._backoff_until.get("/rate-limited/", 0) - time.time()
-        assert remaining > 60
+        remaining = spaceflight_tracker._backoff_until[spaceflight_tracker._WHOLE_API] - time.time()
+        assert 60 < remaining <= 120
+        with patch("requests.get") as mock_get:
+            assert _get("/another/") is None
+        mock_get.assert_not_called()
 
-    def test_http_429_without_retry_after_header(self):
+    @pytest.mark.parametrize("headers", [{}, {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}, {"Retry-After": ""}])
+    def test_http_429_without_a_number_of_seconds(self, headers):
+        """Without a delay it can read, the longest one applies."""
         mock_exc_resp = MagicMock()
         mock_exc_resp.status_code = 429
-        mock_exc_resp.headers = {}
+        mock_exc_resp.headers = headers
         exc = requests.exceptions.HTTPError(response=mock_exc_resp)
         with patch("requests.get", side_effect=exc):
             result = _get("/rate-limited2/")
         assert result is None
-        assert "/rate-limited2/" in spaceflight_tracker._backoff_until
+        remaining = spaceflight_tracker._backoff_until[spaceflight_tracker._WHOLE_API] - time.time()
+        assert remaining == pytest.approx(spaceflight_tracker._BACKOFF_TTL, abs=5)
+
+    @pytest.mark.parametrize("delay, applied", [("0", 60), ("-5", 60), ("999999999", 3600)])
+    def test_http_429_delay_stays_within_bounds(self, delay, applied):
+        """The delay asked for is followed between one minute and one hour."""
+        exc = requests.exceptions.HTTPError(response=MagicMock(status_code=429, headers={"Retry-After": delay}))
+        with patch("requests.get", side_effect=exc):
+            _get("/rate-limited3/")
+        remaining = spaceflight_tracker._backoff_until[spaceflight_tracker._WHOLE_API] - time.time()
+        assert remaining == pytest.approx(applied, abs=5)
+
+    @pytest.mark.parametrize("content", [b"[]", b"null", b"3", b"<html>", b"[" * 100_000])
+    def test_answer_that_is_not_an_object_sets_backoff(self, content):
+        """Anything but a JSON object is a failure like any other."""
+        with patch("requests.get", answering(HttpAnswer(content))):
+            assert _get("/not-an-object/") is None
+        assert spaceflight_tracker._backoff_until["/not-an-object/"] > time.time()
+
+    def test_answer_that_is_too_large_sets_backoff(self, monkeypatch):
+        """An answer past the size limit is not kept."""
+        monkeypatch.setattr(spaceflight_tracker, "_ANSWER_MAX_BYTES", 100)
+        with patch("requests.get", answering(HttpAnswer({"results": ["x" * 100]}))):
+            assert _get("/too-large/") is None
+        assert spaceflight_tracker._backoff_until["/too-large/"] > time.time()
 
     def test_http_500_sets_short_backoff(self):
         mock_exc_resp = MagicMock()
@@ -958,20 +1093,18 @@ class TestGetLaunchVidurls:
         assert [v["title"] for v in result] == ["YT", "Broken"]
 
     def test_cached_result_returned_without_api_call(self):
-        spaceflight_tracker._vidurls_cache["cached-id"] = {
-            "data": [{"url": "https://example.com", "title": "Test"}],
-            "ts": time.time(),
-        }
+        spaceflight_tracker._vidurls_cache.put(
+            "cached-id", {"data": [{"url": "https://example.com", "title": "Test"}], "ts": time.time()}
+        )
         with patch("space.spaceflight_tracker._get") as mock_get:
             result = get_launch_vidurls("cached-id")
         mock_get.assert_not_called()
         assert result[0]["url"] == "https://example.com"
 
     def test_expired_cache_refetched(self):
-        spaceflight_tracker._vidurls_cache["old-id"] = {
-            "data": [{"url": "https://old.com"}],
-            "ts": time.time() - 9999,
-        }
+        spaceflight_tracker._vidurls_cache.put(
+            "old-id", {"data": [{"url": "https://old.com"}], "ts": time.time() - 9999}
+        )
         raw = {
             "vidURLs": [
                 {
@@ -992,6 +1125,7 @@ class TestGetLaunchVidurls:
         raw = {
             "vidURLs": [
                 {"url": None, "title": "No URL"},
+                {"url": "javascript:1", "title": "Not a web page"},
                 {
                     "url": "https://example.com/v",
                     "title": "Valid",
@@ -1043,6 +1177,159 @@ class TestGetLaunchVidurls:
         with patch("space.spaceflight_tracker._get", return_value=raw):
             result = get_launch_vidurls("bare-yt-id")
         assert result[0]["url"].startswith("https://youtube.com/")
+
+    @pytest.mark.parametrize(
+        "videos",
+        [
+            "https://example.com/v",
+            {"url": "https://example.com/v"},
+            [None, 3, "https://example.com/v", {"url": 3}, {"url": "https://example.com/v", "type": "Live"}],
+        ],
+    )
+    def test_videos_of_another_form_are_left_out(self, videos):
+        with patch("space.spaceflight_tracker._get", return_value={"vidURLs": videos}):
+            assert get_launch_vidurls("odd-id") == []
+
+    def test_priority_that_is_not_a_number_counts_as_none(self):
+        """Videos are sorted whatever the type of their priority."""
+        videos = [
+            {"url": "https://example.com/a", "priority": "high"},
+            {"url": "https://example.com/b", "priority": 2},
+            {"url": "https://example.com/c", "priority": None},
+        ]
+        with patch("space.spaceflight_tracker._get", return_value={"vidURLs": videos}):
+            result = get_launch_vidurls("priorities-id")
+        assert [(video["url"][-1], video["priority"]) for video in result] == [("b", 2), ("a", 0), ("c", 0)]
+
+    def test_the_cache_keeps_a_limited_number_of_launches(self):
+        with patch("space.spaceflight_tracker._get", return_value={"vidURLs": []}):
+            for index in range(200):
+                get_launch_vidurls(f"launch-{index}")
+        assert len(spaceflight_tracker._vidurls_cache) == 50
+
+    def test_simultaneous_requests_make_one_call_to_the_api(self):
+        """Pages that ask for the same launch at the same time share one answer."""
+        start = threading.Barrier(6)
+        calls, results = [], []
+
+        def slow_get(path, params=None):
+            calls.append(path)
+            time.sleep(0.05)
+            return {"vidURLs": [{"url": "https://example.com/v"}]}
+
+        def ask():
+            start.wait()
+            results.append(get_launch_vidurls("shared-id"))
+
+        with patch("space.spaceflight_tracker._get", side_effect=slow_get):
+            threads = [threading.Thread(target=ask) for _ in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        assert calls == ["/launch/shared-id/"]
+        assert [result[0]["url"] for result in results] == ["https://example.com/v"] * 6
+
+    def test_a_request_does_not_wait_forever_for_another_one(self, monkeypatch):
+        """While the API is slow to answer someone else, the page goes without the videos."""
+        monkeypatch.setattr(spaceflight_tracker, "_REQUEST_TIMEOUT", 0.05)
+        with spaceflight_tracker._VIDURLS_LOCK, patch("space.spaceflight_tracker._get") as mock_get:
+            assert get_launch_vidurls("waiting-id") == []
+        mock_get.assert_not_called()
+
+
+class TestIsLiveLaunch:
+    LAUNCHES = {
+        "upcoming": {"results": [{"id": "live", "webcast_live": True}, {"id": "later", "webcast_live": False}]},
+        "past": {"results": [{"id": "just-launched", "webcast_live": True}]},
+    }
+
+    @pytest.mark.parametrize(
+        "launch_id, live", [("live", True), ("just-launched", True), ("later", False), ("unknown", False)]
+    )
+    def test_only_a_listed_launch_being_broadcast(self, launch_id, live):
+        assert spaceflight_tracker.is_live_launch(self.LAUNCHES, launch_id) is live
+
+    @pytest.mark.parametrize("launches", [None, {}, {"upcoming": None}, {"past": {"results": None}}])
+    def test_without_launches_none_is_live(self, launches):
+        assert spaceflight_tracker.is_live_launch(launches, "live") is False
+
+
+class TestUnexpectedRecords:
+    """The lists of the API are shown even when some of their records are not what they should be."""
+
+    FETCHES = [get_upcoming_launches, get_past_launches, get_astronauts_in_space, get_upcoming_space_events]
+    ODD_RECORDS = [None, 3, "text", [], {"status": "Go", "agency": "NASA", "type": 3}]
+
+    @pytest.mark.parametrize("fetch", FETCHES)
+    def test_records_of_another_form_are_left_out(self, fetch):
+        """The good record of the list stays; the others do not stop it."""
+        good = {"id": 7, "name": "Good"}
+        with (
+            _no_cache(),
+            patch("space.spaceflight_tracker._get", return_value={"count": 6, "results": [*self.ODD_RECORDS, good]}),
+        ):
+            assert [record["name"] for record in fetch()["results"]] == ["Good"]
+
+    @pytest.mark.parametrize("fetch", FETCHES)
+    @pytest.mark.parametrize("results", [ODD_RECORDS, "text", {"a": 1}, 5])
+    def test_nothing_usable_is_a_failure(self, fetch, results):
+        """The caller then keeps the list it already has."""
+        with _no_cache(), patch("space.spaceflight_tracker._get", return_value={"results": results}):
+            assert fetch() is None
+
+    @pytest.mark.parametrize("fetch", FETCHES)
+    def test_values_are_plain_and_of_a_limited_size(self, fetch):
+        """What the pages receive is text, numbers, booleans or nothing."""
+        record = {"id": {"nested": 1}, "name": "x" * 100_000, "date": ["a"], "net": float("nan"), "slug": 1e999}
+        with (
+            _no_cache(),
+            patch("space.spaceflight_tracker._get", return_value={"count": ["many"], "results": [record] * 1000}),
+        ):
+            answer = fetch()
+        assert answer["count"] is None
+        assert len(answer["results"]) == 100
+        assert answer["results"][0]["id"] is None
+        assert len(answer["results"][0]["name"]) == 5000
+        json.dumps(answer, allow_nan=False)
+        assert all(
+            value is None or isinstance(value, (str, int, float, bool, list)) for value in answer["results"][0].values()
+        )
+
+    def test_crew_of_another_form(self):
+        """An expedition is kept with the crew members that can be read."""
+        expeditions = [
+            None,
+            "text",
+            {"id": 1, "name": "Odd", "spacestation": "ISS"},
+            {"id": 2, "name": "Good", "crew": [None, {"astronaut": "x"}, {"astronaut": {"name": "Ada"}, "role": None}]},
+        ]
+        with (
+            _no_cache(),
+            patch("space.spaceflight_tracker._get", side_effect=[{"results": expeditions}, None]) as mock_get,
+        ):
+            answer = get_iss_crew()
+        assert [(exp["name"], [member["name"] for member in exp["crew"]]) for exp in answer["expeditions"]] == [
+            ("Good", ["Ada"])
+        ]
+        assert [call.args[0] for call in mock_get.call_args_list] == ["/expedition/", "/expedition/1/"]
+
+    def test_only_the_first_expeditions_are_asked_for_in_detail(self):
+        """Each expedition without a crew costs a call: their number does not follow the answer."""
+        expeditions = [{"id": index, "name": str(index)} for index in range(50)]
+        with _no_cache(), patch("space.spaceflight_tracker._get", return_value={"results": expeditions}) as mock_get:
+            get_iss_crew()
+        assert mock_get.call_count == 1 + spaceflight_tracker._MAX_EXPEDITIONS
+
+    def test_an_expedition_id_that_is_not_a_number_is_not_requested(self):
+        with (
+            _no_cache(),
+            patch(
+                "space.spaceflight_tracker._get", return_value={"results": [{"id": "../launch", "name": "Odd"}]}
+            ) as mock_get,
+        ):
+            get_iss_crew()
+        assert mock_get.call_count == 1
 
 
 # ---------------------------------------------------------------------------

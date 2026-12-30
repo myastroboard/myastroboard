@@ -8,31 +8,13 @@ import time
 import pytest
 import requests
 
+from tests.http_answers import HttpAnswer
 from utils import map_tiles
 from utils.rate_limit import SlidingWindowCounter
 
 PNG = map_tiles._PNG_SIGNATURE + b'tile-body'
 # A vector tile starts with field 3 (layers) of the MVT protobuf
 MVT = b'\x1a\x05layer-body'
-
-
-class _FakeResponse:
-    """A streamed response; it has no ``raw`` so a regression to ``resp.raw.read()`` fails loudly."""
-
-    def __init__(self, status_code=200, content=PNG):
-        self.status_code = status_code
-        self._content = content
-        self.closed = False
-
-    def iter_content(self, chunk_size=1):
-        if isinstance(self._content, Exception):
-            raise self._content
-        # Small chunks, so the size cap is checked across chunk boundaries
-        for start in range(0, len(self._content), 4):
-            yield self._content[start : start + 4]
-
-    def close(self):
-        self.closed = True
 
 
 @pytest.fixture
@@ -42,15 +24,15 @@ def tile_env(tmp_path, monkeypatch):
     monkeypatch.setattr(map_tiles, '_upstream_budget', SlidingWindowCounter(5, 600))
     monkeypatch.setattr(map_tiles, 'get_repo_version', lambda: '9.9.9')
     calls = []
-    state = {'response': _FakeResponse()}
+    state = {'response': HttpAnswer(PNG)}
 
-    def fake_get(url, headers=None, timeout=None, stream=False):
+    def fake_get(url, headers=None, timeout=None, hooks=None, **_options):
         calls.append({'url': url, 'headers': headers, 'timeout': timeout})
         if isinstance(state['response'], Exception):
             raise state['response']
-        return state['response']
+        return state['response'].deliver(url, hooks)
 
-    monkeypatch.setattr(map_tiles.requests, 'get', fake_get)
+    monkeypatch.setattr('requests.get', fake_get)
     return {'calls': calls, 'state': state, 'dir': tmp_path / 'map_tiles'}
 
 
@@ -111,7 +93,7 @@ class TestGetResource:
 
     def test_vector_tiles_are_stored_and_returned_gzipped(self, tile_env):
         """Protobuf resources are kept gzip-encoded, ready to be served with Content-Encoding: gzip."""
-        tile_env['state']['response'] = _FakeResponse(content=MVT)
+        tile_env['state']['response'] = HttpAnswer(content=MVT)
         content = _vector(5, 16, 10)
 
         assert tile_env['calls'][0]['url'] == 'https://vector.openstreetmap.org/shortbread_v1/5/16/10.mvt'
@@ -120,7 +102,7 @@ class TestGetResource:
 
     def test_glyphs_come_from_the_style_assets(self, tile_env):
         """Fonts are fetched from the Shortbread style assets of the vector server."""
-        tile_env['state']['response'] = _FakeResponse(content=b'\x0a\x10glyphs')
+        tile_env['state']['response'] = HttpAnswer(content=b'\x0a\x10glyphs')
         map_tiles.get_resource(
             map_tiles.FONTS,
             {'fontstack': 'noto_sans_bold', 'glyph_range': '0-255'},
@@ -141,7 +123,7 @@ class TestGetResource:
         """A tile older than the freshness window is downloaded again and replaced."""
         _raster(1, 0, 1)
         _age(map_tiles.cache_path(map_tiles.RASTER, 1, 0, '1.png'), map_tiles.RASTER.fresh_seconds + 60)
-        tile_env['state']['response'] = _FakeResponse(content=PNG + b'-new')
+        tile_env['state']['response'] = HttpAnswer(content=PNG + b'-new')
 
         assert _raster(1, 0, 1) == PNG + b'-new'
         assert len(tile_env['calls']) == 2
@@ -158,10 +140,10 @@ class TestGetResource:
         'failure',
         [
             requests.ConnectionError('offline'),
-            _FakeResponse(status_code=429),
-            _FakeResponse(content=b'<html>blocked</html>'),
-            _FakeResponse(content=b''),
-            _FakeResponse(content=map_tiles._PNG_SIGNATURE + b'x' * map_tiles.RASTER.max_bytes),
+            HttpAnswer(status_code=429),
+            HttpAnswer(content=b'<html>blocked</html>'),
+            HttpAnswer(content=b''),
+            HttpAnswer(content=map_tiles._PNG_SIGNATURE + b'x' * map_tiles.RASTER.max_bytes),
         ],
         ids=['network-error', 'http-error', 'not-a-png', 'empty', 'too-large'],
     )
@@ -175,7 +157,7 @@ class TestGetResource:
     def test_stream_read_error_outside_requests_becomes_tile_unavailable(self, tile_env):
         """An error raised while reading the body that requests does not wrap (urllib3-future's
         UnavailableTraffic is a queue.Empty) is reported as an unavailable tile, not a server error."""
-        response = _FakeResponse(content=queue.Empty('No connection matches the traffic indicator'))
+        response = HttpAnswer(content=queue.Empty('No connection matches the traffic indicator'))
         tile_env['state']['response'] = response
         with pytest.raises(map_tiles.TileUnavailable):
             _vector(3, 1, 1)
@@ -186,14 +168,14 @@ class TestGetResource:
         """A body read failure falls back to the expired cached tile like any other upstream failure."""
         _raster(1, 0, 1)
         _age(map_tiles.cache_path(map_tiles.RASTER, 1, 0, '1.png'), map_tiles.RASTER.fresh_seconds + 60)
-        tile_env['state']['response'] = _FakeResponse(content=queue.Empty('No connection matches'))
+        tile_env['state']['response'] = HttpAnswer(content=queue.Empty('No connection matches'))
 
         assert _raster(1, 0, 1) == PNG
 
     @pytest.mark.parametrize('body', [b'<html>error</html>', b'{"error": "rate limited"}'])
     def test_error_page_is_not_taken_for_a_vector_tile(self, tile_env, body):
         """An HTML or JSON error body returned with HTTP 200 is not cached as a protobuf tile."""
-        tile_env['state']['response'] = _FakeResponse(content=body)
+        tile_env['state']['response'] = HttpAnswer(content=body)
         with pytest.raises(map_tiles.TileUnavailable):
             _vector(2, 1, 1)
 

@@ -15,6 +15,7 @@ All functions are pure: the caller loads the files and caches and passes them in
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from utils.json_values import finite_number
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -43,12 +44,7 @@ def _parse_utc(value: Any) -> datetime | None:
 
 def _finite_number(value: Any) -> float | None:
     """Return ``value`` as a float when it is a finite number, else None."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    number = float(value)
-    if number != number or number in (float('inf'), float('-inf')):
-        return None
-    return number
+    return None if isinstance(value, str) else finite_number(value)
 
 
 def moon_altitudes_for(target_data: dict[str, Any], moon_data: dict[str, Any] | None) -> list[float] | None:

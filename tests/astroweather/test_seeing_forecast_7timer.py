@@ -18,6 +18,7 @@ from astroweather.seeing_forecast_7timer import (
     _to_app_transparency,
     get_seeing_forecast,
 )
+from tests.http_answers import HttpAnswer, answering
 
 
 class TestSafeInt:
@@ -329,6 +330,20 @@ class TestSeeingForecastService:
 
         assert result is None
 
+    @pytest.mark.parametrize("error_type", [requests.ConnectionError, ValueError])
+    @patch('astroweather.seeing_forecast_7timer.requests.get')
+    def test_failed_fetch_is_logged_without_the_request_url(self, mock_get, error_type, service, caplog):
+        """The error log names the failure, not the URL: 7Timer takes the position of the site in it."""
+        mock_get.side_effect = error_type("Max retries exceeded with url: /bin/astro.php?lon=2.333&lat=48.867")
+
+        with caplog.at_level("INFO"):
+            assert service.fetch_tonight_seeing() is None
+
+        messages = [record.getMessage() for record in caplog.records if record.levelname == "ERROR"]
+        assert len(messages) == 1
+        assert error_type.__name__ in messages[0]
+        assert "astro.php" not in messages[0] and "48.867" not in messages[0]
+
     @patch('astroweather.seeing_forecast_7timer.requests.get')
     def test_fetch_tonight_seeing_invalid_response(self, mock_get, service):
         """Test fetch handles invalid API response."""
@@ -339,6 +354,48 @@ class TestSeeingForecastService:
         result = service.fetch_tonight_seeing()
 
         assert result is None
+
+    @pytest.mark.parametrize(
+        'answer',
+        [
+            [],
+            ['init', 'dataseries'],
+            'init dataseries',
+            {'init': '2026010100', 'dataseries': None},
+            {'init': '2026010100', 'dataseries': {'timepoint': 3}},
+            {'init': '2026010100', 'dataseries': [{'timepoint': 3, 'text': 'x' * 300_000}]},
+        ],
+        ids=['list', 'list-of-names', 'text', 'no-series', 'one-point', 'too-large'],
+    )
+    def test_answer_of_another_form_is_a_failure(self, service, answer):
+        """The caller then keeps the forecast it has."""
+        with patch('requests.get', answering(HttpAnswer(answer))):
+            assert service.fetch_tonight_seeing() is None
+
+    def test_points_of_another_form_are_left_out(self, service):
+        """The points that can be read make the forecast."""
+        init = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+        points = [
+            None,
+            3,
+            'text',
+            [],
+            {},
+            _astro_point(1e300),
+            _astro_point(3, seeing=1e999),
+            _astro_point(6, seeing=2),
+        ]
+        answer = {'init': init.strftime('%Y%m%d%H'), 'dataseries': points}
+        with patch('requests.get', answering(HttpAnswer(answer))):
+            forecast = service.fetch_tonight_seeing()['forecast']
+        assert [point['seeing'] for point in forecast] == [2]
+
+    def test_only_the_first_points_are_read(self, service):
+        """The product has 24 points; the work does not follow the length of the answer."""
+        init = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+        answer = {'init': init.strftime('%Y%m%d%H'), 'dataseries': [_astro_point(1)] * 1000}
+        with patch('requests.get', answering(HttpAnswer(answer))):
+            assert len(service.fetch_tonight_seeing()['forecast']) <= 100
 
     @patch('astroweather.seeing_forecast_7timer.requests.get')
     def test_fetch_tonight_seeing_empty_dataseries(self, mock_get, service):

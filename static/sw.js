@@ -175,21 +175,12 @@ self.addEventListener('notificationclick', (event) => {
 });
 
 // Fires when the browser silently rotates a push subscription (e.g. on expiry).
-// Re-subscribes and sends the new subscription to the server so push delivery continues.
+// Re-subscribes and sends the new subscription to the server so push delivery continues, when the
+// session of this browser had one: somebody else may be signed in, or nobody any more.
 self.addEventListener('pushsubscriptionchange', (event) => {
     event.waitUntil(
         (async () => {
             try {
-                // Remove the expired subscription from the server before re-subscribing.
-                if (event.oldSubscription?.endpoint) {
-                    await fetch('/api/push/unsubscribe', {
-                        method:      'DELETE',
-                        credentials: 'same-origin',
-                        headers:     { 'Content-Type': 'application/json' },
-                        body:        JSON.stringify({ endpoint: event.oldSubscription.endpoint }),
-                    }).catch(() => {});
-                }
-
                 const resp = await fetch('/api/push/vapid-public-key', { credentials: 'same-origin' });
                 if (!resp.ok) return;
                 const { public_key: publicKeyB64 } = await resp.json();
@@ -205,12 +196,14 @@ self.addEventListener('pushsubscriptionchange', (event) => {
                     applicationServerKey: publicKey,
                 });
 
-                await fetch('/api/push/subscribe', {
+                // The server puts it in the place of the expired one
+                const stored = await fetch('/api/push/subscribe', {
                     method:      'POST',
                     credentials: 'same-origin',
                     headers:     { 'Content-Type': 'application/json' },
-                    body:        JSON.stringify({ subscription: newSub.toJSON() }),
+                    body:        JSON.stringify({ subscription: newSub.toJSON(), renewal: true }),
                 });
+                if ([400, 401, 409].includes(stored.status)) await newSub.unsubscribe();
             } catch (_) {}
         })()
     );

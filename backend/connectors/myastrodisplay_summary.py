@@ -950,7 +950,9 @@ def _plan_block(user_id: str, username: str, config: dict[str, Any]) -> dict[str
     return {
         'state': 'in_progress' if timeline.get('is_inside_night') else 'upcoming',
         'name': _combination_name(user_id, plan.get('combination_id')),
-        'location_name': (location or {}).get('name'),
+        # The plan's own copy of the name once its owner can no longer use the preset
+        'location_name': ((location or {}).get('name') if chosen.get('site_available', True) else None)
+        or plan.get('location_name'),
         'target': current.get('name') if current else None,
         'target_ends': _hhmm(current.get('timeline_end'), tz) if current else None,
         'next': upcoming[0].get('name') if upcoming else None,

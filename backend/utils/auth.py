@@ -7,18 +7,21 @@ import copy
 import json
 import os
 import re
+import secrets
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import wraps
-from typing import Any, Concatenate
+from typing import Any, Concatenate, TypeGuard
 
 import pyotp
 from flask import Response, jsonify, request, session
 
 # pyotp re-exports TOTP only implicitly (py.typed since 2.12), so pyright needs the defining module.
+from pyotp.exceptions import OTPVerificationError
 from pyotp.totp import TOTP
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -27,9 +30,11 @@ from db import users_store
 from db.engine import data_dir as db_data_dir
 from db.engine import transaction as db_transaction
 from db.legacy_sources import legacy_users_file_pending
-from utils import user_identity
+from utils import account_sessions, demo_mode, user_identity
 from utils.i18n_utils import SUPPORTED_LANGUAGES
 from utils.logging_config import get_logger
+from utils.lru_cache import LruCache
+from utils.push_subscriptions import stored_subscriptions, with_subscription, without_endpoint, without_session
 from utils.user_data import purge_user_files
 
 logger = get_logger(__name__)
@@ -55,8 +60,11 @@ TOTP_VALID_WINDOW = 1
 # Default admin credentials
 DEFAULT_ADMIN_USERNAME = 'admin'
 DEFAULT_ADMIN_PASSWORD = 'admin'
-# (password hash, whether it is the default password): see User.is_using_default_password.
-_default_password_check: tuple[str, bool] | None = None
+# Password hash -> whether it is the default password: see User.is_using_default_password.
+_default_password_checks = LruCache(1000)
+
+# What a password is checked against when no account has the name typed: see UserManager.authenticate
+_NO_ACCOUNT_PASSWORD_HASH = generate_password_hash(secrets.token_urlsafe(16))
 
 # User customization defaults and allowed values
 # The sub-tabs a user can open the app on, per main tab, in their on-screen order. Kept in
@@ -127,6 +135,13 @@ _DSO_VIEW_TEXT_FILTERS = {
 # Numeric inputs of the advanced panel, kept as the input's string value ('' = unset).
 _DSO_VIEW_NUMBER_FILTERS = {'sizeMin', 'sizeMax', 'sbMax', 'altMin', 'altStart', 'altEnd', 'maxIntegration'}
 _DSO_VIEW_BOOL_FILTERS = {'fotoEnabled', 'fovFit'}
+# Lists of location ids (uuid4 strings, at most constants.MAX_LOCATIONS presets): far above a real list.
+MAX_PREFERENCE_LOCATION_IDS = 50
+MAX_LOCATION_ID_LENGTH = 64
+# Range of the numbers a notification trigger holds. Mirrors the fixed <select> options backing
+# #notif-lead-<id> (1 min to 7 days) and #notif-kp-threshold (Kp index, standardized 0-9) in
+# templates/index.html.
+_TRIGGER_NUMBER_RANGES = {'lead_minutes': (1, 10080), 'kp_threshold': (0, 9)}
 
 DEFAULT_USER_PREFERENCES = {
     'startup_main_tab': 'forecast-astro',
@@ -185,10 +200,25 @@ DEFAULT_USER_PREFERENCES = {
 }
 
 
+def is_storable_text(value: Any) -> TypeGuard[str]:
+    """True for a string the database can hold (a JSON body may carry lone surrogates, UTF-8 cannot)."""
+    if not isinstance(value, str):
+        return False
+    try:
+        value.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _is_choice(value: Any, allowed: set[str]) -> bool:
+    return isinstance(value, str) and value in allowed
+
+
 def _dso_view_filter_error(key: str, value: Any) -> str | None:
     """Return why one saved-view filter value is invalid, or None when it is valid."""
     if key in _DSO_VIEW_TEXT_FILTERS:
-        if not isinstance(value, str) or len(value) > _DSO_VIEW_TEXT_FILTERS[key]:
+        if not is_storable_text(value) or len(value) > _DSO_VIEW_TEXT_FILTERS[key]:
             return f"{key} must be a string of at most {_DSO_VIEW_TEXT_FILTERS[key]} characters"
         return None
     if key in _DSO_VIEW_NUMBER_FILTERS:
@@ -229,7 +259,7 @@ def validate_dso_saved_views(views: Any) -> str | None:
             return "each view needs a unique id"
         seen_ids.add(view_id)
         name = view.get('name')
-        if not isinstance(name, str) or not name.strip() or len(name) > MAX_DSO_VIEW_NAME_LENGTH:
+        if not is_storable_text(name) or not name.strip() or len(name) > MAX_DSO_VIEW_NAME_LENGTH:
             return f"each view needs a name of 1 to {MAX_DSO_VIEW_NAME_LENGTH} characters"
         filters = view.get('filters')
         if not isinstance(filters, dict):
@@ -239,6 +269,133 @@ def validate_dso_saved_views(views: Any) -> str | None:
             if error:
                 return error
     return None
+
+
+def _is_location_id(value: Any) -> TypeGuard[str]:
+    return is_storable_text(value) and len(value) <= MAX_LOCATION_ID_LENGTH
+
+
+def _location_ids_error(value: Any) -> str | None:
+    """Return why a list of location ids is invalid, or None when it is valid (or not set)."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > MAX_PREFERENCE_LOCATION_IDS:
+        return f"must be a list of at most {MAX_PREFERENCE_LOCATION_IDS} strings"
+    if not all(_is_location_id(item) for item in value):
+        return "must be a list of strings"
+    return None
+
+
+def _valid_location_ids(value: list[Any]) -> list[str]:
+    return [item for item in value if _is_location_id(item)][:MAX_PREFERENCE_LOCATION_IDS]
+
+
+def _trigger_number_error(key: str, value: Any) -> str | None:
+    """Return why ``lead_minutes`` or ``kp_threshold`` is invalid, or None when it is valid."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return "must be a number"
+    low, high = _TRIGGER_NUMBER_RANGES[key]
+    return None if low <= value <= high else f"must be between {low} and {high}"
+
+
+def _notifications_error(value: Any) -> str | None:
+    """Return why a ``notifications`` preference value is invalid, or None when it is valid."""
+    if not isinstance(value, dict):
+        return "Invalid notifications: must be a dictionary"
+    for flag in ('enabled', 'permission_asked'):
+        if value.get(flag) is not None and not isinstance(value[flag], bool):
+            return f"Invalid notifications.{flag}: must be a boolean"
+    muted_error = _location_ids_error(value.get('disabled_location_ids'))
+    if muted_error:
+        return f"Invalid notifications.disabled_location_ids: {muted_error}"
+    triggers = value.get('triggers')
+    if triggers is None:
+        return None
+    if not isinstance(triggers, dict):
+        return "Invalid notifications.triggers: must be a dictionary"
+    for trigger_id in DEFAULT_USER_PREFERENCES['notifications']['triggers']:
+        trigger = triggers.get(trigger_id)
+        if trigger is None:
+            continue
+        if not isinstance(trigger, dict):
+            return f"Invalid notifications.{trigger_id}: must be a dictionary"
+        if trigger.get('enabled') is not None and not isinstance(trigger['enabled'], bool):
+            return f"Invalid notifications.{trigger_id}.enabled: must be a boolean"
+        for key in _TRIGGER_NUMBER_RANGES:
+            error = None if trigger.get(key) is None else _trigger_number_error(key, trigger[key])
+            if error:
+                return f"Invalid notifications.{trigger_id}.{key}: {error}"
+    return None
+
+
+def _valid_notifications(value: dict[str, Any]) -> dict[str, Any]:
+    """The known and valid fields of a ``notifications`` block; the other ones are left out."""
+    cleaned: dict[str, Any] = {
+        flag: value[flag] for flag in ('enabled', 'permission_asked') if isinstance(value.get(flag), bool)
+    }
+    if isinstance(value.get('disabled_location_ids'), list):
+        cleaned['disabled_location_ids'] = _valid_location_ids(value['disabled_location_ids'])
+    triggers = value.get('triggers')
+    if isinstance(triggers, dict):
+        cleaned['triggers'] = {}
+        for trigger_id in DEFAULT_USER_PREFERENCES['notifications']['triggers']:
+            trigger = triggers.get(trigger_id)
+            if not isinstance(trigger, dict):
+                continue
+            kept = {'enabled': trigger['enabled']} if isinstance(trigger.get('enabled'), bool) else {}
+            for key in _TRIGGER_NUMBER_RANGES:
+                if key in trigger and _trigger_number_error(key, trigger[key]) is None:
+                    kept[key] = trigger[key]
+            cleaned['triggers'][trigger_id] = kept
+    return cleaned
+
+
+def _valid_wizard(value: dict[str, Any]) -> dict[str, Any]:
+    """The known and valid fields of a ``wizard`` block."""
+    return {flag: value[flag] for flag in ('completed', 'skipped') if isinstance(value.get(flag), bool)}
+
+
+def _valid_location_block(value: dict[str, Any]) -> dict[str, Any]:
+    """The known and valid fields of a ``location`` block (the two pointers may be null)."""
+    cleaned: dict[str, Any] = {
+        key: _valid_location_ids(value[key])
+        for key in ('attributed_location_ids', 'order')
+        if isinstance(value.get(key), list)
+    }
+    for key in ('default_location_id', 'active_location_id'):
+        if key in value and (value[key] is None or _is_location_id(value[key])):
+            cleaned[key] = value[key]
+    return cleaned
+
+
+_PREFERENCE_BLOCK_CLEANERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+    'wizard': _valid_wizard,
+    'notifications': _valid_notifications,
+    'location': _valid_location_block,
+}
+
+
+def clean_user_preferences(preferences: Any) -> dict[str, Any]:
+    """The preferences reduced to the known keys, every value being one the application can read.
+
+    Never raises. A null or invalid value is replaced by its default; inside the ``wizard``,
+    ``notifications`` and ``location`` blocks only the invalid field is dropped, so the valid
+    ones are kept. A key that is absent stays absent.
+    """
+    cleaned: dict[str, Any] = {}
+    if not isinstance(preferences, dict):
+        return cleaned
+    for key, default in DEFAULT_USER_PREFERENCES.items():
+        if key not in preferences:
+            continue
+        value = preferences[key]
+        clean_block = _PREFERENCE_BLOCK_CLEANERS.get(key)
+        if clean_block is not None and isinstance(value, dict):
+            value = clean_block(value)
+        if value is None or not UserManager.validate_user_preferences({key: value})[0]:
+            value = default
+        cleaned[key] = copy.deepcopy(value)
+    return cleaned
 
 
 def normalize_account_scope(value: str | None) -> str:
@@ -274,7 +431,10 @@ class User:
         totp_secret: str | None = None,
         totp_enabled: bool = False,
         totp_confirmed_at: str | None = None,
+        totp_last_step: int | None = None,
         profile: dict[str, Any] | None = None,
+        session_version: str | None = None,
+        ended_sessions: dict[str, int] | None = None,
     ):
         self.user_id = user_id or str(uuid.uuid4())
         self.username = username
@@ -282,7 +442,10 @@ class User:
         self.role = role
         self.created_at = created_at or datetime.now(UTC).isoformat()
         self.last_login = last_login
-        self.preferences = preferences.copy() if isinstance(preferences, dict) else DEFAULT_USER_PREFERENCES.copy()
+        # Deep copy: the nested blocks of the defaults must not be shared between accounts
+        self.preferences = (
+            preferences.copy() if isinstance(preferences, dict) else copy.deepcopy(DEFAULT_USER_PREFERENCES)
+        )
         self.push_subscriptions = push_subscriptions if isinstance(push_subscriptions, list) else []
         self.account_scope = normalize_account_scope(account_scope)
         # Base32 TOTP shared secret. It is persisted as soon as setup starts (with
@@ -292,9 +455,18 @@ class User:
         self.totp_secret = totp_secret if isinstance(totp_secret, str) and totp_secret else None
         self.totp_enabled = bool(totp_enabled) and bool(self.totp_secret)
         self.totp_confirmed_at = totp_confirmed_at
+        # The 30-second step of the last code accepted: a code is accepted once
+        self.totp_last_step = (
+            totp_last_step if isinstance(totp_last_step, int) and not isinstance(totp_last_step, bool) else None
+        )
         # How the other members see this user (display name, bio, avatar, Community
         # choices) - see utils/user_identity.py. Normalized on load, never invalid.
         self.profile = user_identity.sanitize_profile(profile)
+        # What the sessions of the account are compared with (see utils/account_sessions.py)
+        self.session_version = account_sessions.stored_session_version(session_version)
+        self.ended_sessions = account_sessions.stored_ended_sessions(ended_sessions)
+        # Only set on the copy a change returns, never stored: the version that change found
+        self.previous_session_version: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert user to dictionary"""
@@ -311,7 +483,10 @@ class User:
             'totp_secret': self.totp_secret,
             'totp_enabled': self.totp_enabled,
             'totp_confirmed_at': self.totp_confirmed_at,
+            'totp_last_step': self.totp_last_step,
             'profile': self.profile,
+            'session_version': self.session_version,
+            'ended_sessions': self.ended_sessions,
         }
 
     @staticmethod
@@ -334,13 +509,46 @@ class User:
             totp_secret=data.get('totp_secret'),
             totp_enabled=data.get('totp_enabled', False),
             totp_confirmed_at=data.get('totp_confirmed_at'),
+            totp_last_step=data.get('totp_last_step'),
             profile=data.get('profile'),
+            session_version=data.get('session_version'),
+            ended_sessions=data.get('ended_sessions'),
         )
 
     @property
     def display_name(self):
         """The name other members see: the profile display name, else the login name."""
         return user_identity.display_name_of(self)
+
+    def renew_sessions(self) -> None:
+        """End every session of the account, wherever it is open.
+
+        The push subscriptions go with them, as they belong to the browsers just signed out: each
+        one registers again when somebody signs in there.
+        """
+        self.session_version = account_sessions.new_session_version()
+        self.ended_sessions = {}
+        self.push_subscriptions = []
+
+    def end_session(self, session_id: str) -> None:
+        """End one session: its cookie, or a copy of it, is no longer accepted, and the browser it was
+        opened in no longer gets the notifications of the account."""
+        self.push_subscriptions = without_session(self.push_subscriptions, session_id)
+        ended = account_sessions.with_ended_session(self.ended_sessions, session_id)
+        if ended is None:
+            logger.warning(f"Too many signed-out sessions kept for {self.username}: ending all its sessions")
+            self.renew_sessions()
+        else:
+            self.ended_sessions = ended
+
+    def changed_from(self, session_version: str) -> User:
+        """A copy of the account as the change being made leaves it, for ``account_sessions.keep_open``.
+
+        Taken under the write lock: the account itself may already carry the next change.
+        """
+        changed = copy.copy(self)
+        changed.previous_session_version = session_version
+        return changed
 
     def check_password(self, password: str):
         """Check if password matches"""
@@ -352,15 +560,38 @@ class User:
             raise ValueError("No TOTP secret set for this user")
         return TOTP(self.totp_secret).provisioning_uri(name=self.username, issuer_name=issuer)
 
-    def verify_totp(self, code: str):
-        """Check a 6-digit TOTP code against this user's secret (clock-drift tolerant)."""
+    def _totp_step(self, code: str) -> int | None:
+        """The 30-second step whose code ``code`` is (clock-drift tolerant), None when it is not valid now."""
         if not self.totp_secret or not code:
-            return False
+            return None
         try:
-            return TOTP(self.totp_secret).verify(str(code).strip(), valid_window=TOTP_VALID_WINDOW)
+            return TOTP(self.totp_secret).verify_and_get_timecode(str(code).strip(), valid_window=TOTP_VALID_WINDOW)
+        except OTPVerificationError:
+            return None
         except Exception as e:
             logger.warning(f"TOTP verification error for user {self.username}: {e}")
+            return None
+
+    def verify_totp(self, code: str) -> bool:
+        """Check a 6-digit TOTP code against this user's secret. It may have been used already."""
+        return self._totp_step(code) is not None
+
+    def spend_totp_code(self, code: str) -> bool:
+        """Accept a code, once: False when it is not valid, or not newer than the last one accepted.
+
+        The caller saves the account, in the write transaction that read it.
+        """
+        step = self._totp_step(code)
+        if step is None or not self.totp_secret:
             return False
+        last = self.totp_last_step
+        # A step still out of reach was stored before the clock of the server was set back. It says
+        # nothing about this code, and would refuse all of them until that time.
+        newest_possible = TOTP(self.totp_secret).timecode(time.time()) + TOTP_VALID_WINDOW
+        if last is not None and step <= last <= newest_possible:
+            return False
+        self.totp_last_step = step
+        return True
 
     def is_local_account(self) -> bool:
         """Check if this account may only sign in from a trusted network"""
@@ -374,40 +605,58 @@ class User:
         """Check if user is a regular user"""
         return self.role == ROLE_USER
 
-    def is_using_default_password(self):
-        """Check if user is still using default password"""
-        global _default_password_check
-        if self.username != DEFAULT_ADMIN_USERNAME:
-            return False
+    def can_write(self) -> bool:
+        """Check if this account may change its own records (every role but read-only)"""
+        return self.is_admin() or self.is_user()
+
+    def is_using_default_password(self) -> bool:
+        """Check if user is still using default password, whatever the account is called now"""
         # A scrypt check costs about 50 ms of CPU and every page load asks (auth status); the
         # answer only changes with the hash, and a new password always gets a new salted hash.
-        cached = _default_password_check
-        if cached is not None and cached[0] == self.password_hash:
-            return cached[1]
-        result = check_password_hash(self.password_hash, DEFAULT_ADMIN_PASSWORD)
-        _default_password_check = (self.password_hash, result)
-        return result
+        cached = _default_password_checks.get(self.password_hash)
+        if cached is None:
+            cached = _default_password_checks.put(
+                self.password_hash, check_password_hash(self.password_hash, DEFAULT_ADMIN_PASSWORD)
+            )
+        return cached
+
+
+def username_key(username: str) -> str:
+    """What identifies an account name: names are compared without regard to case."""
+    return username.casefold()
 
 
 def _same_username(first: str | None, second: str):
-    """Account names are compared without regard to case ("Emeric" and "emeric" are one name)."""
-    return isinstance(first, str) and isinstance(second, str) and first.casefold() == second.casefold()
+    """True when two account names are one ("Emeric" and "emeric")."""
+    return isinstance(first, str) and isinstance(second, str) and username_key(first) == username_key(second)
 
 
 def _astrodex_picture_filenames(user_id: str) -> set[Any]:
-    """Safe file names of every picture in the user's Astrodex (empty on any read error)."""
+    """Safe file names of the user's own Astrodex pictures (empty on any read error).
+
+    A picture whose file belongs to another account is left out: it must outlive this one.
+    """
     filenames = set()
     try:
-        from observation.astrodex import load_user_astrodex
+        from observation.astrodex import load_user_astrodex, owns_picture_file
 
         for item in load_user_astrodex(user_id).get("items", []):
             for picture in item.get("pictures", []) if isinstance(item, dict) else []:
                 filename = picture.get("filename") if isinstance(picture, dict) else None
-                if filename and re.match(r"^[a-zA-Z0-9_.-]+$", filename):
+                if not filename or not re.match(r"^[a-zA-Z0-9_.-]+$", filename):
+                    continue
+                if owns_picture_file(user_id, filename):
                     filenames.add(filename)
     except Exception as read_error:
         logger.warning(f"Failed to read astrodex for cleanup: {read_error}")
     return filenames
+
+
+def _disconnect_screens(user_id: str) -> None:
+    """Remove the MyAstroDisplay screens of an account: their tokens work without a session."""
+    from connectors import myastrodisplay_devices  # lazy: utils must import without the connectors
+
+    myastrodisplay_devices.revoke_all_devices(user_id)
 
 
 def _canonical_user(user: User):
@@ -456,10 +705,18 @@ class UserManager:
 
         The database transaction (BEGIN IMMEDIATE) excludes the other workers; the
         RLock keeps this worker's threads from interleaving on ``self.users``.
+
+        When anything fails, the database rolls back but ``self.users`` may already hold the
+        change: the accounts are read again on the next access. Otherwise that change would
+        be shown as saved, and would fail or join every later save, sign-ins included.
         """
         with self._write_mutex:
-            with db_transaction():
-                yield
+            try:
+                with db_transaction():
+                    yield
+            except BaseException:
+                self.invalidate_cache()
+                raise
 
     def modify_user[T](self, user_id: str, mutate: Callable[[User], T]) -> T | None:
         """Apply ``mutate(user)`` to the freshest copy of one user and save, atomically across workers.
@@ -482,7 +739,7 @@ class UserManager:
         """Load every account from the database."""
         try:
             revision = users_store.users_revision()
-            data = users_store.get_all_users()
+            data = {key: self._readable_record(record) for key, record in users_store.get_all_users().items()}
             is_valid, error_msg = self.validate_users_json_data(data)
             if not is_valid:
                 raise ValueError(f"Invalid users data: {error_msg}")
@@ -499,6 +756,21 @@ class UserManager:
         if not self.users:
             self._create_default_admin_if_allowed()
 
+    @staticmethod
+    def _readable_record(record: dict[str, Any]) -> dict[str, Any]:
+        """A stored account whose malformed preferences and push subscriptions are repaired.
+
+        One such account must not make the load fail, which would sign everybody out, nor
+        break what goes through every account (notifications, location administration). The
+        repaired values are written with the next change of that account.
+        """
+        preferences = record.get('preferences')
+        return {
+            **record,
+            'preferences': clean_user_preferences(preferences) if isinstance(preferences, dict) else None,
+            'push_subscriptions': stored_subscriptions(record.get('push_subscriptions')),
+        }
+
     def _create_default_admin_if_allowed(self):
         """First start: create admin/admin, unless pre-1.7 accounts are still waiting to be imported."""
         if db_bootstrap.is_maintenance() or legacy_users_file_pending(db_data_dir()):
@@ -508,15 +780,22 @@ class UserManager:
         self.ensure_default_admin()
 
     def _reload_users_if_changed(self):
-        """Reload users when another worker saved (multi-worker sync)."""
+        """Reload users when another worker saved (multi-worker sync), or after a failed save."""
         try:
-            if self._users_revision is None or users_store.users_revision() != self._users_revision:
-                self.load_users()
+            if self._is_cache_stale():
+                # The lock of the writers: replacing self.users under a thread that is changing an
+                # account would lose that change. Checked again, another thread may have reloaded.
+                with self._write_mutex:
+                    if self._is_cache_stale():
+                        self.load_users()
         except Exception as e:
             logger.warning(f"Failed to check users freshness: {e}")
 
+    def _is_cache_stale(self) -> bool:
+        return self._users_revision is None or users_store.users_revision() != self._users_revision
+
     def invalidate_cache(self):
-        """Force a reload on next access (tests swap the database under a live manager)."""
+        """Force a reload on next access (a save failed, or the database was replaced)."""
         self._users_revision = None
 
     @_serialized_users_write
@@ -569,7 +848,9 @@ class UserManager:
             if preferences is not None:
                 if not isinstance(preferences, dict):
                     return False, f"User {user_id} preferences must be a dictionary"
-                is_valid_prefs, prefs_error = UserManager.validate_user_preferences(preferences)
+                # The nested blocks are repaired field by field when an account loads
+                checked = {key: value for key, value in preferences.items() if key not in _PREFERENCE_BLOCK_CLEANERS}
+                is_valid_prefs, prefs_error = UserManager.validate_user_preferences(checked)
                 if not is_valid_prefs:
                     return False, f"User {user_id} invalid preferences: {prefs_error}"
 
@@ -577,69 +858,53 @@ class UserManager:
 
     @staticmethod
     def validate_user_preferences(preferences: dict[str, Any]):
-        """Validate user preference payload for allowed keys and values."""
+        """Validate user preference payload for allowed keys and values.
+
+        A null value means "back to the default" and is valid. Unknown keys are not an error
+        either (a page from another version may still be open): clean_user_preferences() drops
+        them before anything is stored.
+        """
         if not isinstance(preferences, dict):
             return False, "Preferences must be a dictionary"
 
-        # Unknown keys are silently ignored - forward-compat when new prefs are added
-        # and old server code still runs for a moment before restart.
-
         startup_main_tab = preferences.get('startup_main_tab')
-        if startup_main_tab is not None and startup_main_tab not in ALLOWED_STARTUP_MAIN_TABS:
+        if startup_main_tab is not None and not _is_choice(startup_main_tab, ALLOWED_STARTUP_MAIN_TABS):
             return False, f"Invalid startup_main_tab: {startup_main_tab}"
 
         startup_subtab = preferences.get('startup_subtab')
-        if (
-            startup_subtab is not None
-            and startup_subtab not in ALLOWED_STARTUP_SUBTABS
-            and startup_subtab not in _LEGACY_STARTUP_SUBTABS
+        if startup_subtab is not None and not _is_choice(
+            startup_subtab, ALLOWED_STARTUP_SUBTABS | _LEGACY_STARTUP_SUBTABS
         ):
             return False, f"Invalid startup_subtab: {startup_subtab}"
 
         time_format = preferences.get('time_format')
-        if time_format is not None and time_format not in ALLOWED_TIME_FORMATS:
+        if time_format is not None and not _is_choice(time_format, ALLOWED_TIME_FORMATS):
             return False, f"Invalid time_format: {time_format}"
 
         density = preferences.get('density')
-        if density is not None and density not in ALLOWED_DENSITY_MODES:
+        if density is not None and not _is_choice(density, ALLOWED_DENSITY_MODES):
             return False, f"Invalid density: {density}"
 
         theme_mode = preferences.get('theme_mode')
-        if theme_mode is not None and theme_mode not in ALLOWED_THEME_MODES:
+        if theme_mode is not None and not _is_choice(theme_mode, ALLOWED_THEME_MODES):
             return False, f"Invalid theme_mode: {theme_mode}"
 
         notifications = preferences.get('notifications')
         if notifications is not None:
-            if not isinstance(notifications, dict):
-                return False, "Invalid notifications: must be a dictionary"
-            for trigger_id, trigger_prefs in notifications.items():
-                if not isinstance(trigger_prefs, dict):
-                    continue
-                # Mirrors the fixed <select> option ranges backing #notif-lead-<id> (1 min to 7
-                # days) and #notif-kp-threshold (Kp index, standardized 0-9) in templates/index.html.
-                lead_minutes = trigger_prefs.get('lead_minutes')
-                if lead_minutes is not None:
-                    if not isinstance(lead_minutes, (int, float)) or isinstance(lead_minutes, bool):
-                        return False, f"Invalid notifications.{trigger_id}.lead_minutes: must be a number"
-                    if not (1 <= lead_minutes <= 10080):
-                        return False, f"Invalid notifications.{trigger_id}.lead_minutes: must be between 1 and 10080"
-                kp_threshold = trigger_prefs.get('kp_threshold')
-                if kp_threshold is not None:
-                    if not isinstance(kp_threshold, (int, float)) or isinstance(kp_threshold, bool):
-                        return False, f"Invalid notifications.{trigger_id}.kp_threshold: must be a number"
-                    if not (0 <= kp_threshold <= 9):
-                        return False, f"Invalid notifications.{trigger_id}.kp_threshold: must be between 0 and 9"
+            notifications_error = _notifications_error(notifications)
+            if notifications_error:
+                return False, notifications_error
 
         first_day_of_week = preferences.get('first_day_of_week')
-        if first_day_of_week is not None and first_day_of_week not in ALLOWED_FIRST_DAY_OF_WEEK:
+        if first_day_of_week is not None and not _is_choice(first_day_of_week, ALLOWED_FIRST_DAY_OF_WEEK):
             return False, f"Invalid first_day_of_week: {first_day_of_week}"
 
         language = preferences.get('language')
-        if language is not None and language not in ALLOWED_LANGUAGES:
+        if language is not None and not _is_choice(language, ALLOWED_LANGUAGES):
             return False, f"Invalid language: {language}"
 
         experience_level = preferences.get('experience_level')
-        if experience_level is not None and experience_level not in ALLOWED_EXPERIENCE_LEVELS:
+        if experience_level is not None and not _is_choice(experience_level, ALLOWED_EXPERIENCE_LEVELS):
             return False, f"Invalid experience_level: {experience_level}"
 
         beginner_catalog_enabled = preferences.get('beginner_catalog_enabled')
@@ -662,7 +927,7 @@ class UserManager:
         if achievements_seen is not None:
             if not isinstance(achievements_seen, list) or len(achievements_seen) > MAX_ACHIEVEMENTS_SEEN:
                 return False, "Invalid achievements_seen: must be a list of badge ids"
-            if not all(isinstance(badge_id, str) and 0 < len(badge_id) <= 64 for badge_id in achievements_seen):
+            if not all(is_storable_text(badge_id) and 0 < len(badge_id) <= 64 for badge_id in achievements_seen):
                 return False, "Invalid achievements_seen: must be a list of badge ids"
 
         year_review_dismissed = preferences.get('year_review_dismissed')
@@ -695,13 +960,12 @@ class UserManager:
             if not isinstance(location, dict):
                 return False, "Invalid location: must be a dictionary"
             for list_key in ('attributed_location_ids', 'order'):
-                value = location.get(list_key)
-                if value is not None:
-                    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-                        return False, f"Invalid location.{list_key}: must be a list of strings"
+                ids_error = _location_ids_error(location.get(list_key))
+                if ids_error:
+                    return False, f"Invalid location.{list_key}: {ids_error}"
             for id_key in ('default_location_id', 'active_location_id'):
                 value = location.get(id_key)
-                if value is not None and not isinstance(value, str):
+                if value is not None and not _is_location_id(value):
                     return False, f"Invalid location.{id_key}: must be a string or null"
 
         return True, ""
@@ -715,13 +979,8 @@ class UserManager:
         a nested block must not receive a mutable alias of the module-level
         default dict.
         """
-        import copy as _copy
-
-        merged = _copy.deepcopy(DEFAULT_USER_PREFERENCES)
-        if isinstance(preferences, dict):
-            for key, value in preferences.items():
-                if key in merged:
-                    merged[key] = value
+        merged = copy.deepcopy(DEFAULT_USER_PREFERENCES)
+        merged.update(clean_user_preferences(preferences))
         moved = _MOVED_STARTUP_SUBTABS.get((str(merged.get('startup_main_tab')), str(merged.get('startup_subtab'))))
         if moved:
             merged['startup_main_tab'], merged['startup_subtab'] = moved
@@ -765,6 +1024,7 @@ class UserManager:
         """Raise ValueError when an account cannot be created with these values."""
         if self._username_taken(username):
             raise ValueError(f"User {username} already exists")
+        self._check_not_a_display_name(username)
 
         if role not in [ROLE_ADMIN, ROLE_USER, ROLE_READ_ONLY]:
             raise ValueError(f"Invalid role: {role}")
@@ -821,6 +1081,18 @@ class UserManager:
             _same_username(user.username, username) for user in self.users.values() if user.user_id != exclude_user_id
         )
 
+    def _check_not_a_display_name(self, username: str, exclude_user_id: str | None = None):
+        """Raise ValueError when ``username`` reads like the display name of another member.
+
+        Members without a display name are shown by their login name: both would appear as one.
+        """
+        key = user_identity.name_key(username)
+        for user in self.users.values():
+            if user.user_id == exclude_user_id:
+                continue
+            if key and key == user_identity.name_key(user.profile.get('display_name')):
+                raise ValueError(f"Name {username} is the display name of another member")
+
     def get_user_by_id(self, user_id: str):
         """Get user by UUID"""
         self._reload_users_if_changed()
@@ -839,21 +1111,31 @@ class UserManager:
         role: str | None = None,
         account_scope: str | None = None,
     ):
-        """Update user username, password, role and/or account scope"""
+        """Update user username, password, role and/or account scope.
+
+        A new password, a new name and a limit to the trusted networks end the sessions of the
+        account; a new role applies to them at once. Returns a copy of the account.
+        """
         self._reload_users_if_changed()
         user = self.get_user_by_id(user_id)
         if not user:
             raise ValueError(f"User with ID {user_id} not found")
+        previous_session_version = user.session_version
+        end_sessions = False
 
         # If changing username, check for conflicts
         if username and username != user.username:
             if self._username_taken(username, exclude_user_id=user_id):
                 raise ValueError(f"Username {username} already taken")
+            self._check_not_a_display_name(username, exclude_user_id=user_id)
             logger.info(f"Changing username from {user.username} to {username}")
             user.username = username
+            end_sessions = True
 
         if password:
             user.password_hash = generate_password_hash(password)
+            _disconnect_screens(user_id)
+            end_sessions = True
 
         if role:
             if role not in [ROLE_ADMIN, ROLE_USER, ROLE_READ_ONLY]:
@@ -863,19 +1145,89 @@ class UserManager:
         if account_scope:
             if account_scope not in ALLOWED_ACCOUNT_SCOPES:
                 raise ValueError(f"Invalid account scope: {account_scope}")
+            if account_scope == ACCOUNT_SCOPE_LOCAL and not user.is_local_account():
+                end_sessions = True  # they may have been opened from anywhere
             user.account_scope = account_scope
 
+        if end_sessions:
+            user.renew_sessions()
         self.save_users()
-        logger.info(f"Updated user {user.username} (ID: {user_id})")
-        return user
+        logger.info(f"Updated user {user.username} (ID: {user_id}){', sessions ended' if end_sessions else ''}")
+        return user.changed_from(previous_session_version)
+
+    def end_session(self, user_id: str, session_id: str) -> None:
+        """Sign one session out for good (nothing to do when the account no longer exists)."""
+        self.modify_user(user_id, lambda user: user.end_session(session_id))
+
+    @_serialized_users_write
+    def register_push_subscription(self, user_id: str, subscription: dict[str, Any], renewal: bool = False) -> bool:
+        """Send the notifications of an account to the browser the current session is open in.
+
+        That browser may have had the ones of another account, when its member did not sign out:
+        they stop. ``renewal`` is for a subscription the browser replaced on its own, with nobody
+        there to ask: it only takes the place of the one this session had. Returns False when nothing was
+        registered, the sessions of the account having ended while this request waited for example.
+        """
+        self._reload_users_if_changed()
+        user = self.users.get(user_id)
+        session_id = account_sessions.session_id()
+        if user is None or session_id is None or not account_sessions.is_open_for(user):
+            return False
+        if renewal and not any(known.get('session_id') == session_id for known in user.push_subscriptions):
+            return False
+        self._remove_push_endpoint(subscription['endpoint'], but_from=user)
+        user.push_subscriptions = with_subscription(user.push_subscriptions, subscription, session_id)
+        self.save_users()
+        return True
+
+    @_serialized_users_write
+    def forget_push_endpoint(self, endpoint: str) -> bool:
+        """Stop sending notifications to a browser, whichever account they were from. False when there were none."""
+        self._reload_users_if_changed()
+        found = self._remove_push_endpoint(endpoint)
+        if found:
+            self.save_users()
+        return found
+
+    def _remove_push_endpoint(self, endpoint: str, but_from: User | None = None) -> bool:
+        found = False
+        for user in self.users.values():
+            kept = without_endpoint(user.push_subscriptions, endpoint)
+            if user is not but_from and len(kept) != len(user.push_subscriptions):
+                user.push_subscriptions = kept
+                found = True
+        return found
+
+    @_serialized_users_write
+    def tighten_sign_in(self, concerns: Callable[[User], bool], save_policy: Callable[[], None]) -> dict[str, User]:
+        """Save a stricter sign-in policy and end the sessions of the accounts it ``concerns``.
+
+        In one transaction, so that no sign-in accepted under the previous policy outlives it.
+        Returns a copy of these accounts, by id.
+        """
+        self._reload_users_if_changed()
+        changed: dict[str, User] = {}
+        for user_id, user in self.users.items():
+            if concerns(user):
+                previous_session_version = user.session_version
+                user.renew_sessions()
+                changed[user_id] = user.changed_from(previous_session_version)
+        self.save_users()
+        save_policy()
+        if changed:
+            logger.info(f"Stricter sign-in policy: sessions ended for {len(changed)} account(s)")
+        return changed
 
     # ------------------------------------------------------------------
     # Two-factor authentication (TOTP) - per-user secret lifecycle
     # ------------------------------------------------------------------
 
     @_serialized_users_write
-    def start_totp_setup(self, user_id: str):
+    def start_totp_setup(self, user_id: str, password: str):
         """Generate and persist a fresh, unconfirmed TOTP secret for a user.
+
+        *password* re-authenticates: a second factor bound from a session left open would lock the
+        owner out of the account.
 
         Restarting setup always regenerates the secret, so an abandoned enrollment
         never leaves a usable secret behind. The user stays without 2FA until
@@ -893,16 +1245,24 @@ class UserManager:
         if user.totp_enabled:
             raise ValueError("Two-factor authentication is already enabled")
 
+        if not user.check_password(password):
+            raise ValueError("Current password is incorrect")
+
         user.totp_secret = pyotp.random_base32()
         user.totp_enabled = False
         user.totp_confirmed_at = None
+        user.totp_last_step = None
         self.save_users()
         logger.info(f"Started 2FA setup for user {user.username} (ID: {user_id})")
         return user
 
     @_serialized_users_write
     def confirm_totp_setup(self, user_id: str, code: str):
-        """Activate 2FA for a user once they prove they can generate a valid code."""
+        """Activate 2FA for a user once they prove they can generate a valid code.
+
+        Ends the sessions of the account, which were opened with the password alone. Returns a copy
+        of the account.
+        """
         self._reload_users_if_changed()
         user = self.get_user_by_id(user_id)
         if not user:
@@ -911,14 +1271,31 @@ class UserManager:
         if not user.totp_secret:
             raise ValueError("Two-factor setup has not been started")
 
-        if not user.verify_totp(code):
+        if not user.spend_totp_code(code):
             raise ValueError("Invalid two-factor code")
 
+        previous_session_version = user.session_version
         user.totp_enabled = True
         user.totp_confirmed_at = datetime.now(UTC).isoformat()
+        user.renew_sessions()
         self.save_users()
         logger.info(f"2FA confirmed and enabled for user {user.username} (ID: {user_id})")
-        return user
+        return user.changed_from(previous_session_version)
+
+    def accept_totp_code(self, pending: User, code: str) -> User | None:
+        """Accept a two-factor code for the sign-in of ``pending``, the account its password was checked on.
+
+        None when the code was accepted before, or when the account changed since. Decided in the write
+        transaction: of two sign-ins sending the same code at once, one is accepted. Returns a copy of
+        the account.
+        """
+
+        def _accept(stored: User) -> User | None:
+            if not stored.totp_enabled or stored.session_version != pending.session_version:
+                return None
+            return copy.copy(stored) if stored.spend_totp_code(code) else None
+
+        return self.modify_user(pending.user_id, _accept)
 
     @_serialized_users_write
     def disable_totp(self, user_id: str, password: str | None = None):
@@ -938,13 +1315,17 @@ class UserManager:
         user.totp_secret = None
         user.totp_enabled = False
         user.totp_confirmed_at = None
+        user.totp_last_step = None
         self.save_users()
         logger.info(f"2FA disabled for user {user.username} (ID: {user_id})")
         return user
 
     @_serialized_users_write
     def change_own_password(self, user_id: str, current_password: str, new_password: str):
-        """Change password for the authenticated user after verifying current password."""
+        """Change password for the authenticated user after verifying current password.
+
+        Ends the sessions of the account and disconnects its screens. Returns a copy of the account.
+        """
         self._reload_users_if_changed()
 
         user = self.get_user_by_id(user_id)
@@ -960,10 +1341,13 @@ class UserManager:
         if user.check_password(new_password):
             raise ValueError("New password must be different from current password")
 
+        previous_session_version = user.session_version
         user.password_hash = generate_password_hash(new_password)
+        user.renew_sessions()
+        _disconnect_screens(user_id)
         self.save_users()
         logger.info(f"Password changed for user {user.username} (ID: {user_id})")
-        return user
+        return user.changed_from(previous_session_version)
 
     @_serialized_users_write
     def get_user_preferences(self, user_id: str) -> dict[str, Any]:
@@ -996,7 +1380,10 @@ class UserManager:
             raise ValueError(error_msg)
 
         current_preferences = self.sanitize_user_preferences(user.preferences)
-        current_preferences.update(preferences)
+        chosen = clean_user_preferences(preferences)
+        if 'location' in chosen:
+            chosen['location'] = self._own_location_choices(user, chosen['location'])
+        current_preferences.update(chosen)
 
         # Validate merged preferences as well.
         is_valid_merged, merged_error = self.validate_user_preferences(current_preferences)
@@ -1025,6 +1412,24 @@ class UserManager:
             if key in block:
                 normalized[key] = _copy.deepcopy(block[key])
         return normalized
+
+    def _own_location_choices(self, user: User, chosen: dict[str, Any]) -> dict[str, Any]:
+        """The user's location block with the choices they may make themselves.
+
+        Which locations an account can use is decided by the administrators
+        (:meth:`set_location_attribution`): that list stays as stored, and the default, the
+        active one and the display order only take locations of it.
+        """
+        from utils.repo_config import get_locations_for_user, load_config  # lazy: repo_config imports this module
+
+        accessible_ids = {loc['id'] for loc in get_locations_for_user(load_config(), user)}
+        block = self._get_location_prefs_block(user)
+        for key in ('default_location_id', 'active_location_id'):
+            if key in chosen and (chosen[key] is None or chosen[key] in accessible_ids):
+                block[key] = chosen[key]
+        if 'order' in chosen:
+            block['order'] = [lid for lid in chosen['order'] if lid in accessible_ids]
+        return block
 
     @_serialized_users_write
     def set_user_location_prefs(self, user_id: str, **updates: Any) -> dict[str, Any]:
@@ -1218,16 +1623,16 @@ class UserManager:
     # ------------------------------------------------------------------
 
     def _display_name_taken(self, name: str, exclude_user_id: str):
-        """A display name may not be another member's display name or login name.
+        """A display name may not read like another member's display name or login name.
 
         Otherwise anyone could appear as "admin", or as somebody else.
         """
-        for user in self.users.values():
-            if user.user_id == exclude_user_id:
-                continue
-            if _same_username(user.username, name) or _same_username(user.profile.get('display_name'), name):
-                return True
-        return False
+        key = user_identity.name_key(name)
+        return any(
+            key in (user_identity.name_key(user.username), user_identity.name_key(user.profile.get('display_name')))
+            for user in self.users.values()
+            if user.user_id != exclude_user_id
+        )
 
     @_serialized_users_write
     def update_user_profile(self, user_id: str, updates: dict[str, Any]):
@@ -1238,7 +1643,8 @@ class UserManager:
             raise ValueError("User not found")
         profile = user_identity.apply_profile_update(user.profile, updates)
         name = profile.get('display_name')
-        if name and self._display_name_taken(name, user_id):
+        # A name kept as it is does not stand in the way of the other changes
+        if name and name != user.profile.get('display_name') and self._display_name_taken(name, user_id):
             raise user_identity.ProfileError('Display name already used', 'profile.error_display_name_taken')
         user.profile = profile
         self.save_users()
@@ -1277,20 +1683,30 @@ class UserManager:
         logger.info(f"Profile of user {user.username} (ID: {user_id}) reset by an admin")
         return previous
 
-    @staticmethod
-    def _stamp_last_login(user: User) -> User:
-        user.last_login = datetime.now(UTC).isoformat()
-        return user
-
     def authenticate(self, username: str, password: str) -> User | None:
-        """Authenticate user"""
+        """The account these credentials open, None when they open none.
+
+        A copy, taken once the password is confirmed: the session is opened with the version the
+        account had then, so whatever ends its sessions before the sign-in completes ends that one too.
+        """
         self._reload_users_if_changed()
         user = self.get_user_by_username(username)
-        if user and user.check_password(password):
-            # Update last login on the freshest copy; password hashing above stays outside the write lock
-            user = self.modify_user(user.user_id, self._stamp_last_login) or user
-            logger.info(f"Successful authentication for user {username}")
-            return user
+        # Checked in any case: a refusal that comes sooner would tell that no account has this name
+        checked_hash = user.password_hash if user else _NO_ACCOUNT_PASSWORD_HASH
+        password_matches = check_password_hash(checked_hash, password)
+        if user and password_matches:
+
+            def _sign_in(stored: User) -> User | None:
+                # Password hashing above stays outside the write lock: it may have been changed since
+                if stored.password_hash != checked_hash:
+                    return None
+                stored.last_login = datetime.now(UTC).isoformat()
+                return copy.copy(stored)
+
+            signed_in = self.modify_user(user.user_id, _sign_in)
+            if signed_in:
+                logger.info(f"Successful authentication for user {username}")
+                return signed_in
         # Log failure without revealing if username exists
         logger.warning(f"Failed authentication attempt for username: {username}")
         return None
@@ -1300,26 +1716,40 @@ class UserManager:
 user_manager = UserManager()
 
 
+def get_current_user() -> User | None:
+    """The account the current session is signed in as, None when it is not (or no longer) accepted."""
+    user_id = session.get('user_id')
+    if not isinstance(user_id, str) or 'username' not in session:
+        return None
+    # By id, never by name: a name can go to another account after a deletion or a renaming
+    user = user_manager.get_user_by_id(user_id)
+    if user is None or not account_sessions.is_open_for(user) or demo_mode.refuses_session(user):
+        return None
+    account_sessions.extend_remembered_session()
+    return user
+
+
 # Authentication decorators
 def _session_account() -> User | tuple[Response, int]:
     """The account the session is signed in as, or the 401 response to return instead.
 
-    A session can outlive its account: deleted by an admin, or replaced by a backup restore,
-    while the browser kept its cookie. Such a session is cleared and refused like a missing one,
-    so it never reads install data nor reaches a route that expects a user.
+    A session can outlive what it was opened with: the account was deleted, its password changed,
+    or it was signed out from here while a copy of its cookie remained. It is refused like a missing
+    one, so it never reads install data nor reaches a route that expects a user. Its cookie is left
+    alone: this answer may belong to a request sent just before the browser received its new cookie,
+    which clearing it would delete. The sign-in page clears it (app.py).
     """
+    user = get_current_user()
+    if user is not None:
+        return user
     client_ip = request.remote_addr
-    if 'username' not in session:
-        logger.warning(f"Unauthorized access attempt to {request.path} from {client_ip} (no valid session cookie)")
-        return jsonify({'error': 'Authentication required'}), 401
-    user = user_manager.get_user(session['username'])
-    if user is None:
+    if 'username' in session:
         logger.warning(
-            f"Session for missing account {session.get('username')} from {client_ip} on {request.path}: signed out"
+            f"Session of {session.get('username')} from {client_ip} refused on {request.path}: no longer valid"
         )
-        session.clear()
-        return jsonify({'error': 'Authentication required'}), 401
-    return user
+    else:
+        logger.warning(f"Unauthorized access attempt to {request.path} from {client_ip} (no valid session cookie)")
+    return jsonify({'error': 'Authentication required'}), 401
 
 
 # Is read-only role, can only access GET endpoints (enforced in route handlers)
@@ -1346,7 +1776,7 @@ def user_required[**P, R](f: Callable[P, R]) -> Callable[P, R | tuple[Response, 
         if not isinstance(user, User):
             return user
 
-        if not (user.is_admin() or user.is_user()):
+        if not user.can_write():
             client_ip = request.remote_addr
             logger.warning(
                 f"User {session.get('username')} from {client_ip} attempted to access"
@@ -1379,10 +1809,3 @@ def admin_required[**P, R](f: Callable[P, R]) -> Callable[P, R | tuple[Response,
         return f(*args, **kwargs)
 
     return decorated_function
-
-
-def get_current_user() -> User | None:
-    """Get current logged-in user"""
-    if 'username' in session:
-        return user_manager.get_user(session['username'])
-    return None

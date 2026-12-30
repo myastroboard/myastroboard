@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from flask import Flask
 
+from cache import cache_store
 from skytonight.skytonight_calculator import load_calculation_results, run_calculations
 from skytonight.skytonight_catalogue_builder import build_and_save_default_dataset
 from skytonight.skytonight_storage import (
+    drop_location_results,
     ensure_skytonight_directories,
 )
 from skytonight.skytonight_storage import (
@@ -97,6 +99,12 @@ def _release_shared_results() -> None:
     json_file_cache.clear()
 
 
+def _site_changed(computed: dict[str, Any], current: dict[str, Any] | None) -> bool:
+    """True when the preset is gone, or no longer has the position it was computed for."""
+    signature = cache_store.get_current_location_signature
+    return signature(computed) != signature(current)
+
+
 def _run_skytonight_refresh() -> dict[str, Any]:
     """Run the current SkyTonight refresh pipeline.
 
@@ -142,7 +150,7 @@ def _run_skytonight_refresh() -> dict[str, Any]:
     _release_shared_results()
 
     # --- Phase 2: observability calculations, once per scheduler location ---
-    from utils.repo_config import get_install_default_location, get_scheduler_locations
+    from utils.repo_config import get_install_default_location, get_location_by_id, get_scheduler_locations
 
     locations = get_scheduler_locations(config)
     if not locations:
@@ -168,6 +176,12 @@ def _run_skytonight_refresh() -> dict[str, Any]:
             # One location failing is not fatal - the dataset and the other
             # locations' results are still usable.
             logger.error(f'SkyTonight observability calculations failed for {loc_name}: {exc}')
+            calc_result = {}
+        if loc_id and _site_changed(preset, get_location_by_id(load_config(), loc_id)):
+            # Moved or deleted by an administrator meanwhile: these results describe the
+            # previous position. Without them, the next poll computes the new one.
+            logger.info(f'Location preset {loc_id} changed during its calculation: results dropped')
+            drop_location_results(loc_id)
             calc_result = {}
         if loc_id:
             per_location_results[loc_id] = calc_result

@@ -22,6 +22,7 @@ if 'psutil' not in sys.modules:
 
 from blueprints import astrodex_stream as bp
 from observation import astrodex, astrodex_stream
+from tests.session_helpers import fill_session
 
 
 def _cfg(**overrides):
@@ -90,9 +91,7 @@ def client_user(real_user):
     flask_app.config['TESTING'] = True
     with flask_app.test_client() as c:
         with c.session_transaction() as sess:
-            sess['user_id'] = real_user.user_id
-            sess['username'] = real_user.username
-            sess['role'] = real_user.role
+            fill_session(sess, real_user)
         yield c
 
 
@@ -106,9 +105,7 @@ def client_admin():
         user = user_manager.get_user_by_username('admin')
         assert user is not None
         with c.session_transaction() as sess:
-            sess['user_id'] = user.user_id
-            sess['username'] = user.username
-            sess['role'] = user.role
+            fill_session(sess, user)
         yield c
 
 

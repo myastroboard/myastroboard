@@ -33,6 +33,7 @@ from sqlalchemy.dialects.sqlite import insert
 
 from db import schema
 from db.engine import data_dir, read, transaction
+from utils.json_values import loads_tolerant
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -127,7 +128,7 @@ def _sources() -> list[LegacySource]:
 def read_json_file(path: str) -> Any:
     """Parse a legacy JSON file (UTF-8, tolerating a BOM)."""
     with open(path, encoding='utf-8-sig') as handle:
-        return json.load(handle)
+        return loads_tolerant(handle.read())
 
 
 def _sha256(path: str) -> str:

@@ -18,8 +18,10 @@ keeps working through that fallback; ``migrate_legacy_secrets`` moves it over an
 from the config, once, at startup and on every save.
 """
 
+import re
 from collections.abc import Iterable
 from typing import Any
+from urllib.parse import urlsplit
 
 from db import settings_store
 from utils.logging_config import get_logger
@@ -27,6 +29,10 @@ from utils.logging_config import get_logger
 logger = get_logger(__name__)
 
 SECRETS_KEY = 'connectors_secrets'
+
+# A user name and a password in an address (http://user:password@host). The scheme and its slashes are
+# kept; slashes of either kind and in any number, as browsers read them.
+_ADDRESS_CREDENTIALS = re.compile(r'^((?:[a-z][a-z0-9+.-]*:)?[\\/]+)?[^\\/?#]*@', re.IGNORECASE)
 
 
 def _clean(data: Any) -> dict[str, dict[str, str]]:
@@ -145,6 +151,68 @@ def migrate_legacy_secrets(name: str, secret_fields: Iterable[str], config: dict
     for field in present:
         block.pop(field, None)
     return True
+
+
+def address_error(url: str) -> str | None:
+    """Why *url* cannot be the address of a service, or None.
+
+    An address is shown to the accounts of the instance, and shipped with the configuration.
+    """
+    try:
+        _ = urlsplit(url).port
+    except ValueError:
+        return 'url is not a valid address'
+    if _ADDRESS_CREDENTIALS.match(url):
+        return 'url must not contain a user name or a password'
+    return None
+
+
+def without_address_credentials(config: dict[str, Any]) -> bool:
+    """Take the user names and passwords out of the addresses of a configuration, in memory.
+
+    Addresses saved before they were refused may hold some. No connector signs in with them. Returns True when
+    *config* was modified; its connector blocks are replaced, never written to (they may be shared).
+    """
+
+    def clean(block: Any) -> Any:
+        if not isinstance(block, dict):
+            return block
+        cleaned = {
+            key: _ADDRESS_CREDENTIALS.sub(r'\1', value) if 'url' in str(key) and isinstance(value, str) else value
+            for key, value in block.items()
+        }
+        return cleaned if cleaned != block else block
+
+    changed = False
+    connectors = config.get('connectors')
+    if isinstance(connectors, dict):
+        cleaned = {name: clean(block) for name, block in connectors.items()}
+        if any(cleaned[name] is not block for name, block in connectors.items()):
+            config['connectors'] = cleaned
+            changed = True
+    connections = config.get('mqtt_connections')
+    if isinstance(connections, list):
+        cleaned_list = [clean(connection) for connection in connections]
+        if any(new is not old for new, old in zip(cleaned_list, connections, strict=True)):
+            config['mqtt_connections'] = cleaned_list
+            changed = True
+    return changed
+
+
+def has_legacy_secrets(config: dict[str, Any]) -> bool:
+    """Whether a connector block of *config* still holds a credential (the MQTT password included)."""
+    # Lazy: utils/ must not depend on the connectors package at import time.
+    from connectors import REGISTRY
+
+    blocks = config.get('connectors')
+    if not isinstance(blocks, dict):
+        return False
+    return any(
+        block.get(field)
+        for name, block in blocks.items()
+        if isinstance(block, dict)
+        for field in (*getattr(REGISTRY.get(name), 'SECRET_FIELDS', ()), 'password')
+    )
 
 
 def migrate_all_legacy_secrets(config: dict[str, Any], registry: dict[str, Any] | None = None) -> bool:

@@ -9,12 +9,12 @@ import time
 import zipfile
 from datetime import UTC, datetime
 
-from flask import Blueprint, current_app, jsonify, request, send_file, session
+from flask import Blueprint, Response, jsonify, request, send_file, session
 
 from db import legacy_import
+from utils import account_sessions, backup_archive, repo_config
 from utils import app_settings as _app_settings
-from utils import backup_archive, repo_config
-from utils.auth import admin_required
+from utils.auth import admin_required, user_manager
 from utils.constants import DATA_DIR, SKYTONIGHT_LOGS_DIR, SKYTONIGHT_SCHEDULER_STATUS_FILE
 from utils.file_lock import interprocess_lock
 from utils.image_privacy import strip_stored_pictures
@@ -141,10 +141,8 @@ def update_app_settings_api():
     ):
         apply_log_retention(new_settings['log_retention_days'])
 
-    # SESSION_COOKIE_SECURE can be applied live without restart
-    current_app.config['SESSION_COOKIE_SECURE'] = new_settings['session_cookie_secure']
-
-    # trust_proxy_headers requires restart (ProxyFix is applied to wsgi_app at startup)
+    # trust_proxy_headers requires restart (ProxyFix is applied to wsgi_app at startup); every other
+    # setting, the HTTPS-only session cookie included, is read live by every worker
     requires_restart = new_settings['trust_proxy_headers'] != old_settings.get('trust_proxy_headers', False)
 
     logger.info(
@@ -247,19 +245,28 @@ def export_config_api():
         return jsonify({'error': 'Internal server error'}), 500
 
 
+def _backup_busy() -> tuple[Response, int]:
+    logger.info('Backup or restore refused: another one is running')
+    return jsonify({'error': 'A backup or a restore is already running, try again once it is done'}), 409
+
+
 @admin_bp.route('/api/backup/download', methods=['GET'])
 @admin_required
 def backup_download_api():
     """
     Stream a ZIP archive of the user data: configuration, accounts, Astrodex (with pictures),
     equipment, observation log (with attachments) and wishlists, in the pre-1.7 JSON layout
-    (see utils/backup_archive.py). Built in memory so no temporary file is left on disk.
+    (see utils/backup_archive.py). Built in memory so no temporary file is left on disk. One
+    backup or restore at a time: a request made meanwhile is answered 409.
     """
     try:
         buf = io.BytesIO()
         timestamp = datetime.now(UTC).strftime('%Y%m%d_%H%M%S')
         zip_filename = f"myastroboard_backup_{timestamp}.zip"
-        backup_archive.write_backup(buf)
+        with backup_archive.exclusive() as acquired:
+            if not acquired:
+                return _backup_busy()
+            backup_archive.write_backup(buf)
         buf.seek(0)
         logger.info(f"Backup archive created: {zip_filename}")
         return send_file(buf, mimetype='application/zip', as_attachment=True, download_name=zip_filename)
@@ -276,13 +283,18 @@ def backup_restore_api():
     layout). Recognised entries: config.json, users.json, app_settings.json, astrodex/,
     equipments/, observation_sessions/, wishlist/. Unknown entries are silently ignored.
 
-    Every recognised entry is parsed and validated before anything is written; the database
-    part is then written in one transaction. A folder present in the archive replaces that
-    whole kind of data (stale documents or pictures from the previous state do not survive);
-    users.json replaces the account list (accounts absent from it are deleted with their data).
+    Every recognised entry is parsed and validated before anything is written; the pictures are
+    then unpacked next to the current ones and the database is written in one transaction. A folder
+    present in the archive replaces that whole kind of data (stale documents or pictures from the
+    previous state do not survive); users.json replaces the account list (accounts absent from it
+    are deleted with their data and files). A restore that fails changes nothing.
 
-    No size cap is enforced: Astrodex portfolios containing many large astrophotography
-    images can legitimately exceed hundreds of MB. The endpoint is admin-only.
+    The answer names what the administrator should look at: ``accounts`` whose way in changed,
+    ``screens_left_out``, ``pictures_not_cleaned`` and ``proxy_trust_left_out``.
+
+    No size cap is enforced on the archive: Astrodex portfolios containing many large
+    astrophotography images can legitimately exceed hundreds of MB. It is read from the temporary
+    file it was received in, one picture at a time. The endpoint is admin-only.
     """
     if 'file' not in request.files:
         return jsonify({'error': 'No file uploaded'}), 400
@@ -292,12 +304,13 @@ def backup_restore_api():
         return jsonify({'error': 'Uploaded file must be a .zip archive'}), 400
 
     try:
-        buf = io.BytesIO(upload.read())
-        if not zipfile.is_zipfile(buf):
+        if not zipfile.is_zipfile(upload.stream):
             return jsonify({'error': 'File is not a valid ZIP archive'}), 400
-        buf.seek(0)
+        upload.stream.seek(0)
 
-        with zipfile.ZipFile(buf, 'r') as archive:
+        with backup_archive.exclusive() as acquired, zipfile.ZipFile(upload.stream, 'r') as archive:
+            if not acquired:
+                return _backup_busy()
             plan = backup_archive.plan_restore(archive)
             if plan.error:
                 return jsonify({'error': plan.error}), 400
@@ -313,10 +326,17 @@ def backup_restore_api():
                     400,
                 )
             report = backup_archive.apply_restore(archive, plan)
+            if report.error:
+                return jsonify({'error': report.error}), 400
+
+        # Every session ended with the restore; this one goes on if the backup holds the same account
+        account = user_manager.get_user_by_id(session['user_id'])
+        session_version = account_sessions.session_version()
+        if account and session_version is not None:
+            account_sessions.keep_open(account.changed_from(session_version))
 
         if 'app_settings' in plan.settings:
             _app_settings.reload_app_settings()
-            current_app.config['SESSION_COOKIE_SECURE'] = _app_settings.get_app_settings()['session_cookie_secure']
             refresh_log_levels(force=True)
 
         logger.info(f"Backup restore completed: {report.restored} item(s) restored, {len(report.skipped)} skipped")
@@ -326,6 +346,10 @@ def backup_restore_api():
                 'restored': report.restored,
                 'skipped': len(report.skipped),
                 'message': f'{report.restored} file(s) restored successfully',
+                'accounts': report.accounts,
+                'screens_left_out': report.screens_left_out,
+                'pictures_not_cleaned': report.pictures_not_cleaned,
+                'proxy_trust_left_out': report.proxy_trust_left_out,
             }
         )
 

@@ -139,7 +139,7 @@ def _resolve_location_id(location_id: str | None) -> str | None:
 def get_location_results_dir(location_id: str | None = None) -> str:
     """Return (and create) the calculations directory for a location preset."""
     resolved = _resolve_location_id(location_id)
-    path = os.path.join(SKYTONIGHT_CALCULATIONS_DIR, resolved) if resolved else SKYTONIGHT_CALCULATIONS_DIR
+    path = _safe_location_dir(SKYTONIGHT_CALCULATIONS_DIR, resolved) if resolved else SKYTONIGHT_CALCULATIONS_DIR
     ensure_directory_exists(path)
     return path
 
@@ -168,7 +168,7 @@ def get_skymap_file(location_id: str | None = None) -> str:
 def get_alttime_dir(location_id: str | None = None) -> str:
     """Return (and create) the per-location directory for *_alttime.json files."""
     resolved = _resolve_location_id(location_id)
-    path = os.path.join(SKYTONIGHT_OUTPUT_DIR, resolved) if resolved else SKYTONIGHT_OUTPUT_DIR
+    path = _safe_location_dir(SKYTONIGHT_OUTPUT_DIR, resolved) if resolved else SKYTONIGHT_OUTPUT_DIR
     ensure_directory_exists(path)
     return path
 

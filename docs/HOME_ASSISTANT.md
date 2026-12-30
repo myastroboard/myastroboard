@@ -101,7 +101,7 @@ keeps one session per client ID and would disconnect them in turn).
 |---|---|---|
 | Display name | - | Unique; shown in the connectors' picker |
 | Broker URL | - | `mqtt://host[:1883]` or `mqtts://host[:8883]` |
-| Username / Password | blank | The password is stored in the connector secrets store, **outside** the configuration, and is never part of a backup or config export: re-enter it after restoring a backup on another machine. Clearing the username drops the password |
+| Username / Password | blank | The password is stored in the connector secrets store, **outside** the configuration, and is never part of a backup or config export: re-enter it after restoring a backup on another machine. It is kept for the broker it was typed for: another host or port, `mqtt://` instead of `mqtts://`, or accepting self-signed certificates asks for it again. Clearing the username drops the password |
 | Accept self-signed certificates | off | `mqtts://` only - skips certificate verification for a LAN broker with its own CA |
 
 The list shows, for each connection, whether the broker answers (checked when the page opens and
@@ -118,7 +118,9 @@ Upgrading from 1.7.1 or earlier: a configured connector's broker becomes a conne
 - **Remove from Home Assistant** - switches the connector off and deletes every retained
   MyAstroBoard topic from the broker; Home Assistant drops the devices (their history is lost).
   Broker settings and modules are kept, so enabling the connector again recreates everything.
-  Simply switching the connector off, by contrast, leaves the devices in place as *unavailable*.
+  Simply switching the connector off, by contrast, leaves the location and board devices in place
+  as *unavailable*. The user devices are removed from the broker: they come back when the connector
+  is on again, for the users whose own switch is still on.
   See [Long-term statistics](#long-term-statistics) for the one thing a removal leaves behind.
 
 ### Long-term statistics
@@ -173,12 +175,17 @@ action:
 - Outbound only. No command topic exists; nothing Home Assistant publishes is acted upon.
 - The password lives in the connector secrets store, never in the configuration, backups, the
   config export or any API response (the connection list only sees a mask).
-- The connection test never pairs the stored password with a URL that differs from the saved
-  one, and the MQTT and MQTT connection routes are admin-only.
+- The stored password is only ever sent to the broker it was typed for, by the connection test as
+  by the connectors, also after a restore. The MQTT and MQTT connection routes are admin-only.
 - `mqtts://` gives TLS; *Accept self-signed certificates* is meant for a LAN broker with its own
   CA, nothing else.
 - A user's data is published only while that user's own switch is on. Location devices carry the
   preset name and timezone, not its coordinates; pictures are published without location data.
+- The broker keeps the last messages (they are *retained*). MyAstroBoard deletes those of a user who
+  opts out or whose account is deleted, those of a deleted picture, and those of every user when the
+  connector is switched off or moves to another broker. A deletion the broker did not confirm is
+  tried again: at each cycle, or every hour once the connector is off. If the previous broker cannot be reached
+  when the connector leaves it, the log names it: delete the topics under `<base>/user/` there.
 
 ---
 
@@ -191,7 +198,8 @@ action:
 | Test says *TLS handshake failed* | self-signed certificate | `mqtts://` + *Accept self-signed certificates*, or use `mqtt://` on the LAN |
 | Status shows *Connected* but no device in Home Assistant | discovery off, or the discovery prefix differs from the MQTT integration's | tick *Home Assistant MQTT Discovery*, align the prefix (`homeassistant` by default) |
 | Devices are *unavailable* | the connector is off or the container is down | enable the connector / check the card's status line and `data/myastroboard.log` |
-| No user device | the user has not opted in, or the *User activity* module is off | My settings -> Customize -> *Publish my activity...*; module on |
+| No user device | the user has not opted in, the *User activity* module is off, or the connector is off | My settings -> Customize -> *Publish my activity...*; module and connector on |
+| *password required for this broker* / the test says *not authorized* after a restore | the stored password was typed for another address | enter the password of this broker in the connection |
 | No picture entity | *Latest Astrodex picture* module off, no picture yet, or the picture exceeds 1 MB even at 640 px | see the log line; the entity appears after the next picture is added |
 | Values show *unknown* | the cache behind them is not warm yet (fresh install, new location) | wait for the cache scheduler's next cycle |
 | Two boards on one broker fight over devices | same base topic | give each board its own base topic |

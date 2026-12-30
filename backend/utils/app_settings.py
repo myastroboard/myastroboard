@@ -42,6 +42,10 @@ _DEFAULTS: dict[str, Any] = {
     "privacy_notice_text": "",
 }
 
+# What stands in front of this host. Never part of a backup, and left as it is by a restore: trusting
+# X-Forwarded-* on a host reached directly lets each client choose its own address.
+HOST_SETTINGS = ('trust_proxy_headers',)
+
 PRIVACY_NOTICE_TEXT_MAX_LENGTH = 20000
 
 LOG_RETENTION_MAX_DAYS = 3650

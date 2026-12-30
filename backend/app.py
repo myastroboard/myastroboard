@@ -6,7 +6,6 @@ Provides astronomy planning and configuration management
 import atexit
 import os
 import sys
-from datetime import timedelta
 from types import FrameType
 from typing import TYPE_CHECKING, Any
 
@@ -23,7 +22,6 @@ from flask import (
     url_for,
 )
 from flask_compress import Compress
-from flask_cors import CORS
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Add backend to path for imports
@@ -79,13 +77,14 @@ from space import (
     css_passes,  # noqa: F401
     iss_passes,  # noqa: F401
 )
-from utils import demo_mode
+from utils import account_sessions, demo_mode, request_limits, request_origin, response_headers
 
 # Authentication
 # user_manager is unused directly by this module but kept as a test-patching seam,
 # same reason as the re-exports below (monkeypatch.setattr(app.user_manager, ...)).
 from utils.auth import get_current_user, user_manager  # noqa: F401
 from utils.constants import DATA_DIR_CACHE
+from utils.json_provider import PlainJSONProvider
 from utils.logging_config import get_logger
 from utils.txtconf_loader import get_repo_version
 
@@ -113,12 +112,18 @@ STATIC_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'stat
 TEMPLATE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'templates'))
 
 app = Flask(__name__, template_folder=TEMPLATE_DIR, static_folder=STATIC_DIR)
+app.json = PlainJSONProvider(app)
 
 # Count the requests in flight so background calculations pause for them (one process serves
 # everything; see utils/request_activity.py).
 from utils.request_activity import RequestActivityMiddleware
 
 app.wsgi_app = RequestActivityMiddleware(app.wsgi_app)
+
+# Closest to Flask, so it checks the sub-path whatever layer set it (ProxyFix, ingress, gunicorn)
+from utils import ingress as _ingress
+
+app.wsgi_app = _ingress.SubPathMiddleware(app.wsgi_app)
 
 # Load persistent app settings (replaces SECRET_KEY / TRUST_PROXY_HEADERS /
 # SESSION_COOKIE_SECURE / VAPID_CONTACT_EMAIL environment variables).
@@ -147,8 +152,6 @@ if _startup_settings['trust_proxy_headers']:  # pragma: no cover
     logger.info("ProxyFix middleware enabled (Trust proxy headers is on)")
 
 # Home Assistant ingress: outermost, so it consumes the Supervisor's X-Forwarded-* before ProxyFix
-from utils import ingress as _ingress
-
 if _ingress.ingress_enabled():  # pragma: no cover - env flag set by the HA app only
     app.wsgi_app = _ingress.IngressMiddleware(app.wsgi_app)
     logger.info("Home Assistant ingress enabled")
@@ -158,10 +161,10 @@ app.session_interface = _ingress.IngressAwareSessionInterface()
 app.secret_key = _app_settings.load_or_generate_secret_key()
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
-app.config['SESSION_COOKIE_SECURE'] = _startup_settings['session_cookie_secure']
-app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=30)  # 30 days for remember-me
-
-CORS(app, supports_credentials=True)
+# The Secure flag follows the saved setting live (IngressAwareSessionInterface.get_cookie_secure)
+app.config['PERMANENT_SESSION_LIFETIME'] = account_sessions.SESSION_LIFETIME  # remember-me
+# The cookie is only sent when the session changes, see account_sessions.extend_remembered_session()
+app.config['SESSION_REFRESH_EACH_REQUEST'] = False
 
 # Enable gzip/brotli compression for all responses
 Compress(app)
@@ -247,19 +250,27 @@ def block_requests_in_maintenance():
 
 
 @app.before_request
+def refuse_other_pages():
+    """Writes, and archive downloads, come from this app's own pages (or a program), not from a page
+    of another service open in the same browser (see utils/request_origin.py)."""
+    if request_origin.must_come_from_this_app() and request_origin.is_from_another_site():
+        return request_origin.refused_response()
+    return None
+
+
+@app.before_request
 def block_demo_writes():
     """Public demo (DEMO_MODE=true): refuse every write made from the shared demo account."""
     if demo_mode.blocked_demo_write(request.method, request.endpoint):
         logger.debug(f"Demo mode: blocked {request.method} {request.path}")
         return demo_mode.demo_read_only_response()
-    limit = demo_mode.demo_write_body_limit(request.method, request.endpoint)
-    if limit is not None:
-        if (request.content_length or 0) > limit:
-            logger.info(f"Demo mode: refused a {request.content_length}-byte {request.method} {request.path}")
-            return demo_mode.demo_too_large_response()
-        # A body sent without its length: Werkzeug stops reading it at the cap
-        request.max_content_length = limit
     return None
+
+
+@app.before_request
+def refuse_large_bodies():
+    """Bound the size of every request body before it is read (see utils/request_limits.py)."""
+    return request_limits.refuse_large_body()
 
 
 @app.before_request
@@ -312,8 +323,14 @@ def inject_base_path() -> dict[str, Any]:
 
 
 @app.after_request
+def protect_answers(response: Response) -> Response:
+    """Keep the browser from reading data or files as a page of the app (see utils/response_headers.py)."""
+    return response_headers.protect(response)
+
+
+@app.after_request
 def set_cache_headers(response: Response) -> Response:
-    """Set long-term cache headers for versioned static assets."""
+    """Long-term cache headers for versioned static assets, none at all for the HTML pages."""
     if request.endpoint == 'static' or request.path.startswith('/static/'):
         # In development/debug, always bypass browser cache so frontend changes are visible immediately.
         in_debug_mode = (
@@ -335,15 +352,18 @@ def set_cache_headers(response: Response) -> Response:
         else:
             # Unversioned static assets get a short cache with revalidation
             response.headers['Cache-Control'] = 'public, max-age=3600, must-revalidate'
+    elif response.mimetype == 'text/html' and 'Cache-Control' not in response.headers:
+        # Pages and redirects depend on the session and on the sub-path: a shared cache in front of
+        # the app must not serve one visitor's copy to another
+        response.headers['Cache-Control'] = 'no-store'
     return response
 
 
 def _session_user():
-    """The signed-in user; a session whose account no longer exists is cleared.
+    """The signed-in user; a session that is no longer accepted is cleared.
 
-    Such a session (account deleted, or replaced by a backup restore) would otherwise
-    bounce between / and /login forever: the page redirects on "not authenticated"
-    while /login sees a session and redirects back.
+    The API only refuses it (see ``utils.auth._session_account``): the pages are where its cookie
+    is removed, as the browser asks for them with the newest one it has.
     """
     if 'username' not in session:
         return None
@@ -536,6 +556,8 @@ if _AUTOSTART_SCHEDULERS:  # pragma: no cover - never true while imported under 
     # config file is never rewritten at import time.
     try:
         from utils.connector_secrets import migrate_all_legacy_secrets as _migrate_secrets
+        from utils.connector_secrets import without_address_credentials as _without_address_credentials
+        from utils.mqtt_connections import bind_passwords as _bind_passwords
         from utils.mqtt_connections import legacy_mqtt_pending as _legacy_mqtt_pending
         from utils.mqtt_connections import migrate_legacy_mqtt as _migrate_legacy_mqtt
         from utils.repo_config import load_config as _load_config_for_secrets
@@ -544,14 +566,27 @@ if _AUTOSTART_SCHEDULERS:  # pragma: no cover - never true while imported under 
 
         # The MQTT connector's broker became a shared connection (after 1.7.1): the config already
         # reads that way (repo_config normalizes it), this persists it and moves the password.
-        _legacy_mqtt = _legacy_mqtt_pending(_read_raw_config())
+        _stored_config = _read_raw_config()
+        _legacy_mqtt = _legacy_mqtt_pending(_stored_config)
+        # Same for the addresses that hold a user name and a password: read without them already
+        _addresses_cleaned = _without_address_credentials(dict(_stored_config or {}))
         _startup_config = _load_config_for_secrets()
         _secrets_moved = _migrate_secrets(_startup_config)
-        if _migrate_legacy_mqtt(_startup_config) or _secrets_moved or _legacy_mqtt:
+        if _migrate_legacy_mqtt(_startup_config) or _secrets_moved or _legacy_mqtt or _addresses_cleaned:
             _save_config_for_secrets(_startup_config)
             logger.info('Connector credentials and MQTT broker settings migrated out of the connector blocks')
+        if _addresses_cleaned:
+            logger.warning('A user name and a password were removed from the address of a connector')
+        _bind_passwords(_startup_config)
     except Exception as e:
         logger.error(f'Failed to migrate connector credentials on startup: {e}', exc_info=True)
+
+    try:
+        from utils.backup_archive import clear_interrupted_restore as _clear_interrupted_restore
+
+        _clear_interrupted_restore()
+    except Exception as e:
+        logger.error(f'Failed to remove the working files of an interrupted restore: {e}', exc_info=True)
 
     # Public demo on a fresh install: the demo location, before the first calculations
     if demo_mode.is_demo_mode():

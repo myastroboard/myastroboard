@@ -14,9 +14,14 @@ from flask import Blueprint, Response, jsonify, request, session
 
 from cache import cache_store
 from utils import map_tiles
-from utils.auth import login_required
+from utils.auth import get_current_user, login_required
 from utils.logging_config import get_logger
-from utils.repo_config import get_install_default_location, get_scheduler_locations, load_config
+from utils.repo_config import (
+    get_install_default_location,
+    get_locations_for_user,
+    get_scheduler_locations,
+    load_config,
+)
 from utils.route_helpers import _resolve_active_location
 from utils.txtconf_loader import get_repo_version
 from utils.version_checker import check_for_updates
@@ -116,7 +121,7 @@ def convert_coordinates_api():
         dms_str = data.get('dms', '')
 
         if not isinstance(dms_str, str) or len(dms_str) > 50:
-            logger.warning(f"Invalid DMS input: {dms_str}")
+            logger.warning("Coordinate conversion refused: the value is not a text of 50 characters at most")
             return jsonify({"status": "error", "message": "Invalid input"}), 400
 
         # Use module-level DMS_PATTERN constant
@@ -175,6 +180,25 @@ def health_simple_api():
     return jsonify({"status": "healthy", "timestamp": datetime.now(UTC).isoformat()})
 
 
+def _cache_status_for_locations(status: dict[str, Any], location_ids: set[str]) -> dict[str, Any]:
+    """The cache status without what it says about the presets outside *location_ids*."""
+    visible = dict(status)
+    visible["locations"] = {
+        location_id: caches
+        for location_id, caches in (status.get("locations") or {}).items()
+        if location_id in location_ids
+    }
+    visible["execution_metrics"] = {
+        label: metric
+        for label, metric in (status.get("execution_metrics") or {}).items()
+        if metric.get("location_id") is None or metric["location_id"] in location_ids
+    }
+    job, separator, location_id = str(status.get("step_name") or "").partition("@")
+    if separator and location_id not in location_ids:
+        visible["step_name"] = job
+    return visible
+
+
 @misc_bp.route('/api/cache', methods=['GET'])
 @login_required
 def cache_health_api():
@@ -182,16 +206,24 @@ def cache_health_api():
     Cache status endpoint - purely informational.
     Returns whether caches are currently valid based on TTL.
     All cache management is server-side only.
-    """
-    status = cache_store.get_cache_init_status()
 
-    # Location id -> display name for every location this status covers, so the
-    # Metrics UI can label per-location job breakdowns without a second,
-    # admin-only /api/locations call (this endpoint is available to any user).
+    The per-location detail covers the presets the caller can use (all of them for an
+    administrator): the others are neither named nor counted.
+    """
     config = load_config()
-    scheduler_locations = get_scheduler_locations(config)
-    location_names = {loc["id"]: loc.get("name") or loc["id"] for loc in scheduler_locations if loc.get("id")}
+    accessible_ids = {loc["id"] for loc in get_locations_for_user(config, get_current_user())}
+    status = _cache_status_for_locations(cache_store.get_cache_init_status(), accessible_ids)
+
+    # Location id -> display name, so the update banner and the Metrics UI can label
+    # per-location jobs without a second, admin-only /api/locations call.
+    location_names = {
+        loc["id"]: loc.get("name") or loc["id"]
+        for loc in get_scheduler_locations(config)
+        if loc.get("id") in accessible_ids
+    }
     install_default_id = get_install_default_location(config).get("id")
+    if install_default_id not in accessible_ids:
+        install_default_id = None
 
     return jsonify(
         {

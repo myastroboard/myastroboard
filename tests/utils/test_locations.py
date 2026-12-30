@@ -17,6 +17,7 @@ from unittest.mock import Mock
 import pytest
 
 from cache import cache_store
+from tests.session_helpers import fill_session
 from utils import repo_config
 from utils.config_defaults import DEFAULT_LOCATION
 from utils.repo_config import (
@@ -690,9 +691,7 @@ class TestLocationsAPI:
             flask_app.config['TESTING'] = True
             user_client = flask_app.test_client()
             with user_client.session_transaction() as sess:
-                sess['user_id'] = user.user_id
-                sess['username'] = user.username
-                sess['role'] = user.role
+                fill_session(sess, user)
 
             mine = user_client.get('/api/locations/mine').get_json()
             mine_ids = {loc['id'] for loc in mine['locations']}

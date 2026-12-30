@@ -121,6 +121,7 @@ def test_check_for_updates_success_response(monkeypatch):
     assert result["current_version"] == "1.1.0"
     assert result["latest_version"] == "1.2.0"
     assert result["update_available"] is True
+    assert result["release_url"] == "https://example/releases/1.2.0"
 
 
 def test_check_for_updates_timeout(monkeypatch):
@@ -221,7 +222,7 @@ def test_check_for_updates_unexpected_exception(monkeypatch):
     monkeypatch.setattr(module.cache_store, "update_shared_cache_entry", lambda *_args, **_kwargs: None)
 
     def _raise_unexpected(*_args, **_kwargs):
-        raise ValueError("unexpected internal error")
+        raise RuntimeError("unexpected internal error")
 
     monkeypatch.setattr(module.requests, "get", _raise_unexpected)
 

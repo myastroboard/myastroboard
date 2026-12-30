@@ -15,6 +15,7 @@ Who takes part:
 """
 
 import datetime
+import re
 import threading
 from collections import OrderedDict
 from collections.abc import Iterable
@@ -23,6 +24,9 @@ from typing import Any
 from community import members
 from observation import achievement_definitions, achievements
 from utils import user_identity
+from utils.logging_config import get_logger
+
+logger = get_logger(__name__)
 
 # The feed shows the latest days with something new, however old: a quiet instance still
 # has a history to look at. ``days`` narrows it when a caller wants a window.
@@ -32,21 +36,22 @@ PROFILE_FEED_LIMIT = 10
 FEED_ITEMS_PER_KIND = 6
 REMAINING_EXAMPLES = 8
 
+_NAME_PARTS = re.compile(r'[0-9]+|[^0-9]+')
+
 
 def _natural_key(text: str) -> tuple[Any, ...]:
-    """ "M 2" before "M 10"."""
+    """ "M 2" before "M 10".
+
+    A number is compared by its length then its digits, never converted: a name is free text,
+    and not every digit character or digit run converts to a number.
+    """
     parts: list[Any] = []
-    number = ''
-    for char in text:
-        if char.isdigit():
-            number += char
-            continue
-        if number:
-            parts.append((0, int(number)))
-            number = ''
-        parts.append((1, char.casefold()))
-    if number:
-        parts.append((0, int(number)))
+    for part in _NAME_PARTS.findall(text):
+        if part[0] in '0123456789':
+            digits = part.lstrip('0')
+            parts.append((0, len(digits), digits))
+        else:
+            parts.append((1, 0, part.casefold()))
     return tuple(parts)
 
 
@@ -95,6 +100,11 @@ def _member_digests(member: dict[str, Any], since: str, pictures_shared: bool) -
     return digests
 
 
+def _log_left_out(part: str, member: dict[str, Any], error: Exception) -> None:
+    """One member's records must never cost the others the page: the member is skipped, and named here."""
+    logger.error(f"Community {part}: member {member['user'].user_id} left out ({type(error).__name__})")
+
+
 def build_feed(
     member_data: Iterable[dict[str, Any]],
     today: datetime.date,
@@ -114,30 +124,45 @@ def build_feed(
     for member in member_data:
         if not user_identity.shows_block(member['user'], 'activity'):
             continue
-        digests.extend(
-            digest for digest in _member_digests(member, since, pictures_shared) if digest['date'] <= upcoming
-        )
+        try:
+            found = _member_digests(member, since, pictures_shared)
+        except Exception as error:
+            _log_left_out('feed', member, error)
+            continue
+        digests.extend(digest for digest in found if digest['date'] <= upcoming)
     digests.sort(key=lambda digest: (digest['date'], digest['member']['display_name'].casefold()), reverse=True)
     return digests[: max(0, int(limit))]
 
 
 def build_together(member_data: Iterable[dict[str, Any]], totals: dict[str, int]) -> dict[str, Any]:
     """Everyone's progress added up, and what nobody has captured yet in each catalogue."""
-    contributing = [member for member in member_data if user_identity.shows_block(member['user'], 'stats')]
+    contributing = 0
     keys: set[str] = set()
     captures_by_key: dict[str, dict[str, Any]] = {}
     minutes = 0.0
     nights = 0
     constellations: set[str] = set()
-    for member in contributing:
-        facts = member['facts']
-        for key, capture in facts.get('captures', {}).items():
-            keys.add(key)
+    for member in member_data:
+        if not user_identity.shows_block(member['user'], 'stats'):
+            continue
+        try:
+            facts = member['facts']
+            captures = dict(facts.get('captures', {}))
+            member_constellations = {
+                capture['constellation'] for capture in captures.values() if capture.get('constellation')
+            }
+            member_minutes = members.integration_minutes(facts)
+            member_nights = members.night_count(facts)
+        except Exception as error:
+            _log_left_out('totals', member, error)
+            continue
+        contributing += 1
+        keys.update(captures)
+        for key, capture in captures.items():
             captures_by_key.setdefault(key, capture)
-            if capture.get('constellation'):
-                constellations.add(capture['constellation'])
-        minutes += sum(value for _day, value, _key in facts.get('integration', []))
-        nights += len({night.get('date') for night in facts.get('nights', []) if night.get('date')})
+        constellations |= member_constellations
+        minutes += member_minutes
+        nights += member_nights
 
     union_facts = {'captures': captures_by_key}
     catalogues = []
@@ -160,7 +185,7 @@ def build_together(member_data: Iterable[dict[str, Any]], totals: dict[str, int]
         catalogues.append({**row, 'remaining_examples': remaining[:REMAINING_EXAMPLES]})
 
     return {
-        'members': len(contributing),
+        'members': contributing,
         'objects': len(keys),
         'integration_minutes': round(minutes, 1),
         'nights': nights,

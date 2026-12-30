@@ -90,8 +90,9 @@ self-contained connector that feeds no existing tab.
 Full recipe: [CONNECTORS.md - Adding a new connector](CONNECTORS.md#adding-a-new-connector).
 
 A connector is the safest kind of third-party contribution because its contract is narrow: talk
-to an external system, return data. It does **not** own UI, user storage, or an i18n namespace
-of its own beyond its settings labels.
+to an external system (through [`utils/outbound.py`](#the-other-hard-rule-one-way-out-to-the-network)),
+return data. It does **not** own UI, user storage, or an i18n namespace of its own beyond its
+settings labels.
 
 There is no public SDK or external plugin repository planned - that idea was dropped (see
 [ROADMAP.md - Architecture direction](../ROADMAP.md#on-the-former-connector-sdk-and-mab-plugins-was-v16)).
@@ -169,3 +170,55 @@ these already exist and are being unwound one at a time. **Do not add new ones.*
 
 This keeps every feature reviewable and testable on its own, which is the whole point of the
 extension-point model above.
+
+## The other hard rule: one way out to the network
+
+Every HTTP request of the server goes through `backend/utils/outbound.py`, which decides where it may
+lead and what its answer may cost. Pick the function after where the address comes from:
+
+| Address | Function | Redirects |
+|---|---|---|
+| Written in the code, or saved by an administrator | `outbound.get()`, `outbound.head()` | Followed on the same server only |
+| The same, for a file handed over to the browser as it arrives | `outbound.stream()`, then `outbound.pieces()` | Followed on the same server only |
+| Found in the data of an external service | `outbound.get_public()` | https on the public Internet only, at each step |
+| Typed by an administrator, before it is saved | `outbound.probe()` | Never followed |
+| Used by a library that sends the requests itself | the session `outbound.LibrarySession` or `outbound.BriefSession` | Never followed |
+
+**Every answer has two limits**: a time for the whole exchange (`seconds`, 30 by default - the `timeout`
+of requests starts again each time something arrives) and a size once decompressed (`max_bytes`, 2 MB by
+default). Give both when an answer is normally much smaller or larger. Past them the request fails; when
+a server leaves two requests unfinished, the next ones to it fail at once until they end.
+
+A refused address raises `outbound.AddressRefused`, and an answer past its limits another
+`requests.RequestException`: handle them like any other failed request. `tests/utils/test_outbound.py`
+fails when another module calls `requests` directly. The one exception is Skyfield, whose own loader
+downloads the `de421.bsp` ephemeris from JPL when the file is missing.
+
+**Check what an answer holds before keeping it**: its type, its ranges (`float()` accepts `nan`), the length
+of its texts and lists. A bad answer is a failed request, so that the next source is asked or the last good
+data stays; one odd record is left out without the others. Data that replaces a stored file is read
+first, then moved into place. In a test, `tests/http_answers.py` gives answers the way `requests` does.
+
+## Pages, data and links
+
+- **Every answer that is not a page of the app** (JSON, pictures, videos, attachments, exports) gets
+  `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` under which nothing runs, from
+  `backend/utils/response_headers.py`. A new route needs nothing. A new *page* is added to
+  `PAGE_ENDPOINTS` there, or it shows without its style and scripts.
+- **The type of a file comes from the server** - its stored extension, or a list of accepted types -
+  never from a name a member chose or from what another server declares.
+- **An address received from an external service** goes through `web_link()` in
+  `backend/utils/web_links.py` before it reaches a page as a link: `http(s)://` only.
+
+## Pictures, uploads and large requests
+
+- **Opening a picture** goes through `backend/utils/image_decode.py`: `fit_inside()` for a reduced
+  copy, `fill_frame()` for a cropped one, `check_picture()` to accept or refuse a file without decoding
+  it. They take the bytes of a picture, or `PictureFile(path)` for one already stored. The module knows what each format costs and keeps the pictures of the whole process within
+  450 MB. Never call `Image.open` elsewhere on a file the application did not make itself.
+- **Receiving a file** goes through `store_upload()` in `backend/utils/uploads.py`: size, image check,
+  metadata removal, and a file that only appears once it is complete.
+- **A route that receives more than 2 MB** is listed with its own limit in
+  `backend/utils/request_limits.py`; otherwise it answers `413`.
+- **A result that is costly to make** and kept in a cache is computed once, however many requests ask
+  for it together: `StripedLocks` in `backend/utils/striped_locks.py`.

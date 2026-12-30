@@ -17,7 +17,9 @@ from typing import TYPE_CHECKING, Any
 
 from flask import jsonify, session
 
+from utils import account_sessions
 from utils.logging_config import get_logger
+from utils.request_origin import SAFE_METHODS
 
 if TYPE_CHECKING:
     from utils.auth import User, UserManager
@@ -33,11 +35,13 @@ DEFAULT_DEMO_USERNAME = 'demo'
 # own session cookie instead of on the account.
 DEMO_PREFERENCES_SESSION_KEY = 'demo_preferences'
 
+# Session key marking a visitor signed in automatically, without a password: such a session is only
+# worth something while the demo runs.
+DEMO_VISITOR_SESSION_KEY = 'demo_visitor'
+
 # Preference keys a visitor may not override, even in their own session: they hold
 # server-side state (location attribution) or would subscribe the shared account.
 DEMO_LOCKED_PREFERENCE_KEYS = frozenset({'location', 'notifications', 'mqtt_publish_enabled'})
-
-SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
 # Non-GET endpoints a demo visitor may still call: signing in and out, the session-scoped
 # preferences (the badges already seen are one of them), and pure calculations that store nothing.
@@ -59,15 +63,8 @@ DEMO_ALLOWED_WRITE_ENDPOINTS = frozenset(
     }
 )
 
-# Body size cap of the writes a demo visitor may still make: every visitor is signed in, so
-# an unbounded JSON body would let anyone fill the server's memory. The FITS review sends at
-# most 20,000 header records (fits_import.MAX_FRAMES): about 6 MB usually, 15 MB at most
-# (every header value at the FITS limit of 68 characters), so a real folder is never refused.
-DEMO_MAX_WRITE_BODY_BYTES = 16 * 1024 * 1024
-
 DEMO_READ_ONLY_ERROR = 'demo_read_only'
 DEMO_READ_ONLY_ERROR_KEY = 'demo.read_only'
-DEMO_TOO_LARGE_ERROR = 'request_too_large'
 
 
 def is_demo_mode() -> bool:
@@ -86,8 +83,20 @@ def is_demo_username(username: str | None) -> bool:
 
 
 def is_demo_session() -> bool:
-    """True when demo mode is on and the current session is the demo account."""
-    return is_demo_mode() and is_demo_username(session.get('username'))
+    """True when demo mode is on and the current session is a visitor's, or the demo account's."""
+    return is_demo_mode() and (bool(session.get(DEMO_VISITOR_SESSION_KEY)) or is_demo_username(session.get('username')))
+
+
+def refuses_session(user: User) -> bool:
+    """True when the current session, open as ``user``, may not be used in the present mode.
+
+    A visitor's session ends with the demo (or when another account becomes the demo account). And
+    as at sign-in, an account still on the default password cannot be used on a public demo, even
+    by a session opened before the demo was turned on.
+    """
+    if session.get(DEMO_VISITOR_SESSION_KEY):
+        return not (is_demo_mode() and is_demo_username(user.username))
+    return is_demo_mode() and user.is_using_default_password()
 
 
 def get_or_create_demo_user(user_manager: UserManager) -> User | None:
@@ -98,7 +107,7 @@ def get_or_create_demo_user(user_manager: UserManager) -> User | None:
     (it is only ever signed in automatically), and a completed first-run wizard.
     Two workers creating it at once is harmless: the loser reads the winner's row.
     """
-    from utils.auth import ROLE_USER  # lazy: utils.auth imports nothing from here, keep it that way
+    from utils.auth import ROLE_USER  # lazy: utils.auth imports this module
 
     username = demo_username()
     user = user_manager.get_user_by_username(username)
@@ -129,11 +138,8 @@ def sign_in_demo_visitor(user_manager: UserManager) -> User | None:
     if not user:
         logger.error("Demo mode: the demo account is missing and could not be created")
         return None
-    session.clear()
-    session.permanent = False
-    session['user_id'] = user.user_id
-    session['username'] = user.username
-    session['role'] = user.role
+    account_sessions.open_session(user)
+    session[DEMO_VISITOR_SESSION_KEY] = True
     return user
 
 
@@ -151,23 +157,11 @@ def demo_read_only_response():
     )
 
 
-def demo_too_large_response():
-    """The 413 an allowed demo write receives past ``DEMO_MAX_WRITE_BODY_BYTES``."""
-    return jsonify({'error': DEMO_TOO_LARGE_ERROR, 'max_bytes': DEMO_MAX_WRITE_BODY_BYTES}), 413
-
-
 def blocked_demo_write(method: str, endpoint: str | None) -> bool:
     """True when a request must be refused because it would write from the demo session."""
     if method in SAFE_METHODS or endpoint in DEMO_ALLOWED_WRITE_ENDPOINTS:
         return False
     return is_demo_session()
-
-
-def demo_write_body_limit(method: str, endpoint: str | None) -> int | None:
-    """The body size cap of a write the demo session may make, None when it has none."""
-    if method in SAFE_METHODS or endpoint not in DEMO_ALLOWED_WRITE_ENDPOINTS or not is_demo_session():
-        return None
-    return DEMO_MAX_WRITE_BODY_BYTES
 
 
 def session_preferences() -> dict[str, Any]:

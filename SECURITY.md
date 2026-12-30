@@ -178,6 +178,7 @@ Security considerations:
 ✅ **Two-factor authentication**: TOTP, with trusted networks and local-only accounts  
 ✅ **Sign-in throttle**: failed sign-ins limited per account and per IP address  
 ✅ **Input Validation**: server-side validation of every write  
+✅ **Own pages only**: a page of another site or service cannot act with the user's session, nor read an answer  
 ✅ **No HTML string sinks** in the frontend: user and API text is rendered as text  
 ✅ **Outbound URL checks**: connector probes refuse loopback, link-local and multicast addresses  
 ✅ **Image privacy**: EXIF metadata stripped from uploads  
@@ -188,7 +189,6 @@ Security considerations:
 ### Planned Enhancements
 
 🔄 **Rate Limiting**: API-wide rate limiting (only sign-in and a few public routes are limited today)  
-🔄 **CSRF Protection**: Enhanced CSRF token management  
 🔄 **Content Security Policy**: CSP headers for XSS protection  
 🔄 **Security Headers**: Additional HTTP security headers  
 🔄 **Audit Trail**: Enhanced security event logging  

@@ -438,7 +438,14 @@ function createReadOnlyFooter(ownerUsername) {
 
 // --- Combinations Tab (Position 1) ---
 
+/** A combination's linked ids of one kind, always a list: a shared record may hold anything. */
+function _combinationIds(combo, field) {
+    return Array.isArray(combo?.[field]) ? combo[field] : [];
+}
+
 function renderCombinationCard(combo, isReadOnly) {
+    const filterIds = _combinationIds(combo, 'filter_ids');
+    const accessoryIds = _combinationIds(combo, 'accessory_ids');
     const telescope = combo.telescope_id ? findEquipmentById('telescopes', combo.telescope_id) : null;
     const camera = combo.camera_id ? findEquipmentById('cameras', combo.camera_id) : null;
     const guideCamera = combo.guide_camera_id ? findEquipmentById('cameras', combo.guide_camera_id) : null;
@@ -447,9 +454,9 @@ function renderCombinationCard(combo, isReadOnly) {
     const telescopeWeight = telescope?.weight_kg || 0;
     const cameraWeight = camera?.weight_kg || 0;
     const allAccessories = [...(equipmentData.accessories || []), ...(equipmentData.sharedAccessories || [])];
-    const accessoriesWeight = combo.accessory_ids
-        ? allAccessories.filter(a => combo.accessory_ids.includes(a.id)).reduce((sum, a) => sum + (a.weight_kg || 0), 0)
-        : 0;
+    const accessoriesWeight = allAccessories
+        .filter(a => accessoryIds.includes(a.id))
+        .reduce((sum, a) => sum + (a.weight_kg || 0), 0);
     const totalWeight = telescopeWeight + cameraWeight + accessoriesWeight;
     const mountCapacity = mount?.payload_capacity_kg || 0;
     const mountRecommended = mount?.recommended_payload_kg || 0;
@@ -537,13 +544,13 @@ function renderCombinationCard(combo, isReadOnly) {
     }
     if (guideCamera) appendInfoLine(p, i18n.t('equipment.form_guide_camera'), guideCamera.name);
     if (mount) appendInfoLine(p, i18n.t('equipment.mount'), mount.name);
-    if (combo.filter_ids && combo.filter_ids.length > 0) {
+    if (filterIds.length > 0) {
         const allFilters = [...(equipmentData.filters || []), ...(equipmentData.sharedFilters || [])];
-        const filterNames = allFilters.filter(f => combo.filter_ids.includes(f.id)).map(f => f.name).join(', ');
+        const filterNames = allFilters.filter(f => filterIds.includes(f.id)).map(f => f.name).join(', ');
         appendInfoLine(p, i18n.t('equipment.filters'), filterNames);
     }
-    if (combo.accessory_ids && combo.accessory_ids.length > 0) {
-        const accessoryNames = allAccessories.filter(a => combo.accessory_ids.includes(a.id)).map(a => a.name).join(', ');
+    if (accessoryIds.length > 0) {
+        const accessoryNames = allAccessories.filter(a => accessoryIds.includes(a.id)).map(a => a.name).join(', ');
         appendInfoLine(p, i18n.t('equipment.accessories'), `${accessoryNames}${accessoriesWeight > 0 ? ` (${accessoriesWeight}${i18n.t('units.kg')})` : ''}`);
     }
     body.appendChild(p);
@@ -842,7 +849,14 @@ function renderEquipmentSection(container, items, isReadOnly, renderCard) {
 
     const row = document.createElement('div');
     row.className = 'row row-cols-1 row-cols-md-2 row-cols-lg-3';
-    items.forEach(item => row.appendChild(renderCard(item, isReadOnly)));
+    items.forEach(item => {
+        try {
+            row.appendChild(renderCard(item, isReadOnly));
+        } catch (error) {
+            // One card that cannot be drawn must not take the others, and the next tabs, with it
+            console.error('Error rendering an equipment card:', error);
+        }
+    });
     container.appendChild(row);
 }
 
@@ -1801,9 +1815,9 @@ async function showCombinationModal(id = null) {
     const mounts = [...equipmentData.mounts, ...equipmentData.sharedMounts]
         .filter(m => !m.is_disabled || m.id === combination?.mount_id);
     const filters = [...equipmentData.filters, ...equipmentData.sharedFilters]
-        .filter(f => !f.is_disabled || (combination?.filter_ids || []).includes(f.id));
+        .filter(f => !f.is_disabled || _combinationIds(combination, 'filter_ids').includes(f.id));
     const accessories = [...equipmentData.accessories, ...equipmentData.sharedAccessories]
-        .filter(a => !a.is_disabled || (combination?.accessory_ids || []).includes(a.id));
+        .filter(a => !a.is_disabled || _combinationIds(combination, 'accessory_ids').includes(a.id));
 
     const sharedSuffix = (item) => {
         let suffix = '';
@@ -1828,14 +1842,14 @@ async function showCombinationModal(id = null) {
                 <label for="combination-telescope" class="form-label">${i18n.t('equipment.form_telescope')}</label>
                 <select class="form-select" id="combination-telescope" name="telescope_id">
                     <option value="">${i18n.t('equipment.none')}</option>
-                    ${telescopes.map(t => `<option value="${t.id}" ${combination?.telescope_id === t.id ? 'selected' : ''}>${escapeHtml(t.name)}${escapeHtml(sharedSuffix(t))}</option>`).join('')}
+                    ${telescopes.map(t => `<option value="${escapeHtml(t.id)}" ${combination?.telescope_id === t.id ? 'selected' : ''}>${escapeHtml(t.name)}${escapeHtml(sharedSuffix(t))}</option>`).join('')}
                 </select>
             </div>
             <div class="mb-3">
                 <label for="combination-camera" class="form-label">${i18n.t('equipment.form_camera')}</label>
                 <select class="form-select" id="combination-camera" name="camera_id">
                     <option value="">${i18n.t('equipment.none')}</option>
-                    ${cameras.map(c => `<option value="${c.id}" ${combination?.camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
+                    ${cameras.map(c => `<option value="${escapeHtml(c.id)}" ${combination?.camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
                 </select>
             </div>
             <div class="row mb-3">
@@ -1853,14 +1867,14 @@ async function showCombinationModal(id = null) {
                 <label for="combination-guide-camera" class="form-label">${i18n.t('equipment.form_guide_camera')}</label>
                 <select class="form-select" id="combination-guide-camera" name="guide_camera_id">
                     <option value="">${i18n.t('equipment.none')}</option>
-                    ${cameras.map(c => `<option value="${c.id}" ${combination?.guide_camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
+                    ${cameras.map(c => `<option value="${escapeHtml(c.id)}" ${combination?.guide_camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
                 </select>
             </div>
             <div class="mb-3">
                 <label for="combination-mount" class="form-label">${i18n.t('equipment.form_mount')}</label>
                 <select class="form-select" id="combination-mount" name="mount_id">
                     <option value="">${i18n.t('equipment.none')}</option>
-                    ${mounts.map(m => `<option value="${m.id}" ${combination?.mount_id === m.id ? 'selected' : ''}>${escapeHtml(m.name)}${escapeHtml(sharedSuffix(m))}</option>`).join('')}
+                    ${mounts.map(m => `<option value="${escapeHtml(m.id)}" ${combination?.mount_id === m.id ? 'selected' : ''}>${escapeHtml(m.name)}${escapeHtml(sharedSuffix(m))}</option>`).join('')}
                 </select>
             </div>
             <div class="mb-3">
@@ -1869,8 +1883,8 @@ async function showCombinationModal(id = null) {
                     ${filters.length === 0 ? `<div class="alert alert-info fw-light">${i18n.t('equipment.form_no_filters_created')}</div>` : ''}
                     ${filters.map(f => `
                         <div class="form-check">
-                            <input class="form-check-input filter-checkbox" type="checkbox" value="${f.id}"
-                                ${combination?.filter_ids?.includes(f.id) ? 'checked' : ''}>
+                            <input class="form-check-input filter-checkbox" type="checkbox" value="${escapeHtml(f.id)}"
+                                ${_combinationIds(combination, 'filter_ids').includes(f.id) ? 'checked' : ''}>
                             <label class="form-check-label">${escapeHtml(f.name)}${escapeHtml(sharedSuffix(f))}</label>
                         </div>
                     `).join('')}
@@ -1882,8 +1896,8 @@ async function showCombinationModal(id = null) {
                     ${accessories.length === 0 ? `<div class="alert alert-info fw-light">${i18n.t('equipment.form_no_accessories_created')}</div>` : ''}
                     ${accessories.map(a => `
                         <div class="form-check">
-                            <input class="form-check-input accessory-checkbox" type="checkbox" value="${a.id}"
-                                ${combination?.accessory_ids?.includes(a.id) ? 'checked' : ''}>
+                            <input class="form-check-input accessory-checkbox" type="checkbox" value="${escapeHtml(a.id)}"
+                                ${_combinationIds(combination, 'accessory_ids').includes(a.id) ? 'checked' : ''}>
                             <label class="form-check-label">${escapeHtml(a.name)}${escapeHtml(sharedSuffix(a))}</label>
                         </div>
                     `).join('')}
@@ -1961,7 +1975,8 @@ async function saveCombination(id) {
         showMessage('success', id ? i18n.t('equipment.combination_updated') : i18n.t('equipment.combination_created'));
     } catch (error) {
         console.error('Error saving combination:', error);
-        showMessage('error', i18n.t('equipment.failed_to_save_combination'));
+        const key = error.data?.error_key;
+        showMessage('error', i18n.t(key && i18n.has(key) ? key : 'equipment.failed_to_save_combination'));
     }
 }
 
@@ -1993,9 +2008,17 @@ async function deleteEquipment(type, id) {
 
         if (!response.ok) {
             if (response.status === 409 && result.error === 'in_use_by_combination') {
-                showMessage('error', i18n.t('equipment.delete_blocked_by_combination', {
-                    combinations: (result.combinations || []).join(', ')
-                }));
+                // The user's own combinations are named, those of other members only counted
+                const reasons = [];
+                if (result.combinations?.length) {
+                    reasons.push(i18n.t('equipment.delete_blocked_by_combination', {
+                        combinations: result.combinations.join(', ')
+                    }));
+                }
+                if (result.other_members) {
+                    reasons.push(i18n.t('equipment.delete_blocked_by_other_members', { count: result.other_members }));
+                }
+                showMessage('error', reasons.join('. '));
             } else if (response.status === 409 && result.error === 'in_use_by_picture') {
                 showMessage('error', i18n.t('equipment.delete_blocked_by_picture'));
             } else if (response.status === 409 && result.error === 'in_use_by_plan') {

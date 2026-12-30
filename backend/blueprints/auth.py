@@ -3,28 +3,31 @@
 Routes: /api/auth/*, /api/users/*
 """
 
-import time
-from collections import deque
+import copy
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from flask import Blueprint, jsonify, request, send_file, session
 
+from utils import account_sessions as _account_sessions
 from utils import demo_mode as _demo_mode
+from utils import ingress as _ingress
 from utils import security_settings as _security_settings
 from utils import user_identity as _user_identity
 from utils.auth import (
     ALLOWED_ACCOUNT_SCOPES,
-    DEFAULT_USER_PREFERENCES,
     admin_required,
+    clean_user_preferences,
     get_current_user,
+    is_storable_text,
     login_required,
     user_manager,
+    username_key,
 )
+from utils.known_browsers import known_browser, remember_browser
 from utils.logging_config import get_logger
-from utils.rate_limit import SlidingWindowCounter
+from utils.rate_limit import SlidingWindowCounter, client_network
 from utils.user_data import build_user_export
 
 if TYPE_CHECKING:
@@ -35,16 +38,18 @@ logger = get_logger(__name__)
 auth_bp = Blueprint('auth', __name__)
 
 # Pending-2FA window. A 6-digit code is a far smaller search space than a password,
-# so OTP verification gets its own, tighter throttle below.
+# so OTP verification gets its own throttle below.
 PENDING_2FA_TTL_SECONDS = 300
 PENDING_2FA_MAX_ATTEMPTS = 5
 
-# Password sign-in throttle, counting failures only. Keyed by client IP + username so a
+# Password sign-in throttle, counting failures only. Keyed by client address + username so a
 # stranger guessing a user's password cannot lock that user out from their own address,
-# plus a looser per-IP ceiling against spraying many usernames from one address.
+# plus a looser per-address ceiling against spraying many usernames from one address.
+# A browser the account signed in from before has a count of its own (utils/known_browsers.py).
 LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
 LOGIN_MAX_FAILURES_PER_ACCOUNT = 5
 LOGIN_MAX_FAILURES_PER_IP = 20
+LOGIN_MAX_COUNTED_NAME_LENGTH = 200
 _login_failures_by_account = SlidingWindowCounter(LOGIN_MAX_FAILURES_PER_ACCOUNT, LOGIN_FAILURE_WINDOW_SECONDS)
 _login_failures_by_ip = SlidingWindowCounter(LOGIN_MAX_FAILURES_PER_IP, LOGIN_FAILURE_WINDOW_SECONDS)
 
@@ -52,63 +57,68 @@ _PENDING_2FA_KEYS = (
     'pending_2fa_user_id',
     'pending_2fa_remember_me',
     'pending_2fa_expires_at',
+    'pending_2fa_session_version',
 )
 
-# Server-side OTP attempt counter, keyed by user_id and independent of the session
-# cookie: a counter that only lives in the session (as pending_2fa_attempts used to)
-# resets to zero on every fresh /api/auth/login call, which an attacker who already
-# knows the password can issue at will - trivially defeating the throttle. Windowed
-# the same way as astrodex_stream.py's rate limiter (same accepted multi-worker
-# trade-off: gunicorn -w N gives each worker its own count, so the real ceiling is
-# PENDING_2FA_MAX_ATTEMPTS per worker rather than truly global - still bounded, and
-# consistent with how this codebase already rate-limits elsewhere).
-_otp_attempts_lock = Lock()
-_otp_attempts: dict[str, Any] = {}
+# Wrong two-factor codes, counted here and not in the session, which starts anew with every password
+# sign-in. Per account and client, so that somebody else's wrong codes do not keep the owner out; and
+# per account over a longer time, whatever the clients, as a 6-digit code can be guessed from many
+# addresses. The second limit is above what one client can reach on its own.
+OTP_FAILURE_WINDOW_SECONDS = 15 * 60
+OTP_FAILURE_WINDOW_PER_USER_SECONDS = 60 * 60
+OTP_MAX_FAILURES_PER_USER = 40
+_otp_failures_by_client = SlidingWindowCounter(PENDING_2FA_MAX_ATTEMPTS, OTP_FAILURE_WINDOW_SECONDS)
+_otp_failures_by_user = SlidingWindowCounter(OTP_MAX_FAILURES_PER_USER, OTP_FAILURE_WINDOW_PER_USER_SECONDS)
+
+# The counts an attempt depends on, each with the key it is under. The first one is the client's own.
+type _FailureCounts = list[tuple[SlidingWindowCounter, str]]
 
 
-def _otp_attempts_exceeded(user_id: str) -> bool:
-    now = time.time()
-    with _otp_attempts_lock:
-        hits = _otp_attempts.get(user_id)
-        if not hits:
-            return False
-        while hits and hits[0] <= now - PENDING_2FA_TTL_SECONDS:
-            hits.popleft()
-        return len(hits) >= PENDING_2FA_MAX_ATTEMPTS
+def _password_failure_counts(username: str) -> _FailureCounts:
+    # Cut: the name typed is kept in memory as long as its failures count
+    account = username_key(username)[:LOGIN_MAX_COUNTED_NAME_LENGTH]
+    # request.remote_addr already resolves the real client IP behind a trusted
+    # reverse proxy (ProxyFix, wired in app.py from trust_proxy_headers).
+    network = client_network(request.remote_addr)
+    browser = known_browser(username)
+    if browser:
+        # The second one bounds what a collection of such browsers can try on the account
+        return [(_login_failures_by_account, f'browser|{browser}'), (_login_failures_by_ip, f'browsers of|{account}')]
+    return [(_login_failures_by_account, f'{network}|{account}'), (_login_failures_by_ip, network)]
 
 
-def _record_otp_failure(user_id: str) -> None:
-    now = time.time()
-    with _otp_attempts_lock:
-        hits = _otp_attempts.setdefault(user_id, deque())
-        while hits and hits[0] <= now - PENDING_2FA_TTL_SECONDS:
-            hits.popleft()
-        hits.append(now)
-        if len(_otp_attempts) > 512:
-            _prune_expired_otp_attempts(now)
+def _otp_failure_counts(user: User) -> _FailureCounts:
+    browser = known_browser(user.username)
+    if browser:
+        return [
+            (_otp_failures_by_client, f'browser|{browser}'),
+            (_otp_failures_by_user, f'browsers of|{user.user_id}'),
+        ]
+    return [
+        (_otp_failures_by_client, f'{client_network(request.remote_addr)}|{user.user_id}'),
+        (_otp_failures_by_user, user.user_id),
+    ]
 
 
-def _prune_expired_otp_attempts(now: float) -> None:
-    """Drop every user's expired timestamps, and any user left with none.
-
-    Caller must already hold _otp_attempts_lock (the lock isn't reentrant). Only
-    _record_otp_failure()/_otp_attempts_exceeded() prune an individual user's own
-    deque, and only when that same user is looked up again - a user who fails once
-    and never returns would otherwise leave a permanent one-entry residue that
-    "drop keys with an already-empty deque" never touches (its deque is never empty,
-    just stale), growing the dict without bound over the process's lifetime.
-    """
-    for key in list(_otp_attempts.keys()):
-        hits = _otp_attempts[key]
-        while hits and hits[0] <= now - PENDING_2FA_TTL_SECONDS:
-            hits.popleft()
-        if not hits:
-            _otp_attempts.pop(key, None)
+def _seconds_blocked(counts: _FailureCounts) -> int:
+    """Seconds until another attempt is accepted, 0 when one is accepted now."""
+    return max(counter.retry_after(key) for counter, key in counts)
 
 
-def _clear_otp_attempts(user_id: str) -> None:
-    with _otp_attempts_lock:
-        _otp_attempts.pop(user_id, None)
+def _record_failure(counts: _FailureCounts) -> None:
+    for counter, key in counts:
+        counter.record(key)
+
+
+def _forget_client_failures(counts: _FailureCounts) -> None:
+    counter, key = counts[0]
+    counter.clear(key)
+
+
+def _too_many_attempts(error: str, error_key: str, retry_after: int):
+    response = jsonify({'error': error, 'error_key': error_key})
+    response.headers['Retry-After'] = str(retry_after)
+    return response, 429
 
 
 def _eq(message: str) -> Callable[[str], bool]:
@@ -149,16 +159,11 @@ def _finish_login(user: User, remember_me: bool):
     """Set the authenticated session and build the login response.
 
     Shared tail of the password-only flow and the OTP-verified flow, so both end
-    up with exactly the same session state and response shape.
+    up with exactly the same session state and response shape. ``user`` is a copy of
+    the account as it was when the credentials were checked: a password changed since
+    then ends the session opened here too.
     """
-    # Set session to permanent BEFORE setting session data
-    # This ensures the cookie is created with the correct expiration
-    session.permanent = bool(remember_me)
-
-    session['user_id'] = user.user_id
-    session['username'] = user.username
-    session['role'] = user.role
-    _clear_pending_2fa()
+    _account_sessions.open_session(user, remember_me=bool(remember_me))
 
     # Fresh login: the user's default location becomes the active one
     # (a mid-session switch from a previous session never survives login)
@@ -173,7 +178,7 @@ def _finish_login(user: User, remember_me: bool):
         + f"(remember_me: {remember_me}, permanent_session: {session.permanent})"
     )
 
-    return jsonify(
+    response = jsonify(
         {
             'status': 'success',
             'user_id': user.user_id,
@@ -182,6 +187,8 @@ def _finish_login(user: User, remember_me: bool):
             'using_default_password': user.is_using_default_password(),
         }
     )
+    remember_browser(response, user.username)
+    return response
 
 
 @auth_bp.route('/api/auth/login', methods=['POST'])
@@ -192,59 +199,53 @@ def login():
     first would let an attacker learn about an account without valid credentials.
     """
     try:
-        data = request.json
+        body = request.get_json(silent=True)
+        data = body if isinstance(body, dict) else {}
         username = data.get('username')
         password = data.get('password')
         remember_me = data.get('remember_me', False)
 
-        if not username or not password:
+        # Anything else than text is refused here, the same way whether the account exists or not
+        if not is_storable_text(username) or not is_storable_text(password) or not username or not password:
             logger.warning("Login attempt with missing credentials")
             return (
                 jsonify({'error': 'Username and password required', 'error_key': 'auth.enter_username_password'}),
                 400,
             )
 
-        # request.remote_addr already resolves the real client IP behind a trusted
-        # reverse proxy (ProxyFix, wired in app.py from trust_proxy_headers).
-        client_ip = request.remote_addr
-        ip_key = client_ip or 'unknown'
-        account_key = f"{ip_key}|{str(username).strip().lower()}"
+        client_ip = _ingress.client_description()
+        failure_counts = _password_failure_counts(username)
 
         # Checked before the password so a throttled client cannot keep probing it
-        if _login_failures_by_account.exceeded(account_key) or _login_failures_by_ip.exceeded(ip_key):
-            retry_after = max(
-                _login_failures_by_account.retry_after(account_key), _login_failures_by_ip.retry_after(ip_key)
-            )
-            logger.warning(f"Login throttled for username {username!r} from {client_ip!r}")
-            response = jsonify({'error': 'Too many failed attempts', 'error_key': 'auth.login_too_many_attempts'})
-            response.headers['Retry-After'] = str(retry_after)
-            return response, 429
+        seconds_blocked = _seconds_blocked(failure_counts)
+        if seconds_blocked:
+            logger.warning(f"Login throttled for username {username!r} from {client_ip}")
+            return _too_many_attempts('Too many failed attempts', 'auth.login_too_many_attempts', seconds_blocked)
 
         user = user_manager.authenticate(username, password)
         if not user:
-            _login_failures_by_account.record(account_key)
-            _login_failures_by_ip.record(ip_key)
+            _record_failure(failure_counts)
             logger.warning(f"Failed login attempt for username: {username!r}")
             return jsonify({'error': 'Invalid credentials', 'error_key': 'auth.invalid_credentials'}), 401
 
-        _login_failures_by_account.clear(account_key)
+        _forget_client_failures(failure_counts)
 
         # Public demo: the demo account is only ever signed in automatically, and an
         # account still on the default password must not be reachable from the internet.
         if _demo_mode.is_demo_mode() and (
             _demo_mode.is_demo_username(user.username) or user.is_using_default_password()
         ):
-            logger.warning(f"Demo mode: password sign-in refused for {username!r} from {client_ip!r}")
+            logger.warning(f"Demo mode: password sign-in refused for {username!r} from {client_ip}")
             return jsonify({'error': 'Sign-in disabled on this demo', 'error_key': 'demo.signin_refused'}), 403
 
         settings = _security_settings.get_security_settings()
         configured_networks = settings.get('trusted_networks') or []
-        client_is_trusted = _security_settings.is_client_ip_trusted(client_ip, settings)
+        client_is_trusted = _ingress.from_trusted_network(settings)
 
         # 1. Local/global scope. With no configured network, "local" is undefined,
         #    so the restriction stays off rather than locking the account out entirely.
         if user.is_local_account() and configured_networks and not client_is_trusted:
-            logger.warning(f"Local account {username!r} login blocked from untrusted network {client_ip!r}")
+            logger.warning(f"Local account {username!r} login blocked from untrusted network {client_ip}")
             return (
                 jsonify(
                     {
@@ -259,7 +260,7 @@ def login():
         if settings.get('two_factor_enabled') and user.totp_enabled and not client_is_trusted:
             # Pending state only - 'username' stays unset, so every @login_required
             # route remains locked until the code is verified. The attempt counter
-            # itself lives server-side (see _otp_attempts above), not in the session:
+            # itself lives server-side (see _otp_failure_counts), not in the session:
             # a session-only counter resets every time this endpoint is called again,
             # which an attacker who already has the password could do at will.
             session.permanent = False
@@ -269,7 +270,9 @@ def login():
             session['pending_2fa_expires_at'] = (
                 datetime.now(UTC) + timedelta(seconds=PENDING_2FA_TTL_SECONDS)
             ).isoformat()
-            logger.info(f"Password accepted for user {username!r} from {client_ip!r}, awaiting 2FA code")
+            # What the password was accepted for: a sign-in left pending ends with the sessions
+            session['pending_2fa_session_version'] = user.session_version
+            logger.info(f"Password accepted for user {username!r} from {client_ip}, awaiting 2FA code")
             return jsonify({'status': '2fa_required'})
 
         return _finish_login(user, remember_me)
@@ -282,8 +285,8 @@ def login():
 def verify_login_2fa():
     """Second login step: verify the OTP code against the pending session state."""
     try:
-        data = request.json or {}
-        code = str(data.get('code') or '').strip()
+        body = request.get_json(silent=True)
+        code = str(body.get('code') or '').strip() if isinstance(body, dict) else ''
 
         pending_user_id = session.get('pending_2fa_user_id')
         expires_at = session.get('pending_2fa_expires_at')
@@ -299,8 +302,13 @@ def verify_login_2fa():
             logger.warning("2FA verification rejected: pending session expired")
             return jsonify({'error': 'Verification expired', 'error_key': 'auth.otp_session_expired'}), 400
 
-        user = user_manager.get_user_by_id(pending_user_id)
-        if not user or not user.totp_enabled:
+        user = copy.copy(user_manager.get_user_by_id(pending_user_id))
+        if (
+            not user
+            or not user.totp_enabled
+            or user.session_version != session.get('pending_2fa_session_version')
+            or (_demo_mode.is_demo_mode() and user.is_using_default_password())
+        ):
             _clear_pending_2fa()
             logger.warning("2FA verification rejected: pending user no longer eligible")
             return jsonify({'error': 'No pending verification', 'error_key': 'auth.otp_session_expired'}), 400
@@ -309,13 +317,13 @@ def verify_login_2fa():
         # code: an admin could have switched this account to 'local' from an
         # untrusted network while this pending login was in flight, and that must
         # take effect immediately rather than only on the user's next full login.
-        client_ip = request.remote_addr
+        client_ip = _ingress.client_description()
         settings = _security_settings.get_security_settings()
         if user.is_local_account() and settings.get('trusted_networks'):
-            if not _security_settings.is_client_ip_trusted(client_ip, settings):
+            if not _ingress.from_trusted_network(settings):
                 _clear_pending_2fa()
                 logger.warning(
-                    f"Local account {user.username!r} 2FA verification blocked from untrusted network {client_ip!r}"
+                    f"Local account {user.username!r} 2FA verification blocked from untrusted network {client_ip}"
                 )
                 return (
                     jsonify(
@@ -327,18 +335,26 @@ def verify_login_2fa():
                     403,
                 )
 
-        if _otp_attempts_exceeded(user.user_id):
+        failure_counts = _otp_failure_counts(user)
+        seconds_blocked = _seconds_blocked(failure_counts)
+        if seconds_blocked:
             _clear_pending_2fa()
             logger.warning(f"2FA verification abandoned after too many failed attempts for user {user.username!r}")
-            return jsonify({'error': 'Too many attempts', 'error_key': 'auth.otp_too_many_attempts'}), 429
+            return _too_many_attempts('Too many attempts', 'auth.otp_too_many_attempts', seconds_blocked)
 
         if not user.verify_totp(code):
-            _record_otp_failure(user.user_id)
-            logger.warning(f"Invalid 2FA code for user {user.username!r} from {request.remote_addr!r}")
+            _record_failure(failure_counts)
+            logger.warning(f"Invalid 2FA code for user {user.username!r} from {client_ip}")
             return jsonify({'error': 'Invalid code', 'error_key': 'auth.invalid_otp_code'}), 401
 
-        _clear_otp_attempts(user.user_id)
-        return _finish_login(user, session.get('pending_2fa_remember_me', False))
+        accepted = user_manager.accept_totp_code(user, code)
+        if accepted is None:
+            _record_failure(failure_counts)
+            logger.warning(f"2FA code already used for user {user.username!r} from {client_ip}")
+            return jsonify({'error': 'Code already used', 'error_key': 'auth.otp_code_already_used'}), 401
+
+        _forget_client_failures(failure_counts)
+        return _finish_login(accepted, session.get('pending_2fa_remember_me', False))
     except Exception as e:
         logger.error(f"2FA verification error: {e}")
         return jsonify({'error': 'Internal server error', 'error_key': 'auth.internal_server_error'}), 500
@@ -347,9 +363,16 @@ def verify_login_2fa():
 @auth_bp.route('/api/auth/logout', methods=['POST'])
 @login_required
 def logout():
-    """Logout endpoint"""
+    """Logout endpoint: the session is ended on the server too, so a copy of its cookie is refused."""
     username = session.get('username')
     was_permanent = session.permanent
+    session_id = _account_sessions.session_id()
+    # A demo visitor's session opens nothing that a visit would not
+    if session_id and not _demo_mode.is_demo_session():
+        try:
+            user_manager.end_session(session['user_id'], session_id)
+        except Exception as e:  # this browser is signed out in any case
+            logger.error(f"Could not record the sign-out of {username}: {e}")
     session.clear()
 
     logger.info(f"User {username} logged out (was_permanent: {was_permanent})")
@@ -382,7 +405,7 @@ def auth_status():
                     'demo_mode': _demo_mode.is_demo_session(),
                 }
             )
-        session.clear()  # the account no longer exists (deleted, or replaced by a backup restore)
+        session.clear()  # no longer accepted: account deleted, password changed, signed out...
     return jsonify({'authenticated': False})
 
 
@@ -394,8 +417,11 @@ def auth_status():
 @auth_bp.route('/api/auth/2fa/setup', methods=['POST'])
 @login_required
 def start_two_factor_setup():
-    """Generate a fresh, unconfirmed TOTP secret for the current user."""
+    """Generate a fresh, unconfirmed TOTP secret for the current user, re-authenticated by password."""
     try:
+        data = request.get_json(silent=True)
+        password = data.get('password') if isinstance(data, dict) else None
+
         if not _security_settings.get_security_settings().get('two_factor_enabled'):
             return (
                 jsonify({'error': 'Two-factor authentication is disabled', 'error_key': 'settings.2fa_not_available'}),
@@ -406,12 +432,21 @@ def start_two_factor_setup():
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required', 'error_key': 'auth.authentication_required'}), 401
 
-        user = user_manager.start_totp_setup(current_user.user_id)
+        if not isinstance(password, str) or not password:
+            return (
+                jsonify({'error': 'Password is required', 'error_key': 'users.current_password_incorrect'}),
+                400,
+            )
+
+        user = user_manager.start_totp_setup(current_user.user_id, password)
         return jsonify({'status': 'success', 'secret': user.totp_secret, 'otpauth_uri': user.get_totp_uri()})
     except ValueError as e:
         error_key = _resolve_error_key(
             e,
-            [(_eq('Two-factor authentication is already enabled'), 'settings.2fa_already_enabled')],
+            [
+                (_eq('Two-factor authentication is already enabled'), 'settings.2fa_already_enabled'),
+                (_eq('Current password is incorrect'), 'users.current_password_incorrect'),
+            ],
             'settings.2fa_setup_error',
         )
         logger.warning(f"2FA setup rejected for user {session.get('username')!r}: {e}")
@@ -436,7 +471,7 @@ def confirm_two_factor_setup():
         if not code:
             return jsonify({'error': 'Code is required', 'error_key': 'auth.invalid_otp_code'}), 400
 
-        user_manager.confirm_totp_setup(current_user.user_id, code)
+        _account_sessions.keep_open(user_manager.confirm_totp_setup(current_user.user_id, code))
         return jsonify({'status': 'success'})
     except ValueError as e:
         error_key = _resolve_error_key(
@@ -506,6 +541,20 @@ def get_security_settings_api():
     )
 
 
+def _concerned_by_stricter_policy(old: dict[str, Any], new: dict[str, Any]) -> Callable[[User], bool]:
+    """Predicate: does an account have sessions that the ``new`` settings may no longer allow to open?
+
+    That is an account with a second factor, when it was not asked for (instance switch off) or was
+    skipped from a network no longer trusted; and a local account, signed in from such a network or
+    while no network was configured, which let it sign in from anywhere.
+    """
+    old_networks, networks = old.get('trusted_networks') or [], new['trusted_networks']
+    network_removed = any(network not in networks for network in old_networks)
+    asks_for_codes = new['two_factor_enabled'] and (network_removed or not old.get('two_factor_enabled'))
+    limits_local_accounts = bool(networks) and (network_removed or not old_networks)
+    return lambda user: (asks_for_codes and user.totp_enabled) or (limits_local_accounts and user.is_local_account())
+
+
 @auth_bp.route('/api/auth/security-settings', methods=['POST'])
 @admin_required
 def update_security_settings_api():
@@ -562,9 +611,14 @@ def update_security_settings_api():
             two_factor_enabled = False
             logger.warning("Last trusted network removed: two-factor authentication disabled instance-wide")
 
-        _security_settings.save_security_settings(
-            {'trusted_networks': networks, 'two_factor_enabled': two_factor_enabled}
+        new_settings = {'trusted_networks': networks, 'two_factor_enabled': two_factor_enabled}
+        changed = user_manager.tighten_sign_in(
+            _concerned_by_stricter_policy(old_settings, new_settings),
+            lambda: _security_settings.save_security_settings(new_settings),
         )
+        own_account = changed.get(session['user_id'])
+        if own_account:
+            _account_sessions.keep_open(own_account)
         logger.info(
             f"Security settings updated by {session.get('username', '?')}: "
             f"{len(networks)} trusted network(s), two_factor_enabled={two_factor_enabled}"
@@ -577,6 +631,7 @@ def update_security_settings_api():
             }
         )
     except Exception as e:
+        _security_settings.forget_cached_security_settings()
         logger.error(f"Error saving security settings: {e}")
         return jsonify({'error': 'Internal server error'}), 500
 
@@ -605,7 +660,10 @@ def change_own_password():
         if not current_user:  # pragma: no cover
             return jsonify({'error': 'Authentication required', 'error_key': 'auth.authentication_required'}), 401
 
-        user_manager.change_own_password(current_user.user_id, current_password, new_password)
+        # The other browsers are signed out, this one stays
+        _account_sessions.keep_open(
+            user_manager.change_own_password(current_user.user_id, current_password, new_password)
+        )
 
         return jsonify({'status': 'success'})
     except ValueError as e:
@@ -668,8 +726,7 @@ def update_own_preferences():
             is_valid, error_msg = user_manager.validate_user_preferences(preferences)
             if not is_valid:
                 raise ValueError(error_msg)
-            known = {k: v for k, v in preferences.items() if k in DEFAULT_USER_PREFERENCES}
-            _demo_mode.store_session_preferences(known)
+            _demo_mode.store_session_preferences(clean_user_preferences(preferences))
             updated = _demo_mode.visitor_preferences(user_manager.get_user_preferences(current_user.user_id))
             return jsonify({'status': 'success', 'preferences': updated})
 
@@ -694,7 +751,8 @@ def update_own_preferences():
         elif error_text.startswith('Invalid wizard'):
             error_key = 'settings.pref_invalid_wizard'
 
-        logger.warning(f"Preference update rejected for user {session.get('username')}: {e}")
+        # Not the message of the error, which quotes the refused value
+        logger.warning(f"Preference update rejected for user {session.get('username')}: {error_key}")
         return jsonify({'error': 'Invalid request', 'error_key': error_key}), 400
     except Exception as e:
         logger.error(f"Error updating preferences for user {session.get('username')}: {e}")
@@ -764,6 +822,7 @@ def create_user():
             e,
             [
                 (_prefix_suffix('User ', 'already exists'), 'users.username_already_exists'),
+                (_prefix_suffix('Name ', ' is the display name of another member'), 'users.username_is_display_name'),
                 (lambda t: t.startswith('Invalid role'), 'users.invalid_role'),
                 (lambda t: t.startswith('Invalid account scope'), 'users.invalid_account_scope'),
             ],
@@ -806,6 +865,7 @@ def update_user(user_id: str):
 
         logger.info(f"Updating user {user_id}, available users: {list(user_manager.users.keys())}")
         user = user_manager.update_user(user_id, username, password, role, account_scope)
+        _account_sessions.keep_open(user)  # when administrators change their own account
         return jsonify(
             {
                 'status': 'success',
@@ -823,6 +883,7 @@ def update_user(user_id: str):
             [
                 (_prefix_suffix('User with ID ', ' not found'), 'users.user_not_found'),
                 (_prefix_suffix('Username ', ' already taken'), 'users.username_already_taken'),
+                (_prefix_suffix('Name ', ' is the display name of another member'), 'users.username_is_display_name'),
                 (lambda t: t.startswith('Invalid role'), 'users.invalid_role'),
                 (lambda t: t.startswith('Invalid account scope'), 'users.invalid_account_scope'),
             ],

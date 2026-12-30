@@ -32,9 +32,12 @@ from typing import Any
 
 from db import documents
 from observation import target_coordinates, visibility_calendar
+from observation.record_fields import MAX_INTEGRATION_MINUTES, clean_aliases
+from observation.session_analytics import entry_integration_minutes
 from observation.wishlist import is_moving_target, target_keys
 from utils import moon_filter_advice
 from utils.constants import MAX_IMAGING_PROJECTS
+from utils.json_values import finite_number
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -111,7 +114,7 @@ def _coerce_minutes(value: Any) -> float | None:
         return None
     try:
         minutes = float(value)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return None
     if minutes != minutes or minutes <= 0 or minutes > GOAL_MAX_MINUTES:  # NaN, zero, negative, typo
         return None
@@ -201,6 +204,9 @@ def load_user_projects(user_id: str, username: str | None = None) -> dict[str, A
     data['projects'] = (
         [project for project in projects if isinstance(project, dict)] if isinstance(projects, list) else []
     )
+    for project in data['projects']:
+        if 'catalogue_aliases' in project:
+            project['catalogue_aliases'] = clean_aliases(project['catalogue_aliases'])
     return data
 
 
@@ -295,7 +301,6 @@ def build_project(payload: dict[str, Any]) -> dict[str, Any]:
     catalogue = _clean_text(payload.get('catalogue'), 80)
     identity = target_coordinates.resolve_target(name, catalogue, payload.get('ra'), payload.get('dec'))
     moving = is_moving_target(identity['category'], payload.get('type') or identity['object_type'])
-    aliases = payload.get('catalogue_aliases')
     filter_goals = coerce_filter_goals(payload.get('filter_goals'))
     now = _now_iso()
 
@@ -306,7 +311,7 @@ def build_project(payload: dict[str, Any]) -> dict[str, Any]:
         'type': _clean_text(payload.get('type') or identity['object_type'], 80),
         'constellation': _clean_text(payload.get('constellation') or identity['constellation'], 80),
         'catalogue_group_id': _clean_text(payload.get('catalogue_group_id') or identity['group_id'], 120),
-        'catalogue_aliases': aliases if isinstance(aliases, dict) else {},
+        'catalogue_aliases': clean_aliases(payload.get('catalogue_aliases')),
         'target_id': _optional_text(identity['target_id'], 120),
         'ra_deg': None if moving else identity['ra_deg'],
         'dec_deg': None if moving else identity['dec_deg'],
@@ -390,15 +395,21 @@ def delete_project(user_id: str, project_id: str) -> bool:
     return save_user_projects(user_id, data)
 
 
-def mark_active(user_id: str, project_id: str) -> None:
-    """Move a project still in preparation to "in progress" (its first logged entry)."""
+def mark_active(user_id: str, *project_ids: str) -> None:
+    """Move projects still in preparation to "in progress" (their first logged entry)."""
+    if not project_ids:
+        return
     data = load_user_projects(user_id)
-    for project in data['projects']:
-        if project.get('id') == project_id and project.get('status') == STATUS_PLANNING:
-            project['status'] = STATUS_ACTIVE
-            project['updated_at'] = _now_iso()
-            save_user_projects(user_id, data)
-            return
+    started = [
+        project
+        for project in data['projects']
+        if project.get('id') in project_ids and project.get('status') == STATUS_PLANNING
+    ]
+    for project in started:
+        project['status'] = STATUS_ACTIVE
+        project['updated_at'] = _now_iso()
+    if started:
+        save_user_projects(user_id, data)
 
 
 # ---------------------------------------------------------------------------
@@ -422,23 +433,27 @@ def match_project(projects: Sequence[dict[str, Any]], entry: dict[str, Any]) -> 
     The newest active project on the same target; a project still in preparation only
     when none is active. Paused, done and abandoned projects never collect new entries.
     """
+    return _match([(project, project_keys(project)) for project in projects], entry)
+
+
+def _match(known: Sequence[tuple[dict[str, Any], set[Any]]], entry: dict[str, Any]) -> dict[str, Any] | None:
+    """``match_project`` over projects that come with their identifiers."""
     keys = entry_keys(entry)
     if not keys:
         return None
     for status in LINKABLE_STATUSES:
-        candidates = [
-            project for project in projects if project.get('status') == status and project_keys(project) & keys
-        ]
+        candidates = [project for project, names in known if project.get('status') == status and names & keys]
         if candidates:
             return max(candidates, key=lambda project: str(project.get('created_at') or ''))
     return None
 
 
 def project_linker(projects: Sequence[dict[str, Any]]) -> Callable[[dict[str, Any]], str | None]:
-    """A callback giving the id of the project a new entry counts towards (plan imports)."""
+    """A callback giving the id of the project a new entry counts towards (plan and file imports)."""
+    known = [(project, project_keys(project)) for project in projects]
 
     def link(entry: dict[str, Any]) -> str | None:
-        match = match_project(projects, entry)
+        match = _match(known, entry)
         return str(match['id']) if match else None
 
     return link
@@ -455,31 +470,18 @@ def linkable_ids(projects: Iterable[dict[str, Any]]) -> set[str]:
 
 
 def _as_float(value: Any) -> float | None:
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = float(value)
-    except TypeError, ValueError:
-        return None
-    return number if number == number else None
+    return finite_number(value)
 
 
 def _entry_minutes(entry: dict[str, Any]) -> float:
-    minutes = _as_float(entry.get('integration_minutes'))
-    if minutes is not None and minutes > 0:
-        return minutes
-    frames = _as_float(entry.get('frame_count'))
-    sub_exposure = _as_float(entry.get('sub_exposure_seconds'))
-    if frames and sub_exposure and frames > 0 and sub_exposure > 0:
-        return frames * sub_exposure / 60.0
-    return 0.0
+    return entry_integration_minutes(entry)
 
 
 def _row_minutes(row: dict[str, Any]) -> float:
     frames = _as_float(row.get('frame_count'))
     sub_exposure = _as_float(row.get('sub_exposure_seconds'))
     if frames and sub_exposure and frames > 0 and sub_exposure > 0:
-        return frames * sub_exposure / 60.0
+        return min(frames * sub_exposure / 60.0, MAX_INTEGRATION_MINUTES)
     return 0.0
 
 

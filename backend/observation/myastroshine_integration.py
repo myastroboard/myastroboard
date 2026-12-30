@@ -15,7 +15,7 @@ under ``config["connectors"]["myastroshine"]`` so it rides along in the backup
 ZIP and stays consistent with the rest of the connector config.
 
 Module boundaries: this imports :mod:`observation.astrodex` (same package) and
-:mod:`utils.repo_config` only - no new cross-feature import cycle.
+shared ``utils`` modules only - no new cross-feature import cycle.
 """
 
 import base64
@@ -32,8 +32,11 @@ from typing import Any
 from connectors.myastroshine_connector import MyAstroShineConnector
 from db import settings_store
 from observation import astrodex
+from utils import image_decode, uploads
+from utils.auth import user_manager
 from utils.connector_secrets import merge_secrets
 from utils.image_privacy import strip_image_metadata
+from utils.json_values import text_or_empty
 from utils.logging_config import get_logger
 from utils.repo_config import load_config
 
@@ -71,6 +74,20 @@ ENHANCED_PICTURE_FIELDS = (
     'enhanced_parameters',
     'enhanced_source_version',
 )
+
+# Handoffs this board issued and that are still valid (``settings`` table): jti -> what each one is
+# for. MyAstroShine holds the key that signs them, so a signature does not say who made a handoff.
+ISSUED_HANDOFFS_KEY = 'myastroshine_issued_handoffs'
+_ISSUED_CLAIMS = ('user_id', 'item_id', 'picture_id', 'exp')
+# Kept for each account; one more ends the oldest
+MAX_HANDOFFS_PER_ACCOUNT = 50
+
+# How MyAstroShine may sign a return, said to it in the handoff (claim ``sig``). Version 1 covers the
+# payload and the image; version 2 covers the handoff too, so what was signed for one exchange is
+# worth nothing in another. Version 1 is accepted until a return signed with version 2 arrives.
+RETURN_SIGNATURE_VERSION = 2
+# The ``kid`` whose returns are signed with version 2 (``settings`` table)
+RETURN_SIGNATURE_KEY = 'myastroshine_return_signature'
 
 # Consumed handoff jti store (``settings`` table, key below): jti -> expiry epoch seconds.
 # One write transaction per check-and-mark, so a jti spent in one gunicorn worker is
@@ -150,20 +167,36 @@ def _hmac_hex(secret: str, message: bytes) -> str:
     return hmac.new(secret.encode('utf-8'), message, hashlib.sha256).hexdigest()
 
 
-def verify_return_signature(cfg: dict[str, Any], payload_obj: Any, image_bytes: bytes, signature_header: str) -> bool:
+def verify_return_signature(
+    cfg: dict[str, Any], handoff: str, payload_obj: Any, image_bytes: bytes, signature_header: str
+) -> bool:
     """Constant-time check of the ``X-Webhook-Signature`` on an inbound enhanced upload.
 
-    The signing input is ``canonical_json(payload) + "\\n" + sha256_hex(image_bytes)``:
-    the image travels as its own multipart part, so its hash is bound into the
-    signature rather than the (large) blob itself.
+    The signing input is ``canonical_json(payload) + "\\n" + sha256_hex(image_bytes)`` (``sha256=<hex>``),
+    preceded in version 2 (``v2=<hex>``) by ``"v2\\n" + sha256_hex(handoff) + "\\n"``: the image travels
+    as its own multipart part, so its hash is bound into the signature rather than the (large) blob itself.
     """
     secret = cfg.get('signing_secret') or ''
     if not secret or not signature_header:
         return False
-    image_hash = hashlib.sha256(image_bytes).hexdigest()
-    signing_input = f"{canonical_json(payload_obj)}\n{image_hash}".encode()
-    expected = f"sha256={_hmac_hex(secret, signing_input)}"
-    return hmac.compare_digest(expected, signature_header)
+    signed = f"{canonical_json(payload_obj)}\n{hashlib.sha256(image_bytes).hexdigest()}"
+    covers_handoff = signature_header.startswith('v2=')
+    if covers_handoff:
+        signed = f"v2\n{hashlib.sha256(handoff.encode('utf-8')).hexdigest()}\n{signed}"
+    expected = f"{'v2' if covers_handoff else 'sha256'}={_hmac_hex(secret, signed.encode())}"
+    if not hmac.compare_digest(expected.encode(), signature_header.encode('utf-8')):
+        return False
+
+    kid = _token_kid(cfg.get('token', ''))
+    known = settings_store.get_setting(RETURN_SIGNATURE_KEY) == kid
+    if covers_handoff and not known:
+        settings_store.put_setting(RETURN_SIGNATURE_KEY, kid)
+    elif known and not covers_handoff:
+        logger.warning(
+            "MyAstroShine return rejected: signed the former way, although this token already used the new one"
+        )
+        return False
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +211,7 @@ def mint_handoff(
 
     ``callback_base`` is set by the board (never user input) - it is the URL the
     MyAstroShine container will call back. Returns ``{handoff, myastroshine_url,
-    open_url}``.
+    open_url}``. What the handoff is for is also kept here (``ISSUED_HANDOFFS_KEY``).
     """
     secret = cfg['signing_secret']
     now = int(time.time())
@@ -191,7 +224,9 @@ def mint_handoff(
         'iat': now,
         'exp': now + MyAstroShineConnector.HANDOFF_TTL_SECONDS,
         'jti': str(uuid.uuid4()),
+        'sig': RETURN_SIGNATURE_VERSION,
     }
+    _record_issued(payload)
     body = _b64url_encode(canonical_json(payload).encode('utf-8'))
     signature = _b64url_encode(hmac.new(secret.encode('utf-8'), body.encode('ascii'), hashlib.sha256).digest())
     token = f"{body}.{signature}"
@@ -204,8 +239,41 @@ def mint_handoff(
     }
 
 
+def _record_issued(claims: dict[str, Any]) -> None:
+    """Remember what a new handoff is for, until it expires."""
+
+    def _add(stored: Any) -> tuple[dict[str, dict[str, Any]], None]:
+        now = time.time()
+        issued = {
+            jti: entry
+            for jti, entry in (stored.items() if isinstance(stored, dict) else ())
+            if isinstance(entry, dict) and entry.get('exp', 0) > now
+        }
+        own = sorted(
+            (jti for jti, entry in issued.items() if entry.get('user_id') == claims['user_id']),
+            key=lambda jti: issued[jti]['exp'],
+        )
+        for jti in own[: max(0, len(own) + 1 - MAX_HANDOFFS_PER_ACCOUNT)]:
+            del issued[jti]
+        issued[claims['jti']] = {name: claims[name] for name in _ISSUED_CLAIMS}
+        return issued, None
+
+    settings_store.modify_setting(ISSUED_HANDOFFS_KEY, _add)
+
+
+def _was_issued(claims: dict[str, Any]) -> bool:
+    """Whether this board made a handoff with these claims, for this account and this picture."""
+    jti = claims.get('jti')
+    issued = settings_store.get_setting(ISSUED_HANDOFFS_KEY)
+    if not isinstance(jti, str) or not isinstance(issued, dict):
+        return False
+    return issued.get(jti) == {name: claims.get(name) for name in _ISSUED_CLAIMS}
+
+
 def verify_handoff(cfg: dict[str, Any], token: str) -> dict[str, Any] | None:
-    """Verify a handoff token's signature, ``kid`` and expiry. Returns claims or None.
+    """Verify a handoff token's signature, ``kid`` and expiry, and that this board issued it.
+
+    Returns its claims, or None.
 
     Does NOT check the single-use ``jti`` - read endpoints (``/source``,
     ``/source/image``) may be called repeatedly while the user edits. The
@@ -243,6 +311,9 @@ def verify_handoff(cfg: dict[str, Any], token: str) -> dict[str, Any] | None:
 
     if not all(_is_handoff_id(claims.get(key)) for key in ('user_id', 'item_id', 'picture_id')):
         logger.warning("MyAstroShine handoff rejected: malformed identifiers")
+        return None
+    if not _was_issued(claims):
+        logger.warning("MyAstroShine handoff rejected: not one this board issued")
         return None
     return claims
 
@@ -343,6 +414,8 @@ def build_source_payload(claims: dict[str, Any], token: str = '') -> dict[str, A
 
     ``token`` is the raw handoff string; it is echoed back into ``image.url`` so
     MyAstroShine can fetch the bytes without reassembling the query itself.
+    The payload says what the picture is and how it was taken, never where nor the owner's
+    notes: the enhanced duplicate gets those from the source picture, on this side.
     Returns None when the item or picture named in the handoff no longer exists.
     """
     user_id = claims.get('user_id', '')
@@ -381,13 +454,7 @@ def build_source_payload(claims: dict[str, Any], token: str = '') -> dict[str, A
             'filters': picture.get('filters', ''),
             'combination_id': picture.get('combination_id'),
             'combination_used_components': picture.get('combination_used_components'),
-            'location_id': picture.get('location_id'),
-            'location_name': picture.get('location_name'),
-            'latitude': picture.get('latitude'),
-            'longitude': picture.get('longitude'),
-            'elevation': picture.get('elevation'),
             'rating': picture.get('rating'),
-            'notes': picture.get('notes', ''),
         },
         'image': {
             'url': (
@@ -404,22 +471,15 @@ def build_source_payload(claims: dict[str, Any], token: str = '') -> dict[str, A
 def resolve_source_image_path(claims: dict[str, Any]) -> str | None:
     """Resolve the source picture's image to an absolute path inside the images dir.
 
-    Returns None when the picture is gone or the stored filename escapes the
-    images directory (defensive - same containment check the upload path uses).
+    Returns None when the picture is gone, or when its file is missing or is not a file
+    of the handoff's user (astrodex.picture_file_path).
     """
-    _, picture = _find_item_and_picture(
-        claims.get('user_id', ''), claims.get('item_id', ''), claims.get('picture_id', '')
-    )
+    user_id = claims.get('user_id', '')
+    _, picture = _find_item_and_picture(user_id, claims.get('item_id', ''), claims.get('picture_id', ''))
     if not picture:
         return None
-    filename = picture.get('filename') or ''
-    if not filename:
-        return None
-    base_dir = os.path.realpath(astrodex.ASTRODEX_IMAGES_DIR)
-    file_path = os.path.realpath(os.path.join(base_dir, filename))
-    if not file_path.startswith(base_dir + os.sep) or not os.path.isfile(file_path):
-        return None
-    return file_path
+    file_path = astrodex.picture_file_path(user_id, picture.get('filename'))
+    return file_path if file_path and os.path.isfile(file_path) else None
 
 
 # ---------------------------------------------------------------------------
@@ -437,10 +497,17 @@ def _save_enhanced_image(user_id: str, image_bytes: bytes) -> str | None:
     Mirrors upload_astrodex_image()'s ``<user_id>_<uuid>.<ext>`` naming and
     realpath containment barrier. MyAstroShine renders JPEG. Metadata is stripped like
     a direct upload; a body that is not a parseable image is kept as sent, since it
-    comes from the signed peer rather than a browser.
+    comes from the signed peer rather than a browser. A picture the server could never
+    show is refused.
     """
     if not _is_handoff_id(user_id):
         return None
+    try:
+        image_decode.check_picture(image_bytes)
+    except image_decode.PictureTooLargeError as error:
+        raise EnhancedDuplicateError(413, 'the enhanced picture is too large') from error
+    except ValueError:
+        pass  # not a picture this server knows: see below
     try:
         image_bytes = strip_image_metadata(image_bytes)
     except ValueError as error:
@@ -452,7 +519,7 @@ def _save_enhanced_image(user_id: str, image_bytes: bytes) -> str | None:
     if not file_path.startswith(base_dir + os.sep):
         logger.warning("MyAstroShine enhanced image path escaped images dir")
         return None
-    with open(file_path, 'wb') as handle:
+    with uploads.complete_file(file_path) as handle:
         handle.write(image_bytes)
     return filename
 
@@ -501,6 +568,11 @@ def _create_enhanced_duplicate_claimed(
     if not (_is_handoff_id(user_id) and _is_handoff_id(item_id) and _is_handoff_id(source_picture_id)):
         raise EnhancedDuplicateError(401, 'malformed handoff identifiers')
 
+    # The handoff outlives the request that made it: the account decides again whether it may write
+    account = user_manager.get_user_by_id(user_id)
+    if account is None or not account.can_write():
+        raise EnhancedDuplicateError(403, 'this account cannot add pictures')
+
     item, source = _find_item_and_picture(user_id, item_id, source_picture_id)
     if not item or not source:
         raise EnhancedDuplicateError(404, 'source item or picture no longer exists')
@@ -514,7 +586,7 @@ def _create_enhanced_duplicate_claimed(
     new_picture_data['enhanced_at'] = _now_iso()
     new_picture_data['enhanced_from_picture_id'] = source_picture_id
     new_picture_data['enhanced_parameters'] = parameters
-    new_picture_data['enhanced_source_version'] = payload.get('myastroshine_version')
+    new_picture_data['enhanced_source_version'] = text_or_empty(payload.get('myastroshine_version'), 40) or None
 
     note = payload.get('note')
     if isinstance(note, str) and note.strip():

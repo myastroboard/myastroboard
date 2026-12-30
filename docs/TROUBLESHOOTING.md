@@ -7,7 +7,8 @@ the subsystem in detail.
 
 1. Open **App settings -> Logs**, set the log file level to `DEBUG`, reproduce the problem.
 2. Use **Export logs** in the same sub-tab: it downloads one ZIP with the log files and a summary of
-   the instance ([CONFIGURATION.md](CONFIGURATION.md#export-logs)).
+   the instance. Coordinates are masked; usernames, IP addresses and location names are not, so read
+   it before you share it ([CONFIGURATION.md](CONFIGURATION.md#export-logs)).
 3. Attach it to a [GitHub issue](https://github.com/myastroboard/myastroboard/issues), with the
    version (footer) and how you run MyAstroBoard (Docker, Home Assistant app).
 

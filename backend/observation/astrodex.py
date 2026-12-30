@@ -7,6 +7,7 @@ import copy
 import os
 import re
 import uuid
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,9 +15,12 @@ from constellation import Constellation
 
 from db import documents, queries
 from observation import catalogue_aliases
+from observation.record_fields import clean_used_components
 from skytonight import skytonight_targets
 from utils.constants import DATA_DIR
+from utils.json_values import finite_number, text_error, text_or_empty
 from utils.logging_config import get_logger
+from utils.user_data import file_account_id
 
 logger = get_logger(__name__)
 
@@ -32,8 +36,125 @@ DEFAULT_IMAGE = 'default_astro_object.png'
 TRANSIENT_ITEM_FIELDS = {'catalogue_aliases', 'catalogue_group_id'}
 UNUSED_ITEM_FIELDS = {'ra', 'dec', 'magnitude', 'size'}
 
+# The upload route names a picture <user_id>_<uuid4>.<extension>. The first uploads, before
+# accounts had a UUID, started with the login name instead.
+_UUID_PATTERN = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+_UPLOAD_SUFFIX = re.compile(rf'_{_UUID_PATTERN}\.(?:png|jpg|jpeg|gif|webp)')
+
 MAX_EXTERNAL_ALIASES = 20
 MAX_EXTERNAL_ALIAS_STRING_LENGTH = 80
+
+# Longest name read for catalogue identifiers ("M 31 (Andromeda)"), and longest name stored
+MAX_NAME_LENGTH = 200
+MAX_NOTES_LENGTH = 50_000
+# Text fields and their longest value, checked on write (item_text_error, picture_text_error)
+_ITEM_TEXT_LIMITS = {
+    'name': MAX_NAME_LENGTH,
+    'type': 80,
+    'catalogue': 80,
+    'constellation': 80,
+    'notes': MAX_NOTES_LENGTH,
+}
+_PICTURE_TEXT_LIMITS = {
+    'date': 64,
+    'device': 1000,
+    'filters': 1000,
+    'iso': 100,
+    'notes': MAX_NOTES_LENGTH,
+    'location_id': 80,
+    'location_name': 200,
+    'combination_id': 80,
+}
+# Set by the server; read back as texts like the fields above
+_ITEM_SERVER_TEXTS = ('id', 'created_at', 'updated_at')
+_PICTURE_SERVER_TEXTS = (
+    'id',
+    'filename',
+    'created_at',
+    'enhanced_by',
+    'enhanced_at',
+    'enhanced_from_picture_id',
+    'enhanced_source_version',
+)
+_PICTURE_COORDINATES = {'latitude': (-90, 90), 'longitude': (-180, 180), 'elevation': (-20_000, 20_000)}
+_PICTURE_FIGURES = ('exposition_time', 'frames', 'integration_minutes', 'rating')
+_PICTURE_OBJECTS = ('combination_used_components', 'enhanced_parameters')
+
+
+def item_text_error(data: dict[str, Any]) -> str | None:
+    """Why the text fields a client sent for an item cannot be stored, or None."""
+    return text_error(data, _ITEM_TEXT_LIMITS)
+
+
+def picture_text_error(data: dict[str, Any]) -> str | None:
+    """Why the text fields a client sent for a picture cannot be stored, or None."""
+    limits = _PICTURE_TEXT_LIMITS
+    if _is_iso_number(data):
+        limits = {field: length for field, length in limits.items() if field != 'iso'}
+    return text_error(data, limits)
+
+
+def _is_iso_number(picture: dict[str, Any]) -> bool:
+    """Whether the ISO is given as a number: a client may send 800 where the form sends "800"."""
+    return not isinstance(picture.get('iso'), str) and finite_number(picture.get('iso')) is not None
+
+
+def _texts_as_text(record: dict[str, Any], fields: Iterable[str]) -> None:
+    """Make the present, non-null ``fields`` strings (a stored list or object reads as empty)."""
+    for field in fields:
+        value = record.get(field)
+        if value is not None and not isinstance(value, str):
+            record[field] = text_or_empty(value)
+
+
+def _shorten_texts(record: dict[str, Any], limits: dict[str, int]) -> None:
+    for field, max_length in limits.items():
+        value = record.get(field)
+        if isinstance(value, str) and len(value) > max_length:
+            record[field] = value[:max_length]
+
+
+def _clean_picture(picture: dict[str, Any]) -> dict[str, Any]:
+    """Give each field of a picture its type, in place: pictures of all members are shown, sorted
+    and grouped together, so one odd value must cost its own field only."""
+    texts = [field for field in _PICTURE_TEXT_LIMITS if field != 'iso' or not _is_iso_number(picture)]
+    _texts_as_text(picture, texts)
+    _texts_as_text(picture, _PICTURE_SERVER_TEXTS)
+    for field, (minimum, maximum) in _PICTURE_COORDINATES.items():
+        if picture.get(field) is not None:
+            picture[field] = finite_number(picture[field], minimum, maximum)
+    for field in _PICTURE_FIGURES:
+        # A text stays: pictures from before 1.3 carry a free-text exposure
+        if picture.get(field) is not None and not isinstance(picture[field], (int, float, str)):
+            picture[field] = None
+    for field in _PICTURE_OBJECTS:
+        if picture.get(field) is not None and not isinstance(picture[field], dict):
+            picture[field] = None
+    return picture
+
+
+def _clean_item(item: dict[str, Any]) -> dict[str, Any]:
+    """Give each field of an item its type, in place (see :func:`_clean_picture`)."""
+    item.setdefault('id', '')
+    item.setdefault('name', '')
+    for field in ('id', 'name'):
+        item[field] = text_or_empty(item[field])
+    _texts_as_text(item, _ITEM_TEXT_LIMITS)
+    _texts_as_text(item, _ITEM_SERVER_TEXTS)
+    if 'external_aliases' in item:
+        item['external_aliases'] = _sanitize_external_aliases(item['external_aliases'])
+    pictures = item.get('pictures')
+    item['pictures'] = (
+        [_clean_picture(picture) for picture in pictures if isinstance(picture, dict)]
+        if isinstance(pictures, list)
+        else []
+    )
+    return item
+
+
+def _clean_items(items: Any) -> list[dict[str, Any]]:
+    """The stored items, each one usable (see :func:`_clean_item`)."""
+    return [_clean_item(item) for item in items if isinstance(item, dict)] if isinstance(items, list) else []
 
 
 def _sanitize_external_aliases(value: str | dict[str, Any] | None) -> dict[str, str]:
@@ -89,7 +210,7 @@ def _normalize_whitespace(value: str) -> str:
 
 def _extract_name_candidates(name: str) -> list[str]:
     """Extract likely catalogue identifier candidates from a raw target label."""
-    raw = str(name or '').strip()
+    raw = str(name or '')[:MAX_NAME_LENGTH].strip()
     if not raw:
         return []
 
@@ -221,21 +342,46 @@ def _attach_picture_owner_metadata(
         picture['is_owned_by_current_user'] = owner_user_id == current_user_id
 
 
-_PRIVATE_PICTURE_FIELDS = ('latitude', 'longitude', 'elevation')
+_OWNER_FIELDS = ('owner_user_id', 'owner_username', 'is_owned_by_current_user')
+# What the other members see of an item and of a picture. Everything else stays with its owner: the
+# notes, the coordinates (for a "home" preset, their address), the id of their location,
+# and any field added later until it is listed here. The *name* of the location is shown.
+_SHARED_ITEM_FIELDS = (
+    'id',
+    'name',
+    'type',
+    'catalogue',
+    'constellation',
+    'created_at',
+    'updated_at',
+    'external_aliases',
+    'catalogue_aliases',
+    'catalogue_group_id',
+    *_OWNER_FIELDS,
+)
+_SHARED_PICTURE_FIELDS = (
+    'id',
+    'filename',
+    'date',
+    'exposition_time',
+    'device',
+    'filters',
+    'iso',
+    'frames',
+    'integration_minutes',
+    'location_name',
+    'combination_id',
+    'rating',
+    'is_main',
+    'created_at',
+    'enhanced_by',
+    'enhanced_at',
+    *_OWNER_FIELDS,
+)
 
 
-def _strip_private_picture_fields(picture: dict[str, Any]) -> dict[str, Any]:
-    """Remove a picture's precise coordinates in place, keeping location_name.
-
-    Coordinates are private to the picture's owner (v1.2) - the shared/merged
-    astrodex view must never expose another user's exact capture location
-    (which, for a "home" preset, is effectively their address). The location
-    *name* stays visible either way; that's the whole point of the frozen
-    name snapshot on Astrodex items/pictures.
-    """
-    for field in _PRIVATE_PICTURE_FIELDS:
-        picture.pop(field, None)
-    return picture
+def _only(record: dict[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
+    return {name: copy.deepcopy(record[name]) for name in names if name in record}
 
 
 def _build_stats_from_items(items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -246,7 +392,7 @@ def _build_stats_from_items(items: list[dict[str, Any]]) -> dict[str, Any]:
 
     types_count: dict[str, int] = {}
     for item in items:
-        item_type = item.get('type', 'Unknown')
+        item_type = str(item.get('type') or 'Unknown')
         types_count[item_type] = types_count.get(item_type, 0) + 1
 
     return {
@@ -273,7 +419,7 @@ def load_all_users_astrodex(usernames_by_id: dict[str, str] | None = None) -> li
                 'username': username or data.get('username') or 'unknown',
                 'created_at': data.get('created_at'),
                 'updated_at': data.get('updated_at'),
-                'items': data.get('items', []) if isinstance(data.get('items'), list) else [],
+                'items': _clean_items(data.get('items')),
             }
         )
 
@@ -326,22 +472,26 @@ def get_visible_astrodex(
         owner_user_id = collection.get('user_id', '')
         owner_username = collection.get('username', 'unknown')
         for raw_item in collection.get('items', []):
-            item = copy.deepcopy(raw_item)
-            enrich_item_with_catalogue_aliases(item)
-            item['owner_user_id'] = owner_user_id
-            item['owner_username'] = owner_username
-            item['is_owned_by_current_user'] = owner_user_id == current_user_id
-            _attach_picture_owner_metadata(item, owner_user_id, owner_username, current_user_id)
-
-            merge_key = _get_item_merge_key(item)
+            try:
+                item = copy.deepcopy(raw_item)
+                enrich_item_with_catalogue_aliases(item)
+                item['owner_user_id'] = owner_user_id
+                item['owner_username'] = owner_username
+                item['is_owned_by_current_user'] = owner_user_id == current_user_id
+                _attach_picture_owner_metadata(item, owner_user_id, owner_username, current_user_id)
+                merge_key = _get_item_merge_key(item)
+            except Exception as error:
+                # Everyone opens this view: an item that cannot be read is left out, not the page
+                logger.error(
+                    f'Astrodex item of user {owner_user_id} left out of the shared view ({type(error).__name__})'
+                )
+                continue
             grouped.setdefault(merge_key, []).append(item)
 
     merged_items: list[dict[str, Any]] = []
     for source_items in grouped.values():
         own_item = next((item for item in source_items if item.get('owner_user_id') == current_user_id), None)
-        base_item = own_item or source_items[0]
-
-        merged_item = copy.deepcopy(base_item)
+        merged_item = copy.deepcopy(own_item) if own_item else _only(source_items[0], _SHARED_ITEM_FIELDS)
         merged_item['is_owned_by_current_user'] = own_item is not None
 
         merged_pictures: list[dict[str, Any]] = []
@@ -356,10 +506,8 @@ def get_visible_astrodex(
                 if picture_key in seen_picture_keys:
                     continue
                 seen_picture_keys.add(picture_key)
-                picture_copy = copy.deepcopy(picture)
-                if not picture_copy.get('is_owned_by_current_user'):
-                    _strip_private_picture_fields(picture_copy)
-                merged_pictures.append(picture_copy)
+                is_own = picture.get('is_owned_by_current_user')
+                merged_pictures.append(copy.deepcopy(picture) if is_own else _only(picture, _SHARED_PICTURE_FIELDS))
 
         own_pictures = copy.deepcopy(own_item.get('pictures', [])) if own_item else []
 
@@ -396,12 +544,11 @@ def get_astrodex_map_points(
     map_private=True -> only current user's own geotagged pictures.
     map_private=False -> geotagged pictures from every user, WITH real coordinates.
 
-    This deliberately never calls _strip_private_picture_fields(): coordinate
-    exposure on the map is governed entirely by the dedicated `map_private`
-    config flag (independent from the general astrodex `private` flag used by
-    get_visible_astrodex()), per product decision - this app targets small
-    trusted deployments (family/astro-club), not public multi-tenant use.
-    Do not "fix" this by reintroducing the strip call.
+    The coordinates are there on purpose, unlike in get_visible_astrodex(): on the
+    map they are governed entirely by the dedicated `map_private` config flag
+    (independent from the general astrodex `private` flag), per product decision -
+    this app targets small trusted deployments (family/astro-club), not public
+    multi-tenant use. Do not "fix" this by removing them.
     """
     if map_private:
         collections = [
@@ -460,6 +607,8 @@ def can_user_view_image(
     if not filename:
         return False
 
+    if private_mode and not owns_picture_file(user_id, filename):
+        return False
     return queries.astrodex_picture_exists(filename, user_id if private_mode else None)
 
 
@@ -495,6 +644,7 @@ def load_user_astrodex(user_id: str, username: str | None = None) -> dict[str, A
         if data is not None:
             logger.error(f"Stored astrodex of user {user_id} is malformed; starting from an empty one")
         return _empty_astrodex(user_id, username)
+    data['items'] = _clean_items(data['items'])
 
     if username and data.get('username') != username:
         data['username'] = username
@@ -582,19 +732,56 @@ def create_astrodex_item(user_id: str, item_data: dict[str, Any], username: str 
     astrodex = load_user_astrodex(user_id, username)
 
     # Check if item already exists (by name)
-    item_name = item_data.get('name', '').strip()
+    item_name = text_or_empty(item_data.get('name'), MAX_NAME_LENGTH).strip()
     if not item_name:
         logger.error("Item name is required")
         return None
 
-    source_catalogue = item_data.get('catalogue', '')
+    source_catalogue = text_or_empty(item_data.get('catalogue'))
 
     # Check for duplicate (same exact name OR same cross-catalogue object)
     if is_item_in_astrodex(user_id, item_name, source_catalogue):
         logger.warning(f"Item {item_name} already exists in astrodex")
         return None
 
-    # Create new item.
+    new_item = _new_item(item_name, source_catalogue, item_data)
+    astrodex['items'].append(new_item)
+
+    if save_user_astrodex(user_id, astrodex, username=username):
+        return new_item
+    return None
+
+
+def ensure_astrodex_items(
+    user_id: str, items_data: Sequence[dict[str, Any]], username: str | None = None
+) -> list[str | None]:
+    """The id of the Astrodex item of each target, created when there is none yet.
+
+    *items_data* describes the targets as ``create_astrodex_item`` takes them. The Astrodex is
+    read and written once, however many there are. A target without a name, or whose item could
+    not be saved, gets None.
+    """
+    astrodex = load_user_astrodex(user_id, username)
+    index = _ItemIndex(astrodex['items'])
+    items: list[dict[str, Any] | None] = []
+    created: set[str] = set()
+    for item_data in items_data:
+        name = text_or_empty(item_data.get('name'), MAX_NAME_LENGTH).strip()
+        catalogue = text_or_empty(item_data.get('catalogue'))
+        item = index.find(name, catalogue) if name else None
+        if name and item is None:
+            item = _new_item(name, catalogue, item_data)
+            astrodex['items'].append(item)
+            index.add(item)
+            created.add(item['id'])
+        items.append(item)
+    if created and not save_user_astrodex(user_id, astrodex, username=username):
+        items = [None if item is None or item['id'] in created else item for item in items]
+    return [str(item['id']) if item and item.get('id') else None for item in items]
+
+
+def _new_item(item_name: str, source_catalogue: str, item_data: dict[str, Any]) -> dict[str, Any]:
+    """The record of a new item, not stored yet."""
     # No location on the item itself (v1.2 originally stamped one here, but
     # that implies a single object was only ever observed from one place -
     # false in practice, since the same object gets re-photographed across
@@ -604,24 +791,20 @@ def create_astrodex_item(user_id: str, item_data: dict[str, Any], username: str 
     new_item = {
         'id': str(uuid.uuid4()),
         'name': item_name,
-        'type': item_data.get('type', 'Unknown'),
-        'catalogue': item_data.get('catalogue', ''),
-        'constellation': item_data.get('constellation', ''),
-        'notes': item_data.get('notes', ''),
+        'type': text_or_empty(item_data.get('type', 'Unknown')),
+        'catalogue': source_catalogue,
+        'constellation': text_or_empty(item_data.get('constellation')),
+        'notes': text_or_empty(item_data.get('notes')),
         'pictures': [],
         'created_at': datetime.now(UTC).isoformat(),
         'updated_at': datetime.now(UTC).isoformat(),
     }
+    _shorten_texts(new_item, _ITEM_TEXT_LIMITS)
 
     external_aliases = _sanitize_external_aliases(item_data.get('external_aliases'))
     if external_aliases:
         new_item['external_aliases'] = external_aliases
-
-    astrodex['items'].append(new_item)
-
-    if save_user_astrodex(user_id, astrodex, username=username):
-        return new_item
-    return None
+    return new_item
 
 
 def get_astrodex_item(user_id: str, item_id: str) -> dict[str, Any] | None:
@@ -647,8 +830,8 @@ def count_pictures_for_location(location_id: str) -> int:
     return queries.count_astrodex_pictures(location_id=location_id)
 
 
-def count_pictures_for_combination(combination_id: str) -> int:
-    """Count Astrodex pictures (all users) referencing an equipment combination.
+def count_pictures_for_combination(combination_id: str, user_id: str | None = None) -> int:
+    """Count Astrodex pictures (of one user, or of all) referencing an equipment combination.
 
     Delete-guard pre-check for equipment_profiles.delete_combination(). Mirrors
     count_pictures_for_location(): counts every user's pictures (not
@@ -657,7 +840,7 @@ def count_pictures_for_combination(combination_id: str) -> int:
     """
     if not combination_id:
         return 0
-    return queries.count_astrodex_pictures(combination_id=combination_id)
+    return queries.count_astrodex_pictures(combination_id=combination_id, user_id=user_id)
 
 
 def build_combination_photo_index(
@@ -726,14 +909,15 @@ def summarize_combination_pictures(pictures: list[dict[str, Any]]) -> dict[str, 
         value = picture.get('rating')
         if value is None:
             continue
-        try:
-            ratings.append(float(value))
-        except TypeError, ValueError:
+        rating = finite_number(value)
+        if rating is None:
             logger.warning(
                 "Ignoring non-numeric rating %r on picture %s - counting it as unrated",
                 value,
                 picture.get('id'),
             )
+            continue
+        ratings.append(rating)
     return {
         'photo_count': len(pictures),
         'average_rating': round(sum(ratings) / len(ratings), 2) if ratings else None,
@@ -751,7 +935,7 @@ def update_astrodex_item(user_id: str, item_id: str, updates: dict[str, Any]) ->
             allowed_fields = ['type', 'constellation', 'notes']
             for field in allowed_fields:
                 if field in updates:
-                    item[field] = updates[field]
+                    item[field] = text_or_empty(updates[field], _ITEM_TEXT_LIMITS[field])
 
             item['updated_at'] = datetime.now(UTC).isoformat()
 
@@ -762,14 +946,50 @@ def update_astrodex_item(user_id: str, item_id: str, updates: dict[str, Any]) ->
     return None
 
 
+def owns_picture_file(user_id: str, filename: Any) -> bool:
+    """Whether the picture file a record of ``user_id`` names belongs to that account.
+
+    All accounts share one images directory, so a record alone does not prove whose file it
+    names: every read or deletion of a file through a record checks this first. An uploaded
+    file carries the id of its account. An older name without an account id belongs to the
+    account that records it, unless another account records it too: it is then left alone.
+    """
+    if not user_id or not isinstance(filename, str) or not filename or '/' in filename or '\\' in filename:
+        return False
+    if filename.startswith(f'{user_id}_'):
+        return True
+    if file_account_id(filename):
+        return False
+    return not queries.astrodex_picture_used_by_others(filename, user_id)
+
+
+def picture_file_path(user_id: str, filename: Any) -> str | None:
+    """Absolute path of a picture file of ``user_id``, or None when it is not theirs.
+
+    The only way from a picture record to its file. The file itself may be missing.
+    """
+    return _resolve_image_file_path(filename) if owns_picture_file(user_id, filename) else None
+
+
+def is_own_upload(user_id: str | None, filename: Any) -> bool:
+    """Whether ``filename`` is a picture ``user_id`` sent through the upload route.
+
+    The check for a file name received from a client: exactly the name the server gave to
+    the upload, and a file that exists.
+    """
+    if not user_id or not isinstance(filename, str) or not filename.startswith(user_id):
+        return False
+    if not _UPLOAD_SUFFIX.fullmatch(filename[len(user_id) :]):
+        return False
+    file_path = _resolve_image_file_path(filename)
+    return file_path is not None and os.path.isfile(file_path)
+
+
 def _resolve_image_file_path(filename: str | None) -> str | None:
     """Resolve a stored picture filename to an absolute path inside ASTRODEX_IMAGES_DIR,
     or None if it escapes that directory.
 
-    picture_data['filename'] is never restricted to the upload naming convention (only
-    the read side - get_astrodex_image / the PDF export's image resolution - enforces
-    this same containment check), so a traversal filename (e.g. '../../etc/passwd')
-    slipped into a picture record must still be blocked here before deletion.
+    Containment only: use picture_file_path(), which also checks whose file it is.
     """
     if not filename:
         return None
@@ -795,7 +1015,7 @@ def delete_astrodex_item(user_id: str, item_id: str) -> bool:
     if item_to_delete and 'pictures' in item_to_delete:
         for picture in item_to_delete['pictures']:
             filename = picture.get('filename')
-            file_path = _resolve_image_file_path(filename)
+            file_path = picture_file_path(user_id, filename)
             if file_path:
                 try:
                     if os.path.exists(file_path):
@@ -823,7 +1043,9 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
         user_id: User's UUID
         item_id: Item ID
         picture_data: Dictionary containing:
-            - filename: Image filename
+            - filename: Image filename. Refused when the file belongs to another
+              account (owns_picture_file); a name sent by a client is checked more
+              strictly before, with is_own_upload().
             - date: Observation date
             - exposition_time: Sub-exposure length in whole seconds, or None (v1.3+;
               validated server-side in blueprints/astrodex.py - a pre-v1.3 picture may
@@ -838,9 +1060,9 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
             - location_id / location_name / latitude / longitude / elevation:
               where this picture was taken (v1.2, resolved server-side from
               the uploader's chosen location - see new_item's location fields
-              for the same best-effort-id/frozen-name split). Coordinates are
-              private to the picture's owner - get_visible_astrodex() strips
-              them from every picture it shows to a different user.
+              for the same best-effort-id/frozen-name split). Coordinates and
+              notes are private to the picture's owner: get_visible_astrodex()
+              shows other users the fields of _SHARED_PICTURE_FIELDS only.
             - combination_id: linked equipment combination (validated server-side
               in blueprints/astrodex.py before this is called), or None for the
               free-text "Other equipment" path.
@@ -861,6 +1083,11 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
     Returns:
         Created picture with ID, or None on error
     """
+    filename = picture_data.get('filename') or ''
+    if filename and not owns_picture_file(user_id, filename):
+        logger.warning(f"Refused a picture of user {user_id}: its file belongs to another account")
+        return None
+
     astrodex = load_user_astrodex(user_id)
 
     for item in astrodex['items']:
@@ -871,7 +1098,7 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
             # than inheriting the item's (first-logged) location.
             new_picture = {
                 'id': str(uuid.uuid4()),
-                'filename': picture_data.get('filename', ''),
+                'filename': filename,
                 'date': picture_data.get('date', ''),
                 'exposition_time': picture_data.get('exposition_time'),
                 'device': picture_data.get('device', ''),
@@ -886,7 +1113,8 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
                 'longitude': picture_data.get('longitude'),
                 'elevation': picture_data.get('elevation'),
                 'combination_id': picture_data.get('combination_id') or None,
-                'combination_used_components': picture_data.get('combination_used_components') or None,
+                'combination_used_components': clean_used_components(picture_data.get('combination_used_components'))
+                or None,
                 'rating': picture_data.get('rating'),
                 'is_main': False,  # New pictures are not main by default
                 'created_at': datetime.now(UTC).isoformat(),
@@ -903,6 +1131,8 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
             ):
                 if picture_data.get(enhanced_field) is not None:
                     new_picture[enhanced_field] = picture_data[enhanced_field]
+            _clean_picture(new_picture)
+            _shorten_texts(new_picture, _PICTURE_TEXT_LIMITS)
 
             # If this is the first picture, make it main
             if not item['pictures']:
@@ -953,6 +1183,11 @@ def update_picture(user_id: str, item_id: str, picture_id: str, updates: dict[st
                     for field in allowed_fields:
                         if field in updates:
                             picture[field] = updates[field]
+                    if 'combination_used_components' in updates:
+                        picture['combination_used_components'] = clean_used_components(
+                            updates['combination_used_components']
+                        )
+                    _clean_picture(picture)
 
                     item['updated_at'] = datetime.now(UTC).isoformat()
 
@@ -993,7 +1228,7 @@ def delete_picture(user_id: str, item_id: str, picture_id: str) -> bool:
 
                 # Delete the physical file if it exists
                 if deleted_filename:
-                    file_path = _resolve_image_file_path(deleted_filename)
+                    file_path = picture_file_path(user_id, deleted_filename)
                     if file_path:
                         try:
                             if os.path.exists(file_path):
@@ -1042,6 +1277,54 @@ def get_main_picture(item: dict[str, Any]) -> dict[str, Any] | None:
     return item['pictures'][0] if item['pictures'] else None
 
 
+def _requested_identity(item_name: str, catalogue: str) -> tuple[set[str], set[str], set[str]]:
+    """What a target can be recognized by: its normalized names, SkyTonight group ids and alias names."""
+    candidates = _extract_name_candidates(item_name)
+    names = {_normalize_name(candidate) for candidate in candidates if _normalize_name(candidate)}
+    group_ids: set[str] = set()
+    alias_names: set[str] = set()
+    for candidate in candidates or [item_name]:
+        group_id, aliases = _get_alias_metadata(catalogue, candidate)
+        if group_id:
+            group_ids.add(group_id)
+        alias_names.update(_normalize_name(value) for value in aliases.values() if value)
+    alias_names.discard('')
+    return names, group_ids, alias_names
+
+
+class _ItemIndex:
+    """Astrodex items by everything ``_find_matching_astrodex_item`` compares.
+
+    To look many targets up: each one is then compared with the few items that share a name or a
+    group with it, not with the whole Astrodex.
+    """
+
+    def __init__(self, items: Sequence[dict[str, Any]]) -> None:
+        self._items: list[dict[str, Any]] = []
+        self._positions: dict[tuple[str, str], list[int]] = {}
+        for item in items:
+            self.add(item)
+
+    def add(self, item: dict[str, Any]) -> None:
+        group_id, aliases = _get_item_alias_metadata(item)
+        names = {_normalize_name(value) for value in (item.get('name', ''), *aliases.values()) if value}
+        for key in self._keys(names, {group_id}):
+            self._positions.setdefault(key, []).append(len(self._items))
+        self._items.append(item)
+
+    def find(self, item_name: str, catalogue: str) -> dict[str, Any] | None:
+        names, group_ids, alias_names = _requested_identity(item_name, catalogue)
+        keys = self._keys(names | alias_names, group_ids)
+        positions = {position for key in keys for position in self._positions.get(key, ())}
+        return _find_matching_astrodex_item(
+            [self._items[position] for position in sorted(positions)], item_name, catalogue
+        )
+
+    @staticmethod
+    def _keys(names: set[str], group_ids: set[str]) -> set[tuple[str, str]]:
+        return {('name', name) for name in names if name} | {('group', group) for group in group_ids if group}
+
+
 def _find_matching_astrodex_item(
     items: list[dict[str, Any]], item_name: str, catalogue: str = ''
 ) -> dict[str, Any] | None:
@@ -1057,20 +1340,7 @@ def _find_matching_astrodex_item(
        objects the same common name (NGC 6992 and NGC 6995 both carry the "Eastern Veil"
        CommonName); a shared alias must not collapse those into a false duplicate.
     """
-    requested_candidates = _extract_name_candidates(item_name)
-    requested_normalized_names = {
-        _normalize_name(candidate) for candidate in requested_candidates if _normalize_name(candidate)
-    }
-
-    requested_group_ids: set[Any] = set()
-    requested_alias_names: set[Any] = set()
-    for candidate in requested_candidates or [item_name]:
-        group_id, aliases = _get_alias_metadata(catalogue, candidate)
-        if group_id:
-            requested_group_ids.add(group_id)
-        if aliases:
-            requested_alias_names.update(_normalize_name(value) for value in aliases.values() if value)
-    requested_alias_names.discard('')
+    requested_normalized_names, requested_group_ids, requested_alias_names = _requested_identity(item_name, catalogue)
 
     for item in items:
         existing_name_normalized = _normalize_name(item.get('name', ''))

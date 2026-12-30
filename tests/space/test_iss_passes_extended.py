@@ -206,8 +206,8 @@ class TestParseTleFromResponse:
     def test_parses_json_format(self):
         json_payload = json.dumps(
             {
-                "line1": "1 25544U 98067A   26001.00000000  .00001234  00000-0  12345-4 0  9999",
-                "line2": "2 25544  51.6400 001.0000 0001234  00.0000  00.0000 15.50000000123456",
+                "line1": "1 25544U 98067A   26001.00000000  .00001234  00000-0  12345-4 0  9998",
+                "line2": "2 25544  51.6400 001.0000 0001234  00.0000  00.0000 15.50000000123455",
             }
         )
         line1, line2 = self.svc._parse_iss_tle_from_response(json_payload)
@@ -217,8 +217,8 @@ class TestParseTleFromResponse:
     def test_parses_plain_text_format(self):
         tle_text = (
             "ISS (ZARYA)\n"
-            "1 25544U 98067A   26001.00000000  .00001234  00000-0  12345-4 0  9999\n"
-            "2 25544  51.6400 001.0000 0001234  00.0000  00.0000 15.50000000123456\n"
+            "1 25544U 98067A   26001.00000000  .00001234  00000-0  12345-4 0  9998\n"
+            "2 25544  51.6400 001.0000 0001234  00.0000  00.0000 15.50000000123455\n"
         )
         line1, line2 = self.svc._parse_iss_tle_from_response(tle_text)
         assert line1.startswith("1 ")

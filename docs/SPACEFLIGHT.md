@@ -42,15 +42,23 @@ Launch Library 2 is the de-facto standard for launch data. The free tier allows 
 
 ### Image caching
 
-Launch images from the LL2 CDN are downloaded and served locally via `GET /api/spaceflight/img/<filename>`. This avoids CORS issues and makes the UI work without external CDN access. A `.url` sidecar file is written alongside each image so it can be re-fetched if deleted.
+The pictures of launches, astronauts and events are downloaded from the LL2 CDN and served locally via `GET /api/spaceflight/img/<filename>`: the browser never contacts the CDN. A `.url` sidecar file is written alongside each image so it can be re-fetched if deleted.
+
+Only a real picture (JPEG, PNG, GIF, WebP or AVIF, 30 MB at most) at a public `https` address is stored. When a download fails, the card is shown without its picture until the next refresh.
 
 ### Rate limiting
 
-If the LL2 API returns HTTP 429 (rate limit), all further calls to the same endpoint are suppressed for 1 hour (`_BACKOFF_TTL = 3600 s`) to respect the free-tier quota.
+If the LL2 API returns HTTP 429 (rate limit), no call is made to any of its endpoints for the time it asks for, between 1 minute and 1 hour (`_BACKOFF_TTL = 3600 s`, also used when it gives none): the free-tier quota is one for the whole API. After another failure, only the endpoint that failed waits, for 15 minutes.
+
+### Unexpected data
+
+A record without the expected form is left out and the others are shown. When no record of a list can be used, the list already in the cache stays.
 
 ### Video URLs
 
-`GET /api/spaceflight/launch/<launch_id>/vidurls` returns available video stream URLs for a given launch, fetched on demand (not cached) to ensure the latest live-stream link is returned.
+`GET /api/spaceflight/launch/<launch_id>/vidurls` returns the video stream URLs of a launch being broadcast (`webcast_live`), fetched on demand and kept for 15 minutes. For any other launch the list is empty and the API is not called, which keeps its quota for the lists.
+
+Links received from Launch Library (videos, news, Wikipedia) are kept only when they are `http(s)://` addresses (`backend/utils/web_links.py`).
 
 ---
 
@@ -107,6 +115,10 @@ TLE data is cached locally in `data/cache/iss_tle_cache.json` and reused for up 
 (`ISS_TLE_MAX_AGE_SECONDS`) before a new fetch. (Skyfield's own ephemeris files are stored
 separately under `data/cache/skyfield/`.) If every source fails, or the fetch is in cooldown, the
 last cached TLE is used whatever its age, and a warning with that age is logged.
+
+Elements are only used, and stored, when they are those of the station (its NORAD number), intact (the
+checksum of both lines) and describe an orbit a station can have (`backend/space/tle.py`). Otherwise the
+source counts as failed and the next one is asked.
 
 When Celestrak answers anything but 200, Celestrak queries stop and the other sources are used:
 
@@ -185,7 +197,7 @@ The `/api/iss/passes` response includes:
 
 **Cache TTL**: 6 hours (`CACHE_TTL_CSS_PASSES`).
 
-An independent mirror of the ISS service above: Celestrak then tle.ivanstanojevic.me for the TLE, the same Celestrak back-off (its own
+An independent mirror of the ISS service above: Celestrak then tle.ivanstanojevic.me for the TLE, the same check of the elements and the same Celestrak back-off (its own
 state and `css_tle_cache.json`), same pass, solar transit and lunar transit computation, same
 response shape with `station: "CSS"`. Endpoints: `GET /api/css/passes`, `GET /api/css/location`,
 `POST /api/css/celestrak/restart` (admin only).

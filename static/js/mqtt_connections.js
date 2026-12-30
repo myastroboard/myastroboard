@@ -231,6 +231,8 @@ function _mqttConnectionErrorMessage(error) {
         'name required': 'mqtt_connections.error_name_required',
         'a connection with this name already exists': 'mqtt_connections.error_name_taken',
         'url required': 'connectors.url_required',
+        'url must not contain a user name or a password': 'connectors.url_with_credentials',
+        'password required for this broker': 'mqtt_connections.error_password_required',
     };
     if (known[error]) return i18n.t(known[error]);
     if (typeof error === 'string' && error.startsWith('url')) return i18n.t('mqtt_connections.error_invalid_url');
@@ -268,8 +270,8 @@ function _testMqttConnectionForm() {
         f.testResult.appendChild(span);
         return;
     }
-    // While editing, a blank password lets the backend use the stored one - only if the URL
-    // is still the saved one.
+    // While editing, a blank password lets the backend use the stored one - only if the form
+    // still points to the broker it was typed for.
     if (f.id.value) payload.id = f.id.value;
     _probeMqttBroker(f.testResult, payload);
 }

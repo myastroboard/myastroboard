@@ -34,11 +34,12 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Data | Location in `data/` | Notes |
 |---|---|---|
 | Account: username, password hash, role, creation date, last login | database, `users` table | Passwords are hashed (werkzeug); never stored in clear. |
-| Two-factor secret (if enabled) | database, `users` table | TOTP seed, needed to verify codes. |
+| Signed-out sessions: a random id and an expiry date each | database, `users` table | So that a cookie is refused after sign-out. No address, browser or date of use. See [Retention](#retention). |
+| Two-factor secret (if enabled) | database, `users` table | TOTP seed, needed to verify codes, and the 30-second step of the last code accepted, so that it is accepted once. |
 | Preferences (language, time format, default/active location...) | database, `users` table | Includes the badges already seen and the dismissed year in review (v1.9), and the saved SkyTonight filter views; badges and the year in review themselves are computed on read, never stored ([details](MY_PROGRESS.md)). |
 | Profile: display name, bio, Community choices | database, `users` table | Chosen by the user. The display name and picture replace the login name where other members already saw it; the rest is shown only to signed-in members, only once the user joins the Community and only for the blocks they turn on ([details](COMMUNITY.md)). |
 | Profile picture | `avatars/` | Optional; re-encoded as a 256 px WebP with no metadata. |
-| Web Push subscriptions | database, `users` table | Browser push endpoint + keys, only if the user enabled notifications. |
+| Web Push subscriptions | database, `users` table | Browser push endpoint + keys and the id of the session it was registered from, only if the user enabled notifications. Removed at sign-out, and when another account enables notifications in the same browser ([details](NOTIFICATIONS.md#push-subscription-flow)). |
 | Observing locations: name, latitude, longitude, timezone | database, configuration | A location is often the user's home: treat coordinates as personal data. |
 | Astrodex: observed objects, notes, optional picture coordinates | database, `astrodex_items` / `astrodex_pictures` | See [Photo metadata](#photo-metadata) below. |
 | Astrodex pictures | `astrodex/images/` | |
@@ -47,13 +48,15 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Equipment profiles, Plan My Night plans, wishlist | database, `equipment_*`, `plans`/`plan_entries`, `wishlist_items` | |
 | Imaging projects: target, goals per filter, status, notes, saved framing | database, `imaging_projects` / `imaging_project_filter_goals` | Private to their owner; progress is computed from the log, never stored ([details](IMAGING_PROJECTS.md)). |
 | FITS import: camera id (`TELESCOP`, a per-device serial on smart telescopes) -> combination, its `FILTER` values -> equipment filter, file object name -> target | database, `user_documents` kind `fits_mappings` | Private; the equipment links are deletable one by one from the FITS badge in Equipment. The pictures are never uploaded; the browser reads their headers locally and never sends the observing site written in them ([details](OBSERVATION_LOG.md#import-from-fits-files)). |
-| MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting and are never backed up ([details](MYASTRODISPLAY.md)). |
-| Application log | `myastroboard.log*` | Contains usernames and client IP addresses (sign-ins, refused access). See [Retention](#retention). |
+| MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting, with a digest of the network address the screen uses, and are never backed up ([details](MYASTRODISPLAY.md)). |
+| Pictures sent to MyAstroShine: ids of the account, object and picture | database, `myastroshine_issued_handoffs` setting | 12 hours at most; never backed up ([details](MYASTROSHINE.md#handoff-token)). |
+| Application log | `myastroboard.log*` | Contains usernames, client IP addresses (sign-ins, refused access) and location names. Exact coordinates are masked, and long values are cut. See [Retention](#retention). |
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |
 
-The browser keeps only the session cookie and a few display settings in `localStorage`
+The browser keeps only two cookies and a few display settings in `localStorage`
 (language, theme, time format, map style, a photo filter, a dismissed orbital-station notice, the
-last seen app version). None of them is used for tracking. See [Cookies](#cookies).
+last seen app version), the ids of the accounts that enabled notifications in this browser, and a mark while a
+sign-out waits for the server. None of them is used for tracking. See [Cookies](#cookies).
 
 ### Photo metadata
 
@@ -67,6 +70,9 @@ Astrodex pictures and session attachments can be seen by other users of the inst
 - kept: the pixels, byte for byte - nothing is re-encoded, astrophotos keep their full quality -,
   the ICC colour profile and the orientation;
 - GIF files are stored as sent (the format carries no EXIF/GPS).
+
+The pictures of a restored backup are cleaned the same way; one that cannot be is restored as it is,
+and the administrator is told how many.
 
 Pictures uploaded before this protection existed (before 1.6.4) may still carry their original
 metadata. *App settings -> Configuration -> Privacy & search engines -> Check and clean older pictures*
@@ -89,10 +95,19 @@ private* (see [Astrodex](ASTRODEX.md)).
 
 ## Cookies
 
-MyAstroBoard sets a single cookie: the Flask **session cookie**, which keeps the user signed in
-(`HttpOnly`, `SameSite=Lax`, `Secure` when enabled in *App settings -> Configuration*). It lasts until the
-browser closes, or 30 days when *Remember me* is ticked. It is strictly necessary for the service,
-so no consent banner is required (ePrivacy Directive, Art. 5(3)).
+MyAstroBoard sets two cookies, both `HttpOnly`, `SameSite=Lax`, and `Secure` when enabled in *App
+settings -> Configuration*:
+
+- the Flask **session cookie**, which keeps the user signed in. It lasts until the browser closes, or
+  30 days when *Remember me* is ticked;
+- `myastroboard_known_browser`, set at sign-in and kept a year after the last one. It holds a random id
+  and tells that the account was opened from this browser before, so that somebody else's failed
+  sign-ins do not keep its user out ([details](AUTHENTICATION.md#security-notes)). It names no account,
+  signs nobody in, and the server does not store it: it only counts recent failed attempts under this
+  id, in memory.
+
+Both are strictly necessary for the service and its security, so no consent banner is required
+(ePrivacy Directive, Art. 5(3)).
 
 The display settings kept in the browser's `localStorage` (listed under
 [What personal data is stored](#what-personal-data-is-stored)) fall under the same rule, and under the same exemption: they
@@ -109,7 +124,7 @@ operator who adds an audience-measurement tool, or serves the instance with othe
 resources that set their own cookies (web fonts, a CDN, an embedded widget), takes on the consent
 obligation for them.
 
-On a [demo instance](DEMO_MODE.md) (`DEMO_MODE=true`), the same cookie also carries the visitor's
+On a [demo instance](DEMO_MODE.md) (`DEMO_MODE=true`), the session cookie also carries the visitor's
 UI preferences (theme, language, density), since every visitor shares one demo account. Nothing
 else about the visitor is stored.
 
@@ -126,8 +141,8 @@ receives account data, but some receive coordinates or the user's IP address.
 | [7Timer!](https://www.7timer.info) (China) | Coordinates of each location | Server | Seeing / transparency forecast |
 | [Nominatim - OpenStreetMap](https://nominatim.openstreetmap.org) (EU) | Coordinates + the browser's IP | Browser | Naming a location, only when the user clicks *Use my location* |
 | [OpenStreetMap tile and vector tile servers](https://operations.osmfoundation.org/policies/) (United Kingdom) | The map areas viewed, from the server's IP (never the users' IP); downloaded tiles are cached on the server | Server | Background of the maps (locations, photo map, observation log, orbital stations) |
-| Browser push services (Google FCM, Mozilla, Apple) | An opaque notification payload | Server | Web Push, only for users who enabled notifications |
-| CelesTrak, The Space Devs, NOAA SWPC, JPL, Minor Planet Center, CDS Strasbourg, wheretheiss.at, tle.ivanstanojevic.me | Nothing personal | Server | Satellites, launches, space weather, ephemerides, object images |
+| Browser push services (Google FCM, Mozilla, Apple, Microsoft) | An opaque notification payload | Server | Web Push, only for users who enabled notifications |
+| CelesTrak, The Space Devs, NOAA SWPC, JPL, Minor Planet Center, CDS Strasbourg, wheretheiss.at, tle.ivanstanojevic.me | Nothing personal | Server | Satellites, launches and their pictures, space weather, ephemerides, object images |
 | DSS2 sky survey mirrors: [ESA ESASky](https://sky.esa.int) (Spain/EU), [MAST](https://archive.stsci.edu) on Amazon S3 (United States), [CSIRO CASDA](https://research.csiro.au/casda/) (Australia), [China-VO](https://nadc.china-vo.org) (China) | Sky coordinates of catalogue objects, from the server's IP; nothing about the users | Server | Object images and framing backgrounds, only while CDS hips2fits is unreachable |
 | SIMBAD mirrors: [CfA Harvard](https://simbad.cfa.harvard.edu) (United States), [IDIA](https://simbad.idia.ac.za) (South Africa) | Names of the astronomical objects looked up, from the server's IP; nothing about the users | Server | Object information, only while CDS SIMBAD is unreachable |
 | GitHub | Nothing personal | Server | Check for new releases and download their changelog |
@@ -138,9 +153,12 @@ Optional integrations send data only when an administrator enables them:
 
 - **MQTT / Home Assistant** - to your own broker; a user's data is published only while that user's
   own switch is on, location devices carry no coordinates and pictures are sent without location
-  data ([details](HOME_ASSISTANT.md#privacy-and-security)).
+  data. The broker keeps the last messages until MyAstroBoard deletes them: when the user opts out,
+  when the picture or the account is deleted, and when the connector is switched off or changes broker
+  ([details](HOME_ASSISTANT.md#privacy-and-security)).
 - **MyAstroShine** - the chosen picture is sent to the MyAstroShine instance configured by the
-  administrator ([details](MYASTROSHINE.md)).
+  administrator, with the object's name and how it was taken, without its location nor its notes
+  ([details](MYASTROSHINE.md)).
 - **Astrodex Stream** - a signed URL that exposes one user's pictures to whoever holds it
   ([details](ASTRODEX_STREAM.md)).
 - **MyAstroDisplay** - a paired desk screen fetches its own user's summary (location name and timezone, scores,
@@ -158,9 +176,10 @@ receives the IP of a user who opens a launch whose webcast is live. Mention them
 | Data | Kept until |
 |---|---|
 | Account and all per-user files | The account is deleted (see below). |
+| Signed-out sessions | 31 days after the sign-out, at the account's next one; all at once when its password changes. |
 | Locations | An administrator deletes them. |
 | Application log | 90 days by default: older lines are removed once a day (*App settings -> Logs*, 0 to 3650 days; 0 keeps only the size limit of 10 MB x 6 files). |
-| Backups downloaded from *Configuration* | Under your control, outside the application: they contain everything listed above. |
+| Backups downloaded from *Backup / Restore* | Under your control, outside the application: they contain everything listed above. Restoring one brings back the accounts deleted since, which the page then lists: delete them again. |
 
 ---
 
@@ -240,8 +259,9 @@ keep it secure (legitimate interest, Art. 6(1)(f)).
 
 Who can see it: administrators of this instance; other members only for what you share
 (shared Astrodex, photo map, and your Community profile if you join the Community - you
-choose which parts). Your observation log, locations and notes are never shown to other
-members. Pictures are stripped of their GPS metadata on upload.
+choose which parts). Your observation log and your notes are never shown to other members;
+a shared picture shows the name you gave its location. Pictures are stripped of their GPS
+metadata on upload.
 
 Third parties: weather providers (Open-Meteo, 7Timer! - China) receive the coordinates
 of the observing locations; map tiles (OpenStreetMap - United Kingdom) are loaded by our server, and
@@ -256,6 +276,7 @@ You can download all your data at any time from My settings -> Security -> Your 
 Your rights: access, rectification, erasure, portability, objection. Contact [email].
 You may lodge a complaint with your data protection authority ([e.g. CNIL]).
 
-Cookies: one session cookie to keep you signed in, and your display choices (language,
-theme, time format) kept in your browser - all strictly necessary, no tracking.
+Cookies: one to keep you signed in, one to recognize a browser you signed in from (sign-in
+security), and your display choices (language, theme, time format) kept in your browser - all
+strictly necessary, no tracking.
 ```

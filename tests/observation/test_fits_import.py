@@ -473,7 +473,7 @@ class TestPreview:
 
     def test_a_session_at_this_place_on_other_nights_is_not_offered(self):
         sessions = [{'id': 's1', 'location_id': 'loc-1', 'nights': ['junk', {'id': 'n1', 'date': '2026-10-03'}]}]
-        assert fits_import.find_existing_night(sessions, '2026-10-04', {'location_id': 'loc-1'}) is None
+        assert fits_import.existing_nights(sessions, {'location_id': 'loc-1'}).get('2026-10-04') is None
 
     def test_another_target_on_the_logged_night_is_a_new_entry(self, user):
         """The night is offered for merge, but NGC 7000 has no entry there yet."""
@@ -822,12 +822,12 @@ class TestNightsWithoutPreset:
 
     def test_a_named_place_and_no_place_are_different_places(self):
         sessions = [{'id': 's1', 'location_name': 'Remote Chile', 'nights': [{'id': 'n1', 'date': '2026-10-04'}]}]
-        assert fits_import.find_existing_night(sessions, '2026-10-04', {}) is None
-        assert fits_import.find_existing_night(sessions, '2026-10-04', {'location_name': 'remote chile'}) is not None
+        assert fits_import.existing_nights(sessions, {}).get('2026-10-04') is None
+        assert fits_import.existing_nights(sessions, {'location_name': 'remote chile'}).get('2026-10-04') is not None
 
     def test_a_preset_session_is_not_a_place_without_preset(self):
         sessions = [{'id': 's1', 'location_id': 'loc-1', 'nights': [{'id': 'n1', 'date': '2026-10-04'}]}]
-        assert fits_import.find_existing_night(sessions, '2026-10-04', {}) is None
+        assert fits_import.existing_nights(sessions, {}).get('2026-10-04') is None
 
 
 class TestMoonPerNight:
@@ -838,3 +838,83 @@ class TestMoonPerNight:
         result = fits_import.apply_import(user.user_id, user.username, _reviewed(preview), {}, moon_for=moons.get)
         session = observation_sessions.get_session(user.user_id, result['session_ids'][0])
         assert {night['date']: night['moon_illumination_percent'] for night in session['nights']} == moons
+
+
+class TestLoggedEntries:
+    """Entries of a session looked up by night and target."""
+
+    SESSION = {
+        'nights': [{'id': 'n1', 'date': '2026-10-03'}, {'id': 'n2', 'date': '2026-10-04'}],
+        'entries': [
+            {'id': 'first', 'night_id': 'n1', 'name': 'M 31', 'catalogue_aliases': {'OpenNGC': 'NGC 224'}},
+            {'id': 'again', 'night_id': 'n1', 'name': 'NGC 224'},
+            {'id': 'other night', 'night_id': 'n2', 'name': 'M 31'},
+            {'id': 'no night', 'name': 'M 42', 'catalogue_group_id': 'orion'},
+            'junk',
+        ],
+    }
+
+    def _find(self, night_id: str, **target: Any) -> str | None:
+        found = fits_import.LoggedEntries(self.SESSION).find(night_id, target)
+        return found['id'] if found else None
+
+    def test_the_first_entry_of_the_night_wins(self):
+        assert self._find('n1', name='M 31') == 'first'
+        assert self._find('n1', name='NGC 224') == 'first'
+        assert self._find('n1', name='Andromeda', catalogue_aliases={'Messier': 'M31'}) == 'first'
+        assert self._find('n2', name='M31') == 'other night'
+
+    def test_an_entry_without_night_is_on_the_first_one(self):
+        assert self._find('n1', name='Orion', catalogue_group_id='orion') == 'no night'
+        assert self._find('n2', name='M 42') is None
+
+    def test_unknown_or_nameless_target(self):
+        assert self._find('n1', name='M 33') is None
+        assert self._find('n1', name='') is None
+
+    def test_an_added_entry_is_found(self):
+        """Two groups of one import on the same target and night, from two cameras, make one entry."""
+        entries = fits_import.LoggedEntries({'nights': [], 'entries': []})
+        entry = {'id': 'new', 'night_id': 'n1', 'name': 'M 33'}
+        entries.add(entry)
+        assert entries.find('n1', {'name': 'M33'}) is entry
+
+
+class TestLargeImport:
+    def test_each_logged_entry_is_read_once(self, user, monkeypatch):
+        """The work grows with the log plus the import, not with one times the other."""
+        session = observation_sessions.create_session(user.user_id, user.username, {'date': '2026-10-04'})
+        data = observation_sessions.load_user_sessions(user.user_id)
+        night_id = session['nights'][0]['id']
+        data['sessions'][0]['entries'] = [
+            observation_sessions.build_entry({'night_id': night_id, 'name': f'Logged {number}'})
+            for number in range(200)
+        ]
+        assert observation_sessions.save_user_sessions(user.user_id, data)
+        reads = []
+        target_keys = fits_import.wishlist.target_keys
+        monkeypatch.setattr(
+            fits_import.wishlist, 'target_keys', lambda *args: reads.append(args[0]) or target_keys(*args)
+        )
+        night = {
+            'date': '2026-10-04',
+            'existing_session_id': session['id'],
+            'existing_night_id': night_id,
+            'groups': [{'target': {'name': f'New {number}'}, 'frame_count': 1} for number in range(100)],
+        }
+        result = fits_import.apply_import(user.user_id, user.username, [night], {})
+        assert result['created_entries'] == 100
+        assert len(reads) <= 200 + 2 * 100
+
+    def test_size_of_an_import(self, monkeypatch):
+        """Nights, targets and filter rows are each limited; what is not one does not count."""
+        nights = [{'groups': [{'filters': [{}, {}]}, {'filters': 'x'}, 'junk']}, {'groups': None}, 'junk']
+        fits_import.check_size(nights)
+        for limit, enough in (('MAX_NIGHTS', 3), ('MAX_GROUPS', 2), ('MAX_FILTER_ROWS', 2)):
+            with monkeypatch.context() as patched:
+                patched.setattr(fits_import, limit, enough)
+                fits_import.check_size(nights)
+                patched.setattr(fits_import, limit, enough - 1)
+                with pytest.raises(fits_import.ImportError_) as error:
+                    fits_import.check_size(nights)
+                assert error.value.code == 'import_too_large'

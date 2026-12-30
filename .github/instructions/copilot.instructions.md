@@ -49,6 +49,8 @@ it before adding a module. In short:
   Observation Log, analytics, events), `equipment/`, `weather/`, `astroweather/`, `space/`,
   `connectors/` (AllSky, MyAstroShine, MQTT / Home Assistant, Astrodex Stream, MyAstroDisplay), `community/`,
   `cache/`, `demo/`.
+- `backend/server/` - the gunicorn worker, which hands a request to a thread once it is received. gunicorn loads it
+  before the application: it imports nothing from the other packages.
 - `backend/db/` - SQLite engine, schema, Alembic migrations, stores, the 1.6 JSON import
   ([docs/DATABASE.md](../../docs/DATABASE.md)).
 - `backend/utils/` - cross-cutting helpers: config, auth, i18n, logging, push, rate limiting, file
@@ -241,6 +243,8 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   and are never modified by the caller; build new rows from them.
 - Keep the cross-process mechanisms (file locks, shared status files): larger hosts run two
   processes, and `WEB_CONCURRENCY` sets any count.
+- A request holds one of the 8 threads of its process until it ends: whatever it waits for (another service, a lock)
+  has a total time limit, and its work does not grow with what a client can send or store.
 - A long loop in a background calculation calls `utils.request_activity.yield_to_requests()`
   between units of work, so the requests being served run first.
 - A concurrency fix ships with a test that runs the code from several threads at once
@@ -282,7 +286,10 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
 - **Default User**: `admin:admin` created automatically on first run
 - **Persistence**: Stored in Docker volume (`./data:/app/data`), survives container restarts/rebuilds
 - **Security**: Passwords are hashed using Werkzeug's `generate_password_hash` (scrypt, its default)
-- **Session Management**: Flask session-based authentication with secure cookies
+- **Session Management**: Flask session-based authentication with secure cookies. A session is only valid through
+  `get_current_user()` / the auth decorators, never by reading `session['username']`; a change that must sign the
+  account out calls `User.renew_sessions()` (`utils/account_sessions.py`,
+  [docs/AUTHENTICATION.md](../../docs/AUTHENTICATION.md#sessions))
 - **Why**: Persistent user accounts, secure password storage, survives Docker restarts
 
 ### 1.2. User Customization Preferences
@@ -364,7 +371,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - `GET /api/skytonight/data/comets`
   - `GET /api/skytonight/alttime/<id>`
   - `GET /api/skytonight/skymap`
-  - `GET /api/skytonight/log`
+  - `GET /api/skytonight/log` (`@admin_required`)
 - **Other key feature endpoints** (`@login_required` unless noted):
   - Push notifications: `GET /api/push/vapid-public-key`, `GET /api/push/vapid-config-status`, `POST /api/push/subscribe`, `GET/DELETE /api/push/subscriptions`, `DELETE /api/push/unsubscribe`, `POST /api/push/test`, `POST /api/push/test/<trigger_id>`
   - Admin operations (`@admin_required`): `GET/POST /api/admin/app-settings`, `POST /api/admin/restart`
