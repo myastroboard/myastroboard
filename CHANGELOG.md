@@ -51,6 +51,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([PLAN_MY_NIGHT.md](docs/PLAN_MY_NIGHT.md#exports)).
 - Object cards: a name that SIMBAD, Wikipedia or the sky image service refuses no longer pauses these lookups for everyone
   ([SKYTONIGHT.md](docs/SKYTONIGHT.md#sky-image)).
+- Object cards: while SIMBAD is unavailable at CDS, its IDIA mirror is asked before the CfA one, which often leaves a
+  request waiting for 10 seconds ([ASTRODEX.md](docs/ASTRODEX.md#catalogue-integration)).
 - External services: the server follows a redirect on the same server only
   ([EXTENDING.md](docs/EXTENDING.md#the-other-hard-rule-one-way-out-to-the-network)).
 - AllSky: the web address typed on the connector card is saved again; since 1.7.2 it was dropped, so a new install could
