@@ -389,7 +389,9 @@ def apply_restore(archive: zipfile.ZipFile, plan: RestorePlan) -> RestoreReport:
     if same_instance:
         report.accounts = _accounts_to_check(before, restored_users)
     archived = plan.settings.get('app_settings', {})
-    report.proxy_trust_left_out = any(archived.get(name) and not get_app_settings()[name] for name in HOST_SETTINGS)
+    report.proxy_trust_left_out = bool(
+        archived.get('trust_proxy_headers') and not get_app_settings()['trust_proxy_headers']
+    )
     if report.skipped:
         logger.warning(f"Restore: skipped {len(report.skipped)} record(s) and file(s) of unknown accounts")
     return report

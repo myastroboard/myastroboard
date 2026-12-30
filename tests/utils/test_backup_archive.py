@@ -410,8 +410,20 @@ def test_the_trust_in_a_proxy_stays_the_one_of_the_host(populated, trusted_here)
     assert report.proxy_trust_left_out is not bool(trusted_here)
 
 
+def test_the_address_of_the_proxy_stays_the_one_of_the_host(populated):
+    """The proxy of another host has another address, and an archive cannot take the limit away."""
+    settings_store.put_setting('app_settings', {'trust_proxy_headers': True, 'trusted_proxy_addresses': ['10.0.0.1']})
+    for archived in ([], ['192.168.1.66']):
+        report = _restore(_archive({'app_settings.json': {'trusted_proxy_addresses': archived}}))
+        assert settings_store.get_setting('app_settings')['trusted_proxy_addresses'] == ['10.0.0.1']
+        assert report.proxy_trust_left_out is False
+
+
 def test_the_trust_in_a_proxy_is_not_in_a_backup(populated):
-    settings_store.put_setting('app_settings', {'trust_proxy_headers': True, 'log_retention_days': 30})
+    settings_store.put_setting(
+        'app_settings',
+        {'trust_proxy_headers': True, 'trusted_proxy_addresses': ['10.0.0.1'], 'log_retention_days': 30},
+    )
     with zipfile.ZipFile(io.BytesIO(_backup_bytes())) as archive:
         assert json.loads(archive.read('app_settings.json')) == {'log_retention_days': 30}
 

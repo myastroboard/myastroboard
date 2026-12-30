@@ -26,6 +26,8 @@ SECRET_KEY_KEY = 'secret_key'
 _DEFAULTS: dict[str, Any] = {
     "vapid_contact_email": "",
     "trust_proxy_headers": False,
+    # Addresses and networks of the reverse proxy whose headers are trusted (utils/proxy_headers.py); [] = any
+    "trusted_proxy_addresses": [],
     "session_cookie_secure": False,
     "search_engine_indexing": False,
     # Days a log line is kept (usernames and IP addresses are personal data); 0 = size-based rotation only
@@ -44,7 +46,7 @@ _DEFAULTS: dict[str, Any] = {
 
 # What stands in front of this host. Never part of a backup, and left as it is by a restore: trusting
 # X-Forwarded-* on a host reached directly lets each client choose its own address.
-HOST_SETTINGS = ('trust_proxy_headers',)
+HOST_SETTINGS = ('trust_proxy_headers', 'trusted_proxy_addresses')
 
 PRIVACY_NOTICE_TEXT_MAX_LENGTH = 20000
 

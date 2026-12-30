@@ -78,7 +78,7 @@ def _password_failure_counts(username: str) -> _FailureCounts:
     # Cut: the name typed is kept in memory as long as its failures count
     account = username_key(username)[:LOGIN_MAX_COUNTED_NAME_LENGTH]
     # request.remote_addr already resolves the real client IP behind a trusted
-    # reverse proxy (ProxyFix, wired in app.py from trust_proxy_headers).
+    # reverse proxy (utils/proxy_headers.py, wired in app.py from trust_proxy_headers).
     network = client_network(request.remote_addr)
     browser = known_browser(username)
     if browser:

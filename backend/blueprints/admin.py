@@ -8,6 +8,7 @@ import os
 import time
 import zipfile
 from datetime import UTC, datetime
+from typing import Any
 
 from flask import Blueprint, Response, jsonify, request, send_file, session
 
@@ -21,6 +22,8 @@ from utils.image_privacy import strip_stored_pictures
 from utils.ingress import browser_keeps_secure_cookies
 from utils.logging_config import apply_log_retention, env_log_level, get_logger, refresh_log_levels
 from utils.metrics_collector import collect_metrics
+from utils.proxy_headers import forwarding_peer, normalize_proxy_addresses
+from utils.security_settings import client_ip_is_trusted
 from utils.user_data import user_data_dirs
 
 logger = get_logger(__name__)
@@ -34,10 +37,18 @@ def get_app_settings_api():
     """Return current persistent app settings (excludes secret key)."""
     settings = _app_settings.get_app_settings()
     log_level, console_log_level = _app_settings.get_log_levels()
+    proxy_addresses = settings.get('trusted_proxy_addresses')
+    proxy_address = forwarding_peer(request.environ)
     return jsonify(
         {
             'vapid_contact_email': settings.get('vapid_contact_email', ''),
             'trust_proxy_headers': settings.get('trust_proxy_headers', False),
+            'trusted_proxy_addresses': proxy_addresses,
+            # The proxy this very request came through, for the page to suggest; None without one
+            'proxy_address': proxy_address,
+            'proxy_address_listed': client_ip_is_trusted(
+                proxy_address, normalize_proxy_addresses(proxy_addresses) or []
+            ),
             'session_cookie_secure': settings.get('session_cookie_secure', False),
             'search_engine_indexing': settings.get('search_engine_indexing', False),
             'external_base_url': _app_settings.get_external_base_url(),
@@ -52,6 +63,11 @@ def get_app_settings_api():
             'console_log_level_env': env_log_level('CONSOLE_LOG_LEVEL'),
         }
     )
+
+
+def _trusted_proxies(settings: dict[str, Any]) -> Any:
+    """Whose proxy headers these settings trust: False for nobody, else the addresses ([] = any)."""
+    return bool(settings.get('trust_proxy_headers')) and (settings.get('trusted_proxy_addresses') or [])
 
 
 @admin_bp.route('/api/admin/app-settings', methods=['POST'])
@@ -70,6 +86,17 @@ def update_app_settings_api():
             {
                 'error': 'external_base_url must be an http(s):// address',
                 'error_key': 'settings.app_settings_external_base_url_invalid',
+            }
+        ), 400
+
+    proxy_addresses = normalize_proxy_addresses(
+        data.get('trusted_proxy_addresses', old_settings.get('trusted_proxy_addresses', []))
+    )
+    if proxy_addresses is None:
+        return jsonify(
+            {
+                'error': 'trusted_proxy_addresses must be a list of IP addresses or CIDR networks',
+                'error_key': 'settings.app_settings_proxy_addresses_invalid',
             }
         ), 400
 
@@ -115,6 +142,7 @@ def update_app_settings_api():
             data.get('vapid_contact_email', old_settings.get('vapid_contact_email', ''))
         ).strip(),
         'trust_proxy_headers': bool(data.get('trust_proxy_headers', old_settings.get('trust_proxy_headers', False))),
+        'trusted_proxy_addresses': proxy_addresses,
         'session_cookie_secure': secure_requested,
         'search_engine_indexing': bool(
             data.get('search_engine_indexing', old_settings.get('search_engine_indexing', False))
@@ -141,14 +169,15 @@ def update_app_settings_api():
     ):
         apply_log_retention(new_settings['log_retention_days'])
 
-    # trust_proxy_headers requires restart (ProxyFix is applied to wsgi_app at startup); every other
+    # Whose proxy headers are trusted requires a restart (applied to wsgi_app at startup); every other
     # setting, the HTTPS-only session cookie included, is read live by every worker
-    requires_restart = new_settings['trust_proxy_headers'] != old_settings.get('trust_proxy_headers', False)
+    requires_restart = _trusted_proxies(new_settings) != _trusted_proxies(old_settings)
 
     logger.info(
         f"App settings updated by {session.get('username', '?')}: "
         f"vapid_email={'set' if new_settings['vapid_contact_email'] else 'empty'}, "
         f"trust_proxy={new_settings['trust_proxy_headers']}, "
+        f"trusted_proxy_addresses={new_settings['trusted_proxy_addresses'] or 'any'}, "
         f"session_secure={new_settings['session_cookie_secure']}, "
         f"search_engine_indexing={new_settings['search_engine_indexing']}, "
         f"external_base_url={new_settings['external_base_url'] or 'unset'}, "

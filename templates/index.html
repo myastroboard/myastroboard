@@ -2401,7 +2401,7 @@
                         <span data-i18n="settings.app_settings_proxy_title">Reverse proxy</span>
                     </h2>
                     <div class="alert alert-warning" role="alert">
-                        <span data-i18n="settings.app_settings_proxy_desc">Enable these settings only if MyAstroBoard runs behind a reverse proxy (NGINX, Traefik, etc.) with HTTPS. A container restart is required to apply changes. The port of MyAstroBoard must then be reachable by the proxy only.</span>
+                        <span data-i18n="settings.app_settings_proxy_desc">Enable these settings only if MyAstroBoard runs behind a reverse proxy (NGINX, Traefik, etc.) with HTTPS. A container restart is required to apply changes. Then give the address of the proxy below, or let only the proxy reach the port of MyAstroBoard.</span>
                     </div>
                     <div class="row g-3 mt-1 mb-2">
                         <div class="col-md-6">
@@ -2417,16 +2417,24 @@
                             </div>
                         </div>
                         <div class="col-12">
+                            <label class="form-label" for="app-setting-proxy-addresses" data-i18n="settings.app_settings_proxy_addresses_label">Address of the proxy</label>
+                            <input type="text" class="form-control" id="app-setting-proxy-addresses" placeholder="192.168.1.10" autocomplete="off" spellcheck="false" aria-describedby="app-setting-proxy-addresses-help">
+                            <div class="form-text" id="app-setting-proxy-addresses-help" data-i18n="settings.app_settings_proxy_addresses_help">The headers are then trusted only when they come from this address: an IP address or a network, several separated by commas. Leave empty to trust them from any address.</div>
+                            <div class="form-text" id="app-setting-proxy-seen"></div>
+                        </div>
+                        <div class="col-12">
                             <label class="form-label" for="app-setting-external-base-url" data-i18n="settings.app_settings_external_base_url_label">External base URL</label>
                             <input type="url" class="form-control" id="app-setting-external-base-url" placeholder="https://astro.example.org" autocomplete="off">
                             <div class="form-text" data-i18n="settings.app_settings_external_base_url_help">Address other software uses to reach MyAstroBoard: the Astrodex stream (Home Assistant camera, Lovelace card) and the MyAstroShine photo return. Leave empty to use the address in your browser. Required when you use MyAstroBoard from the Home Assistant sidebar.</div>
                         </div>
                     </div>
 
-                    <div id="restart-required-banner" class="alert alert-warning d-flex align-items-center gap-3 mt-2" role="alert" style="display:none;">
-                        <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
-                        <span data-i18n="settings.app_settings_restart_required">A container restart is required to apply proxy changes.</span>
-                        <button type="button" id="btn-restart-app" class="btn btn-sm btn-danger ms-auto">
+                    <div id="restart-required-banner" class="alert alert-warning d-none flex-wrap align-items-center gap-3 mt-2" role="alert">
+                        <div class="d-flex align-items-center gap-3">
+                            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_restart_required">A container restart is required to apply proxy changes.</span>
+                        </div>
+                        <button type="button" id="btn-restart-app" class="btn btn-sm btn-danger flex-shrink-0 ms-auto">
                             <i class="bi bi-arrow-clockwise icon-inline" aria-hidden="true"></i>
                             <span data-i18n="settings.restart_now_btn">Restart container</span>
                         </button>

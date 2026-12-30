@@ -200,7 +200,7 @@ trust it to **allow** a step - but they are otherwise unrelated checks.
   written to the file, so clearing the configured list can never lock an admin out of localhost
   access.
 - The client IP is `request.remote_addr`, which already resolves the real client IP behind a
-  reverse proxy when `trust_proxy_headers` is enabled (see [Application settings](#application-settings-admin)) - no separate configuration is needed for trusted networks to work correctly behind a proxy. The port must then be reachable by the proxy only ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-keep-the-port-for-the-proxy)).
+  reverse proxy when `trust_proxy_headers` is enabled (see [Application settings](#application-settings-admin)) - no separate configuration is needed for trusted networks to work correctly behind a proxy. MyAstroBoard must then trust the proxy only ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)).
 - **In the Home Assistant panel** (ingress), Home Assistant gives the addresses the request came
   through. When it is itself published by a reverse proxy or a tunnel, the closest one is that proxy,
   so a request counts as trusted only when **every** address is in a trusted network. The Home
@@ -295,6 +295,7 @@ Stored in the database (setting `app_settings`) via `backend/utils/app_settings.
 |---------|---------|-------------|
 | `vapid_contact_email` | `""` | Contact email embedded in Web Push VAPID tokens (required for iOS push; see [NOTIFICATIONS.md](NOTIFICATIONS.md)) |
 | `trust_proxy_headers` | `false` | Set `true` when behind a reverse proxy sending `X-Forwarded-For` / `X-Forwarded-Proto` headers (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md)) |
+| `trusted_proxy_addresses` | `[]` | Addresses and networks these headers are trusted from; empty = any ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)) |
 | `session_cookie_secure` | `false` | Set `true` to restrict the session cookie to HTTPS connections only (recommended when using HTTPS) |
 | `search_engine_indexing` | `false` | Set `true` to let search engines crawl and index the login page. Instances are private by default (`/robots.txt` disallows everything, login page is `noindex, nofollow`) |
 
