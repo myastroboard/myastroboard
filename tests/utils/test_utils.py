@@ -8,11 +8,9 @@ from datetime import UTC
 from unittest.mock import patch
 
 import pytest
-import yaml
 
 # Import the functions to test
 from utils import (
-    IndentDumper,
     _NumpySafeEncoder,
     _sanitize_for_json,
     ensure_directory_exists,
@@ -163,17 +161,6 @@ class TestJsonFileOperations:
         data = {"invalid": {1, 2, 3}}
         result = save_json_file(file_path, data)
         assert result is False
-
-
-class TestYamlHelpers:
-    """Test YAML utility helpers"""
-
-    def test_indent_dumper_is_usable(self):
-        """Test that custom dumper can serialize nested lists"""
-        payload = {"items": [{"name": "M31"}, {"name": "M42"}]}
-        dumped = yaml.dump(payload, Dumper=IndentDumper, sort_keys=False)
-        assert "items:" in dumped
-        assert "- name: M31" in dumped
 
 
 class TestCoordinateConversion:
