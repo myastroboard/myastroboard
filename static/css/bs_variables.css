@@ -185,12 +185,6 @@
     --log-select-border: rgba(255, 255, 255, 0.3);
     --log-empty-text: #888888;
 
-    /* YAML editor */
-    --yaml-bg: #1e1e1e;
-    --yaml-text: #d4d4d4;
-    --yaml-border: #3e3e3e;
-    --yaml-status-bg: #252525;
-
     /* Weather alerts */
     --weather-alert-high-border: #dc3545;
     --weather-alert-high-bg: rgba(220, 53, 69, 0.3);
@@ -350,11 +344,6 @@ html[data-theme="dark"] {
     --log-select-bg: rgba(148, 163, 184, 0.2);
     --log-select-border: rgba(148, 163, 184, 0.35);
     --log-empty-text: #94a3b8;
-
-    --yaml-bg: #0b1220;
-    --yaml-text: #e5e7eb;
-    --yaml-border: rgba(148, 163, 184, 0.35);
-    --yaml-status-bg: rgba(15, 23, 42, 0.9);
 
     --weather-alert-high-border: rgba(239, 68, 68, 0.6);
     --weather-alert-high-bg: rgba(239, 68, 68, 0.2);
@@ -543,11 +532,6 @@ html[data-theme="red"] {
     --log-select-bg: rgba(255, 120, 120, 0.2);
     --log-select-border: rgba(255, 120, 120, 0.35);
     --log-empty-text: #e6a3a3;
-
-    --yaml-bg: #120000;
-    --yaml-text: #ffd1d1;
-    --yaml-border: rgba(255, 120, 120, 0.35);
-    --yaml-status-bg: rgba(32, 0, 0, 0.9);
 
     --weather-alert-high-border: rgba(255, 120, 120, 0.7);
     --weather-alert-high-bg: rgba(255, 90, 90, 0.25);

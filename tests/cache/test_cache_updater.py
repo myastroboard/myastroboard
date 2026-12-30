@@ -8,6 +8,7 @@ cache_store.update_location_cache keyed by the preset id).
 import ast
 import inspect
 import sys
+import time
 import types
 from datetime import UTC
 from pathlib import Path
@@ -1538,6 +1539,35 @@ class TestUpdateSeeingForecastCache:
 
         with patch.dict(sys.modules, {"astroweather.seeing_forecast_7timer": broken_module}):
             update_seeing_forecast_cache()  # Should not raise
+
+
+class TestSpaceflightWaitingPeriod:
+    """While the launch API has asked to wait, the refreshes keep their data and stay quiet."""
+
+    @pytest.mark.parametrize('kind', ['launches', 'astronauts', 'events'])
+    def test_waiting_for_the_api_logs_no_warning(self, kind, monkeypatch):
+        """Nothing is requested, stored or reported as a problem until the waiting period ends."""
+        from cache import cache_updater
+        from space import spaceflight_tracker
+
+        waiting = {spaceflight_tracker._WHOLE_API: time.time() + 600}
+        monkeypatch.setattr(spaceflight_tracker, '_backoff_until', dict(waiting))
+        monkeypatch.setattr(spaceflight_tracker, '_load_backoff_state', lambda: dict(waiting))
+        request = MagicMock()
+        monkeypatch.setattr(spaceflight_tracker.outbound, 'get', request)
+        store, updater_logger, tracker_logger = MagicMock(), MagicMock(), MagicMock()
+        monkeypatch.setattr(cache_updater, 'cache_store', store)
+        monkeypatch.setattr(cache_updater, 'logger', updater_logger)
+        monkeypatch.setattr(spaceflight_tracker, 'logger', tracker_logger)
+
+        getattr(cache_updater, f'update_spaceflight_{kind}_cache')()
+
+        request.assert_not_called()
+        store.update_shared_cache_entry.assert_not_called()
+        for logger in (updater_logger, tracker_logger):
+            logger.warning.assert_not_called()
+            logger.error.assert_not_called()
+            logger.debug.assert_called()
 
 
 class TestUpdateSpaceflightLaunchesCache:

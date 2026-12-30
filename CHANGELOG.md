@@ -90,6 +90,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stays, and the other features go on ([EXTENDING.md](docs/EXTENDING.md#the-other-hard-rule-one-way-out-to-the-network)).
 - ISS and Tiangong: orbital elements that are damaged or those of another satellite are refused, and the next source is
   asked ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#tle-data)).
+- Logs: while the launch data service asks MyAstroBoard to wait, a warning is no longer written every five minutes
+  ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#rate-limiting)).
 - Spaceflight: one incomplete record no longer empties a list, and live videos no longer use up the quota of the launch
   service ([SPACEFLIGHT.md](docs/SPACEFLIGHT.md#video-urls)).
 - SkyTonight: a calculation that fails is tried again after 5 minutes, then less and less often, instead of at once

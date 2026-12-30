@@ -943,6 +943,15 @@ def update_seeing_forecast_cache(config: dict[str, Any] | None = None, location:
         logger.error(f"Failed to update Seeing forecast cache: {e}", exc_info=True)
 
 
+def _log_spaceflight_not_refreshed(what: str) -> None:
+    """Trace a refresh that brought no new data.
+
+    Not a warning: a failed call has already logged one, with its cause, and no call is made while
+    the API has asked to wait.
+    """
+    logger.debug(f"Spaceflight {what} not refreshed, the API gave no data or asked to wait: existing cache kept")
+
+
 def update_spaceflight_launches_cache():
     """Fetch upcoming and recent launches from Launch Library 2 and cache results."""
     try:
@@ -953,7 +962,7 @@ def update_spaceflight_launches_cache():
         past = get_past_launches(limit=10)
 
         if upcoming is None and past is None:
-            logger.warning("Spaceflight launches fetch returned no data (kept existing cache)")
+            _log_spaceflight_not_refreshed("launches")
             return
 
         response = {
@@ -983,7 +992,7 @@ def update_spaceflight_astronauts_cache():
         astronauts = get_astronauts_in_space()
 
         if iss_crew is None and astronauts is None:
-            logger.warning("Spaceflight astronauts fetch returned no data (kept existing cache)")
+            _log_spaceflight_not_refreshed("astronauts")
             return
 
         # Build name → station map from active expeditions and annotate each astronaut
@@ -1027,7 +1036,7 @@ def update_spaceflight_events_cache():
         events = get_upcoming_space_events(limit=15)
 
         if events is None:
-            logger.warning("Spaceflight events fetch returned no data (kept existing cache)")
+            _log_spaceflight_not_refreshed("events")
             return
 
         response = events

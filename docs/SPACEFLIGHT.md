@@ -48,7 +48,7 @@ Only a real picture (JPEG, PNG, GIF, WebP or AVIF, 30 MB at most) at a public `h
 
 ### Rate limiting
 
-If the LL2 API returns HTTP 429 (rate limit), no call is made to any of its endpoints for the time it asks for, between 1 minute and 1 hour (`_BACKOFF_TTL = 3600 s`, also used when it gives none): the free-tier quota is one for the whole API. After another failure, only the endpoint that failed waits, for 15 minutes.
+If the LL2 API returns HTTP 429 (rate limit), no call is made to any of its endpoints for the time it asks for, between 1 minute and 1 hour (`_BACKOFF_TTL = 3600 s`, also used when it gives none): the free-tier quota is one for the whole API. After another failure, only the endpoint that failed waits, for 15 minutes. The log gets one warning when a call fails, and none while waiting.
 
 ### Unexpected data
 
