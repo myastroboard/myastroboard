@@ -2,48 +2,43 @@
 
 import importlib.util
 import json
-import sys
-import types
 from pathlib import Path
 
 import pytest
+import requests
+
+from tests.http_answers import HttpAnswer
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load():
-    """Import the script with a stand-in 'translators' package: the real one may go online on import."""
-    fake = types.ModuleType('translators')
-    fake.translate_text = lambda *args, **kwargs: pytest.fail('translate_text must be patched in tests')
-    saved = sys.modules.get('translators')
-    sys.modules['translators'] = fake
-    try:
-        spec = importlib.util.spec_from_file_location(
-            'translate_i18n_values', ROOT / 'scripts' / 'translate_i18n_values.py'
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-    finally:
-        if saved is None:
-            del sys.modules['translators']
-        else:
-            sys.modules['translators'] = saved
+    spec = importlib.util.spec_from_file_location(
+        'translate_i18n_values', ROOT / 'scripts' / 'translate_i18n_values.py'
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     return module
 
 
 translate_i18n_values = _load()
 
 
+def _google_answer(*sentences):
+    """The answer of Google Translate for a text it has cut into *sentences*."""
+    return HttpAnswer([[[sentence, 'source text', None, None, 10] for sentence in sentences], None, 'en'])
+
+
 @pytest.fixture
 def translator(monkeypatch):
-    """A fake translator that wraps the text it receives, and records each call; no throttle delay."""
+    """A fake Google Translate that wraps the text it receives, and records each call; no throttle delay."""
     calls = []
 
-    def fake_translate_text(text, translator, from_language, to_language):
-        calls.append({'text': text, 'translator': translator, 'from': from_language, 'to': to_language})
-        return f'[{to_language}] {text} !'
+    def fake_post(url, params, data, timeout):
+        calls.append({'url': url, 'text': data['q'], 'from': params['sl'], 'to': params['tl'], 'timeout': timeout})
+        return _google_answer(f'[{params["tl"]}] {data["q"]} !').deliver(url)
 
-    monkeypatch.setattr(translate_i18n_values.ts, 'translate_text', fake_translate_text)
+    monkeypatch.setattr(translate_i18n_values.requests, 'post', fake_post)
     monkeypatch.setattr(translate_i18n_values.time, 'sleep', lambda _seconds: None)
     return calls
 
@@ -97,8 +92,38 @@ def test_translate_value_restores_placeholders_and_tidies_spacing(translator):
     assert result == '[es] Sync {count} targets to Astrodex!'
     assert '{count}' not in translator[0]['text']
     assert 'Astrodex' not in translator[0]['text']
-    assert translator[0]['translator'] == 'google'
+    assert translator[0]['url'].startswith('https://translate.googleapis.com/')
+    assert translator[0]['timeout']
     assert (translator[0]['from'], translator[0]['to']) == ('en', 'es')
+
+
+@pytest.mark.unit
+def test_google_translate_joins_the_sentences(monkeypatch):
+    """A text of several sentences comes back in pieces, some without text; the pieces are put together."""
+    answer = _google_answer('Primera frase. ', 'Segunda frase.', None)
+    monkeypatch.setattr(translate_i18n_values.requests, 'post', lambda *_args, **_kwargs: answer.deliver())
+    assert translate_i18n_values.google_translate('First sentence. Second sentence.', 'es') == (
+        'Primera frase. Segunda frase.'
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'answer',
+    [
+        HttpAnswer(b'<html>Too many requests</html>', status_code=429),
+        HttpAnswer(b'<html>Before you continue</html>'),
+        HttpAnswer([None, None, 'en']),
+        _google_answer(),
+    ],
+    ids=['refused', 'not JSON', 'no sentence list', 'empty'],
+)
+def test_translate_node_keeps_the_english_text_when_the_answer_has_no_translation(monkeypatch, answer):
+    """A refusal, a web page or an empty answer never replaces the source value."""
+    monkeypatch.setattr(translate_i18n_values.requests, 'post', lambda *_args, **_kwargs: answer.deliver())
+    stats = {'translated': 0, 'kept': 0, 'failed': 0}
+    assert translate_i18n_values.translate_node('Good seeing', 'de', stats) == 'Good seeing'
+    assert stats == {'translated': 0, 'kept': 0, 'failed': 1}
 
 
 @pytest.mark.unit
@@ -123,9 +148,9 @@ def test_translate_node_keeps_the_english_text_when_the_service_fails(monkeypatc
     """A failed request keeps the source value and is counted as failed."""
 
     def broken(*_args, **_kwargs):
-        raise RuntimeError('quota exceeded')
+        raise requests.ConnectionError('no network')
 
-    monkeypatch.setattr(translate_i18n_values.ts, 'translate_text', broken)
+    monkeypatch.setattr(translate_i18n_values.requests, 'post', broken)
     stats = {'translated': 0, 'kept': 0, 'failed': 0}
     assert translate_i18n_values.translate_node('Good seeing', 'de', stats) == 'Good seeing'
     assert stats == {'translated': 0, 'kept': 0, 'failed': 1}
