@@ -351,6 +351,8 @@ What changed from the previous 2.x plan:
   image), exports to external tools, and public profiles.
 - **Pulled forward inside 2.x**: plate solving, now paired with image annotation, and the Night
   Copilot.
+- **Pulled forward since**: club mode, from v2.2 to v1.12, with the instance's own name and logo
+  already in v1.11, after a first club running MyAstroBoard asked for them.
 - **Merged and deferred**: the former v2.4-v2.7 (Observatory Dashboard, NINA Companion, Smart
   Automation, Observatory Orchestrator) become one demand-driven line, v2.4+. They are the most
   expensive items, serve the narrowest audience, overlap with mature capture software, and carry a
@@ -529,9 +531,19 @@ and can be turned off.
 
 | | |
 |---|---|
-| **Why** | The application answers "tonight?" well but not "which night this week?", knows nothing about new objects appearing in the sky, and gives a user nowhere to point people to. |
+| **Why** | The application answers "tonight?" well but not "which night this week?", knows nothing about new objects appearing in the sky, and gives a user nowhere to point people to. A shared instance does not even say whose it is: a first club asked for its own name and logo ([discussion #351](https://github.com/myastroboard/myastroboard/discussions/351)). |
 | **Effort** | High |
-| **Status** | 💡 Idea - subject to change |
+| **Status** | 🗓️ Planned - next release |
+
+#### Instance identity
+
+- An optional name, logo and short description, set by the admin in App settings; an instance that
+  sets nothing looks exactly as before
+- Name and logo on the login page, in the navigation bar, in the browser tab (title and icon) and for
+  the installed app; the description on the login page and at the top of the Community tab
+- MyAstroBoard stays credited: "Powered by MyAstroBoard", the footer, the About page, the licence and
+  the links to the project do not change, whatever name is set
+- Built first: it depends on nothing else in this release
 
 #### 7-night outlook
 
@@ -549,6 +561,7 @@ and can be turned off.
   figures, equipment, badges, tonight's conditions without position
 - No coordinates, no location name, no map; the Observation Log stays private
 - Reuses the v1.9 Community profile blocks and visibility choices, served without a session
+- Carries the instance's name and logo when they are set
 - Link preview tags, and a small embeddable "sky tonight" widget for a club website
 
 #### Transient alerts
@@ -558,7 +571,8 @@ and can be turned off.
 - Magnitude limit adjustable to the equipment; same actions as any target (altitude chart, framing,
   Plan My Night, Astrodex)
 - A notification trigger for a new bright transient observable from the location
-- Live source only: no dated hardcoded list; depends on a data source whose access terms allow it
+- Live source only: no dated hardcoded list; depends on a data source whose access terms allow it. If
+  none is settled in time, this part moves to a later release and the rest ships without it
 
 #### Planetary and lunar (remainder)
 
@@ -570,6 +584,58 @@ and V, planetary imaging calculator). What is left:
 - Close conjunctions and lunar occultations of planets and bright stars, with their local time
 - Great Red Spot transits only if a maintained source of its drifting longitude exists; never a
   hardcoded value
+
+**i18n in 7 languages.**
+
+---
+
+### v1.12 - Club
+
+| | |
+|---|---|
+| **Why** | A club or family install reaches many people at once, but today a shared instance only shares equipment, merges Astrodex views and adds up totals in the Community tab. Nothing gives the group a common goal or a next date. Moved up from v2.2, which was waiting for feedback from real groups: a first club now runs MyAstroBoard and offered to test ([discussion #351](https://github.com/myastroboard/myastroboard/discussions/351)). Comes after v1.11 because outings need its 7-night outlook, and the club page its public page. |
+| **Effort** | Medium |
+| **Status** | 🗓️ Planned - after v1.11 |
+
+No external server required - purely local.
+
+#### Object of the month
+
+- A target or a short list chosen for the whole group, pinned in SkyTonight and in the Community tab
+- Shown with the pictures of the members who already share theirs with the Community
+- Expires by itself: never an out-of-date target on screen
+
+#### Outings
+
+- A small calendar of observing nights: date, registered location, meeting point in free text, sign-ups
+- Dark window and Moon computed for that date and place, and the forecast as soon as the night is within
+  the v1.11 outlook
+- Optional notifications: a new outing, and a reminder before one you signed up for
+
+#### Organisers
+
+- A right the admin gives to a member: manage the object of the month and the outings, without access
+  to the settings or to the accounts
+
+#### Club page
+
+- The aggregated version of the v1.11 public page for the whole instance, under its own name and logo,
+  with the pictures the members marked public
+- Off by default, like every public page
+
+#### To settle with the pilot club
+
+Feedback is collected while v1.11 is in use, before this release is built, and the v1.12.x releases then
+adjust it to what the club meets in real conditions. These points are open, and built only if they are
+needed:
+
+- **Invitation links**, so that members create their own account - today the admin creates each one
+- **Club equipment** with booking - today equipment belongs to one member, who can share it
+- **Club screen**: a [MyAstroDisplay](docs/MYASTRODISPLAY.md) for the club room (next outing, object of
+  the month) - today a screen shows the data of one account
+
+Not planned: more than five locations per instance, a cap that protects the free weather services
+([why](docs/LOCATIONS.md#rate-limit-analysis--the-max_locations-cap)).
 
 **i18n in 7 languages.**
 
@@ -661,23 +727,11 @@ Every planning tool up to this point still requires the user to decide what to s
 
 ---
 
-### v2.2 - Club
+### v2.2 - Moved to v1.12
 
-| | |
-|---|---|
-| **Why** | A club or family install reaches many people at once, but today a shared instance only shares equipment and merges Astrodex views. Nothing makes the group live. To be built with one or two pilot clubs rather than from this list alone. |
-| **Effort** | Medium |
-| **Status** | 💡 Idea - subject to change |
-
-- **Object of the month** (admin-curated) - a pinned target or short list shown to all users, with
-  the pictures members already uploaded; expires by itself
-- **Outings** - a small calendar of observing nights at a registered location, with the forecast
-  for that place and night, and sign-ups
-- ~~**Club board**~~ - delivered in v1.9 as the Community tab ("together" totals, activity feed)
-- **Club page** - the aggregated version of the v1.11 public page
-- No external server required - purely local
-
-**i18n in 7 languages.**
+The Club release planned here is now [v1.12](#v112---club), and the instance's own name and logo come
+with [v1.11](#v111---open-to-the-outside). The number stays unused, so that the releases below keep
+theirs.
 
 ---
 
@@ -784,10 +838,10 @@ Also:
 | v1.8 | See and Show (framing simulator, share cards, guided tour) | All | Medium | ✅ Implemented |
 | v1.9 | My Progress (year in review, achievements and challenges, profiles and Community) | All | Medium | ✅ Implemented |
 | v1.10 | Effortless Log (FITS import, imaging projects, exports, moon-aware advice) + planets and Moon | Advanced | High | ✅ Implemented |
-| v1.11 | Open to the Outside (7-night outlook, public page, transients, planetary remainder) | All | High | 💡 Idea |
+| v1.11 | Open to the Outside (instance name and logo, 7-night outlook, public page, transients, planetary remainder) | All | High | 🗓️ Planned |
+| v1.12 | Club (object of the month, outings, organisers, club page) | Clubs | Medium | 🗓️ Planned |
 | v2.0 | Interactive Sky Chart + mosaic planner | All | High | 💡 Idea |
 | v2.1 | Astro Intelligence (plate solve and annotation, Night Copilot) | All | High | 💡 Idea |
-| v2.2 | Club (object of the month, outings) | Clubs | Medium | 💡 Idea |
 | v2.3 | Capture Bridges, file-based (NINA sequence, PHD2 log) | Advanced | Medium | 💡 Idea |
 | v2.4+ | Live Observatory (former v2.4-v2.7), demand-driven | Advanced | Very High | 💡 Idea - not scheduled |
 | v3.0 | Personal Observatory OS | All | Very High | 💡 Idea |

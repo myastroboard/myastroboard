@@ -346,7 +346,7 @@ ephemeris-backed one never holds up the three that are instant.
 - **Named stars and constellation figures** on the coverage map. The landmarks it carries
   are computed, not catalogued - drawing real stars means shipping a star catalogue to the
   browser, which belongs with the v2.0 sky chart.
-- **Guiding-quality trends** per equipment combination - that needs the v2.2 PHD2 import.
+- **Guiding-quality trends** per equipment combination - that needs the v2.3 PHD2 import.
 - **PDF export** of the dashboard.
 
 ---
