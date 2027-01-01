@@ -38,7 +38,7 @@ const DEFAULT_USER_PREFERENCES = {
 const startupSubtabsByMain = {
     'forecast-astro': ['astro-weather', 'window', 'moon', 'planets', 'sun', 'aurora', 'calendar'],
     'forecast-weather': ['weather', 'seeing', 'trend'],
-    'skytonight': ['skytonight-plot', 'skytonight-report', 'skytonight-beginner', 'skytonight-bodies', 'skytonight-comets', 'plan-my-night'],
+    'skytonight': ['skytonight-plot', 'skytonight-report', 'skytonight-beginner', 'skytonight-bodies', 'skytonight-comets', 'skytonight-transients', 'plan-my-night'],
     'spaceflight': ['launches', 'astronauts', 'space-events', 'orbital-stations'],
     'astrodex': ['astrodex', 'observation-log', 'projects', 'analytics', 'progress', 'wishlist', 'photo-map', 'catalogue-collection'],
     'community': ['community-activity', 'community-members'],
@@ -49,10 +49,11 @@ const startupSubtabsByMain = {
     'parameters': ['locations', 'configuration', 'connectors', 'logs', 'users', 'metrics', 'backup-restore']
 };
 
-// Sub-tabs the user can turn off: not offered while they are off
+// Sub-tabs the user or the admin can turn off: not offered while they are off
 function _startupSubtabHidden(subtabName) {
     const prefs = currentUserPreferences || {};
     if (subtabName === 'skytonight-beginner') return prefs.beginner_catalog_enabled === false;
+    if (subtabName === 'skytonight-transients') return !transientsEnabled();
     if (subtabName === 'progress') return prefs.achievements_enabled === false;
     if (subtabName === 'notifications') return !document.querySelector('.sub-tab-btn[data-subtab="notifications"]');
     return false;
@@ -329,6 +330,7 @@ function getSubtabLabelKey(subtabName) {
         'skytonight-beginner': 'skytonight.beginner_catalog_tab_label',
         'skytonight-bodies': 'skytonight.bodies',
         'skytonight-comets': 'skytonight.comets',
+        'skytonight-transients': 'transients.title',
         'plan-my-night': 'navbar.plan_my_night',
         'astrodex': 'navbar.astrodex',
         'observation-log': 'navbar.observation_log',

@@ -370,6 +370,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - `GET /api/skytonight/data/dso`
   - `GET /api/skytonight/data/bodies`
   - `GET /api/skytonight/data/comets`
+  - `GET /api/skytonight/data/transients`, `GET /api/skytonight/transients/highlights`
   - `GET /api/skytonight/alttime/<id>`
   - `GET /api/skytonight/skymap`
   - `GET /api/skytonight/log` (`@admin_required`)
@@ -409,6 +410,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - **Deep Sky Objects**: Filterable/sortable table with AstroScore, magnitude, altitude, FOV score, add to Astrodex / Plan My Night
   - **Bodies**: Solar-system bodies table
   - **Comets**: Comets table
+  - **Supernovae and novae**: new objects from the Transient Name Server (hidden until the admin types a contact name)
   - **Beginner**: Beginner Catalog (hidden when the user turns it off)
   - **Plan My Night**: the user's night timeline (sub-tab id `plan-my-night`, built after Comets by `skytonight.js`; moved from Astrodex in v1.10)
 - **Astrodex sub-tabs**: Astrodex, Observation Log (the "Log" step of Plan -> Observe -> Log -> Astrodex), Projects (multi-night imaging projects), Your Sky, Progress (hidden when the user turns achievements off), Wishlist, Photo Map, Catalogue Collection
@@ -1337,6 +1339,7 @@ The background cache is **selective-refresh**: the scheduler polls every 5 min b
 | `weather_forecast`    | `WEATHER_CACHE_TTL`             | 1 hour   |
 | `astro_weather`       | `CACHE_TTL_ASTRO_WEATHER`       | 30 min   |
 | `week_outlook`        | `CACHE_TTL_WEEK_OUTLOOK`        | 3 hours  |
+| `transients`          | `CACHE_TTL_TRANSIENTS`          | 3 hours  |
 
 ### Computation Optimisations (do not regress)
 

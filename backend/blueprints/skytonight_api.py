@@ -26,10 +26,13 @@ from observation import (
     visibility_heatmap,
     wishlist,
 )
-from skytonight import alttime_context, skytonight_targets
+from skytonight import alttime_context, skytonight_targets, tns_client, transients, transients_tonight
 from skytonight.skytonight_calculator import (
+    compute_alttime_on_demand,
     compute_comet_alttime_on_demand,
     compute_target_debug,
+    degrees_to_dms,
+    hours_to_hms,
     load_calculation_results,
 )
 from skytonight.skytonight_scheduler_manager import (
@@ -1728,6 +1731,14 @@ def get_skytonight_alttime_api(target_id: str):
         except Exception:
             logger.exception(f'On-demand alttime computation failed for target {target_id}')
             return jsonify({'error': 'Internal server error'}), 500
+    elif target_id.startswith(transients.ID_PREFIX):
+        # New supernovae and novae are not part of the nightly calculation
+        try:
+            target = transients.find(target_id)
+            data = compute_alttime_on_demand(target, request_location) if target else None
+        except Exception:
+            logger.exception(f'On-demand alttime computation failed for target {target_id}')
+            return jsonify({'error': 'Internal server error'}), 500
 
     if data is None:
         return jsonify({'error': 'Altitude-time data not available for this target'}), 404
@@ -2106,6 +2117,68 @@ def get_skytonight_data_comets_api():
         return jsonify(_build_comets_section_payload(user.user_id, user.username))
     except Exception:
         logger.exception('Error building comets section payload')
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+def _build_transients_payload(user_id: str, username: str) -> dict[str, Any]:
+    """The new supernovae and novae with their visibility tonight from the active location."""
+    location = _skytonight_request_location()
+    found = transients_tonight.tonight(location)
+    plan_state = plan_my_night.get_plan_with_timeline(user_id, username).get('state', 'none')
+    preloaded: dict[str, Any] = {
+        '_preloaded_astrodex': astrodex.load_user_astrodex(user_id),
+        '_preloaded_plan_entries': _preload_all_current_plan_entries(user_id, username),
+        '_preloaded_wishlist': _preload_wishlist_index(user_id, username),
+    }
+    rows = []
+    for item in found['objects']:
+        target = transients.as_target(item)
+        # Rows are changed below: never the shared list
+        row = {**item, 'object_type': target.object_type, 'catalogue': transients.CATALOGUE}
+        row.update(ra_hms=hours_to_hms(item['ra_hours']), dec_dms=degrees_to_dms(item['dec_degrees']))
+        _annotate_skytonight_item(row, user_id, username, transients.CATALOGUE, plan_state, **preloaded)
+        rows.append(row)
+    return {
+        **found,
+        'objects': rows,
+        'timezone': location.get('timezone') or 'UTC',
+        'source_url': tns_client.OBJECT_PAGE_URL,
+    }
+
+
+@skytonight_bp.route('/api/skytonight/data/transients', methods=['GET'])
+@login_required
+def get_skytonight_data_transients_api():
+    """New supernovae, novae and other transients of the last weeks, with their visibility tonight.
+
+    ``state`` is ``off`` until the administrator gives the name the source asks for, ``pending`` until
+    the first list is read, then ``ready``.
+    """
+    try:
+        user = get_current_user()
+        if not user:  # pragma: no cover
+            return jsonify({'error': 'User not authenticated'}), 401
+        return jsonify(_build_transients_payload(user.user_id, user.username))
+    except Exception:
+        logger.exception('Error building transients payload')
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+@skytonight_bp.route('/api/skytonight/transients/highlights', methods=['GET'])
+@login_required
+def get_transient_highlights_api():
+    """The bright or nearby supernovae and novae of the last weeks that are observable tonight (at most three)."""
+    try:
+        location = _skytonight_request_location()
+        return jsonify(
+            {
+                'enabled': transients.is_enabled(),
+                'timezone': location.get('timezone') or 'UTC',
+                'objects': transients_tonight.highlights(location),
+            }
+        )
+    except Exception:
+        logger.exception('Error building transient highlights')
         return jsonify({'error': 'Internal server error'}), 500
 
 

@@ -133,6 +133,9 @@ The Moon and planets, and the comets currently observable, from live orbital ele
 
 ![Comets](img/skytonight_comets.png)
 
+Once your administrator turned it on, a **Supernovae and novae** sub-tab lists the stars that have just
+exploded, and where each one is tonight ([details](SKYTONIGHT.md#new-supernovae-and-novae)).
+
 ### Plan My Night
 
 The last SkyTonight sub-tab turns your shortlist into a timeline for the night: durations, ordering (by hand or by

@@ -176,7 +176,16 @@ def compute_comet_alttime_on_demand(target_id: str, location: dict[str, Any]) ->
         wanted = _comet_id_without_ref(target_id)
         if wanted != target_id:
             target = next((t for t in targets if _comet_id_without_ref(t.target_id) == wanted), None)
-    if target is None or target.coordinates is None:
+    payload = compute_alttime_on_demand(target, location) if target is not None else None
+    return {**payload, 'target_id': target_id} if payload else None
+
+
+def compute_alttime_on_demand(target: SkyTonightTarget, location: dict[str, Any]) -> dict[str, Any] | None:
+    """Tonight's altitude-time series of a target at fixed coordinates, in the shape of the saved files.
+
+    None when it has no coordinates, or when tonight has no nautical night.
+    """
+    if target.coordinates is None:
         return None
 
     lat = float(location.get('latitude') or 0.0)
@@ -201,8 +210,8 @@ def compute_comet_alttime_on_demand(target_id: str, location: dict[str, Any]) ->
     constraints = skytonight_cfg.get('constraints', {})
 
     payload: dict[str, Any] = {
-        'target_id': target_id,
-        'name': target.preferred_name or target_id,
+        'target_id': target.target_id,
+        'name': target.preferred_name or target.target_id,
         'timezone': timezone_name,
         'night_start': night_start.isoformat(),
         'night_end': night_end.isoformat(),
@@ -995,8 +1004,8 @@ def _compute_target_result(
         antimeridian_time = _antimeridian_transit_time(ra_hours, night_start, night_end, lat, lon)
 
     # RA/Dec in HMS/DMS
-    ra_hms = _hours_to_hms(ra_hours)
-    dec_dms = _degrees_to_dms(dec_degrees)
+    ra_hms = hours_to_hms(ra_hours)
+    dec_dms = degrees_to_dms(dec_degrees)
 
     astro_score = compute_astro_score(
         max_altitude=max_altitude,
@@ -1224,8 +1233,8 @@ def _compute_body_result(
 
     meridian_time = _meridian_transit_time(ra_hours, night_start, night_end, lat, lon)
     antimeridian_time = _antimeridian_transit_time(ra_hours, night_start, night_end, lat, lon)
-    ra_hms = _hours_to_hms(ra_hours)
-    dec_dms = _degrees_to_dms(dec_degrees)
+    ra_hms = hours_to_hms(ra_hours)
+    dec_dms = degrees_to_dms(dec_degrees)
 
     astro_score = compute_astro_score(
         max_altitude=max_altitude,
@@ -1278,7 +1287,7 @@ def _compute_body_result(
     )
 
 
-def _hours_to_hms(hours: float) -> str:
+def hours_to_hms(hours: float) -> str:
     total_seconds = hours * 3600.0
     h = int(total_seconds // 3600)
     remaining = total_seconds - h * 3600
@@ -1287,7 +1296,7 @@ def _hours_to_hms(hours: float) -> str:
     return f'{h:02d}h {m:02d}m {s:05.2f}s'
 
 
-def _degrees_to_dms(degrees: float) -> str:
+def degrees_to_dms(degrees: float) -> str:
     sign = '' if degrees >= 0 else '-'
     d = abs(degrees)
     d_int = int(d)

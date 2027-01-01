@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import json
 import math
-from datetime import UTC, date, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -54,9 +55,70 @@ def clear_cache() -> None:
     _cache.clear()
 
 
-def _altaz_matrix(
-    targets: list[SkyTonightTarget], times: Any, location: EarthLocation
-) -> tuple[np.ndarray, np.ndarray]:
+@dataclass(frozen=True)
+class Night:
+    """One nautical night at one place: its limits, the times it is sampled at, and the settings there."""
+
+    date: date
+    start: datetime
+    end: datetime
+    site: EarthLocation
+    times: Any
+    times_local: list[datetime]
+    constraints: dict[str, Any]
+
+    @property
+    def hours(self) -> float:
+        return (self.times_local[-1] - self.times_local[0]).total_seconds() / 3600
+
+
+def _night_interval(location: dict[str, Any], night_date: date) -> tuple[datetime, datetime] | None:
+    timezone_name = str(location.get('timezone') or 'UTC')
+    grid = night_body_altitude_grid(
+        float(location.get('latitude') or 0.0), float(location.get('longitude') or 0.0), timezone_name, night_date
+    )
+    interval = darkness_interval(np.asarray(grid['time'].unix), grid['sun_alt_deg'], _NAUTICAL_SUN_ALT)
+    if interval is None:
+        return None
+    tz = ZoneInfo(timezone_name)
+    return datetime.fromtimestamp(interval[0], tz), datetime.fromtimestamp(interval[1], tz)
+
+
+def night_of(location: dict[str, Any], night_date: date, config: dict[str, Any]) -> Night | None:
+    """The night that begins on ``night_date``, None where the Sun does not go 12 degrees below the horizon."""
+    interval = _night_interval(location, night_date)
+    if interval is None:
+        return None
+    site = EarthLocation(
+        lat=float(location.get('latitude') or 0.0) * u.deg,
+        lon=float(location.get('longitude') or 0.0) * u.deg,
+        height=float(location.get('elevation') or 0.0) * u.m,
+    )
+    times = _sample_times(*interval)
+    tz = interval[0].tzinfo
+    return Night(
+        date=night_date,
+        start=interval[0],
+        end=interval[1],
+        site=site,
+        times=times,
+        times_local=[moment.astimezone(tz) for moment in times.to_datetime(timezone=UTC)],
+        constraints=observing_settings(config, location)[0],
+    )
+
+
+def current_night_date(location: dict[str, Any], now: datetime) -> date:
+    """The evening of the night in progress until it ends, else of the coming one."""
+    local = now.astimezone(ZoneInfo(str(location.get('timezone') or 'UTC')))
+    if local.hour < 12:
+        yesterday = local.date() - timedelta(days=1)
+        interval = _night_interval(location, yesterday)
+        if interval is not None and interval[1] > now:
+            return yesterday
+    return local.date()
+
+
+def altaz_matrix(targets: list[SkyTonightTarget], times: Any, location: EarthLocation) -> tuple[np.ndarray, np.ndarray]:
     """``(altitude, azimuth)`` in degrees, one row per target and one column per time."""
     coordinates = [target.coordinates for target in targets if target.coordinates is not None]
     catalogue = SkyCoord(
@@ -89,7 +151,16 @@ def _effective_altitude_min(constraints: dict[str, Any]) -> float:
     return max(altitude, math.degrees(math.asin(1.0 / airmass)))
 
 
-def _moon_separations(targets: list[SkyTonightTarget], moon: _MoonInfo) -> np.ndarray | None:
+def observable_samples(altitude: np.ndarray, azimuth: np.ndarray, constraints: dict[str, Any]) -> np.ndarray:
+    """Where the targets are between the lowest and highest altitudes of the place, its horizon included."""
+    floor = np.full_like(altitude, _effective_altitude_min(constraints))
+    horizon = constraints.get('horizon_profile') or []
+    if horizon:
+        floor = np.maximum(floor, _horizon_floor_array(azimuth.ravel(), horizon).reshape(azimuth.shape))
+    return (altitude >= floor) & (altitude <= float(constraints.get('altitude_constraint_max', 80)))
+
+
+def moon_separations(targets: list[SkyTonightTarget], moon: _MoonInfo) -> np.ndarray | None:
     """Angular distance of each target to the Moon in degrees, None without a Moon position."""
     if moon.ra_deg is None or moon.dec_deg is None:
         return None
@@ -105,25 +176,20 @@ def _ranked(
     targets: list[SkyTonightTarget],
     altitude: np.ndarray,
     azimuth: np.ndarray,
-    times_local: list[datetime],
+    night: Night,
     moon: _MoonInfo,
-    constraints: dict[str, Any],
     sqm: float | None,
 ) -> list[int]:
     """Indices of the targets SkyTonight would keep that night, best AstroScore first."""
-    floor = np.full_like(altitude, _effective_altitude_min(constraints))
-    horizon = constraints.get('horizon_profile') or []
-    if horizon:
-        floor = np.maximum(floor, _horizon_floor_array(azimuth.ravel(), horizon).reshape(azimuth.shape))
-    in_window = (altitude >= floor) & (altitude <= float(constraints.get('altitude_constraint_max', 80)))
+    constraints = night.constraints
+    in_window = observable_samples(altitude, azimuth, constraints)
 
-    night_hours = (times_local[-1] - times_local[0]).total_seconds() / 3600
     fraction = in_window.mean(axis=1)
-    hours = fraction * night_hours
+    hours = fraction * night.hours
     threshold = float(constraints.get('fraction_of_time_observable_threshold', 0.5))
     kept = (fraction >= threshold) | (hours >= _MIN_OBSERVABLE_HOURS_DSO)
 
-    separations = _moon_separations(targets, moon)
+    separations = moon_separations(targets, moon)
     if separations is not None:
         by_phase = bool(constraints.get('moon_separation_use_illumination', True))
         kept &= separations >= (moon.phase * 100.0 if by_phase else float(constraints.get('moon_separation_min', 45)))
@@ -146,7 +212,7 @@ def _ranked(
             magnitude=target.magnitude,
             size_arcmin=target.size_arcmin,
             observable_hours_in_window=float(hours[index]),
-            window_start_hour=times_local[int(first_hour[index])].hour,
+            window_start_hour=night.times_local[int(first_hour[index])].hour,
             is_messier='Messier' in (target.catalogue_names or {}),
             sqm=sqm,
             object_type=target.object_type,
@@ -156,25 +222,12 @@ def _ranked(
 
 
 def _compute(location: dict[str, Any], night_date: date, config: dict[str, Any]) -> dict[str, Any]:
-    timezone_name = str(location.get('timezone') or 'UTC')
-    latitude = float(location.get('latitude') or 0.0)
-    longitude = float(location.get('longitude') or 0.0)
     empty = {'date': night_date.isoformat(), 'night_start': None, 'night_end': None, 'targets': []}
-
-    grid = night_body_altitude_grid(latitude, longitude, timezone_name, night_date)
-    interval = darkness_interval(np.asarray(grid['time'].unix), grid['sun_alt_deg'], _NAUTICAL_SUN_ALT)
-    if interval is None:
+    night = night_of(location, night_date, config)
+    if night is None:
         return empty
-
-    tz = ZoneInfo(timezone_name)
-    night_start, night_end = (datetime.fromtimestamp(moment, tz) for moment in interval[:2])
-    site = EarthLocation(
-        lat=latitude * u.deg, lon=longitude * u.deg, height=float(location.get('elevation') or 0.0) * u.m
-    )
-    times = _sample_times(night_start, night_end)
-    times_local = [moment.astimezone(tz) for moment in times.to_datetime(timezone=UTC)]
-    moon = _MoonInfo(times, site)
-    constraints, name_order = observing_settings(config, location)
+    moon = _MoonInfo(night.times, night.site)
+    name_order = observing_settings(config, location)[1]
     sqm = location_sqm(location)
 
     targets: list[SkyTonightTarget] = [
@@ -184,23 +237,23 @@ def _compute(location: dict[str, Any], night_date: date, config: dict[str, Any])
     ]
     best: list[dict[str, Any]] = []
     if targets:
-        altitude, azimuth = _altaz_matrix(targets, times, site)
-        sidereal = np.asarray(times.sidereal_time('apparent', longitude=site.lon).hour)
-        for index in _ranked(targets, altitude, azimuth, times_local, moon, constraints, sqm):
+        altitude, azimuth = altaz_matrix(targets, night.times, night.site)
+        sidereal = np.asarray(night.times.sidereal_time('apparent', longitude=night.site.lon).hour)
+        for index in _ranked(targets, altitude, azimuth, night, moon, sqm):
             result = _compute_target_result(
                 target=targets[index],
-                times=times,
+                times=night.times,
                 altaz_values=altitude[index],
-                location=site,
+                location=night.site,
                 moon=moon,
-                constraints=constraints,
-                night_start=night_start,
-                night_end=night_end,
-                lat=latitude,
-                lon=longitude,
+                constraints=night.constraints,
+                night_start=night.start,
+                night_end=night.end,
+                lat=float(location.get('latitude') or 0.0),
+                lon=float(location.get('longitude') or 0.0),
                 az_values=azimuth[index],
                 lst_hours=sidereal,
-                times_local=times_local,
+                times_local=night.times_local,
                 preferred_name_order=name_order,
                 sqm=sqm,
             )
@@ -210,8 +263,8 @@ def _compute(location: dict[str, Any], night_date: date, config: dict[str, Any])
                 break
     return {
         **empty,
-        'night_start': night_start.isoformat(timespec='seconds'),
-        'night_end': night_end.isoformat(timespec='seconds'),
+        'night_start': night.start.isoformat(timespec='seconds'),
+        'night_end': night.end.isoformat(timespec='seconds'),
         'targets': best,
     }
 

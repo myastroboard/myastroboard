@@ -50,7 +50,7 @@ COMMUNITY_BLOCKS: tuple[str, ...] = ('badges', 'stats', 'pictures', 'equipment',
 
 # The blocks of the public page. Only the gallery is on once the page is open, and it starts empty:
 # it holds the pictures the member marked as public, one by one.
-PUBLIC_PAGE_BLOCKS: tuple[str, ...] = ('gallery', 'stats', 'badges', 'equipment', 'conditions', 'allsky')
+PUBLIC_PAGE_BLOCKS: tuple[str, ...] = ('gallery', 'stats', 'badges', 'equipment', 'conditions')
 PUBLIC_TITLE_MAX_LENGTH = 60
 PUBLIC_ABOUT_MAX_LENGTH = 600
 PUBLIC_SLUG_MIN_LENGTH = 3
@@ -83,7 +83,6 @@ DEFAULT_PROFILE: dict[str, Any] = {
         'show_badges': False,
         'show_equipment': False,
         'show_conditions': False,
-        'show_allsky': False,
     },
 }
 
@@ -266,7 +265,7 @@ def apply_public_page_update(profile: dict[str, Any], updates: Any) -> dict[str,
     return result
 
 
-def normalize_display_name(value: Any) -> str | None:
+def normalize_display_name(value: Any, max_length: int = DISPLAY_NAME_MAX_LENGTH) -> str | None:
     """Trimmed display name with inner whitespace collapsed; None when empty.
 
     Raises ``ProfileError`` for a name that is too long or carries control characters.
@@ -278,7 +277,7 @@ def normalize_display_name(value: Any) -> str | None:
     text = _WHITESPACE.sub(' ', unicodedata.normalize('NFC', value)).strip()
     if not text:
         return None
-    if len(text) > DISPLAY_NAME_MAX_LENGTH:
+    if len(text) > max_length:
         raise ProfileError('Display name is too long', 'profile.error_display_name_length')
     if any(unicodedata.category(char) in ('Cc', 'Cf', 'Co', 'Cs') for char in text):
         raise ProfileError('Display name contains invalid characters', 'profile.error_display_name_invalid')

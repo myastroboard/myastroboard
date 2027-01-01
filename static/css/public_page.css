@@ -223,25 +223,6 @@ ul {
     color: var(--pp-muted);
 }
 
-.pp-allsky {
-    flex: 1 1 16rem;
-    max-width: 26rem;
-}
-
-.pp-allsky img {
-    display: block;
-    width: 100%;
-    height: auto;
-    min-height: 3rem;
-    border-radius: 0.5rem;
-}
-
-.pp-allsky figcaption {
-    margin-top: 0.25rem;
-    color: var(--pp-muted);
-    font-size: 0.875rem;
-}
-
 /* ── Figures ───────────────────────────────────────────────────────────── */
 
 .pp-stats {

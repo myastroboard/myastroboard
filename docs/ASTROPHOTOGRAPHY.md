@@ -629,3 +629,4 @@ These astrophotography events feed the push notification system (see [NOTIFICATI
 | N6 | Astronomical darkness begins | 20 min |
 | N10 | Best night of the week (off by default) | days ahead |
 | N11 | Remarkable sky event: close conjunction, planet or bright star hidden by the Moon, Lunar X (off by default) | 12 hours |
+| N12 | [New supernova or nova](SKYTONIGHT.md#new-supernovae-and-novae) observable tonight (off by default) | none |

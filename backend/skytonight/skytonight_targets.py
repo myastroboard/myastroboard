@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from typing import Any
@@ -23,6 +24,19 @@ _dataset_load_lock = threading.Lock()
 # can resolve tens of thousands of names (Astrodex matching over a DSO report), and a stat()
 # per lookup costs seconds on slow filesystems (Docker Desktop bind mounts).
 _DATASET_MTIME_CHECK_INTERVAL_S = 2.0
+
+
+# SN 2026abc, AT2026abc, transient-2026abc: new supernovae and novae, which no catalogue holds
+TRANSIENT_NAME = re.compile(r'(?:transient-|(?:at|sn|tde)[ -]?)([12][0-9]{3}[a-z]{1,7})', re.IGNORECASE)
+
+
+def _find_transient(name: str) -> SkyTonightTarget | None:
+    if not isinstance(name, str) or TRANSIENT_NAME.fullmatch(name.strip()) is None:
+        return None
+    # Lazy: transients.py reads the galaxies of this dataset
+    from skytonight import transients
+
+    return transients.find(name)
 
 
 def invalidate_targets_dataset_cache() -> None:
@@ -228,7 +242,11 @@ def get_lookup_entry(
 
     alias_key = f'alias::{normalize_object_name(object_name)}'
     preferred_key = f'preferred::{normalize_object_name(object_name)}'
-    return lookup.get(alias_key, {}) or lookup.get(preferred_key, {}) or {}
+    entry = lookup.get(alias_key, {}) or lookup.get(preferred_key, {})
+    if entry:
+        return entry
+    transient = _find_transient(object_name)
+    return _build_lookup_entry(transient) if transient else {}
 
 
 def find_target(identifier: str) -> SkyTonightTarget | None:
@@ -252,4 +270,4 @@ def find_target(identifier: str) -> SkyTonightTarget | None:
             candidates.append(target.preferred_name)
         if any(name and normalize_object_name(name) == wanted for name in candidates):
             return target
-    return None
+    return _find_transient(identifier)

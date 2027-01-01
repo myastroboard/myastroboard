@@ -17,7 +17,6 @@ from app import app
 from blueprints import public_page as visitor_routes
 from cache import cache_store
 from community import public_page
-from connectors import allsky_snapshot
 from observation import astrodex, observation_sessions
 from tests.session_helpers import fill_session
 from utils import app_settings, image_thumbnails, repo_config
@@ -79,7 +78,6 @@ def public_env(monkeypatch, tmp_path):
         public_page.clear_caches,
         visitor_routes.clear_limits,
         image_thumbnails.clear_cache,
-        allsky_snapshot.clear,
     ):
         clear()
     app.config['TESTING'] = True
@@ -184,7 +182,6 @@ class TestNothingUnasked:
 
     def test_off_for_a_new_install_and_a_new_account(self):
         assert app_settings._DEFAULTS['public_pages_enabled'] is False
-        assert app_settings._DEFAULTS['public_pages_allsky'] is False
         user_manager.create_user('fresh', 'password-123', 'user')
         page = user_manager.get_user_by_username('fresh').profile['public_page']
         assert page['enabled'] is False
@@ -199,7 +196,7 @@ class TestNothingUnasked:
         _store_evening()
         html = visitor.get(f'/u/{SLUG}').get_data(as_text=True)
         assert 'Orion Nebula' in html
-        for block in ('pp-stats', 'pp-badges', 'pp-equipment', 'pp-conditions', 'pp-allsky'):
+        for block in ('pp-stats', 'pp-badges', 'pp-equipment', 'pp-conditions'):
             assert block not in html
 
     @pytest.mark.parametrize(
@@ -217,7 +214,7 @@ class TestNothingUnasked:
         _store_evening()
         _show(member, show_conditions=True, location_id=SITE['id'])
         public_id = _public_id(member)
-        paths = ('', '/sky', f'/photos/{public_id}/small', '/allsky')
+        paths = ('', '/sky', f'/photos/{public_id}/small')
         assert visitor.get(f'/u/{SLUG}').status_code == 200
         close(member)
         for path in paths:
@@ -247,7 +244,6 @@ class TestNothingGivenAway:
         config = repo_config.load_config()
         config.setdefault('connectors', {})['allsky'] = {'enabled': True, 'url': 'http://192.168.1.77/allsky'}
         repo_config.save_config(config)
-        _settings(public_pages_allsky=True)
         _show(
             member,
             about='Hello from the garden',
@@ -256,17 +252,16 @@ class TestNothingGivenAway:
             show_badges=True,
             show_equipment=True,
             show_conditions=True,
-            show_allsky=True,
         )
         return member
 
     def test_no_answer_carries_a_secret(self, everything, visitor):
         """Every public answer, body and headers, against everything that must stay inside."""
-        secrets = (*SECRETS, everything.user_id, '192.168.1.77', '.jpg', 'moonrise', '14:07', '22:41', '12.5')
+        secrets = (*SECRETS, everything.user_id, '192.168.1.77', 'allsky', '.jpg', 'moonrise', '14:07', '22:41', '12.5')
         answers = [visitor.get(f'/u/{SLUG}?lang={language}') for language in SUPPORTED_LANGUAGES]
         answers += [visitor.get(f'/u/{SLUG}/sky'), visitor.get('/u/nobody-here'), visitor.get('/robots.txt')]
         html = answers[0].get_data(as_text=True)
-        assert 'Redcat 51' in html and 'pp-conditions' in html and 'pp-allsky' in html
+        assert 'Redcat 51' in html and 'pp-conditions' in html
         for answer in answers:
             text = answer.get_data(as_text=True) + json.dumps(dict(answer.headers))
             assert [secret for secret in secrets if secret in text] == []
@@ -416,7 +411,7 @@ class TestHeaders:
 
     def test_only_reading_is_possible(self, visitor):
         routes = [rule for rule in app.url_map.iter_rules() if rule.endpoint.startswith('public_page.')]
-        assert len(routes) == 4
+        assert len(routes) == 3
         assert all(rule.methods == {'GET', 'HEAD', 'OPTIONS'} for rule in routes)
 
 
@@ -537,32 +532,3 @@ class TestCost:
                 fill_session(session, member)
             signed_in.get(f'/u/{SLUG}')
         assert lines == []
-
-
-class TestAllSky:
-    @pytest.fixture
-    def camera(self, monkeypatch):
-        config = repo_config.load_config()
-        config.setdefault('connectors', {})['allsky'] = {'enabled': True, 'url': 'http://192.168.1.77/allsky'}
-        repo_config.save_config(config)
-        monkeypatch.setattr(allsky_snapshot, 'latest', lambda _camera: b'picture')
-
-    def test_needs_the_admin_the_member_and_the_connector(self, member, visitor, camera):
-        path = f'/u/{SLUG}/allsky'
-        assert visitor.get(path).status_code == 404
-        _show(member, show_allsky=True)
-        assert visitor.get(path).status_code == 404
-        _settings(public_pages_allsky=True)
-        response = visitor.get(path)
-        assert response.data == b'picture'
-        assert response.headers['Cache-Control'] == 'private, max-age=60'
-        config = repo_config.load_config()
-        config['connectors']['allsky']['enabled'] = False
-        repo_config.save_config(config)
-        assert visitor.get(path).status_code == 404
-
-    def test_nothing_when_the_camera_does_not_answer(self, member, visitor, camera, monkeypatch):
-        _show(member, show_allsky=True)
-        _settings(public_pages_allsky=True)
-        monkeypatch.setattr(allsky_snapshot, 'latest', lambda _camera: None)
-        assert visitor.get(f'/u/{SLUG}/allsky').status_code == 404

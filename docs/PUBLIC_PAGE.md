@@ -33,7 +33,6 @@ The panel warns when the address cannot be shared yet: an address of your own ne
 | My badges | Off | The highest badge of each kind, without dates |
 | My equipment | Off | The names of your combinations, telescopes and cameras, no settings |
 | Tonight's conditions | Off | A score out of 10, a few words and the Moon, for the site you choose |
-| Live AllSky picture | Off | The picture of the instance's [AllSky camera](OBSERVATORY.md), a minute old at most. The administrator has to allow it too |
 
 ### Choosing the pictures
 
@@ -63,13 +62,13 @@ language.
 - an original file: pictures are drawn again at a reduced size (400 and 1080 pixels), without the data
   written by the camera.
 
-Two things are worth knowing before you turn a block on:
+Two things are worth knowing before you show more:
 
 - **Tonight's conditions follow the weather of your site.** The page gives no time at all, because the
   hour at which a site gets dark gives its position away, and it only changes every six hours. But
   somebody who compares the score with weather maps for weeks could guess your region.
 - **A picture of the whole sky tells where it was taken.** The stars are enough, and some cameras print
-  their coordinates on the picture. Show the AllSky picture only if the place is no secret.
+  their coordinates on the picture. Mark one as public only if the place is no secret.
 
 ---
 
@@ -80,7 +79,6 @@ Two things are worth knowing before you turn a block on:
 | Setting | Default | Description |
 |---|---|---|
 | Let members open a public page | Off | While it is off, every page answers as if it did not exist, and no member can open one |
-| Let these pages show the live AllSky picture | Off | Needs the [AllSky connector](CONNECTORS.md) |
 
 - The switch is refused while an administrator still has the default password: a public address also
   brings visitors to the sign-in page.
@@ -113,7 +111,6 @@ together). A picture is drawn once, then kept in memory. Past the limit, the ans
 | Settings, for the member | `backend/blueprints/public_page_settings.py` |
 | Record and its validation | `profile.public_page`, `backend/utils/user_identity.py`; address checks in `UserManager.update_public_page()` |
 | A picture's public name | `public_id` of the picture, 16 random characters, `astrodex.set_picture_public()` only |
-| AllSky picture | `backend/connectors/allsky_snapshot.py` - one request to the camera a minute, whoever asks |
 | Content Security Policy | `PUBLIC_PAGE_POLICIES` in `backend/utils/response_headers.py` - no script at all |
 | Templates and style | `templates/public_*.html`, `templates/_public_*.html`, `static/css/public_page.css` |
 | Editor | `static/js/public_page.js` |

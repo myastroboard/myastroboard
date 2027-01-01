@@ -33,7 +33,6 @@ Readable without an account (v1.11). They read no session and set no cookie. Eve
 - `GET /u/<slug>` - The public page of a member. `?lang=` chooses the language
 - `GET /u/<slug>/sky` - Tonight's sky in a small page made for an `<iframe>` of another site; `?theme=light` or `?theme=dark`, `?lang=`
 - `GET /u/<slug>/photos/<public_id>/<size>` - A picture of the gallery as WebP, `size` `small` (400 px) or `large` (1080 px)
-- `GET /u/<slug>/allsky` - The live AllSky picture as WebP, a minute old at most
 - `GET /instance/<variant>.png` - A picture of the instance's logo, public (the sign-in page shows it): `logo`, `icon-32`, `icon-192`, `icon-512`, `icon-apple` or `icon-maskable`; 404 without a logo ([CONFIGURATION.md](CONFIGURATION.md#instance-identity))
 - `GET /privacy` - The operator's privacy notice, public (readable before signing in): a redirect to the address set by the admin, else the text they wrote; 404 when neither is set
 
@@ -159,6 +158,8 @@ Readable without an account (v1.11). They read no session and set no cookie. Eve
 - `GET /api/skytonight/moon-advice` - Tonight's Moon-aware filter advice for the active location (v1.10): `level` (`dark`, `partial`, `moderate`, `moonlit`), `illumination_percent`, `moonless_hours`, `astro_night_hours`, `next_dark_date`, and with an optional `combination_id` an `equipment` part (`kind`: `mono_line`, `line`, `no_line`; `filter_name`). See [SKYTONIGHT.md](SKYTONIGHT.md#moon-aware-filter-advice).
 - `GET /api/skytonight/data/bodies`
 - `GET /api/skytonight/data/comets`
+- `GET /api/skytonight/data/transients` - New supernovae, novae and other transients with their visibility tonight at the active location (v1.11): `state` (`off`, `pending`, `ready`), `through` (last day read), `stale`, `failure` (`refused`, `unreachable`, `unreadable` or `null`), `night`, `night_start`, `night_end`, `timezone`, `source_url` and `objects`. Each object carries `kind`, `magnitude` at its `discovered` date, `galaxy`, `nearby`, `observable`, `hours`, `max_altitude`, `best_time`, `moon_distance`, and the same Astrodex / plan / wishlist flags as the other tables. See [SKYTONIGHT.md](SKYTONIGHT.md#new-supernovae-and-novae).
+- `GET /api/skytonight/transients/highlights` - The bright or nearby supernovae and novae of the last 30 days that are observable tonight, newest first, three at most (v1.11): `enabled`, `timezone`, `objects`
 - `GET /api/skytonight/logs/<catalogue>` (admin)
 - `GET /api/skytonight/logs/<catalogue>/exists`
 - `GET /api/skytonight/target-debug`
@@ -399,7 +400,7 @@ the profile blocks they show.
 - `DELETE /api/profile/avatar` - Remove the picture; the generated initials picture takes its place
 - `GET /api/users/<user_id>/avatar` - A member's picture, or a generated initials SVG; long-cached when called with the `v` parameter from `avatar_url`
 - `GET /api/profile/public-page` - The settings of the caller's [public page](PUBLIC_PAGE.md) (not read-only accounts), with what the editor needs: the sites and pictures to choose from, the full address and what is wrong with it (`address_notice`: `none`, `local`, `http` or null)
-- `PUT /api/profile/public-page` - Partial update of `enabled`, `slug`, `title`, `about`, `indexable`, `location_id`, `show_gallery`, `show_stats`, `show_badges`, `show_equipment`, `show_conditions`, `show_allsky`; 400 with an `error_key` for an invalid value or an address that cannot be used, 403 to open a page while the administrator has them off
+- `PUT /api/profile/public-page` - Partial update of `enabled`, `slug`, `title`, `about`, `indexable`, `location_id`, `show_gallery`, `show_stats`, `show_badges`, `show_equipment`, `show_conditions`; 400 with an `error_key` for an invalid value or an address that cannot be used, 403 to open a page while the administrator has them off
 - `DELETE /api/users/<user_id>/profile` (admin) - Moderation: clear a member's display name, bio and picture, and close their public page with its address and texts
 - `GET /api/community/members` - Members who joined, in alphabetical order (identity, bio, membership date - no figures), and whether the caller joined
 - `GET /api/community/members/<user_id>` - One member's profile with only the blocks they show (`stats`, `badges`, `pictures`, `equipment`, `activity`); 404 for a member who did not join, except for the caller's own preview

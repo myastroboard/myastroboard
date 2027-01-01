@@ -14,6 +14,7 @@ The SkyTonight tab shows the results of the last calculation, in sub-tabs:
 | **Deep Sky Objects** | The ranked table: sort by AstroScore, filter by type, constellation, size, magnitude or equipment fit ([Advanced DSO filters](#advanced-dso-filters)); "Tonight for you" picks a few targets for your level ([BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | **Beginner** | The curated starter list (can be hidden in My settings) |
 | **Solar System Bodies**, **Comets** | The Moon, planets and comets observable tonight |
+| **Supernovae and novae** | What has just appeared in the sky, once the administrator turned it on ([New supernovae and novae](#new-supernovae-and-novae)) |
 | **Plan My Night** | Your timeline for tonight, built from the tables above ([PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md)) |
 | **DSO not found?** | Search any object to see whether it passes tonight's constraints, and which one filters it out |
 
@@ -156,6 +157,72 @@ already exist, and a missing or unreadable source only drops its layer. The API 
 the file's content: `moon_altitudes` (list aligned on `times_utc`, or `null`) and `conditions`
 (list of `{time_utc, cloud_cover, seeing, score}`, any value `null` when unknown). The logic is in
 `backend/skytonight/alttime_context.py`.
+
+---
+
+## New supernovae and novae
+
+The **Supernovae and novae** sub-tab lists the stars that have just exploded or flared up, with where
+each one is tonight from your active location. From a card you can open the altitude chart and the
+[framing simulator](#framing-simulator), and add the object to Plan My Night, to the Astrodex or to the
+Wishlist, like any other target.
+
+The list comes from the [Transient Name Server](https://www.wis-tns.org) (TNS), the official register
+where astronomers report these objects. Nothing in it is written by hand, and an object leaves the list
+by itself.
+
+### Turning it on
+
+*App settings -> Configuration -> Supernovae and novae* asks for **the name of whoever runs the
+instance**: yours, or your club's. The list, its notification and its banner do not exist until it is
+given, and nothing is downloaded.
+
+- **Why a name**: the TNS asks every program that reads its files to say who is using it.
+  "MyAstroBoard", and any word that begins with "myastro", is refused whatever its case: every
+  installation would carry the same name, and a problem with one of them could get them all blocked.
+- **What is sent**: that name and the address of the server, every few hours ([PRIVACY.md](PRIVACY.md#third-parties)).
+  The members never see the name.
+
+### What is listed
+
+About a hundred objects are reported every day, nearly all out of reach. The list keeps:
+
+| Kept | Rule |
+|---|---|
+| Bright objects | Magnitude 17 or brighter when found |
+| Objects on a known galaxy | Magnitude 19.5 or brighter, seen on a galaxy of the SkyTonight catalogues whose distance does not rule it out |
+| Nearby supernovae | Redshift 0.005 at most (about 70 million light-years), same limit of 19.5: most become much brighter than they were when found |
+
+Active galaxies, known variable stars and radio bursts are left out. A supernova, a nova or a tidal
+disruption event stays 90 days after its discovery, anything else 30 days.
+
+Each card gives the type, the galaxy, the constellation, and the height, the best moment and the
+hours observable within your [constraints](#observability-constraints). The choices above the list
+(magnitude, order, observable tonight only, faint ones on a known galaxy) start with what a small
+telescope can reach.
+
+### The magnitude is the one of the discovery
+
+The files of the TNS give no later measure, so the brightness of tonight is **not known**: each
+magnitude is shown with its date, and there is no AstroScore for these objects. "Not identified yet"
+means that no spectrum has been published: some of these turn out to be asteroids or artefacts.
+
+### Where else it shows
+
+- **Notable Events**: a supernova or a nova of the last 30 days, observable tonight, and found at
+  magnitude 13 or brighter or in a nearby galaxy.
+- **Notification** `N12`, off by default, with its own magnitude limit ([NOTIFICATIONS.md](NOTIFICATIONS.md#trigger-ids)).
+
+### How it is kept up to date
+
+The `transients` cache job runs every 3 hours ([CACHE_SYSTEM.md](CACHE_SYSTEM.md)). It downloads the
+whole list once (15 MB), then only the days that are missing (about 100 kB each), and the whole list
+again every 30 days or after more than five missing days. A day is published shortly after midnight UT.
+
+When the TNS cannot be read, the last list stays, App settings says why, and the sub-tab warns once it
+is more than three days late. The list is the same for every location; the visibility is computed when
+it is asked for. Code: `backend/skytonight/tns_client.py` (files), `transients.py` (what is kept) and
+`transients_tonight.py` (one place, one night).
 
 ---
 
@@ -632,6 +699,8 @@ All paths are relative to `/data/skytonight/`.
 | `GET` | `/api/skytonight/data/dso` | Deep-sky results for the UI (reactive, per-section) - optional `?catalogue=` filter, plus the [advanced filters](#advanced-dso-filters) |
 | `GET` | `/api/skytonight/data/bodies` | Solar-system body results (reactive, per-section) |
 | `GET` | `/api/skytonight/data/comets` | Comet results (reactive, per-section) |
+| `GET` | `/api/skytonight/data/transients` | [New supernovae and novae](#new-supernovae-and-novae) with their visibility tonight |
+| `GET` | `/api/skytonight/transients/highlights` | The remarkable ones observable tonight, three at most |
 | `POST` | `/api/skytonight/combination-recommendations` | Rate the user's equipment combinations (1-5) for one target |
 | `GET` | `/api/skytonight/visibility-calendar` | 12-month visibility calendar for one fixed deep-sky target - see [Target visibility calendar](#target-visibility-calendar) |
 | `GET` | `/api/skytonight/framing` | Framing simulator data for one fixed deep-sky target - see [Framing simulator](#framing-simulator) |
@@ -646,6 +715,7 @@ Full parameter details: [API_ENDPOINTS.md](API_ENDPOINTS.md)
 
 ## Source references
 
+- **New supernovae and novae**: [Transient Name Server](https://www.wis-tns.org), the official IAU mechanism for reporting astronomical transients
 - **OpenNGC / OpenIC**: Mattia Verga, [PyOngc](https://github.com/mattiaverga/PyOngc), CC BY-SA 4.0
 - **Herschel 400**: [Astronomical League Herschel 400 Observing Program](https://www.astroleague.org/herschel-400-observing-program/)
 - **Pensack 500**: original list by Pensack, [Cloudy Nights - 500 Best DSO List](https://www.cloudynights.com/forums/topic/472872-500-best-dso-list)

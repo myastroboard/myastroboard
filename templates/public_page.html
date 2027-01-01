@@ -43,17 +43,11 @@
     </header>
 
     <main class="pp-main">
-        {% if blocks.conditions or blocks.allsky %}
+        {% if blocks.conditions %}
         <section class="pp-section pp-tonight" aria-labelledby="pp-tonight-title">
             <h2 id="pp-tonight-title"><i class="bi bi-moon-stars" aria-hidden="true"></i> {{ t('public_page.tonight') }}</h2>
             <div class="pp-tonight-content">
-                {% if blocks.conditions %}{% with conditions = blocks.conditions %}{% include "_public_conditions.html" %}{% endwith %}{% endif %}
-                {% if blocks.allsky %}
-                <figure class="pp-allsky">
-                    <img src="{{ base }}/u/{{ slug }}/allsky" alt="{{ t('public_page.allsky_alt') }}" loading="lazy">
-                    <figcaption>{{ t('public_page.allsky') }}</figcaption>
-                </figure>
-                {% endif %}
+                {% with conditions = blocks.conditions %}{% include "_public_conditions.html" %}{% endwith %}
             </div>
         </section>
         {% endif %}
@@ -147,7 +141,7 @@
         </section>
         {% endif %}
 
-        {% if not blocks.gallery and not blocks.stats and not blocks.conditions and not blocks.allsky and not blocks.badges and not blocks.equipment %}
+        {% if not blocks.gallery and not blocks.stats and not blocks.conditions and not blocks.badges and not blocks.equipment %}
         <p class="pp-empty">{{ t('public_page.empty') }}</p>
         {% endif %}
     </main>

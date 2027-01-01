@@ -47,10 +47,10 @@ _DEFAULTS: dict[str, Any] = {
     "instance_name": "",
     "instance_description": "",
     "instance_logo": "",
-    # Whether members may open a page readable without an account (/u/...), and whether that page may
-    # show the live AllSky picture, from which the position of the site can be worked out
+    # Whether members may open a page readable without an account (/u/...)
     "public_pages_enabled": False,
-    "public_pages_allsky": False,
+    # Who downloads the list of new supernovae and novae, for its source (skytonight/tns_client.py); "" = off
+    "tns_contact_name": "",
 }
 
 # What stands in front of this host. Never part of a backup, and left as it is by a restore: trusting
@@ -230,10 +230,10 @@ def public_pages_enabled() -> bool:
     return get_app_settings().get('public_pages_enabled') is True
 
 
-def public_allsky_allowed() -> bool:
-    """Whether a public page may show the live picture of the AllSky camera."""
-    settings = get_app_settings()
-    return settings.get('public_pages_enabled') is True and settings.get('public_pages_allsky') is True
+def get_tns_contact_name() -> str:
+    """The name to give to the TNS as it is stored; ``tns_client.contact_name()`` checks it before any use."""
+    name = get_app_settings().get('tns_contact_name')
+    return name if isinstance(name, str) else ''
 
 
 def reload_app_settings() -> dict[str, Any]:

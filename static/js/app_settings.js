@@ -29,6 +29,7 @@ async function loadAppSettings() {
         }
         _fillInstanceIdentity(settings);
         _fillPublicPages(settings);
+        _fillTransients(settings);
     } catch (err) {
         console.error('Failed to load app settings:', err);
     }
@@ -124,22 +125,38 @@ async function uploadInstanceLogo(event) {
 
 function _fillPublicPages(settings) {
     const pagesEl = document.getElementById('app-setting-public-pages');
-    const allskyEl = document.getElementById('app-setting-public-allsky');
     if (pagesEl) pagesEl.checked = !!settings.public_pages_enabled;
-    if (allskyEl) {
-        allskyEl.checked = !!settings.public_pages_allsky;
-        allskyEl.disabled = !settings.public_pages_enabled;
-    }
 }
 
 async function saveAppSettingsPublic() {
     await _saveAppSettings(
-        {
-            public_pages_enabled: document.getElementById('app-setting-public-pages')?.checked ?? false,
-            public_pages_allsky: document.getElementById('app-setting-public-allsky')?.checked ?? false,
-        },
+        { public_pages_enabled: document.getElementById('app-setting-public-pages')?.checked ?? false },
         'public',
     );
+}
+
+// New supernovae and novae: the name the Transient Name Server asks for (skytonight/tns_client.py)
+
+function _fillTransients(settings) {
+    const nameEl = document.getElementById('app-setting-tns-name');
+    if (nameEl) {
+        nameEl.value = settings.tns_contact_name || '';
+        if (settings.tns_contact_name_max_length) nameEl.maxLength = settings.tns_contact_name_max_length;
+    }
+    const statusEl = document.getElementById('app-setting-tns-status');
+    if (!statusEl) return;
+    const list = settings.transients || {};
+    const lines = [];
+    if (list.through) lines.push(i18n.t('transients.through', { date: _transientDay(list.through) }));
+    if (list.failure) lines.push(i18n.t(`settings.tns_failure_${list.failure}`));
+    else if (list.state === 'pending') lines.push(i18n.t('transients.pending'));
+    statusEl.textContent = lines.join(' ');
+    statusEl.classList.toggle('text-warning', Boolean(list.failure));
+    statusEl.classList.toggle('d-none', lines.length === 0);
+}
+
+async function saveAppSettingsTransients() {
+    await _saveAppSettings({ tns_contact_name: document.getElementById('app-setting-tns-name')?.value || '' }, 'transients');
 }
 
 // Log levels and retention (Parameters -> Logs). A LOG_LEVEL / CONSOLE_LOG_LEVEL environment
@@ -248,6 +265,7 @@ async function _saveAppSettings(partial, section) {
             notifications: 'app-settings-notifications-feedback',
             instance: 'app-settings-instance-feedback',
             public: 'app-settings-public-feedback',
+            transients: 'app-settings-transients-feedback',
             privacy: 'app-settings-privacy-feedback',
             proxy: 'app-settings-proxy-feedback',
             logs: 'app-settings-logs-feedback',
@@ -258,8 +276,10 @@ async function _saveAppSettings(partial, section) {
             _refreshVapidWarning();
         }
 
-        // Show the addresses, and the name, as the server keeps them
-        if (section === 'proxy' || section === 'instance') loadAppSettings();
+        // Show the addresses, and the names, as the server keeps them
+        if (['proxy', 'instance', 'transients'].includes(section)) loadAppSettings();
+        // The SkyTonight sub-tab and the N12 notification follow without loading the page again
+        if (section === 'transients') setTransientsEnabled(Boolean(partial.tns_contact_name.trim()));
         if (section === 'instance') showMessage('success', i18n.t('settings.instance_reload'));
 
         if (result.requires_restart) {
@@ -277,6 +297,9 @@ async function _saveAppSettings(partial, section) {
         } else if (err.status === 400 && section === 'instance') {
             const errorKey = err.data?.error_key;
             showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'settings.instance_name_invalid'));
+        } else if (section === 'transients') {
+            const errorKey = err.data?.error_key;
+            showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'common.error'));
         } else if (section === 'public') {
             const errorKey = err.data?.error_key;
             showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'common.error'));
@@ -390,12 +413,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('save-app-settings-public')
         ?.addEventListener('click', saveAppSettingsPublic);
-
-    document.getElementById('app-setting-public-pages')
-        ?.addEventListener('change', (event) => {
-            const allskyEl = document.getElementById('app-setting-public-allsky');
-            if (allskyEl) allskyEl.disabled = !event.target.checked;
-        });
+    document.getElementById('save-app-settings-transients')
+        ?.addEventListener('click', saveAppSettingsTransients);
 
     document.getElementById('save-app-settings-privacy')
         ?.addEventListener('click', saveAppSettingsPrivacy);

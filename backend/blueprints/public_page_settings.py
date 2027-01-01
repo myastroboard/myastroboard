@@ -90,7 +90,6 @@ def _payload(user: User) -> dict[str, Any]:
         'address_notice': _address_notice(base),
         'gallery_allowed': public_page.gallery_allowed(config),
         'gallery_limit': public_page.GALLERY_LIMIT,
-        'allsky_allowed': public_page.allsky_camera(config) is not None,
         'indexing_allowed': app_settings.get_app_settings().get('search_engine_indexing') is True,
         'locations': [
             {'id': location.get('id'), 'name': location.get('name')}

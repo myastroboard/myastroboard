@@ -187,7 +187,7 @@ def push_delete_all_subscriptions():
 @push_bp.route('/api/push/test/<trigger_id>', methods=['POST'])
 @login_required
 def push_test_trigger(trigger_id: str):
-    """Fire a realistic test push for a specific trigger (N1-N11), bypassing condition checks."""
+    """Fire a realistic test push for a specific trigger (N1-N12), bypassing condition checks."""
     _TRIGGER_PAYLOADS = {
         'N1': ('push_n1_title', 'push_n1_body', {'minutes': 14}, '/#skytonight/plan-my-night', 'normal'),
         'N2': ('push_n2_title', 'push_n2_body', {'name': 'M42', 'minutes': 4}, '/#skytonight/plan-my-night', 'normal'),
@@ -222,6 +222,13 @@ def push_test_trigger(trigger_id: str):
             'push_n11_body',
             {'time': '21:40', 'hours': 5, 'altitude': 24},
             '/#forecast-astro/calendar',
+            'normal',
+        ),
+        'N12': (
+            'push_n12_title_supernova',
+            'push_n12_body',
+            {'name': 'SN 2023ixf (M 101)', 'magnitude': '14.9', 'altitude': 62, 'time': '23:40'},
+            '/#skytonight/skytonight-transients',
             'normal',
         ),
     }

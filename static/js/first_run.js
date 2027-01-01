@@ -1094,7 +1094,8 @@ function _buildNotificationsStep(container) {
     const prefs = notificationManager.getPrefs();
     const list = document.createElement('div');
     list.className = 'row g-2';
-    Object.keys(NOTIF_TRIGGERS).forEach((id) => {
+    // N12 has nothing to announce until an admin has turned the list of new objects on
+    Object.keys(NOTIF_TRIGGERS).filter((id) => id !== 'N12' || transientsEnabled()).forEach((id) => {
         list.appendChild(_buildWizardNotifRow(id, prefs));
     });
     container.appendChild(list);
@@ -1163,6 +1164,21 @@ function _buildWizardNotifRow(id, prefs) {
         kpWrap.appendChild(kpLabel);
         kpWrap.appendChild(kpSelect);
         rowWrap.appendChild(kpWrap);
+    } else if (id === 'N12') {
+        const magnitudeWrap = document.createElement('div');
+        magnitudeWrap.className = 'd-flex align-items-center gap-2 ms-auto';
+        const magnitudeLabel = document.createElement('label');
+        magnitudeLabel.className = 'form-label mb-0 text-muted small';
+        magnitudeLabel.htmlFor = 'wizard-notif-magnitude-limit';
+        magnitudeLabel.textContent = i18n.t('settings.notifications_magnitude_label');
+        const magnitudeSelect = document.createElement('select');
+        magnitudeSelect.className = 'form-select form-select-sm w-auto';
+        magnitudeSelect.id = 'wizard-notif-magnitude-limit';
+        fillNotifMagnitudeSelect(magnitudeSelect);
+        magnitudeSelect.value = String(prefs.triggers?.N12?.magnitude_limit ?? 13);
+        magnitudeWrap.appendChild(magnitudeLabel);
+        magnitudeWrap.appendChild(magnitudeSelect);
+        rowWrap.appendChild(magnitudeWrap);
     } else if (id !== 'N10') { // N10 is sent when the forecast names a best night: no lead time
         const leadWrap = document.createElement('div');
         leadWrap.className = 'd-flex align-items-center gap-2 ms-auto';
@@ -1212,6 +1228,8 @@ async function _saveNotificationsStep() {
     });
     const kp = document.getElementById('wizard-notif-kp-threshold');
     if (kp) prefs.triggers.N7.kp_threshold = parseInt(kp.value, 10);
+    const magnitude = document.getElementById('wizard-notif-magnitude-limit');
+    if (magnitude) prefs.triggers.N12.magnitude_limit = parseInt(magnitude.value, 10);
 
     try {
         await notificationManager.savePrefs(prefs);

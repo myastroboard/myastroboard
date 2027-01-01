@@ -243,6 +243,9 @@ class TestCacheInitStatus:
         assert "allsky_health" not in status
         assert "allsky_sensor" not in status["ttls"]
         assert "allsky_health" not in status["ttls"]
+        # Nor the supernovae, which need a name typed by the admin
+        assert "transients" not in status
+        assert "transients" not in status["ttls"]
 
     def test_get_cache_init_status_allsky_configured(self, monkeypatch):
         """AllSky connector enabled -> its health job appears in status and ttls; sensor data has
@@ -264,6 +267,16 @@ class TestCacheInitStatus:
         assert "allsky_health" in status
         assert "allsky_sensor" not in status["ttls"]
         assert "allsky_health" in status["ttls"]
+
+    def test_get_cache_init_status_with_the_new_supernovae(self, monkeypatch):
+        """A name for the Transient Name Server -> its job appears, stale until the list was read."""
+        monkeypatch.setattr(cache_store, "get_tns_contact_name", lambda: "Club du Ciel")
+        monkeypatch.setattr(cache_store, "_transients_cache", {"timestamp": 0, "data": None})
+        assert get_cache_init_status()["transients"] is False
+        monkeypatch.setattr(cache_store, "_transients_cache", {"timestamp": time.time(), "data": {"objects": []}})
+        status = get_cache_init_status()
+        assert status["transients"] is True
+        assert status["ttls"]["transients"] == cache_store.CACHE_TTL_TRANSIENTS
 
     def test_set_cache_initialization_in_progress(self):
         """Test setting cache initialization progress flag"""

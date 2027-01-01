@@ -78,6 +78,7 @@ STARTUP_SUBTABS_BY_MAIN: dict[str, tuple[str, ...]] = {
         'skytonight-beginner',
         'skytonight-bodies',
         'skytonight-comets',
+        'skytonight-transients',
         'plan-my-night',
     ),
     'spaceflight': ('launches', 'astronauts', 'space-events', 'orbital-stations'),
@@ -139,9 +140,9 @@ _DSO_VIEW_BOOL_FILTERS = {'fotoEnabled', 'fovFit'}
 MAX_PREFERENCE_LOCATION_IDS = 50
 MAX_LOCATION_ID_LENGTH = 64
 # Range of the numbers a notification trigger holds. Mirrors the fixed <select> options backing
-# #notif-lead-<id> (1 min to 7 days) and #notif-kp-threshold (Kp index, standardized 0-9) in
-# templates/index.html.
-_TRIGGER_NUMBER_RANGES = {'lead_minutes': (1, 10080), 'kp_threshold': (0, 9)}
+# #notif-lead-<id> (1 min to 7 days), #notif-kp-threshold (Kp index, standardized 0-9) and
+# #notif-magnitude-limit in templates/index.html.
+_TRIGGER_NUMBER_RANGES = {'lead_minutes': (1, 10080), 'kp_threshold': (0, 9), 'magnitude_limit': (8, 16)}
 
 DEFAULT_USER_PREFERENCES = {
     'startup_main_tab': 'forecast-astro',
@@ -188,6 +189,8 @@ DEFAULT_USER_PREFERENCES = {
             'N10': {'enabled': False},
             # Remarkable sky event (close conjunction, occultation, Lunar X): opt-in, added after N1-N9
             'N11': {'enabled': False, 'lead_minutes': 720},
+            # New supernova or nova: opt-in; the limit is the magnitude it had when it was found
+            'N12': {'enabled': False, 'magnitude_limit': 13},
         },
     },
     # Multi-location profiles (v1.2):
@@ -295,7 +298,7 @@ def _valid_location_ids(value: list[Any]) -> list[str]:
 
 
 def _trigger_number_error(key: str, value: Any) -> str | None:
-    """Return why ``lead_minutes`` or ``kp_threshold`` is invalid, or None when it is valid."""
+    """Return why a number of ``_TRIGGER_NUMBER_RANGES`` is invalid, or None when it is valid."""
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         return "must be a number"
     low, high = _TRIGGER_NUMBER_RANGES[key]

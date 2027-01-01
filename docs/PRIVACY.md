@@ -39,6 +39,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Preferences (language, time format, default/active location...) | database, `users` table | Includes the badges already seen and the dismissed year in review (v1.9), and the saved SkyTonight filter views; badges and the year in review themselves are computed on read, never stored ([details](MY_PROGRESS.md)). |
 | Profile: display name, bio, Community choices | database, `users` table | Chosen by the user. The display name and picture replace the login name where other members already saw it; the rest is shown only to signed-in members, only once the user joins the Community and only for the blocks they turn on ([details](COMMUNITY.md)). |
 | Public page: address, title, text, and what the user shows on it | database, `users` table (profile) | Only once the user opens one, and the administrator allows it. **Readable by anybody, without an account**; see [Public pages](#public-pages). |
+| Name given to the Transient Name Server | database, setting `app_settings` | Typed by the administrator, who can give the club's rather than their own; only administrators see it. Empty by default, and then nothing is downloaded ([details](SKYTONIGHT.md#turning-it-on)). |
 | Public name of a picture (16 random characters) | database, `astrodex_pictures` | Only on the pictures the user marked as public; removed when the picture is withdrawn. |
 | Profile picture | `avatars/` | Optional; re-encoded as a 256 px WebP with no metadata. |
 | Web Push subscriptions | database, `users` table | Browser push endpoint + keys and the id of the session it was registered from, only if the user enabled notifications. Removed at sign-out, and when another account enables notifications in the same browser ([details](NOTIFICATIONS.md#push-subscription-flow)). |
@@ -104,10 +105,10 @@ decisions, each off by default: the administrator's, the member's, and one for e
 
 - **Shown, when the member turns it on**: a title and a text written for this page, the pictures they
   marked (object, date, integration time), total figures, badges, names of equipment, the score of the
-  night at one of their sites, the AllSky picture of the instance.
+  night at one of their sites.
 - **Never shown**: login name, e-mail, locations, coordinates, notes, the Observation Log, original files.
 - **What remains**: the score of the night follows the weather of the site, which can hint at the region;
-  an AllSky picture shows where it was taken to whoever can read the stars.
+  a picture of the whole sky shows where it was taken to whoever can read the stars.
 - **Visitors**: no cookie, no script, no third party. Their network address is counted in memory for the
   request limits, and is not written in the application log.
 - **Erasure**: closing the page or withdrawing a picture takes effect at the next request, and deleting the
@@ -160,7 +161,8 @@ else about the visitor is stored.
 ## Third parties
 
 MyAstroBoard contacts external services to compute forecasts and display maps. None of them
-receives account data, but some receive coordinates or the user's IP address.
+receives account data, but some receive coordinates or the user's IP address, and one the name the
+administrator types for it.
 
 | Service | What it receives | Sent by | Why |
 |---|---|---|---|
@@ -172,6 +174,7 @@ receives account data, but some receive coordinates or the user's IP address.
 | CelesTrak, The Space Devs, NOAA SWPC, JPL, Minor Planet Center, CDS Strasbourg, wheretheiss.at, tle.ivanstanojevic.me | Nothing personal | Server | Satellites, launches and their pictures, space weather, ephemerides, object images |
 | DSS2 sky survey mirrors: [ESA ESASky](https://sky.esa.int) (Spain/EU), [MAST](https://archive.stsci.edu) on Amazon S3 (United States), [CSIRO CASDA](https://research.csiro.au/casda/) (Australia), [China-VO](https://nadc.china-vo.org) (China) | Sky coordinates of catalogue objects, from the server's IP; nothing about the users | Server | Object images and framing backgrounds, only while CDS hips2fits is unreachable |
 | SIMBAD mirrors: [CfA Harvard](https://simbad.cfa.harvard.edu) (United States), [IDIA](https://simbad.idia.ac.za) (South Africa) | Names of the astronomical objects looked up, from the server's IP; nothing about the users | Server | Object information, only while CDS SIMBAD is unreachable |
+| [Transient Name Server](https://www.wis-tns.org) (Weizmann Institute of Science, Israel) | The name the administrator typed for it, from the server's IP; nothing about the members or the locations | Server | List of new supernovae and novae, only once that name is given ([details](SKYTONIGHT.md#turning-it-on)) |
 | GitHub | Nothing personal | Server | Check for new releases and download their changelog |
 | MyMemory | Public spaceflight texts only | Server | On-demand translation of launch descriptions |
 | [YouTube](https://www.youtube.com) (Google, United States) | The browser's IP; YouTube's cookies once the user plays the video | Browser | The live webcast player embedded in a launch's detail window, only while that launch's webcast is live |
@@ -195,6 +198,8 @@ Optional integrations send data only when an administrator enables them:
 Transfers outside the EU: 7Timer (China) receives location coordinates, the OpenStreetMap Foundation
 (United Kingdom) receives the map areas viewed, from the server's IP, and YouTube (United States)
 receives the IP of a user who opens a launch whose webcast is live. Mention them in your privacy notice.
+The Transient Name Server (Israel, which the European Commission recognizes as giving adequate
+protection) only receives the name you type for it: give your club's rather than your own if you prefer.
 
 ---
 

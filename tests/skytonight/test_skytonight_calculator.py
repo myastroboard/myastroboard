@@ -40,8 +40,8 @@ _clear_alttime_files = calc._clear_alttime_files
 _MoonInfo = calc._MoonInfo
 _compute_target_result = calc._compute_target_result
 _compute_body_result = calc._compute_body_result
-_hours_to_hms = calc._hours_to_hms
-_degrees_to_dms = calc._degrees_to_dms
+hours_to_hms = calc.hours_to_hms
+degrees_to_dms = calc.degrees_to_dms
 compute_target_debug = calc.compute_target_debug
 _build_body_alias_map = calc._build_body_alias_map
 _find_body_entry_by_localized_name = calc._find_body_entry_by_localized_name
@@ -1025,8 +1025,8 @@ class TestTargetAndBodyResultBuilders:
         assert alt is not None and az is not None
 
     def test_hours_and_degrees_formatters(self):
-        assert "h" in _hours_to_hms(1.5)
-        assert "\u00b0" in _degrees_to_dms(-12.5)
+        assert "h" in hours_to_hms(1.5)
+        assert "\u00b0" in degrees_to_dms(-12.5)
 
 
 # ---------------------------------------------------------------------------
@@ -1526,6 +1526,26 @@ class TestComputeCometAlttimeOnDemand:
         assert result['altitude_constraint_max'] == 90.0
         assert 'night_astro_start' in result
         assert 'night_astro_end' in result
+
+    @patch('skytonight.skytonight_calculator.load_config')
+    @patch('skytonight.skytonight_calculator.SunService')
+    def test_any_target_with_coordinates(self, mock_sun_service, mock_load_config):
+        """A supernova has no saved file either: its curve is computed from the target itself."""
+        self._mock_sun_service(mock_sun_service)
+        mock_load_config.return_value = {}
+        horizon = [{'az': 0, 'alt': 12}]
+        location = {'latitude': 48.64, 'longitude': 5.51, 'timezone': 'Europe/Paris', 'horizon_profile': horizon}
+        result = calc.compute_alttime_on_demand(self._fake_target('transient-2026ahvu'), location)
+        assert result is not None
+        assert result['target_id'] == 'transient-2026ahvu'
+        assert result['horizon_profile'] == horizon
+        assert result['times_utc'][0] == '2026-08-02T20:00:00'
+
+    @patch('skytonight.skytonight_calculator._get_night_window', return_value=None)
+    def test_no_curve_in_a_white_night(self, _window):
+        """The Sun does not go low enough: no night to draw."""
+        location = {'latitude': 69.6, 'longitude': 18.9, 'timezone': 'Europe/Oslo'}
+        assert calc.compute_alttime_on_demand(self._fake_target(), location) is None
 
     @patch('skytonight.skytonight_calculator.load_targets_dataset')
     def test_returns_none_when_target_not_found(self, mock_load_dataset):

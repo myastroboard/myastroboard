@@ -182,7 +182,7 @@ The list may grow (additively): a screen shows a generic picture for a type it d
 | `open_cluster` | Open cluster, star cluster, association of stars, star cloud |
 | `globular_cluster` | Globular cluster |
 | `cluster_nebula` | Cluster with nebulosity |
-| `star` | Star, double star, variable star |
+| `star` | Star, double star, variable star, nova, supernova |
 | `other` | Anything else |
 
 ### Event kinds

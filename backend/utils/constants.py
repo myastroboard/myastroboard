@@ -80,6 +80,10 @@ CACHE_TTL_SIDEREAL_TIME = 3600  # 1 hour  - hourly precision is sufficient
 CACHE_TTL_SEEING_FORECAST = 21600  # 6 hours - 7Timer API resolution
 CACHE_TTL_PLANETS_TONIGHT = 3600  # 1 hour  - tonight's planets; moves to the next night soon after dawn
 
+# New supernovae and novae - the TNS writes its list once a day, shortly after 0:00 UTC. A turn with
+# nothing missing asks it nothing; after a failure this is also how long before it is asked again.
+CACHE_TTL_TRANSIENTS = 10800  # 3 hours
+
 # IERS-A Earth-orientation data - covers ~1 year ahead from download date; 21-day TTL is well within that window
 CACHE_TTL_IERS = 1814400  # 21 days
 

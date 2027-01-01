@@ -38,6 +38,7 @@ from connectors.allsky_connector import AllSkyConnector
 from space.css_passes import get_css_passes_report
 from space.iss_passes import get_iss_passes_report
 from utils import _sanitize_for_json, outbound
+from utils.app_settings import get_tns_contact_name
 from utils.constants import (
     CACHE_TTL_ASTRO_WEATHER,
     CACHE_TTL_AURORA,
@@ -60,6 +61,7 @@ from utils.constants import (
     CACHE_TTL_SPACEFLIGHT_LAUNCHES,
     CACHE_TTL_SPECIAL_PHENOMENA,
     CACHE_TTL_SUN_REPORT,
+    CACHE_TTL_TRANSIENTS,
     CACHE_TTL_WEEK_OUTLOOK,
     WEATHER_CACHE_TTL,
 )
@@ -1235,6 +1237,14 @@ def update_iers_cache():
         logger.error("Failed to refresh IERS-A data: %s. Will retry next scheduler cycle.", e)
 
 
+def update_transients_cache():
+    """Read what the Transient Name Server published since the last time; raises when it could not be read."""
+    # Lazy: the cache package must not import a feature package at module level
+    from skytonight import transients
+
+    transients.update()
+
+
 def update_allsky_health_cache(config: dict[str, Any] | None = None):
     """Runs per-module reachability checks against the AllSky instance and stores results in cache."""
     if config is None:
@@ -1337,6 +1347,7 @@ _PARALLELIZABLE_JOBS = {
     "spaceflight_astronauts",
     "spaceflight_events",
     "iers",
+    "transients",
 }
 
 
@@ -1461,6 +1472,18 @@ def fully_initialize_caches():
                     partial(update_allsky_health_cache, config=config),
                     AllSkyConnector.HEALTH_CACHE_TTL,
                     cache_store._allsky_health_cache,
+                )
+            )
+
+        # Only once the admin has given the name its source asks for (App settings -> Configuration)
+        if get_tns_contact_name():
+            global_jobs.append(
+                (
+                    "transients",
+                    "transients",
+                    update_transients_cache,
+                    CACHE_TTL_TRANSIENTS,
+                    cache_store._transients_cache,
                 )
             )
 

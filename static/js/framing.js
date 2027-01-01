@@ -443,7 +443,7 @@ function _frBuildSimulator(data, containerEl, preferredId, project = null, onFra
     targetName.textContent = data.target.name;
     heading.appendChild(targetName);
     const targetMeta = [];
-    if (data.target.object_type) targetMeta.push(data.target.object_type);
+    if (data.target.object_type) targetMeta.push(tSkyTonightType(data.target.object_type));
     targetMeta.push(
         data.target.size_arcmin
             ? _frT('framing.target_size', "apparent size {size}'", { size: _frNumber(data.target.size_arcmin) })

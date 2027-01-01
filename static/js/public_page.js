@@ -9,7 +9,7 @@
 /* global DOMUtils, i18n, fetchJSON, appUrl, localizeApiError, showMessage, copyInputToClipboard,
    createModal, openModal, formatStringToDate, _pfSwitch */
 
-const PUBLIC_PAGE_BLOCKS = ['gallery', 'stats', 'badges', 'equipment', 'conditions', 'allsky'];
+const PUBLIC_PAGE_BLOCKS = ['gallery', 'stats', 'badges', 'equipment', 'conditions'];
 
 const publicPageState = { data: null };
 
@@ -109,7 +109,6 @@ function _openPublicPicturePicker(pictures, onChange) {
 /** Whether a block can be shown at all on this instance, and what to say when it cannot. */
 function _ppBlockNotice(block, data) {
     if (block === 'gallery' && !data.gallery_allowed) return _ppText('gallery_private');
-    if (block === 'allsky' && !data.allsky_allowed) return _ppText('allsky_unavailable');
     return null;
 }
 

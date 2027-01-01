@@ -1058,6 +1058,20 @@ class TestValidateUserPreferences:
             'lead_minutes': 720,
         }
 
+    def test_default_notifications_keep_the_new_object_alert_off(self):
+        """N12 (new supernova or nova) is opt-in too, for the bright ones."""
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']['N12'] == {
+            'enabled': False,
+            'magnitude_limit': 13,
+        }
+
+    @pytest.mark.parametrize(('limit', 'valid'), [(8, True), (16, True), (7, False), (17, False), ('13', False)])
+    def test_notification_magnitude_limit(self, limit, valid):
+        """Only a magnitude the page offers, or close to it, is stored."""
+        prefs = {'notifications': {'triggers': {'N12': {'magnitude_limit': limit}}}}
+        ok, message = auth.UserManager.validate_user_preferences(prefs)
+        assert ok is valid, message
+
 
 def _saved_view(**overrides):
     """A valid saved DSO filter view, as the SkyTonight filter bar stores it."""

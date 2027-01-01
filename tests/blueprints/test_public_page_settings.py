@@ -253,13 +253,8 @@ class TestAdmin:
     def test_only_true_turns_it_on(self, value):
         _settings(public_pages_enabled=False)
         client, _user = _signed_in('admin')
-        client.post(self.SETTINGS, json={'public_pages_enabled': value, 'public_pages_allsky': value})
+        client.post(self.SETTINGS, json={'public_pages_enabled': value})
         assert app_settings.public_pages_enabled() is False
-        assert app_settings.public_allsky_allowed() is False
-
-    def test_the_camera_needs_the_pages(self):
-        _settings(public_pages_enabled=False, public_pages_allsky=True)
-        assert app_settings.public_allsky_allowed() is False
 
     def test_saving_other_settings_leaves_it_alone(self):
         client, _user = _signed_in('admin')

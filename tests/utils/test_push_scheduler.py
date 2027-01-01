@@ -21,12 +21,14 @@ def reset_scheduler_state():
     push_scheduler._n2_notified.clear()
     push_scheduler._n10_announced.clear()
     push_scheduler._n11_announced.clear()
+    push_scheduler._n12_announced.clear()
     push_scheduler._any_active_night = False
     yield
     push_scheduler._last_sent.clear()
     push_scheduler._n2_notified.clear()
     push_scheduler._n10_announced.clear()
     push_scheduler._n11_announced.clear()
+    push_scheduler._n12_announced.clear()
     push_scheduler._any_active_night = False
 
 
@@ -1208,6 +1210,140 @@ def test_n11_each_site_is_told_with_its_name(n11):
     sent = n11(_conjunction(), loc={'id': 'b', 'name': 'Coast', 'multi': True}, tz_name=None)
     assert [row[0] for row in sent] == ['N11@a', 'N11@b']
     assert 'Alps' in sent[0][2] and 'Coast' in sent[1][2] and '16:20' in sent[1][2]
+
+
+# ---------------------------------------------------------------------------
+# N12 - New supernova or nova observable tonight (off by default)
+# ---------------------------------------------------------------------------
+
+_N12_NOON = datetime(2027, 1, 1, 11, 0, tzinfo=UTC)
+_ALPS = {'id': 'a', 'name': 'Alps', 'timezone': 'Europe/Paris'}
+_COAST = {'id': 'b', 'name': 'Coast', 'timezone': 'Europe/Lisbon'}
+
+
+def _new_object(name='2026ahvu', **more):
+    return {
+        'id': f'transient-{name}',
+        'name': f'SN {name}',
+        'kind': 'supernova',
+        'magnitude': 12.34,
+        'nearby': False,
+        'galaxy': 'M 101',
+        'observable': True,
+        'max_altitude': 62,
+        'best_time': '2027-01-01T23:40+01:00',
+        'news_at': (_N12_NOON - timedelta(days=1)).isoformat(),
+        **more,
+    }
+
+
+@pytest.fixture
+def n12(monkeypatch):
+    """Run the N12 check at a chosen moment; returns what was sent so far."""
+    from skytonight import transients_tonight
+    from utils import push_scheduler
+
+    sent = []
+    delivered = {'ok': True}
+
+    def send(user, trigger_key, title, body, url, **_kwargs):
+        sent.append((trigger_key, title, body, url))
+        return delivered['ok']
+
+    monkeypatch.setattr(push_scheduler, '_send', send)
+
+    def check(*objects, now=_N12_NOON, locations=(_ALPS,), trigger=None, language='en', ok=True):
+        delivered['ok'] = ok
+        clock = MagicMock(wraps=datetime)
+        clock.now.side_effect = lambda tz=None: now.astimezone(tz)
+        monkeypatch.setattr(push_scheduler, 'datetime', clock)
+        by_place = objects[0] if objects and isinstance(objects[0], dict) and 'a' in objects[0] else {}
+        monkeypatch.setattr(
+            transients_tonight, 'tonight', lambda place, _now: {'objects': by_place.get(place['id'], list(objects))}
+        )
+        user = _make_user(triggers={'N12': {'enabled': True} if trigger is None else trigger})
+        user.preferences['language'] = language
+        push_scheduler._check_n12_new_object(user, list(locations), len(locations) > 1)
+        return sent
+
+    return check
+
+
+def test_n12_is_off_until_the_user_turns_it_on(n12):
+    """A missing preference means no notification, and nothing is computed."""
+    assert n12(_new_object(), trigger={}) == []
+    assert n12(_new_object(), trigger={'enabled': False}) == []
+
+
+def test_n12_names_the_object_and_says_when_to_look(n12):
+    """The magnitude is given as the one of the discovery."""
+    assert n12(_new_object()) == [
+        (
+            'N12:transient-2026ahvu',
+            'New supernova to see tonight',
+            'SN 2026ahvu (M 101): magnitude 12.3 when found, 62\u00b0 high at 23:40',
+            '/#skytonight/skytonight-transients',
+        )
+    ]
+
+
+@pytest.mark.parametrize('language', ['en', 'fr', 'es', 'de', 'it', 'pt', 'ca'])
+def test_n12_in_every_language(n12, language):
+    """Both kinds and both bodies have their text, with no placeholder left."""
+    sent = n12(_new_object(kind='nova', galaxy=''), language=language)
+    sent = n12(_new_object('2026ab', magnitude=17.0, nearby=True), language=language)
+    assert len(sent) == 2
+    for _key, title, body, _url in sent:
+        assert '{' not in title + body and 'push_n12' not in title + body
+
+
+def test_n12_once_per_object(n12):
+    """The next poll brings the next object, never the same one again."""
+    first, second = _new_object('2026aa'), _new_object('2026ab')
+    assert len(n12(first, second)) == 1
+    assert len(n12(first, second)) == 2
+    assert [row[0] for row in n12(first, second)] == ['N12:transient-2026aa', 'N12:transient-2026ab']
+
+
+def test_n12_not_delivered_is_tried_again(n12):
+    """No device received the message: the object is not remembered as announced."""
+    n12(_new_object(), ok=False)
+    assert len(n12(_new_object())) == 2
+
+
+@pytest.mark.parametrize(
+    'more',
+    [
+        {'observable': False},
+        {'magnitude': 13.1},
+        {'kind': 'unclassified'},
+        {'kind': 'cataclysmic'},
+        {'news_at': (_N12_NOON - timedelta(days=4)).isoformat()},
+    ],
+)
+def test_n12_what_is_not_announced(n12, more):
+    """Not visible from here, too faint, not known to be one, or no longer news."""
+    assert n12(_new_object(**more)) == []
+
+
+def test_n12_follows_the_limit_of_the_user(n12):
+    """The magnitude chosen in My settings; a nearby supernova goes past it, and says why."""
+    assert len(n12(_new_object(magnitude=15.0), trigger={'enabled': True, 'magnitude_limit': 15})) == 1
+    sent = n12(_new_object('2026ab', magnitude=17.5, nearby=True))
+    assert 'nearby galaxy' in sent[1][2] and '17.5' in sent[1][2]
+
+
+@pytest.mark.parametrize(('hour', 'count'), [(7, 0), (8, 1), (19, 1), (20, 0), (23, 0)])
+def test_n12_by_day_only(n12, hour, count):
+    """News, not an alarm: nobody is woken up (Paris is one hour ahead of UTC in winter)."""
+    assert len(n12(_new_object(), now=_N12_NOON.replace(hour=hour))) == count
+
+
+def test_n12_first_site_that_sees_it(n12):
+    """One message for the user, not one per site, with the name of the site."""
+    sent = n12({'a': [_new_object(observable=False)], 'b': [_new_object()]}, locations=(_ALPS, _COAST))
+    assert len(sent) == 1 and 'Coast' in sent[0][2]
+    assert len(n12({'a': [_new_object()], 'b': [_new_object()]}, locations=(_ALPS, _COAST))) == 1
 
 
 # ---------------------------------------------------------------------------

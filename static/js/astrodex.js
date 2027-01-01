@@ -68,7 +68,7 @@ function mapCatalogueObjectType(rawType) {
     if (t.includes('globular')) return 'Globular Cluster';
     if (t.includes('galaxy')) return 'Galaxy';
     if (t.includes('planetary nebula')) return 'Planetary Nebula';
-    if (t.includes('nebula') || t.includes('supernova') || t.includes('remnant')) return 'Nebula';
+    if (t.includes('nebula') || t.includes('remnant')) return 'Nebula'; // a supernova itself is a star: Other
     if (t.includes('ionized region') || t.includes('molecular cloud')) return 'Nebula';
     if (t.includes('star cluster') || t.includes('cluster')) return 'Star Cluster';
     if (t.includes('planet')) return 'Planet';

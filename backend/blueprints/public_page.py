@@ -24,7 +24,6 @@ from flask import Blueprint, Response, render_template, request
 
 from blueprints.progress import _location_bortle
 from community import public_page
-from connectors import allsky_snapshot
 from observation import astrodex
 from utils import app_settings
 from utils.i18n_utils import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, I18nManager
@@ -51,7 +50,6 @@ _EVERYBODY = 'all'
 _PICTURE_SIZES = {'small': PREVIEW_SIZES['thumb'], 'large': PREVIEW_SIZES['medium']}
 # Kept by the browser of the visitor only, and not for long: a picture can be withdrawn
 _PICTURE_CACHE = 'private, max-age=600'
-_ALLSKY_CACHE = 'private, max-age=60'
 
 _THEMES = frozenset({'light', 'dark'})
 
@@ -223,7 +221,6 @@ def _blocks_view(blocks: dict[str, Any], t: Any) -> dict[str, Any]:
         view['equipment'] = blocks['equipment']
     if 'conditions' in blocks:
         view['conditions'] = _conditions_view(blocks['conditions'], t)
-    view['allsky'] = 'allsky' in blocks
     return view
 
 
@@ -304,17 +301,4 @@ def show_picture(slug: str, public_id: str, size: str):
         return _no_picture()
     response = Response(data, mimetype=THUMBNAIL_MIMETYPE)
     response.headers['Cache-Control'] = _PICTURE_CACHE
-    return response
-
-
-@public_page_bp.route('/<slug>/allsky', methods=['GET'])
-def show_allsky(slug: str):
-    """The live picture of the AllSky camera, a minute old at most."""
-    page = public_page.find_page(slug)
-    camera = public_page.allsky_camera(load_config()) if page and page.shows('allsky') else None
-    data = allsky_snapshot.latest(camera) if camera else None
-    if data is None:
-        return _no_picture()
-    response = Response(data, mimetype=allsky_snapshot.MIMETYPE)
-    response.headers['Cache-Control'] = _ALLSKY_CACHE
     return response

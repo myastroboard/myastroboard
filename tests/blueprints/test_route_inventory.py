@@ -28,7 +28,6 @@ EXPECTED_ROUTES = {
     # --- public pages, readable without an account (v1.11) ---
     ('/u/<slug>', ('GET',)),
     ('/u/<slug>/sky', ('GET',)),
-    ('/u/<slug>/allsky', ('GET',)),
     ('/u/<slug>/photos/<public_id>/<size>', ('GET',)),
     ('/static/<path:filename>', ('GET',)),
     ('/sw.js', ('GET',)),
@@ -331,6 +330,8 @@ EXPECTED_ROUTES = {
     ('/api/skytonight/data/bodies', ('GET',)),
     ('/api/skytonight/data/comets', ('GET',)),
     ('/api/skytonight/data/dso', ('GET',)),
+    ('/api/skytonight/data/transients', ('GET',)),
+    ('/api/skytonight/transients/highlights', ('GET',)),
     ('/api/skytonight/moon-advice', ('GET',)),
     ('/api/exports/formats', ('GET',)),
     ('/api/plan-my-night/export/<format_key>', ('GET',)),

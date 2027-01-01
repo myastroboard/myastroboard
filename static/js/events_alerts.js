@@ -9,6 +9,7 @@ const API_ENDPOINT_EVENTS = `${API_BASE}/api/events/upcoming`;
 
 // Cache for events data
 let cachedEvents = null;
+let cachedHighlights = []; // new supernovae and novae worth a card in the banner (transients.js)
 let lastEventsUpdate = null;
 const EVENTS_CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 const EVENTS_ROTARY_INTERVAL = 5000; // 5 seconds
@@ -158,15 +159,18 @@ async function loadAndDisplayEvents() {
         // Check cache first
         const now = new Date().getTime();
         if (cachedEvents && lastEventsUpdate && (now - lastEventsUpdate) < EVENTS_CACHE_DURATION) {
-            displayEvents(cachedEvents);
+            displayEvents(cachedEvents, cachedHighlights);
             return;
         }
 
         const currentLang = (typeof i18n !== 'undefined' && typeof i18n.getCurrentLanguage === 'function')
             ? i18n.getCurrentLanguage()
             : 'en';
-        const response = await fetch(`${API_ENDPOINT_EVENTS}?lang=${encodeURIComponent(currentLang)}`);
-        
+        const [response, highlights] = await Promise.all([
+            fetch(`${API_ENDPOINT_EVENTS}?lang=${encodeURIComponent(currentLang)}`),
+            fetchTransientHighlights(),
+        ]);
+
         if (!response.ok) {
             console.warn(`Failed to fetch events: ${response.status}`);
             return;
@@ -174,8 +178,9 @@ async function loadAndDisplayEvents() {
 
         const eventsData = await response.json();
         cachedEvents = eventsData;
+        cachedHighlights = highlights;
         lastEventsUpdate = new Date().getTime();
-        displayEvents(eventsData);
+        displayEvents(eventsData, highlights);
     } catch (error) {
         console.error("Error loading events:", error);
     }
@@ -183,8 +188,10 @@ async function loadAndDisplayEvents() {
 
 /**
  * Display events in the alerts container & timeline section
+ * @param {object} eventsData
+ * @param {Array<object>} [highlights] new supernovae and novae, shown in the banner only: they have no date to come
  */
-function displayEvents(eventsData) {
+function displayEvents(eventsData, highlights = []) {
     const container = document.getElementById('events-alerts-container');
     if (!container) {
         console.warn("Events alert container not found in DOM");
@@ -230,8 +237,12 @@ function displayEvents(eventsData) {
     }
 
     // BANNER EVENTS MANAGEMENT
-    // If no next event or no visible events, hide the events banner
-    if (!nextEvent || visibleEvents.length === 0) {
+    // The next event first, then what has just appeared in the sky, then the other events
+    const bannerEvents = nextEvent ? visibleEvents.slice() : [];
+    bannerEvents.splice(1, 0, ...highlights.map(transientBannerEvent));
+
+    // Nothing to show: hide the events banner
+    if (bannerEvents.length === 0) {
         // No events to display
         container.style.display = 'none';
         return;
@@ -241,10 +252,7 @@ function displayEvents(eventsData) {
     container.style.display = 'block';
 
     // Display up to first 5 events in continuous rotary banner
-    if (visibleEvents && visibleEvents.length > 0) {
-        const rotaryEvents = visibleEvents.slice(0, 5);
-        startEventsRotary(container, rotaryEvents);
-    }
+    startEventsRotary(container, bannerEvents.slice(0, 5));
 }
 
 function stopEventsRotary() {
@@ -384,7 +392,8 @@ function createEventAlertCard(event) {
     btn.appendChild(btnLabel);
     btn.addEventListener('click', (e) => {
         e.preventDefault();
-        scrollToEventDetails(event.event_type, event.structure_key);
+        if (event.open) event.open();
+        else scrollToEventDetails(event.event_type, event.structure_key);
     });
     actionEl.appendChild(btn);
     banner.appendChild(actionEl);

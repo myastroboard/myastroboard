@@ -1044,6 +1044,20 @@ def test_load_pyongc_rows_skips_dso_without_coords(monkeypatch):
     assert rows[0].name == 'NGC0224'
 
 
+def test_declination_just_south_of_the_equator_keeps_its_sign():
+    """Less than one degree south, the degrees read -0: M 2, M 77 and NGC 3521 are not in the north."""
+    from pyongc import ongc
+
+    from skytonight.skytonight_catalogue_builder import _load_pyongc_rows
+
+    rows = {row.name: row for row in _load_pyongc_rows()}
+
+    for name, declination in {'NGC7089': -0.8233, 'NGC1068': -0.0133, 'NGC3521': -0.0359, 'NGC0428': 0.9816}.items():
+        assert rows[name].dec_degrees == pytest.approx(declination, abs=1e-4)
+    written = {dso.name: dso.dec for dso in ongc.listObjects() if dso.dec}
+    assert all((rows[name].dec_degrees < 0) == text.startswith('-') for name, text in written.items() if name in rows)
+
+
 def test_load_pyongc_rows_skips_dso_with_bad_coord_format(monkeypatch):
     """DSO objects whose coord tuples cause ValueError must be skipped."""
     import types

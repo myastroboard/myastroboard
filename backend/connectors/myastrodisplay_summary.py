@@ -156,7 +156,7 @@ WEEKDAY_KEYS = tuple(
 # substrings of ``object_type``); anything else is ``other``. Documented in docs/MYASTRODISPLAY_API.md.
 TARGET_TYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ('planetary_nebula', ('planetary',)),
-    ('supernova_remnant', ('supernova',)),
+    ('supernova_remnant', ('remnant',)),
     ('globular_cluster', ('globular',)),
     ('cluster_nebula', ('cluster + nebul', 'cluster+nebul', 'cl+n', 'n+cl', 'bn+oc')),
     ('galaxy_group', ('galaxy pair', 'galaxy group', 'galaxy cluster', 'galaxy duo', 'ggroup', 'gtrpl')),
@@ -164,7 +164,7 @@ TARGET_TYPES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ('dark_nebula', ('dark', 'molecular')),
     ('nebula', ('nebula', 'hii')),
     ('open_cluster', ('open cluster', 'star cluster', 'star cloud', 'association')),
-    ('star', ('star',)),
+    ('star', ('star', 'nova', 'cataclysmic')),
 )
 
 

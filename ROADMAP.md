@@ -534,7 +534,7 @@ and can be turned off.
 |---|---|
 | **Why** | The application answers "tonight?" well but not "which night this week?", knows nothing about new objects appearing in the sky, and gives a user nowhere to point people to. A shared instance does not even say whose it is: a first club asked for its own name and logo ([discussion #351](https://github.com/myastroboard/myastroboard/discussions/351)). |
 | **Effort** | High |
-| **Status** | 🗓️ Planned - next release |
+| **Status** | ✅ Implemented |
 
 #### Instance identity
 
@@ -548,43 +548,40 @@ and can be turned off.
 
 #### 7-night outlook
 
-- Seven tiles on the dashboard, one per night: overall score, clouds, wind, dew risk, moonless dark
+- Seven tiles in Astro weather, one per night: overall score, clouds, wind, dew risk, moonless dark
   hours, seeing when available, and a one-line verdict
-- A night opens its hourly detail and its best targets
-- Nights beyond three days are marked as uncertain
+- A night opens its hourly detail and its best targets; nights beyond three days are marked as
+  uncertain
 - Optional notification for the best night of the week; published through the MQTT connector
 
 #### Public observatory page (opt-in)
 
-- A public address without login, per user, off by default; the administrator can disable the
-  feature for the whole instance
+- A public address without login, per user, off by default and allowed by the administrator first
 - The user chooses block by block what is shown: pictures individually marked public, headline
   figures, equipment, badges, tonight's conditions without position
-- No coordinates, no location name, no map; the Observation Log stays private
-- Reuses the v1.9 Community profile blocks and visibility choices, served without a session
-- Carries the instance's name and logo when they are set
-- Link preview tags, and a small embeddable "sky tonight" widget for a club website
+- No coordinates, no location name, no map, no script and no cookie; the Observation Log stays private
+- Link preview, and a small "tonight's sky" frame for a club website, under the instance's own name
+  and logo
 
-#### Transient alerts
+#### Supernovae and novae
 
-- A **Transients** list next to comets: bright supernovae and novae, with tonight's visibility from
-  the user's location
-- Magnitude limit adjustable to the equipment; same actions as any target (altitude chart, framing,
-  Plan My Night, Astrodex)
-- A notification trigger for a new bright transient observable from the location
-- Live source only: no dated hardcoded list; depends on a data source whose access terms allow it. If
-  none is settled in time, this part moves to a later release and the rest ships without it
+- A list next to the comets, from the official register (Transient Name Server): what has just
+  exploded or flared up, with tonight's visibility from the user's location and the actions of any
+  target (altitude chart, framing, Plan My Night, Astrodex, Wishlist)
+- A notification for a new bright one observable from the location, and a card in Notable Events
+- Off until the administrator types the name the source asks for
+- Left out: an alert when a comet brightens. The comet data MyAstroBoard reads gives a predicted
+  magnitude only, never an observed one
 
 #### Planetary and lunar (remainder)
 
 Most of this section shipped early, in v1.10 (Planets tab, Jupiter's moons, Moon tonight, Lunar X
-and V, planetary imaging calculator). What is left:
+and V, planetary imaging calculator). This release adds:
 
 - A planetary score driven by the forecast seeing and the planet's altitude rather than Moon and
   sky darkness - labelled as an indication, the 7Timer seeing being coarse
 - Close conjunctions and lunar occultations of planets and bright stars, with their local time
-- Great Red Spot transits only if a maintained source of its drifting longitude exists; never a
-  hardcoded value
+- Left out: Great Red Spot transits, for want of a maintained source of its drifting longitude
 
 **i18n in 7 languages.**
 
@@ -596,7 +593,7 @@ and V, planetary imaging calculator). What is left:
 |---|---|
 | **Why** | A club or family install reaches many people at once, but today a shared instance only shares equipment, merges Astrodex views and adds up totals in the Community tab. Nothing gives the group a common goal or a next date. Moved up from the 2.x line, where it was waiting for feedback from real groups: a first club now runs MyAstroBoard and offered to test ([discussion #351](https://github.com/myastroboard/myastroboard/discussions/351)). Comes after v1.11 because outings need its 7-night outlook, and the club page its public page. |
 | **Effort** | Medium |
-| **Status** | 🗓️ Planned - after v1.11 |
+| **Status** | 🗓️ Planned - next release |
 
 No external server required - purely local.
 
@@ -686,7 +683,12 @@ Multi-panel planning for targets that exceed the sensor FOV - the multi-panel ex
 - Objects already captured (in Astrodex) shown as filled dots vs. outlines
 - Provides a visual "coverage" layer on top of the planning layer
 
-**Technology:** [Aladin Lite](https://aladin.cds.unistra.fr/AladinLite/) (maintained by CDS Strasbourg) embedded via its JavaScript API - avoids building a sky renderer from scratch and provides professional-grade DSS/HiPS imagery as backdrop. Its license must be confirmed as AGPL-3.0 compatible before adoption; the library is vendored and its imagery goes through a server-side cached proxy, like the map tiles.
+**Technology:** an existing engine rather than a sky renderer written from scratch, chosen with a prototype of each:
+
+- [Celestia Atlas](https://github.com/acocalypso/celestia_atlas) (MIT code, used by Touch'N'Stars, suggested in [discussion #351](https://github.com/myastroboard/myastroboard/discussions/351)) - already has the horizon view for a place and time, a custom horizon, a sensor frame and a night mode; young, and mostly the work of one person. Some of its bundled data has other licenses and would not be taken.
+- [Aladin Lite](https://aladin.cds.unistra.fr/AladinLite/) (LGPL-3.0, maintained by CDS Strasbourg) - long-lived, professional-grade DSS/HiPS imagery; the horizon view and the time slider would be ours to build.
+
+Either one is vendored, and its imagery goes through a server-side cached proxy, like the map tiles.
 
 **i18n in 7 languages.**
 
@@ -703,12 +705,15 @@ Multi-panel planning for targets that exceed the sensor FOV - the multi-panel ex
 #### Plate solve and annotated image
 
 - Analyse an Astrodex picture: centre, field scale and rotation are computed and stored on it
-- **Annotation**: every catalogue object inside the field is labelled on the picture; the annotated
-  image exports as a share card
+- **Annotation**: every catalogue object inside the field is circled at its real size and named, over
+  the picture and only on demand (hover, or a button on a phone), with one line style per kind of
+  object; the annotated image exports as a share card. The first club running MyAstroBoard already
+  does this on [its own gallery](https://astrogaia.cat/galeria/)
 - "Also in this image": each object found can be added to Astrodex in one click
 - Measured field compared with the theoretical field of the equipment combination
-- Built as an opt-in connector (the Astrometry.net public API first; a local solver as an option),
-  because the picture leaves the instance
+- The solution the processing software already wrote (FITS header or `.wcs` file) is read first when
+  there is one: nothing leaves the instance. Otherwise an opt-in connector (the Astrometry.net public
+  API first; a local solver as an option), because the picture leaves the instance
 
 #### Night Copilot
 
@@ -831,7 +836,7 @@ Also:
 | v1.8 | See and Show (framing simulator, share cards, guided tour) | All | Medium | ✅ Implemented |
 | v1.9 | My Progress (year in review, achievements and challenges, profiles and Community) | All | Medium | ✅ Implemented |
 | v1.10 | Effortless Log (FITS import, imaging projects, exports, moon-aware advice) + planets and Moon | Advanced | High | ✅ Implemented |
-| v1.11 | Open to the Outside (instance name and logo, 7-night outlook, public page, transients, planetary remainder) | All | High | 🗓️ Planned |
+| v1.11 | Open to the Outside (instance name and logo, 7-night outlook, public page, supernovae and novae, planetary remainder) | All | High | ✅ Implemented |
 | v1.12 | Club (object of the month, outings, organisers, club page) | Clubs | Medium | 🗓️ Planned |
 | v2.0 | Interactive Sky Chart + mosaic planner | All | High | 💡 Idea |
 | v2.1 | Astro Intelligence (plate solve and annotation, Night Copilot) | All | High | 💡 Idea |

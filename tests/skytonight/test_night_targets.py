@@ -2,6 +2,7 @@
 
 import datetime
 from datetime import UTC
+from zoneinfo import ZoneInfo
 
 import astropy.units as u
 import numpy as np
@@ -160,6 +161,26 @@ def test_only_deep_sky_targets_inside_the_size_limits(catalogue):
     ]
     found = {target['target_id'] for target in night_targets.best_targets_for_night(OHP, NIGHT)['targets']}
     assert found == {'dso-M1', 'dso-M4'}
+
+
+def test_the_night_in_progress_lasts_until_its_end():
+    """After midnight it is still the night of the day before; once it is over, the coming one."""
+    paris = ZoneInfo('Europe/Paris')
+    evening = datetime.datetime(2027, 1, 4, 21, tzinfo=paris)
+    assert night_targets.current_night_date(OHP, evening) == NIGHT
+    assert night_targets.current_night_date(OHP, evening + datetime.timedelta(hours=7)) == NIGHT
+    assert night_targets.current_night_date(OHP, evening + datetime.timedelta(hours=14)) == datetime.date(2027, 1, 5)
+
+
+def test_the_night_of_a_day():
+    """From one nautical twilight to the other, with the limits of the place; none in a white night."""
+    config = {'skytonight': {'constraints': CONSTRAINTS}}
+    night = night_targets.night_of(OHP, NIGHT, config)
+    assert night is not None
+    assert night.start.hour == 18 and night.end.hour == 7
+    assert night.times_local[0] == night.start.replace(microsecond=0) and night.times_local[-1] <= night.end
+    assert night.constraints['altitude_constraint_min'] == 30
+    assert night_targets.night_of(OHP | {'latitude': 69.6}, datetime.date(2027, 6, 21), config) is None
 
 
 def test_no_targets_without_a_nautical_night(catalogue):

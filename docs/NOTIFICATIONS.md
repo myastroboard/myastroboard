@@ -42,6 +42,7 @@ sidebar panel; see [Where notifications are available](#where-notifications-are-
 | `N9` | Solar-system event peak (meteor shower, comet visibility window) | 2 days | `events_alerts.js` / `utils/push_scheduler.py` |
 | `N10` | Best night of the week ahead (**off by default**) | days ahead, by day | `week_outlook.js` / `utils/push_scheduler.py` |
 | `N11` | Remarkable sky event: close conjunction, planet or bright star hidden by the Moon, Lunar X and V (**off by default**) | 12 hours | `events_alerts.js` / `utils/push_scheduler.py` |
+| `N12` | New supernova or nova observable tonight (**off by default**) | none, by day | `transients.js` / `utils/push_scheduler.py` |
 
 IDs are defined as `NOTIF_TRIGGERS` constants in `static/js/notifications.js` and referenced by string in `utils/push_scheduler.py`. (`N8` mirrors `N3` for the CSS station.)
 
@@ -59,9 +60,14 @@ The countdown in the body is a **calendar-day** difference computed in the obser
 - The lead time counts from the **moment to look**: the best view of a pair, the first visible contact of an occultation, the best moment of the Lunar X. The message gives that time and the altitude. The lead is 1 to 24 hours (12 by default, so that an event before dawn is announced the evening before).
 - Each event is announced once, even when a new calculation moves its time by a few minutes.
 
+`N12` tells about a [new supernova or nova](SKYTONIGHT.md#new-supernovae-and-novae). The row only exists once the administrator has turned the list on.
+
+- The object must be identified (not just "something new"), observable tonight, and at least as bright as the limit the user chose (`magnitude_limit`, 9 to 16, 13 by default) **when it was found**. One in a nearby galaxy goes past that limit, and the message says so: it may get much brighter.
+- It is news for three days after the object was announced, or after a spectrum told what it is. Each object is announced once, for the first of the user's locations that can see it, between 9:00 and 21:00 there.
+
 ### Multi-location behavior
 
-- Location-scoped triggers (N3-N11) are evaluated **once per (user, attributed location)** pair, reading each location's own cache slots. Plan triggers (N1/N2) stay per-plan - a plan is pinned to its own location.
+- Location-scoped triggers (N3-N11; `N12` goes through the locations until one sees the object) are evaluated **once per (user, attributed location)** pair, reading each location's own cache slots. Plan triggers (N1/N2) stay per-plan - a plan is pinned to its own location.
 - When a user has **more than one** attributed location, the message body carries the location name (i18n key `push_location_suffix`, e.g. *"... at Dark Sky Site"*). Single-location users see messages exactly as before.
 - Per-location mute: `preferences.notifications.disabled_location_ids` (edited in My settings -> Notifications, only visible with >1 attributed location) removes a location from all trigger evaluation for that user.
 - Deduplication keys are per location (`<trigger>@<location_id>`), so the same event at two sites notifies once per site.
@@ -85,7 +91,7 @@ Three layers, each built on the previous one:
   endpoint purged server-side).
 
 ### Phase B - Settings UI
-- My settings -> Notifications sub-tab (N1-N11 toggles, lead times, Kp threshold, test button)
+- My settings -> Notifications sub-tab (N1-N12 toggles, lead times, Kp threshold, magnitude limit, test button)
 - Preferences stored server-side on the account under `preferences.notifications`
 
 ### Phase C - Web Push
@@ -210,7 +216,7 @@ the next cycle.
 | `GET`  | `/api/push/subscriptions` | `@login_required` | Lists subscriptions for the current user. Returns `{"subscriptions": [{index, provider, created_at, endpoint_tail}]}`. `provider` is one of `apple`, `google`, `microsoft`, `mozilla`, or `other` for an older subscription to an unknown service. Full endpoints are not exposed - only the last 20 chars as `endpoint_tail`. |
 | `DELETE` | `/api/push/subscriptions` | `@login_required` | Removes **all** server-side subscriptions for the current user. The UI also calls `pushManager.getSubscription().unsubscribe()` to clean the browser side. Returns `{"removed": N}`. |
 | `POST` | `/api/push/test` | `@login_required` | Sends a generic test push to all subscriptions; removes dead endpoints. Returns `{"delivered": N, "total": N, "cleaned": N}`, or `429` while another test of the account is running |
-| `POST` | `/api/push/test/<trigger_id>` | `@login_required` | Fires a realistic test push for a specific trigger (`N1`-`N11`) with hardcoded sample data, bypassing all condition/cooldown checks. Useful for end-to-end validation. Returns `{"trigger", "delivered", "total", "title", "body"}`. Fire all from console: `['N1','N2','N3','N4','N5','N6','N7','N8','N9','N10','N11'].forEach((n,i) => setTimeout(() => fetch('/api/push/test/'+n,{method:'POST'}).then(r=>r.json()).then(d=>console.log(n,d)), i*2000))` |
+| `POST` | `/api/push/test/<trigger_id>` | `@login_required` | Fires a realistic test push for a specific trigger (`N1`-`N12`) with hardcoded sample data, bypassing all condition/cooldown checks. Useful for end-to-end validation. Returns `{"trigger", "delivered", "total", "title", "body"}`. Fire all from console: `['N1','N2','N3','N4','N5','N6','N7','N8','N9','N10','N11','N12'].forEach((n,i) => setTimeout(() => fetch('/api/push/test/'+n,{method:'POST'}).then(r=>r.json()).then(d=>console.log(n,d)), i*2000))` |
 
 ### User model
 
@@ -277,9 +283,10 @@ self.addEventListener('pushsubscriptionchange', event => { ... });
 | `#notif-permission-banner` | `div.alert` | Permission state + push status (two lines when granted) |
 | `#notif-enable-btn` | `button.btn-warning` | Calls `requestPermission()` + `_turnPushOn()`; hidden when denied, and when this account already enabled notifications in this browser |
 | `#notif-master-toggle` | `input[checkbox]` | Master enable/disable |
-| `#notif-trigger-N1` ... `#notif-trigger-N11` | `input[checkbox]` | Per-trigger toggle |
+| `#notif-trigger-N1` ... `#notif-trigger-N12` | `input[checkbox]` | Per-trigger toggle |
 | `#notif-lead-N1` ... `#notif-lead-N6`, `#notif-lead-N8`, `#notif-lead-N9`, `#notif-lead-N11` | `select` | Lead time (minutes for N1-N6/N8; days for N9 and hours for N11, both stored in minutes) |
 | `#notif-kp-threshold` | `select` | Kp threshold (N7 only) |
+| `#notif-magnitude-limit` | `select` | Faintest magnitude at discovery (N12 only) |
 | `#notif-save-btn` | `button.btn-primary` | Async save to server |
 | `#notif-test-btn` | `button.btn-outline-secondary` | Fires a sample notification |
 | `#notif-save-message` | `div.alert` | Feedback (auto-hides after 3 s) |
@@ -316,7 +323,8 @@ const prefs = notificationManager.getPrefs();
 //     N7: { enabled: true, kp_threshold: 6 },
 //     N9: { enabled: true, lead_minutes: 2880 }, // day-equivalent minutes (2 days)
 //     N10: { enabled: false },
-//     N11: { enabled: false, lead_minutes: 720 }
+//     N11: { enabled: false, lead_minutes: 720 },
+//     N12: { enabled: false, magnitude_limit: 13 }
 //   }
 // }
 
@@ -324,6 +332,7 @@ await notificationManager.savePrefs(prefs); // async - POSTs to /api/auth/prefer
 notificationManager.isTriggerEnabled('N7')
 notificationManager.getLeadMinutes('N1')
 notificationManager.getKpThreshold()
+notificationManager.getMagnitudeLimit()
 ```
 
 ### Deduplication
@@ -358,10 +367,10 @@ subscription - the server-side scheduler owns delivery in that case (see Phase A
 |------|------|
 | `static/js/notifications.js` | `NotificationManager`, settings UI, background poller, Web Push subscription |
 | `backend/utils/push_manager.py` | VAPID key generation/persistence, `send_push()` wrapper around pywebpush |
-| `backend/utils/push_scheduler.py` | Background thread; evaluates N1-N11 server-side every 5 min (every minute while a user's Plan My Night is running or starts within 30 min); sends push |
+| `backend/utils/push_scheduler.py` | Background thread; evaluates N1-N12 server-side every 5 min (every minute while a user's Plan My Night is running or starts within 30 min); sends push |
 | `templates/index.html` | Notifications sub-tab (My settings -> Notifications) |
 | `static/sw.js` | `push`, `notificationclick` + `pushsubscriptionchange` event listeners |
-| `static/i18n/*.json` | `notifications.*` namespace (N1-N9 titles/bodies), `settings.notifications_*`, `settings.push_n*` (server messages, and N10 and N11 in the browser), `week_outlook.night_names.*` |
+| `static/i18n/*.json` | `notifications.*` namespace (N1-N9 titles/bodies), `settings.notifications_*`, `settings.push_n*` (server messages, and N10, N11 and N12 in the browser), `week_outlook.night_names.*` |
 | database setting `vapid` | Generated VAPID key pair - **never delete or regenerate** (invalidates all subscriptions) |
 
 ---

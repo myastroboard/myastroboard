@@ -205,6 +205,7 @@ from blueprints.session_analytics import session_analytics_bp
 from blueprints.skytonight_api import skytonight_bp
 from blueprints.tracking import tracking_bp
 from blueprints.weather import weather_bp
+from skytonight import transients
 from skytonight.skytonight_scheduler_manager import get_or_create_skytonight_scheduler
 
 app.register_blueprint(skytonight_bp)
@@ -405,7 +406,7 @@ def index():
     # Get version for cache busting
     version = get_repo_version()
 
-    return render_template('index.html', version=version)
+    return render_template('index.html', version=version, transients_enabled=transients.is_enabled())
 
 
 @app.route('/login')

@@ -21,9 +21,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Calendar: planets and bright stars hidden by the Moon, and close pairs with a bright star, with the local time and the
   altitude to look at, and an optional notification for the remarkable ones. Adds the event type "Lunar Occultation" for the
   Lovelace card and MyAstroDisplay ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#conjunctions-and-occultations-astroweatherclose_approachespy)).
+- Supernovae and novae: the stars that have just exploded, where each one is tonight, and an optional notification. Off
+  until the administrator types the name the source asks for (App settings -> Configuration, SkyTonight -> Supernovae and
+  novae, [SKYTONIGHT.md](docs/SKYTONIGHT.md#new-supernovae-and-novae)).
 
 ### Fixes
 
+- SkyTonight: objects less than one degree south of the celestial equator (M 2, M 77 and about 120 others) were placed as
+  far north of it. Their altitude, score and framing are right after the next calculation.
 - Calendar: oppositions and greatest elongations are dated to their exact moment; an opposition used to read "today" for
   ten days. A conjunction only counts as visible when both objects are up in a dark sky, no longer in daylight.
 - Calendar: a New Moon is listed once, at its exact time, and no longer on two or three nights in a row.

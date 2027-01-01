@@ -22,7 +22,8 @@ Caches are split into two buckets (full details: [docs/LOCATIONS.md](LOCATIONS.m
   `weather_forecast`, `astro_weather`, `week_outlook` (single source of truth:
   `cache_store.LOCATION_SCOPED_CACHE_TTLS`).
 - **Global caches** keep the single-slot module-level shape: `spaceflight_launches`,
-  `spaceflight_astronauts`, `spaceflight_events`, `iers`, the AllSky health cache (its sensor data
+  `spaceflight_astronauts`, `spaceflight_events`, `iers`, `transients` (the discoveries are the same
+  everywhere; their visibility is computed per location on request), the AllSky health cache (its sensor data
   arrives over MQTT, not through a cache job), and
   the version-check cache. The ISS/CSS **TLE fetch** is also global (its own on-disk
   cache inside `space/iss_passes.py`/`space/css_passes.py`); only pass-visibility math is per
@@ -69,6 +70,7 @@ Each cache job has an individual TTL defined in `backend/utils/constants.py`:
 | `spaceflight_launches` | 2 hours | Launch Library API budget and cadence |
 | `spaceflight_astronauts` | 6 hours | Crew roster changes are less frequent |
 | `spaceflight_events` | 2 hours | Event feed changes but does not require minute-level polling |
+| `transients` | 3 hours | New supernovae and novae: the source writes one file a day, shortly after midnight UT. Only once the administrator gave the name it asks for; a failed download keeps the stored list and waits for the next turn |
 | `iers` | 21 days | Earth-orientation data is long-lived. A downloaded table replaces the stored one only when it can be read and reaches past today |
 
 **Note on Weather Data:**

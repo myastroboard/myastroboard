@@ -2,7 +2,7 @@
 Server-side push notification scheduler.
 
 Runs every POLL_INTERVAL_SECONDS in a background thread.
-Evaluates N1-N11 trigger conditions using cached data, then sends Web Push
+Evaluates N1-N12 trigger conditions using cached data, then sends Web Push
 to subscribed users whose notifications are enabled and cooldown has elapsed.
 
 Cooldown is tracked in-memory (resets on server restart, acceptable for a
@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -48,6 +48,9 @@ _n10_announced: dict[tuple[str, str], str] = {}
 
 # {(user_id, location key of N11): {event: its moment}} - one message per event
 _n11_announced: dict[tuple[str, str], dict[str, datetime]] = {}
+
+# {user_id: ids of the objects N12 announced} - one message per object
+_n12_announced: dict[str, set[str]] = {}
 
 # True when any user has an active or near (≤30 min) observation session
 _any_active_night: bool = False
@@ -854,6 +857,61 @@ def _check_n11_remarkable(
         break  # one per poll cycle: the next one goes out a few minutes later
 
 
+_N12_DEFAULT_MAGNITUDE_LIMIT = 13
+# How long a supernova or a nova is news, once it has been announced or identified
+_N12_NEWS = timedelta(days=3)
+
+
+def _check_n12_new_object(user: Any, locations: list[dict[str, Any]], multi: bool) -> None:
+    """N12 - a new supernova or nova observable tonight, off until the user turns it on.
+
+    Bright enough when it was found for the limit the user chose, or close enough to become so. Sent
+    once per object, for the first of the user's locations that can see it, and by day like N10.
+    """
+    trigger = _get_notif_prefs(user).get('N12', {})
+    if not trigger.get('enabled', False):
+        logger.debug(f"N12 skip {user.username}: trigger disabled")
+        return
+
+    from skytonight import transients_tonight  # lazy: astropy, only needed once the trigger is on
+
+    now = datetime.now(UTC)
+    limit = trigger.get('magnitude_limit', _N12_DEFAULT_MAGNITUDE_LIMIT)
+    announced = _n12_announced.setdefault(user.user_id, set())
+    for location in locations:
+        timezone = ZoneInfo(location.get('timezone') or 'UTC')
+        if not _N10_FIRST_HOUR <= now.astimezone(timezone).hour < _N10_LAST_HOUR:
+            continue
+        for item in transients_tonight.tonight(location, now)['objects']:
+            if (
+                item['id'] in announced
+                or not item['observable']
+                or not transients_tonight.is_remarkable(item, limit)
+                or now - datetime.fromisoformat(item['news_at']) > _N12_NEWS
+            ):
+                continue
+            faint = item['magnitude'] > limit
+            body = _t(
+                user,
+                'push_n12_body_nearby' if faint else 'push_n12_body',
+                name=f"{item['name']} ({item['galaxy']})" if item['galaxy'] else item['name'],
+                magnitude=f"{item['magnitude']:.1f}",
+                altitude=item['max_altitude'],
+                time=datetime.fromisoformat(item['best_time']).strftime('%H:%M'),
+            )
+            sent = _send(
+                user,
+                f"N12:{item['id']}",
+                _t(user, f"push_n12_title_{item['kind']}"),
+                _with_location(user, body, location.get('name'), multi),
+                '/#skytonight/skytonight-transients',
+                ttl=12 * 60 * 60,
+            )
+            if sent:
+                announced.add(item['id'])
+            return  # one per poll cycle: the next one goes out a few minutes later
+
+
 # ---------------------------------------------------------------------------
 # Main poll loop
 # ---------------------------------------------------------------------------
@@ -937,6 +995,7 @@ def _poll_user(user: Any, locations: list[Any], caches_for: Callable[[str], dict
         _check_n11_remarkable(
             user, [caches['planetary_events'], caches['special_phenomena']], location.get('timezone'), loc_ctx
         )
+    _check_n12_new_object(user, watched, multi_location)
 
     return _is_night_near(plan_payload)
 
@@ -944,7 +1003,7 @@ def _poll_user(user: Any, locations: list[Any], caches_for: Callable[[str], dict
 def _poll() -> None:
     """Single poll cycle: evaluate all triggers for all users.
 
-    Multi-location (v1.2): location-scoped triggers (N3-N11) run once per
+    Multi-location (v1.2): location-scoped triggers (N3-N11; N12 once per object) run once per
     (user, attributed location) pair - minus locations the user muted via
     preferences.notifications.disabled_location_ids. Per-location caches are
     preloaded once per cycle. Plan triggers (N1/N2) stay per-plan (the plan is

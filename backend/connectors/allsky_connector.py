@@ -88,11 +88,6 @@ def fetch_from_camera(url: str, **options: Any) -> requests.Response:
     return outbound.stream(_force_ipv4(url), names=(urlparse(url).hostname or "",), **options)
 
 
-def read_from_camera(url: str, **options: Any) -> requests.Response:
-    """Like ``fetch_from_camera``, for a file read whole: the options are those of ``outbound.get``."""
-    return outbound.get(_force_ipv4(url), names=(urlparse(url).hostname or "",), **options)
-
-
 def _normalize_sensor_data(data: Any) -> dict[str, Any]:
     """Return AllSky variables under their ``AS_`` names, plus ``DAY_OR_NIGHT``.
 

@@ -16,6 +16,7 @@ const NOTIF_TRIGGERS = Object.freeze({
     N9: 'N9', // Heads-up ahead of a meteor shower / comet visibility window's peak
     N10: 'N10', // Best night of the week ahead (off by default)
     N11: 'N11', // Remarkable sky event: close conjunction, occultation, Lunar X (off by default)
+    N12: 'N12', // New supernova or nova observable tonight (off by default)
 });
 
 // The logo of the instance when it has one (templates/_head_icons.html)
@@ -39,11 +40,29 @@ const _NOTIF_DEFAULTS = Object.freeze({
         N9: Object.freeze({ enabled: true, lead_minutes: 2880 }), // 2 days, stored as day-equivalent minutes
         N10: Object.freeze({ enabled: false }), // planning news, not an event about to happen: opt-in
         N11: Object.freeze({ enabled: false, lead_minutes: 720 }), // 12 h: what is best seen before dawn is announced the evening before
+        N12: Object.freeze({ enabled: false, magnitude_limit: 13 }), // news like N10: opt-in
     }),
 });
 
 // N9's lead choices, in days (stored as day-equivalent minutes); shared with the setup wizard.
 const NOTIF_N9_LEAD_DAYS = Object.freeze([1, 2, 3, 5, 7]);
+
+// N12's limits, in magnitudes; shared with the setup wizard. The server takes 8 to 16.
+const NOTIF_N12_MAGNITUDES = Object.freeze([9, 10, 11, 12, 13, 14, 15, 16]);
+
+/** Fill an N12 <select> with its magnitude limits, keeping its current value. */
+function fillNotifMagnitudeSelect(select) {
+    if (!select) return;
+    const current = select.value;
+    DOMUtils.clear(select);
+    NOTIF_N12_MAGNITUDES.forEach((magnitude) => {
+        const opt = document.createElement('option');
+        opt.value = String(magnitude);
+        opt.textContent = String(magnitude);
+        select.appendChild(opt);
+    });
+    if (current) select.value = current;
+}
 
 // N11's lead choices, in hours (stored in minutes); shared with the setup wizard.
 const NOTIF_N11_LEAD_HOURS = Object.freeze([1, 3, 6, 12, 24]);
@@ -180,6 +199,10 @@ class NotificationManager {
         return this.getPrefs().triggers?.N7?.kp_threshold ?? 6;
     }
 
+    getMagnitudeLimit() {
+        return this.getPrefs().triggers?.N12?.magnitude_limit ?? 13;
+    }
+
     // ── Deduplication (in-memory, resets on page reload) ─────────────────
 
     markNotified(triggerId) {
@@ -201,7 +224,7 @@ class NotificationManager {
      * True when this device has an active Web Push subscription.
      *
      * With push active, the server-side scheduler (utils/push_scheduler.py)
-     * delivers every N1-N11 alert on its own. Firing a local Notification from
+     * delivers every N1-N12 alert on its own. Firing a local Notification from
      * the in-app poller as well double-notifies - once here, once from the
      * service-worker `push` handler, each with its own wording. `notify()` and
      * the poller therefore bail out when this is true; the in-app path stays as
@@ -242,7 +265,7 @@ class NotificationManager {
     /**
      * Show a native browser notification for the given trigger.
      *
-     * @param {string} triggerId  - one of NOTIF_TRIGGERS (N1-N11)
+     * @param {string} triggerId  - one of NOTIF_TRIGGERS (N1-N12)
      * @param {string} title
      * @param {string} body
      * @param {object} [options]
@@ -590,6 +613,11 @@ async function _runNotificationChecks() {
             if (data && typeof _checkWeekOutlookN10 === 'function') _checkWeekOutlookN10(data);
         } catch (_) {}
     }
+
+    // N12 - New supernova or nova (off by default, and only once an admin has turned the list on)
+    try {
+        await checkNewObjectNotification();
+    } catch (_) {}
 }
 
 function _scheduleNextPoll() {
@@ -724,6 +752,11 @@ function _loadPrefsIntoUI() {
     const kp = document.getElementById('notif-kp-threshold');
     if (kp) kp.value = String(notificationManager.getKpThreshold());
 
+    const magnitude = document.getElementById('notif-magnitude-limit');
+    if (magnitude) magnitude.value = String(notificationManager.getMagnitudeLimit());
+    // Nothing to announce until an admin has turned the list on
+    document.getElementById('notif-row-N12')?.classList.toggle('d-none', !transientsEnabled());
+
     _renderNotifLocationMutes();
 }
 
@@ -793,6 +826,9 @@ function _collectPrefsFromUI() {
 
     const kp = document.getElementById('notif-kp-threshold');
     if (kp) prefs.triggers.N7.kp_threshold = parseInt(kp.value, 10);
+
+    const magnitude = document.getElementById('notif-magnitude-limit');
+    if (magnitude) prefs.triggers.N12.magnitude_limit = parseInt(magnitude.value, 10);
 
     // Per-location mutes (v1.2): unchecked toggle = muted location
     const locToggles = document.querySelectorAll('.notif-location-toggle');
@@ -919,6 +955,7 @@ function initNotificationSettingsUI() {
     // Labels first: _loadPrefsIntoUI() then selects the saved value among these options.
     fillNotifLeadDaysSelect(document.getElementById('notif-lead-N9'));
     fillNotifLeadHoursSelect(document.getElementById('notif-lead-N11'));
+    fillNotifMagnitudeSelect(document.getElementById('notif-magnitude-limit'));
     _loadPrefsIntoUI();
     _loadSubscriptionList();
 

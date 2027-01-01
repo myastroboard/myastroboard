@@ -249,15 +249,6 @@ def conditions(page: PublicPage, config: dict[str, Any], now: datetime | None = 
     return kept
 
 
-# --- AllSky camera -------------------------------------------------------------------------
-
-
-def allsky_camera(config: dict[str, Any]) -> dict[str, Any] | None:
-    """The settings of the AllSky connector when the admin lets public pages show its picture."""
-    camera = (config.get('connectors') or {}).get('allsky') or {}
-    return camera if app_settings.public_allsky_allowed() and camera.get('enabled') and camera.get('url') else None
-
-
 # --- The page ------------------------------------------------------------------------------
 
 
@@ -266,7 +257,6 @@ def build_blocks(page: PublicPage, config: dict[str, Any], location_bortle: dict
     blocks: dict[str, Any] = {
         'gallery': gallery(page, config),
         'conditions': conditions(page, config),
-        'allsky': page.shows('allsky') and allsky_camera(config) is not None,
     }
     shown = [block for block in ('stats', 'badges', 'equipment') if page.shows(block)]
     if (getattr(page.user, 'preferences', None) or {}).get('achievements_enabled') is False:

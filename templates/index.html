@@ -94,7 +94,7 @@
         <link rel="stylesheet" href="{{ base }}/static/css/bs_timeline.css?v={{ version }}">
     </noscript>
 </head>
-<body>
+<body data-transients="{{ 'on' if transients_enabled else 'off' }}">
 
     <div class="hero text-center mb-2 pb-1">
         <h1 class="display-5 fw-bold">
@@ -1928,6 +1928,25 @@
                             </div>
                         </div>
 
+                        <!-- N12 - New supernova or nova observable tonight (only while an admin has the list turned on) -->
+                        <div class="col-12 d-none" id="notif-row-N12">
+                            <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N12" data-trigger="N12" role="switch">
+                                    <label class="form-check-label" for="notif-trigger-N12">
+                                        <i class="bi bi-stars text-danger icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.notifications_n12">New supernova or nova observable tonight</span>
+                                    </label>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 ms-auto">
+                                    <label class="form-label mb-0 text-muted small" for="notif-magnitude-limit" data-i18n="settings.notifications_magnitude_label">Up to magnitude</label>
+                                    <select class="form-select form-select-sm w-auto" id="notif-magnitude-limit">
+                                        <!-- Options built by fillNotifMagnitudeSelect() (notifications.js) -->
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
                     </div>
 
                     <!-- Per-location mute (only shown when the user has >1 attributed location, v1.2) -->
@@ -2437,17 +2456,41 @@
                         <input class="form-check-input" type="checkbox" id="app-setting-public-pages" role="switch">
                         <label class="form-check-label" for="app-setting-public-pages" data-i18n="settings.public_pages_enable">Let members open a public page</label>
                     </div>
-                    <div class="form-check form-switch mb-2">
-                        <input class="form-check-input" type="checkbox" id="app-setting-public-allsky" role="switch" aria-describedby="app-setting-public-allsky-help">
-                        <label class="form-check-label" for="app-setting-public-allsky" data-i18n="settings.public_pages_allsky">Let these pages show the live AllSky picture</label>
-                        <div class="form-text" id="app-setting-public-allsky-help" data-i18n="settings.public_pages_allsky_help">Anyone then sees the picture as the camera writes it: check that no coordinates or place name are printed on it. The stars alone are enough to work out where the camera is.</div>
-                    </div>
                     <div class="button-group mt-2">
                         <button type="button" id="save-app-settings-public" class="btn btn-primary">
                             <i class="bi bi-save icon-inline" aria-hidden="true"></i>
                             <span data-i18n="settings.app_settings_save_btn">Save</span>
                         </button>
                         <span id="app-settings-public-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- New supernovae and novae: the contact name the Transient Name Server asks for -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-stars text-danger icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="transients.title">Supernovae and novae</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.tns_desc">Adds a SkyTonight sub-tab with the supernovae and novae that have just been found, and where they are tonight. The list comes from the Transient Name Server (TNS), where astronomers report them. It stays off until you type a name below.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-tns-name" data-i18n="settings.tns_name_label">Who runs this instance</label>
+                            <input type="text" class="form-control" id="app-setting-tns-name" autocomplete="off" aria-describedby="app-setting-tns-help app-setting-tns-sent" data-i18n-placeholder="settings.tns_name_placeholder" placeholder="Your name, or your club's">
+                            <div class="form-text d-none" id="app-setting-tns-status" role="status"></div>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-text mt-0" id="app-setting-tns-help" data-i18n="settings.tns_name_why">Why a name: the TNS asks every program that downloads its list to say who is behind it, so that it can tell installations apart and reach someone if one misbehaves. That is why "MyAstroBoard" is refused: it would not say who you are.</div>
+                            <div class="form-text" id="app-setting-tns-sent" data-i18n="settings.tns_name_sent">What is sent: this name and the IP address of this server, to the TNS (Weizmann Institute of Science, Israel), every few hours. Nothing about your members or your locations. Leave it empty to turn the list off.</div>
+                        </div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-transients" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-transients-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
                     </div>
                 </div>
 
@@ -3739,6 +3782,7 @@
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://www.mediawiki.org/wiki/REST_API" target="_blank" rel="noopener noreferrer">Wikipedia REST API <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- object descriptions</span></li>
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://www.swpc.noaa.gov" target="_blank" rel="noopener noreferrer">NOAA SWPC <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- aurora &amp; geomagnetic forecast</span></li>
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://ssd-api.jpl.nasa.gov" target="_blank" rel="noopener noreferrer">JPL Small-Body Database <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- comet lookup data</span></li>
+                                    <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://www.wis-tns.org" target="_blank" rel="noopener noreferrer">Transient Name Server <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- new supernovae and novae</span></li>
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://svs.gsfc.nasa.gov/4720/" target="_blank" rel="noopener noreferrer">NASA's Scientific Visualization Studio <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- Moon texture (CGI Moon Kit)</span></li>
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://mymemory.translated.net" target="_blank" rel="noopener noreferrer">MyMemory Translation API <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- on-demand translation</span></li>
                                     <li class="mb-0 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://github.com/mawinkler/uptonight" target="_blank" rel="noopener noreferrer">uptonight <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- original source of bundled catalogue data</span></li>
@@ -4242,6 +4286,7 @@
     <script src="{{ base }}/static/js/skytonight_scheduler.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/moon.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/moon_advice.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/transients.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/exports.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/planets.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/sun.js?v={{ version }}"></script>

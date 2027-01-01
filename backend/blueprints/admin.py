@@ -13,6 +13,7 @@ from typing import Any
 from flask import Blueprint, Response, jsonify, request, send_file, session
 
 from db import legacy_import
+from skytonight import tns_client, transients
 from utils import account_sessions, backup_archive, instance_identity, repo_config
 from utils import app_settings as _app_settings
 from utils.auth import admin_required, user_manager
@@ -40,6 +41,7 @@ def get_app_settings_api():
     proxy_addresses = settings.get('proxy_addresses')
     proxy_address = forwarding_peer(request.environ)
     identity = instance_identity.get_identity()
+    found = transients.current()
     return jsonify(
         {
             'vapid_contact_email': settings.get('vapid_contact_email', ''),
@@ -62,7 +64,9 @@ def get_app_settings_api():
             'instance_description_max_length': instance_identity.DESCRIPTION_MAX_LENGTH,
             'instance_logo_path': identity.logo_path(),
             'public_pages_enabled': _app_settings.public_pages_enabled(),
-            'public_pages_allsky': settings.get('public_pages_allsky') is True,
+            'tns_contact_name': tns_client.contact_name(),
+            'tns_contact_name_max_length': tns_client.CONTACT_MAX_LENGTH,
+            'transients': {key: found[key] for key in ('state', 'through', 'stale', 'failure')},
             'log_retention_days': _app_settings.get_log_retention_days(),
             'log_level': log_level,
             'console_log_level': console_log_level,
@@ -144,6 +148,16 @@ def update_app_settings_api():
     except instance_identity.IdentityError as error:
         return jsonify({'error': _IDENTITY_ERRORS[error.key], 'error_key': error.key}), 400
 
+    try:
+        tns_contact_name = tns_client.normalize_contact_name(
+            data.get('tns_contact_name', _app_settings.get_tns_contact_name())
+        )
+    except tns_client.ContactNameError as error:
+        # Only a name that was typed is refused: one from a restored backup must not block the other settings
+        if 'tns_contact_name' in data:
+            return jsonify({'error': str(error), 'error_key': error.key}), 400
+        tns_contact_name = ''
+
     # Turning on HTTPS-only cookies from a plain-HTTP page would lock the admin out: the browser
     # drops every Secure cookie the server sends to that page, so signing in (and out) stops
     # working there. Only the switch from off to on is refused; a value already on is kept.
@@ -198,10 +212,12 @@ def update_app_settings_api():
         # Changed by its own route only (blueprints/instance.py)
         'instance_logo': old_settings.get('instance_logo', ''),
         'public_pages_enabled': public_pages_enabled,
-        'public_pages_allsky': data.get('public_pages_allsky', old_settings.get('public_pages_allsky')) is True,
+        'tns_contact_name': tns_contact_name,
     }
 
     _app_settings.save_app_settings(new_settings)
+    if tns_contact_name != old_settings.get('tns_contact_name', ''):
+        transients.contact_name_changed(tns_contact_name)
 
     # Log levels apply right away in this worker; the other workers follow within seconds
     refresh_log_levels(force=True)
@@ -225,6 +241,7 @@ def update_app_settings_api():
         f"search_engine_indexing={new_settings['search_engine_indexing']}, "
         f"external_base_url={new_settings['external_base_url'] or 'unset'}, "
         f"log_retention_days={new_settings['log_retention_days']}, "
+        f"tns_contact={'set' if new_settings['tns_contact_name'] else 'empty'}, "
         f"log_level={new_settings['log_level']}, "
         f"console_log_level={new_settings['console_log_level']}"
     )
