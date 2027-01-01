@@ -52,6 +52,8 @@ _MASKABLE_ICON, _MASKABLE_ICON_SIZE, _MASKABLE_ICON_ROOM = 'icon-maskable', 512,
 LOGO_VARIANTS = ('logo', *(f'icon-{size}' for size in _ICON_SIZES), _APPLE_ICON, _MASKABLE_ICON)
 
 _LOGO_VERSION = re.compile(r'[0-9a-f]{16}')
+# The end of the file name of each picture: a name that comes from an address is looked up, never used
+_LOGO_FILE_ENDINGS = {variant: f'_{variant}.png' for variant in LOGO_VARIANTS}
 
 
 class IdentityError(ValueError):
@@ -135,9 +137,10 @@ def get_identity() -> InstanceIdentity:
 
 def _logo_file_path(version: str, variant: str) -> str | None:
     """Where a picture of the logo is stored; None for a name that is not one of ours."""
-    if not _LOGO_VERSION.fullmatch(version) or variant not in LOGO_VARIANTS:
+    ending = _LOGO_FILE_ENDINGS.get(variant)
+    if ending is None or not _LOGO_VERSION.fullmatch(version):
         return None
-    return os.path.join(INSTANCE_DIR, f'{version}_{variant}.png')
+    return os.path.join(INSTANCE_DIR, f'{version}{ending}')
 
 
 def logo_file(version: str, variant: str = 'logo') -> str | None:

@@ -82,6 +82,11 @@ _IDENTITY_ERRORS = {
     'settings.instance_name_invalid': 'The name of the instance contains invalid characters',
     'settings.instance_description_too_long': 'The description of the instance is too long',
 }
+_TNS_NAME_ERRORS = {
+    'settings.tns_name_too_long': 'The name is too long',
+    'settings.tns_name_invalid': 'The name is not valid',
+    'settings.tns_name_application': 'The name of the application is not accepted',
+}
 
 
 def _believed_proxies(settings: dict[str, Any]) -> Any:
@@ -155,7 +160,7 @@ def update_app_settings_api():
     except tns_client.ContactNameError as error:
         # Only a name that was typed is refused: one from a restored backup must not block the other settings
         if 'tns_contact_name' in data:
-            return jsonify({'error': str(error), 'error_key': error.key}), 400
+            return jsonify({'error': _TNS_NAME_ERRORS[error.key], 'error_key': error.key}), 400
         tns_contact_name = ''
 
     # Turning on HTTPS-only cookies from a plain-HTTP page would lock the admin out: the browser

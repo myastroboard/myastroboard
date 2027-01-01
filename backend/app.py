@@ -91,6 +91,7 @@ from utils import (
 # same reason as the re-exports below (monkeypatch.setattr(app.user_manager, ...)).
 from utils.auth import get_current_user, user_manager  # noqa: F401
 from utils.constants import DATA_DIR_CACHE
+from utils.i18n_utils import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from utils.json_provider import PlainJSONProvider
 from utils.logging_config import get_logger
 from utils.txtconf_loader import get_repo_version
@@ -449,6 +450,12 @@ def privacy_notice_page():
     )
 
 
+# English is the manifest without a language in its name
+_LOCALIZED_MANIFESTS = {
+    lang: f'manifest.{lang}.webmanifest' for lang in SUPPORTED_LANGUAGES if lang != DEFAULT_LANGUAGE
+}
+
+
 def _manifest_response(filename: str) -> Response:
     """A PWA manifest of the static folder, under the name and logo of the instance when it has its own."""
     identity = instance_identity.get_identity()
@@ -471,10 +478,10 @@ def web_manifest():
 @app.route('/manifest.<lang>.webmanifest')
 def web_manifest_localized(lang: str):
     """Serve localized PWA web manifest"""
-    allowed = {'fr', 'es', 'de', 'it', 'pt', 'ca'}
-    if lang not in allowed:
+    filename = _LOCALIZED_MANIFESTS.get(lang)
+    if filename is None:
         return '', 404
-    return _manifest_response(f'manifest.{lang}.webmanifest')
+    return _manifest_response(filename)
 
 
 @app.route('/sw.js')

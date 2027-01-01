@@ -6,6 +6,7 @@ admin endpoints, and various API utility routes.
 
 import calendar
 import datetime
+import json
 import os
 import sys
 import tempfile
@@ -38,6 +39,7 @@ from cache import cache_store as _cache_store
 from tests.http_answers import HttpAnswer, answering
 from tests.session_helpers import fill_session
 from utils import route_helpers as _route_helpers_mod
+from utils.i18n_utils import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 
 
 def _install_default_location_id():
@@ -215,20 +217,18 @@ class TestStaticFileRoutes:
         assert resp.status_code == 200
         resp.close()
 
-    def test_manifest_localized_returns_200_or_404(self, client):
-        resp = client.get('/manifest.en.webmanifest')
-        assert resp.status_code in (200, 404)
+    @pytest.mark.parametrize('lang', [lang for lang in SUPPORTED_LANGUAGES if lang != DEFAULT_LANGUAGE])
+    def test_every_language_has_its_manifest(self, client, lang):
+        """The service worker does not install when one of them is missing."""
+        resp = client.get(f'/manifest.{lang}.webmanifest')
+        assert resp.status_code == 200
+        assert json.loads(resp.data)['lang'].startswith(lang)
         resp.close()
 
-    def test_manifest_localized_fr_returns_200_or_404(self, client):
-        resp = client.get('/manifest.fr.webmanifest')
-        assert resp.status_code in (200, 404)
-        resp.close()
-
-    def test_manifest_localized_ca_returns_200_or_404(self, client):
-        resp = client.get('/manifest.ca.webmanifest')
-        assert resp.status_code in (200, 404)
-        resp.close()
+    @pytest.mark.parametrize('lang', ['en', 'xx', 'FR', '..%2Fi18n%2Ffr', '%2e%2e'])
+    def test_no_other_manifest(self, client, lang):
+        """English is the one without a language in its name; nothing else names a file."""
+        assert client.get(f'/manifest.{lang}.webmanifest').status_code == 404
 
     def test_service_worker_returns_200(self, client):
         resp = client.get('/sw.js')
