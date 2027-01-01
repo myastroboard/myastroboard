@@ -368,7 +368,7 @@ subscription - the server-side scheduler owns delivery in that case (see Phase A
 | `static/js/notifications.js` | `NotificationManager`, settings UI, background poller, Web Push subscription |
 | `backend/utils/push_manager.py` | VAPID key generation/persistence, `send_push()` wrapper around pywebpush |
 | `backend/utils/push_scheduler.py` | Background thread; evaluates N1-N12 server-side every 5 min (every minute while a user's Plan My Night is running or starts within 30 min); sends push |
-| `templates/index.html` | Notifications sub-tab (My settings -> Notifications) |
+| `templates/tabs/my_settings/notifications.html` | Notifications sub-tab (My settings -> Notifications) |
 | `static/sw.js` | `push`, `notificationclick` + `pushsubscriptionchange` event listeners |
 | `static/i18n/*.json` | `notifications.*` namespace (N1-N9 titles/bodies), `settings.notifications_*`, `settings.push_n*` (server messages, and N10, N11 and N12 in the browser), `week_outlook.night_names.*` |
 | database setting `vapid` | Generated VAPID key pair - **never delete or regenerate** (invalidates all subscriptions) |
@@ -379,7 +379,7 @@ subscription - the server-side scheduler owns delivery in that case (see Phase A
 
 1. Add the ID to `NOTIF_TRIGGERS` in `notifications.js`
 2. Add default prefs to `_NOTIF_DEFAULTS.triggers` in `notifications.js`
-3. Add a row to `#notif-triggers-list` in `templates/index.html`
+3. Add a row to `#notif-triggers-list` in `templates/tabs/my_settings/notifications.html`
 4. Add `notifications.nX_title` and `notifications.nX_body` keys to all 7 i18n files
 5. Add the browser-side check function in the feature's JS module (like `_checkAuroraN7()` in
    `aurora.js`), used by the in-app poller when Web Push is off

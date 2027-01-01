@@ -130,7 +130,7 @@ together). A picture is drawn once, then kept in memory. Past the limit, the ans
 | Excluded picture | `public_excluded` of the picture, only there when it is true |
 | A picture's public name | Made from its record with the secret key of the instance (`public_gallery.py`), stored nowhere. It changes with the file |
 | Content Security Policy | `PUBLIC_PAGE_POLICIES` in `backend/utils/response_headers.py` - no script at all |
-| Templates and style | `templates/public_*.html`, `templates/_public_*.html`, `static/css/public_page.css`, with the colors of `bs_variables.css` |
+| Templates and style | `templates/public/`, `static/css/public_page.css`, with the colors of `bs_variables.css` |
 | Editor | `static/js/public_page.js` |
 
 Rules to keep when you change it:

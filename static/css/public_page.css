@@ -1,4 +1,4 @@
-/* Public pages (/u/...): templates/public_page.html, public_sky.html, public_page_missing.html.
+/* Public pages (/u/...): templates/public/page.html, sky.html, page_missing.html.
 
    The look of the application (sky gradient, panels, underlined titles, dark plate, object cards)
    without its style sheets, which need Bootstrap and a script to choose the theme. Only the colours

@@ -1,0 +1,48 @@
+    <!-- Guided Setup Wizard modal (multi-step, content built dynamically by first_run.js) -->
+    <div class="modal fade" id="wizard-modal" tabindex="-1"
+         data-bs-backdrop="static" data-bs-keyboard="false" data-mab-no-history="true"
+         aria-labelledby="wizard-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-0 d-flex justify-content-between align-items-start flex-wrap gap-2">
+                    <h5 class="modal-title" id="wizard-modal-title">
+                        <i class="bi bi-stars text-warning me-2" aria-hidden="true"></i>
+                        <span data-i18n="wizard.title">Getting Started</span>
+                    </h5>
+                    <!-- The footer language selector sits behind this modal's static backdrop and is
+                         unreachable while the wizard is open, so the wizard needs its own. -->
+                    <select id="wizard-language-select" class="form-select form-select-sm w-auto" data-i18n-aria-label="common.language" aria-label="Language">
+                        <option value="ca">Català</option>
+                        <option value="de">Deutsch</option>
+                        <option value="en">English</option>
+                        <option value="es">Español</option>
+                        <option value="fr">Français</option>
+                        <option value="it">Italiano</option>
+                        <option value="pt">Português</option>
+                    </select>
+                </div>
+                <div class="modal-body pt-2">
+                    <div class="progress mb-1 progress-thin">
+                        <div id="wizard-progress-bar" class="progress-bar" role="progressbar" style="width: 0%;"></div>
+                    </div>
+                    <div class="text-muted small mb-3" id="wizard-progress-label"></div>
+                    <!-- Solid background wrapper (fixes gradient-on-text readability) -->
+                    <div id="wizard-step-content" class="bg-sub-container rounded p-3"></div>
+                </div>
+                <div class="modal-footer border-0 d-flex justify-content-between align-items-center">
+                    <div class="d-flex gap-2">
+                        <button type="button" id="wizard-skip-btn" class="btn btn-secondary btn-sm" data-i18n="wizard.skip">Skip</button>
+                        <button type="button" id="wizard-skip-all-btn" class="btn btn-secondary btn-sm" data-i18n="wizard.skip_all">Skip all</button>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" id="wizard-back-btn" class="btn btn-secondary">
+                            <span data-i18n="wizard.back">Back</span>
+                        </button>
+                        <button type="button" id="wizard-next-btn" class="btn btn-primary">
+                            <span id="wizard-next-btn-label" data-i18n="wizard.next">Next</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>

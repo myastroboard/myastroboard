@@ -3,11 +3,11 @@ name: Validate HTML Templates
 on:
   push:
     paths:
-      - 'templates/*.html'
+      - 'templates/**/*.html'
       - 'static/offline.html'
   pull_request:
     paths:
-      - 'templates/*.html'
+      - 'templates/**/*.html'
       - 'static/offline.html'
 
 env:

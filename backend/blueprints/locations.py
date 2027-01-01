@@ -133,8 +133,9 @@ def _validate_location_payload(payload: dict[str, Any], partial: bool = False) -
 
 
 # Mirrors the min/max attributes on the matching #altitude-min/#altitude-max/#airmass/
-# #size-min/#size-max/#moon-sep/#time-threshold number inputs in templates/index.html, so the
-# API rejects what the settings UI already disallows.
+# #size-min/#size-max/#moon-sep/#time-threshold number inputs in
+# templates/tabs/parameters/skytonight_settings.html, so the API rejects what the settings UI already
+# disallows.
 _CONSTRAINTS_RANGES = {
     'altitude_constraint_min': (0, 90, 'deg'),
     'altitude_constraint_max': (0, 90, 'deg'),

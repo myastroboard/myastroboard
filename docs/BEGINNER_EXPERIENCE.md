@@ -18,7 +18,7 @@ behaves exactly like before (all targets shown, no filtering).
 
 ## Guided Setup Wizard
 
-**Module**: `static/js/first_run.js` (logic) + `templates/index.html#wizard-modal` (markup)
+**Module**: `static/js/first_run.js` (logic) + `templates/modals/wizard.html` (markup)
 
 Replaces the old single-step "set your location" popup with a skippable multi-step wizard. The
 steps shown depend on the user's context, determined once at launch:

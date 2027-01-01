@@ -1,0 +1,165 @@
+            <!-- Identity and sharing Sub-tab: how the instance presents itself, and who sees what -->
+            <div id="sharing-subtab" class="sub-tab-content">
+                <!-- Instance identity: name, logo and description shown before signing in -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-flag text-primary icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.instance_title">Instance identity</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.instance_desc">Optional. The name and logo of your club, association or family, in place of the MyAstroBoard ones. Anyone who can open the sign-in page sees them, without an account: do not write a private address or phone number here.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-instance-name" data-i18n="settings.instance_name_label">Name</label>
+                            <input type="text" class="form-control" id="app-setting-instance-name" placeholder="MyAstroBoard" autocomplete="off" aria-describedby="app-setting-instance-name-help">
+                            <div class="form-text" id="app-setting-instance-name-help" data-i18n="settings.instance_name_help">On the sign-in page, in the header, in the browser tab and for the installed app.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-instance-logo" data-i18n="settings.instance_logo_label">Logo</label>
+                            <div class="instance-logo-field">
+                                <img id="app-setting-instance-logo-preview" class="instance-logo-preview d-none" alt="" data-i18n-title="settings.instance_logo_label">
+                                <input type="file" class="form-control" id="app-setting-instance-logo" accept="image/png,image/jpeg,image/webp" aria-describedby="app-setting-instance-logo-help">
+                                <button type="button" id="btn-remove-instance-logo" class="btn btn-outline-danger d-none">
+                                    <i class="bi bi-trash icon-inline" aria-hidden="true"></i>
+                                    <span data-i18n="settings.instance_logo_remove">Remove</span>
+                                </button>
+                            </div>
+                            <div class="form-text" id="app-setting-instance-logo-help" data-i18n="settings.instance_logo_help">PNG, JPEG or WebP, 8 MB at most. A square picture on a transparent background works best. Applied as soon as it is chosen.</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="app-setting-instance-description" data-i18n="settings.instance_description_label">Short description</label>
+                            <textarea class="form-control" id="app-setting-instance-description" rows="2" aria-describedby="app-setting-instance-description-help"></textarea>
+                            <div class="form-text" id="app-setting-instance-description-help" data-i18n="settings.instance_description_help">On the sign-in page and at the top of the Community tab.</div>
+                        </div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-instance" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-instance-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- What the members share with each other -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-people text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.astrodex_community_title">Astrodex and Community</span>
+                    </h2>
+
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.astrodex_info_1">
+                            The Astrodex is shared by default between all users. Thats mean every body can fill the Astrodex, but only the owner of the picture can edit or delete it.
+                        </span><br>
+                        <span data-i18n="settings.astrodex_info_2">
+                            If needed, you can set up a private Astrodex for each user.
+                        </span>
+                    </div>
+
+                    <div class="bg-features p-3 rounded">
+                        <div id="feature-objects-wrapper" class="form-check form-switch">
+                            <input type="checkbox" id="astrodex-private" class="form-check-input" switch>
+                            <label class="form-check-label" for="astrodex-private"> <span data-i18n="settings.astrodex_private">Private Astrodex</span></label>
+                            <div class="form-text" data-i18n="settings.astrodex_private_info">Enable this option to set up a private Astrodex for each user</div>
+                        </div>
+                        <div id="feature-astrodex-map-private-wrapper" class="form-check form-switch mt-3">
+                            <input type="checkbox" id="astrodex-map-private" class="form-check-input" switch>
+                            <label class="form-check-label" for="astrodex-map-private"> <span data-i18n="settings.astrodex_map_private">Photo map private</span></label>
+                            <div class="form-text" data-i18n="settings.astrodex_map_private_info">When on (the default for new installs), each user's Photo Map shows only their own photos. When off, it shows everyone the exact GPS locations of every user's photos.</div>
+                        </div>
+                        <div id="feature-community-wrapper" class="form-check form-switch mt-3">
+                            <input type="checkbox" id="community-enabled" class="form-check-input" switch>
+                            <label class="form-check-label" for="community-enabled"> <span data-i18n="settings.community_enabled">Community tab</span></label>
+                            <div class="form-text" data-i18n="settings.community_enabled_info">The member directory, profiles and activity feed. Turning it on shares nothing by itself: each member chooses whether to join and what to show.</div>
+                        </div>
+                    </div>
+
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-astrodex" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Public pages: whether members may open a page readable without an account -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-globe2 text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.public_pages_title">Public pages</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.public_pages_desc">Lets each member open a page that anyone can read without an account: the pictures they choose, their figures, their equipment, tonight's conditions. Each member decides for their own page, and every page starts closed. Only turn this on if the instance is reached over HTTPS.</span>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="app-setting-public-pages" role="switch">
+                        <label class="form-check-label" for="app-setting-public-pages" data-i18n="settings.public_pages_enable">Let members open a public page</label>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-public" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-public-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- Privacy / Search Engine Indexing -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-incognito text-secondary icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.app_settings_privacy_title">Privacy &amp; search engines</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.app_settings_privacy_desc">By default this instance is private: search engines are asked not to crawl or index it, including the login page. Enable this only if you want your login page discoverable on Google and other search engines.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="app-setting-search-indexing" role="switch">
+                                <label class="form-check-label" for="app-setting-search-indexing" data-i18n="settings.app_settings_indexing_label">Allow search engines to index the login page</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <h3 class="h5 mt-4">
+                        <i class="bi bi-shield-check text-success icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.privacy_notice_title">Privacy notice</span>
+                    </h3>
+                    <p class="form-text">
+                        <span data-i18n="settings.privacy_notice_desc">Optional. For yourself and your household, nothing is required (the GDPR does not apply). If you run the instance for others (a club, an association), you must tell them how their data is handled (GDPR, Art. 13): give the address of your notice, or write it below, and it is shown at /privacy. A "Privacy notice" link then appears on the login page, in the footer and in My settings -> Security.</span>
+                        <a href="https://docs.myastroboard.org/PRIVACY.html#privacy-notice-template" target="_blank" rel="noopener noreferrer" data-i18n="settings.privacy_notice_template_link">Template to adapt</a>
+                    </p>
+                    <div class="row g-3 mb-2">
+                        <div class="col-12">
+                            <label class="form-label" for="app-setting-privacy-url" data-i18n="settings.privacy_notice_url_label">Address of your privacy notice</label>
+                            <input type="url" class="form-control" id="app-setting-privacy-url" placeholder="https://" autocomplete="off">
+                            <div class="form-text" data-i18n="settings.privacy_notice_url_help">Optional. When set, it is used instead of the text below.</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="app-setting-privacy-text" data-i18n="settings.privacy_notice_text_label">Text of your privacy notice</label>
+                            <textarea class="form-control" id="app-setting-privacy-text" rows="10"></textarea>
+                            <div class="form-text" data-i18n="settings.privacy_notice_text_help">Shown as written, line breaks kept, to anyone, even before they sign in.</div>
+                        </div>
+                    </div>
+
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-privacy" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-privacy-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+
+                    <h3 class="h5 mt-4 pt-3 border-top">
+                        <i class="bi bi-geo-alt text-danger icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.picture_metadata_title">Metadata of older pictures</span>
+                    </h3>
+                    <p class="form-text" data-i18n="settings.picture_metadata_desc">Since version 1.6.4, the GPS position and camera details of every uploaded picture are removed. Pictures uploaded earlier may still carry them: this removes them the same way, without touching the image itself.</p>
+                    <button type="button" id="btn-strip-picture-metadata" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-eraser icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.picture_metadata_btn">Check and clean older pictures</span>
+                    </button>
+                    <div id="picture-metadata-result" class="d-none mt-3" role="status" aria-live="polite"></div>
+                </div>
+            </div>

@@ -1,0 +1,74 @@
+        <!-- Spaceflight Section -->
+        <div id="spaceflight-tab" class="main-tab-content">
+            <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                <ul class="nav nav-pills sub-tabs" id="spaceflight-subtabs">
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn active" href="#" data-subtab="launches">
+                            <i class="bi bi-rocket-takeoff icon-inline text-danger" aria-hidden="true"></i>
+                            <span data-i18n="spaceflight.subtab_launches">Launches</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="astronauts">
+                            <i class="bi bi-person-badge icon-inline text-info" aria-hidden="true"></i>
+                            <span data-i18n="spaceflight.subtab_astronauts">Astronauts</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="space-events">
+                            <i class="bi bi-calendar-event icon-inline text-warning" aria-hidden="true"></i>
+                            <span data-i18n="spaceflight.subtab_events">Space Events</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="orbital-stations">
+                            <i class="bi bi-iss icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="navbar.orbital_stations">Orbital Stations</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- Launches Sub-tab -->
+            <div id="launches-subtab" class="sub-tab-content active">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-rocket-takeoff icon-inline text-danger" aria-hidden="true"></i>
+                        <span data-i18n="spaceflight.launches_title">Launch Timeline</span>
+                    </h2>
+                    <div id="spaceflight-launches-display"></div>
+                </div>
+            </div>
+
+            <!-- Astronauts Sub-tab -->
+            <div id="astronauts-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-person-badge icon-inline text-info" aria-hidden="true"></i>
+                        <span data-i18n="spaceflight.astronauts_title">Astronauts &amp; Human Spaceflight</span>
+                    </h2>
+                    <div id="spaceflight-astronauts-display"></div>
+                </div>
+            </div>
+
+            <!-- Space Events Sub-tab -->
+            <div id="space-events-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-calendar-event icon-inline text-warning" aria-hidden="true"></i>
+                        <span data-i18n="spaceflight.events_title">Space Events</span>
+                    </h2>
+                    <div id="spaceflight-events-display"></div>
+                </div>
+            </div>
+
+            <!-- Orbital Stations Sub-tab (ISS + CSS) -->
+            <div id="orbital-stations-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-iss icon-inline" aria-hidden="true"></i> <span data-i18n="orbital_stations.title">Orbital Stations</span>
+                    </h2>
+                    <div id="orbital-stations-display" class="iss-info-card rounded"></div>
+                </div>
+            </div>
+        </div>

@@ -1,0 +1,132 @@
+            <!-- Security Sub-tab -->
+            <div id="security-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-shield-lock text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="settings.security">Security</span>
+                    </h2>
+
+                    <div class="alert alert-info" role="alert" data-i18n="settings.security_password_change_info">
+                        Change your account password. Your current password is required for confirmation. Your other browsers will be signed out, and your MyAstroDisplay screens will have to be paired again.
+                    </div>
+
+                    <div id="security-password-message" class="alert" role="alert" style="display: none;"></div>
+
+                    <form id="security-change-password-form" autocomplete="on" novalidate>
+                        <input type="text" id="security-username" name="username" class="visually-hidden" autocomplete="username" readonly>
+
+                        <div class="bg-features p-3 rounded">
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <label for="security-current-password" class="form-label" data-i18n="users.current_password">Current password</label>
+                                    <input type="password" id="security-current-password" name="current-password" class="form-control" required minlength="6" autocomplete="current-password" data-i18n-placeholder="users.current_password_placeholder" placeholder="Enter your current password">
+                                </div>
+
+                                <div class="col-md-4">
+                                    <label for="security-new-password" class="form-label" data-i18n="users.new_password">New password</label>
+                                    <input type="password" id="security-new-password" name="new-password" class="form-control" required minlength="6" autocomplete="new-password" data-i18n-placeholder="users.new_password_placeholder" placeholder="Minimum 6 characters">
+                                </div>
+
+                                <div class="col-md-4">
+                                    <label for="security-confirm-password" class="form-label" data-i18n="users.confirm_password">Confirm new password</label>
+                                    <input type="password" id="security-confirm-password" name="new-password-confirm" class="form-control" required minlength="6" autocomplete="new-password" data-i18n-placeholder="users.confirm_password_placeholder" placeholder="Re-enter new password">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="button-group mt-2">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-shield-check icon-inline" aria-hidden="true"></i>
+                                <span data-i18n="users.save_password">Save Password</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Two-factor authentication (self-service) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-shield-lock-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.security_2fa_title">Two-factor authentication</span>
+                    </h2>
+
+                    <!-- Shown when the administrator has not enabled 2FA for this instance -->
+                    <div id="security-2fa-unavailable" class="alert alert-info" role="alert" data-i18n="settings.2fa_not_available_admin" style="display:none;">
+                        Two-factor authentication has not been enabled by your administrator.
+                    </div>
+
+                    <div id="security-2fa-panel" style="display:none;">
+                        <div class="alert alert-info" role="alert" data-i18n="settings.security_2fa_desc">
+                            Add a second step to your sign-in: a 6-digit code from an authenticator app on your phone. You are not asked for it when you sign in from a trusted network. Turning it on signs out your other browsers.
+                        </div>
+
+                        <div id="security-2fa-message" class="alert" role="alert" style="display:none;"></div>
+
+                        <!-- 2FA not yet active for this account -->
+                        <div id="security-2fa-inactive" style="display:none;">
+                            <form id="security-2fa-enable-form" autocomplete="off" novalidate>
+                                <div class="bg-features p-3 rounded">
+                                    <div class="row g-3">
+                                        <div class="col-md-4">
+                                            <label for="security-2fa-enable-password" class="form-label" data-i18n="settings.2fa_disable_confirm_password">Confirm with your current password</label>
+                                            <input type="password" id="security-2fa-enable-password" name="current-password" class="form-control" required minlength="6" autocomplete="current-password" data-i18n-placeholder="users.current_password_placeholder" placeholder="Enter your current password">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="button-group mt-2">
+                                    <button type="submit" id="security-2fa-enable-btn" class="btn btn-primary">
+                                        <i class="bi bi-shield-plus icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.security_2fa_enable_btn">Enable two-factor authentication</span>
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+
+                        <!-- 2FA active for this account -->
+                        <div id="security-2fa-active" style="display:none;">
+                            <div class="alert alert-success" role="alert">
+                                <i class="bi bi-shield-check icon-inline" aria-hidden="true"></i>
+                                <span data-i18n="settings.2fa_active">Two-factor authentication is active on your account.</span>
+                                <span id="security-2fa-confirmed-at" class="ms-1 small"></span>
+                            </div>
+
+                            <form id="security-2fa-disable-form" autocomplete="off" novalidate>
+                                <div class="bg-features p-3 rounded">
+                                    <div class="row g-3">
+                                        <div class="col-md-4">
+                                            <label for="security-2fa-password" class="form-label" data-i18n="settings.2fa_disable_confirm_password">Confirm with your current password</label>
+                                            <input type="password" id="security-2fa-password" name="current-password" class="form-control" required minlength="6" autocomplete="current-password" data-i18n-placeholder="users.current_password_placeholder" placeholder="Enter your current password">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="button-group mt-2">
+                                    <button type="submit" class="btn btn-danger">
+                                        <i class="bi bi-shield-slash icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.security_2fa_disable_btn">Disable two-factor authentication</span>
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-file-earmark-zip text-info icon-inline" aria-hidden="true"></i> <span data-i18n="settings.my_data_title">Your data</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="settings.my_data_desc">
+                        Download a ZIP archive of everything this instance stores about you: account, preferences, Astrodex and pictures, observation log, equipment, plans and wishlist.
+                    </div>
+                    <div class="button-group">
+                        <button type="button" id="my-data-export-btn" class="btn btn-primary">
+                            <i class="bi bi-download icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.my_data_export_btn">Download my data</span>
+                        </button>
+                    </div>
+                    {% if privacy_notice_link %}
+                    <p class="mt-3 mb-0">
+                        <i class="bi bi-shield-check icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="privacy_notice.how_we_handle">How this instance handles your data:</span>
+                        <a href="{{ privacy_notice_link }}"{% if privacy_notice_link.startswith('http') %} target="_blank" rel="noopener noreferrer"{% endif %} data-i18n="privacy_notice.link">Privacy notice</a>
+                    </p>
+                    {% endif %}
+                </div>
+            </div>

@@ -152,7 +152,7 @@ MAX_PREFERENCE_LOCATION_IDS = 50
 MAX_LOCATION_ID_LENGTH = 64
 # Range of the numbers a notification trigger holds. Mirrors the fixed <select> options backing
 # #notif-lead-<id> (1 min to 7 days), #notif-kp-threshold (Kp index, standardized 0-9) and
-# #notif-magnitude-limit in templates/index.html.
+# #notif-magnitude-limit in templates/tabs/my_settings/notifications.html.
 _TRIGGER_NUMBER_RANGES = {'lead_minutes': (1, 10080), 'kp_threshold': (0, 9), 'magnitude_limit': (8, 16)}
 
 DEFAULT_USER_PREFERENCES = {

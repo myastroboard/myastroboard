@@ -1248,7 +1248,7 @@ async function loadCatalogues() {
 // ======================
 
 // Plan My Night keeps its own sub-tab name (old links, saved startup preferences and
-// notifications point at it) and its static pane in index.html.
+// notifications point at it) and its static pane in templates/tabs/skytonight.html.
 const _SKYT_PLAN_SUBTAB = 'plan-my-night';
 
 /** Sub-tab name of a SkyTonight section key. */

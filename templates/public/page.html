@@ -6,7 +6,7 @@
     {% set gallery = blocks.gallery %}
     {% set cover = gallery.pictures[0] if gallery and gallery.pictures else none %}
     <title>{{ title }} - {{ instance.name }}</title>
-    {% include "_public_head.html" %}
+    {% include "public/_head.html" %}
     {% include "_head_icons.html" %}
     <meta name="robots" content="{{ 'index, nofollow' if indexable else 'noindex, nofollow' }}">
     {% set summary = (about or t('public_page.summary', title=title)) | replace('\n', ' ') | truncate(200) %}
@@ -28,7 +28,7 @@
     <meta name="twitter:card" content="{{ 'summary_large_image' if address and cover else 'summary' }}">
 </head>
 <body>
-    {% include "_public_header.html" %}
+    {% include "public/_header.html" %}
     <div class="pp-hero">
         <h1>{{ title }}</h1>
         {% if about %}<p class="pp-about">{{ about }}</p>{% endif %}
@@ -38,7 +38,7 @@
         {% if blocks.conditions %}
         <section class="pp-section" aria-labelledby="pp-tonight-title">
             <h2 id="pp-tonight-title"><i class="bi bi-cloud-moon" aria-hidden="true"></i>{{ t('public_page.tonight') }}</h2>
-            {% with conditions = blocks.conditions %}{% include "_public_conditions.html" %}{% endwith %}
+            {% with conditions = blocks.conditions %}{% include "public/_conditions.html" %}{% endwith %}
         </section>
         {% endif %}
 
@@ -166,6 +166,6 @@
     </div>
     {% endfor %}
 
-    {% include "_public_footer.html" %}
+    {% include "public/_footer.html" %}
 </body>
 </html>

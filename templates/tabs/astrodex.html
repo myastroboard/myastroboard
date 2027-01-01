@@ -1,0 +1,385 @@
+        <!-- Astrodex Section -->
+        <div id="astrodex-tab" class="main-tab-content">
+            <!-- My settings Sub-tabs -->
+            <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                <ul class="nav nav-pills sub-tabs" id="astrodex-subtabs">
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn active" href="#" data-subtab="astrodex">
+                            <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.astrodex">Astrodex</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="observation-log">
+                            <i class="bi bi-journal-text text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.observation_log">Observation Log</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="projects">
+                            <i class="bi bi-flag-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.imaging_projects">Projects</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="analytics">
+                            <i class="bi bi-compass-fill text-info icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.session_analytics">Your Sky</span>
+                        </a>
+                    </li>
+                    <li class="nav-item progress-nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="progress">
+                            <i class="bi bi-trophy-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.progress">Progress</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="wishlist">
+                            <i class="bi bi-bookmark-star-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.wishlist">Wishlist</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="photo-map">
+                            <i class="bi bi-geo-alt-fill text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="astrodex.photo_map_tab">Photo Map</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="catalogue-collection">
+                            <i class="bi bi-grid-3x3-gap-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="astrodex.collection_tab">Catalogue Collection</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- Astrodex Sub-tab -->
+            <div id="astrodex-subtab" class="sub-tab-content active">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="astrodex.title">Astrodex - Gotta Catch 'Em All!</span>
+                        <button type="button"
+                                id="astrodex-stream-icon-btn"
+                                class="btn btn-link btn-sm text-muted p-0 ms-2 d-none align-baseline"
+                                data-action="open-astrodex-stream"
+                                data-i18n-title="astrodex.stream_icon_title"
+                                data-i18n-aria-label="astrodex.stream_icon_title"
+                                title="Photo stream"
+                                aria-label="Photo stream">
+                            <i class="bi bi-collection-play" aria-hidden="true"></i>
+                        </button>
+                    </h2>
+                    <p id="astrodex-collection-subtitle" data-i18n="astrodex.your_collection">Your personal collection of captured celestial objects</p>
+
+                    <!-- Stats Cards -->
+                    <div id="astrodex-stats">
+                        <!-- Stats will be rendered by JavaScript -->
+                    </div>
+
+                </div>
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2 id="astrodex-collection-title">
+                        <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="astrodex.my_collection">My Collection</span>
+                    </h2>
+                    <!-- Filters and Search -->
+                    <div class="row g-3 mt-2 mb-3">
+                        <div class="col-md-2">
+                            <input type="text" id="astrodex-search" class="form-control" placeholder="Search objects..." data-i18n-placeholder="astrodex.search">
+                        </div>
+
+                        <div class="col-md-2">
+                            <select id="astrodex-type-filter" class="form-select">
+                                <option value="all" data-i18n="astrodex.filter_type_all">All Types</option>
+                                <option value="Galaxy" data-i18n="skytonight.type_galaxy">Galaxy</option>
+                                <option value="Nebula" data-i18n="skytonight.type_nebula">Nebula</option>
+                                <option value="Planetary Nebula" data-i18n="skytonight.type_planetary_nebula">Planetary Nebula</option>
+                                <option value="Star Cluster" data-i18n="skytonight.type_star_cluster">Star Cluster</option>
+                                <option value="Open Cluster" data-i18n="skytonight.type_open_cluster">Open Cluster</option>
+                                <option value="Globular Cluster" data-i18n="skytonight.type_globular_cluster">Globular Cluster</option>
+                                <option value="Planet" data-i18n="skytonight.type_planet">Planet</option>
+                                <option value="Comet" data-i18n="skytonight.type_comet">Comet</option>
+                                <option value="Milky Way" data-i18n="skytonight.type_milky_way">Milky Way</option>
+                                <option value="Nightscape" data-i18n="skytonight.type_nightscape">Nightscape</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-2">
+                            <select id="astrodex-photo-filter" class="form-select">
+                                <option value="all" data-i18n="astrodex.filter_photo_all">All Objects</option>
+                                <option value="yes" data-i18n="astrodex.filter_photo_yes">With Photos</option>
+                                <option value="no" data-i18n="astrodex.filter_photo_no">Without Photos</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-2">
+                            <select id="astrodex-sort" class="form-select">
+                                <option value="name" data-i18n="astrodex.sort_by_name">Sort by Name</option>
+                                <option value="type" data-i18n="astrodex.sort_by_type">Sort by Type</option>
+                                <option value="date" data-i18n="astrodex.sort_by_date">Sort by Date Added</option>
+                                <option value="photos" data-i18n="astrodex.sort_by_photos">Sort by Photo Count</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-success form-control" id="astrodex-sort-order">
+                                <i class="bi bi-sort-up icon-inline" aria-hidden="true"></i>Ascending
+                            </button>
+                        </div>
+
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary form-control" id="add-astrodex-item" data-action="add-astrodex-item">
+                                <i class="bi bi-plus-circle icon-inline" aria-hidden="true"></i>Add Object
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Items Grid -->
+                    <div id="astrodex-content">
+                        <div id="astrodex-grid" class="row row-cols-1 row-cols-sm-3 row-cols-lg-4 row-cols-xl-5 row-cols-xxl-6">
+                            <!-- Items will be rendered by JavaScript -->
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- Observation Log Sub-tab (v1.3) -->
+            <div id="observation-log-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-journal-text text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="observation_log.title">Observation Log</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="observation_log.intro">Log what you actually captured on each night - Plan, Observe, Log, Astrodex.</p>
+                    <button class="btn btn-sm btn-outline-secondary mb-2" type="button"
+                            data-bs-toggle="collapse" data-bs-target="#observation-log-help"
+                            aria-expanded="false" aria-controls="observation-log-help">
+                        <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
+                        <span data-i18n="observation_log.help_toggle">Learn more</span>
+                    </button>
+                    <div id="observation-log-stats"></div>
+                </div>
+
+                <div class="collapse mb-3" id="observation-log-help">
+                    <div class="shadow p-3 rounded bg-sub-container">
+                        <div class="d-flex flex-wrap align-items-center justify-content-center gap-2 mb-3">
+                            <div class="observation-log-flow-step">
+                                <div><i class="bi bi-moon-stars-fill text-info icon-inline" aria-hidden="true"></i><span data-i18n="navbar.plan_my_night">Plan My Night</span></div>
+                                <div class="observation-log-flow-caption" data-i18n="observation_log.help_flow_plan">What do I want to shoot tonight?</div>
+                            </div>
+                            <i class="bi bi-arrow-right d-none d-md-inline-block observation-log-flow-arrow" aria-hidden="true"></i>
+                            <i class="bi bi-arrow-down d-md-none observation-log-flow-arrow" aria-hidden="true"></i>
+                            <div class="observation-log-flow-step observation-log-flow-step-active">
+                                <div><i class="bi bi-journal-text text-primary icon-inline" aria-hidden="true"></i><span data-i18n="navbar.observation_log">Observation Log</span></div>
+                                <div class="observation-log-flow-caption" data-i18n="observation_log.help_flow_log">What did I actually do?</div>
+                            </div>
+                            <i class="bi bi-arrow-right d-none d-md-inline-block observation-log-flow-arrow" aria-hidden="true"></i>
+                            <i class="bi bi-arrow-down d-md-none observation-log-flow-arrow" aria-hidden="true"></i>
+                            <div class="observation-log-flow-step">
+                                <div><i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i><span data-i18n="navbar.astrodex">Astrodex</span></div>
+                                <div class="observation-log-flow-caption" data-i18n="observation_log.help_flow_astrodex">Everything I've ever captured</div>
+                            </div>
+                        </div>
+                        <p class="mb-2" data-i18n="observation_log.help_intro">The Observation Log is the middle step of a simple loop: plan what you want to shoot, log what actually happened each night, and everything you capture ends up in your Astrodex gallery automatically.</p>
+                        <ul class="mb-0 ps-3">
+                            <li data-i18n="observation_log.help_point_session">A session is one trip out: a location, an equipment setup, and one or more nights, each with its own conditions (SQM, seeing, transparency, Moon).</li>
+                            <li data-i18n="observation_log.help_point_auto_astrodex">As soon as a target has real capture data (frames, integration time), it's added to your Astrodex automatically - no button to remember.</li>
+                            <li data-i18n="observation_log.help_point_manual_photo">The finished, processed photo is attached separately, once you've stacked it - that step always stays manual.</li>
+                            <li data-i18n="observation_log.help_point_import_plan">You can import a session straight from a Plan My Night plan instead of re-entering everything by hand.</li>
+                            <li data-i18n="observation_log.help_point_private">Sessions are always private - they're never shared with other users, unlike Astrodex.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <div id="observation-log-display"></div>
+                </div>
+            </div>
+
+            <!-- Imaging Projects Sub-tab (v1.10) -->
+            <div id="projects-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-flag-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="imaging_projects.title">Imaging projects</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="imaging_projects.intro">An integration goal on one target, followed night after night: your log entries on that target count towards it, filter by filter.</p>
+                    <div id="imaging-projects-display"></div>
+                </div>
+            </div>
+
+            <!-- Session Analytics Sub-tab (v1.5) -->
+            <div id="analytics-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                        <h2>
+                            <i class="bi bi-graph-up-arrow text-info icon-inline" aria-hidden="true"></i> <span data-i18n="session_analytics.title">Your observing record</span>
+                        </h2>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-action="open-year-review">
+                            <i class="bi bi-calendar-heart icon-inline" aria-hidden="true"></i> <span data-i18n="year_review.open">My astro year</span>
+                        </button>
+                    </div>
+                    <p class="text-muted small mb-2" data-i18n="session_analytics.intro">What your logbook says about the nights you have spent under the sky.</p>
+                    <div id="session-analytics-stats"></div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3 class="session-analytics-section-title">
+                        <i class="bi bi-bar-chart-line-fill text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="session_analytics.breakdown_title">Where your nights go</span>
+                    </h3>
+                    <div id="session-analytics-charts" class="row row-cols-1 row-cols-xl-2 g-3"></div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3 class="session-analytics-section-title">
+                        <i class="bi bi-compass-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="session_analytics.coverage_title">Your sky so far</span>
+                    </h3>
+                    <p class="text-muted small mb-2" data-i18n="session_analytics.coverage_intro">Every object you have captured, put back where it belongs on the sky.</p>
+                    <div id="session-analytics-coverage"></div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3 class="session-analytics-section-title">
+                        <i class="bi bi-calendar3 text-info icon-inline" aria-hidden="true"></i> <span data-i18n="session_analytics.best_months_title">When the sky is open</span>
+                    </h3>
+                    <p class="text-muted small mb-2" data-i18n="session_analytics.best_months_intro">How much observable darkness your site offers each month, next to the hours you actually logged. This is astronomy and your own history - it says nothing about the weather.</p>
+                    <div id="session-analytics-best-months"></div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3 class="session-analytics-section-title">
+                        <i class="bi bi-clipboard-data-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="session_analytics.conditions_title">How the sky treated you</span>
+                    </h3>
+                    <p class="text-muted small mb-2" data-i18n="session_analytics.conditions_intro">How you rated your own results under the conditions you recorded. Descriptive only - it reports what your log contains, it does not predict anything.</p>
+                    <div id="session-analytics-conditions"></div>
+                </div>
+            </div>
+
+            <!-- Progress Sub-tab (v1.9): badges, next milestones, challenges -->
+            <div id="progress-subtab" class="sub-tab-content">
+                <div id="progress-disabled" class="shadow p-2 mb-3 rounded bg-sub-container d-none">
+                    <p class="text-muted mb-0" data-i18n="progress.disabled">Badges and challenges are turned off. You can turn them back on in My settings -> Customize.</p>
+                </div>
+                <div id="progress-content">
+                    <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                            <h2>
+                                <i class="bi bi-trophy-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="progress.title">Your progress</span>
+                            </h2>
+                            <button type="button" id="progress-year-review-btn" class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-calendar-heart icon-inline" aria-hidden="true"></i> <span data-i18n="year_review.open">My astro year</span>
+                            </button>
+                        </div>
+                        <p class="text-muted small mb-2" data-i18n="progress.intro">Milestones reached from what you actually logged, and what to aim for next.</p>
+                        <div id="progress-stats"></div>
+                    </div>
+
+                    <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                        <h3 class="session-analytics-section-title">
+                            <i class="bi bi-flag-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="progress.next_title">Next within reach</span>
+                        </h3>
+                        <div id="progress-next"></div>
+                    </div>
+
+                    <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                        <h3 class="session-analytics-section-title">
+                            <i class="bi bi-signpost-split-fill text-info icon-inline" aria-hidden="true"></i> <span data-i18n="progress.challenges_title">Challenges</span>
+                        </h3>
+                        <div id="progress-challenges"></div>
+                    </div>
+
+                    <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                        <h3 class="session-analytics-section-title">
+                            <i class="bi bi-award-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="progress.badges_title">Badges</span>
+                        </h3>
+                        <p class="text-muted small mb-2" data-i18n="progress.badges_note">Badges are read from your logbook and your Astrodex as they are now: deleting the entries a badge rests on takes it back.</p>
+                        <div id="progress-badges"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Wishlist Sub-tab (v1.5) -->
+            <div id="wishlist-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-bookmark-star-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="wishlist.title">Wishlist</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="wishlist.intro">Objects you want to capture. Add them from SkyTonight, the catalogue collection or the beginner catalog; they are marked captured automatically once they show up in your log or your Astrodex.</p>
+                    <div id="wishlist-display"></div>
+                </div>
+            </div>
+
+            <!-- Photo Map Sub-tab -->
+            <div id="photo-map-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-geo-alt-fill text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="astrodex.map_title">Photo Map</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="astrodex.map_intro">See where your Astrodex photos were taken.</p>
+                    <div id="astrodex-map-without-location-line"></div>
+                    <div id="astrodex-photo-map" class="astrodex-photo-map"></div>
+                </div>
+            </div>
+
+            <!-- Catalogue Collection Sub-tab -->
+            <div id="catalogue-collection-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-grid-3x3-gap-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="astrodex.collection_title">Catalogue Collection</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="astrodex.collection_intro">Browse a whole catalogue and see at a glance which objects you have already captured.</p>
+
+                    <div class="row g-3 mt-2">
+                        <div class="col-md-4">
+                            <label class="form-label small mb-1" for="collection-catalogue" data-i18n="astrodex.collection_catalogue">Catalogue</label>
+                            <select id="collection-catalogue" class="form-select"></select>
+                        </div>
+                        <div class="col-md-8 d-flex align-items-end">
+                            <div id="collection-progress" class="collection-progress w-100"></div>
+                        </div>
+                    </div>
+
+                    <div class="row g-2 mt-1 mb-3">
+                        <div class="col-6 col-lg-4 col-xl-2">
+                            <input type="text" id="collection-search" class="form-control" placeholder="Search objects..." data-i18n-placeholder="astrodex.search">
+                        </div>
+                        <div class="col-6 col-lg-4 col-xl-2">
+                            <select id="collection-caught-filter" class="form-select">
+                                <option value="all" data-i18n="astrodex.collection_filter_caught_all">All objects</option>
+                                <option value="yes" data-i18n="astrodex.collection_filter_caught_yes">Captured</option>
+                                <option value="no" data-i18n="astrodex.collection_filter_caught_no">Not captured</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-lg-4 col-xl-2">
+                            <select id="collection-difficulty-filter" class="form-select">
+                                <option value="" data-i18n="astrodex.collection_filter_difficulty_all">All difficulties</option>
+                                <option value="beginner" data-i18n="difficulty.beginner">Beginner</option>
+                                <option value="intermediate" data-i18n="difficulty.intermediate">Intermediate</option>
+                                <option value="advanced" data-i18n="difficulty.advanced">Advanced</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-lg-4 col-xl-2">
+                            <select id="collection-type-filter" class="form-select">
+                                <option value="" data-i18n="astrodex.filter_type_all">All Types</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-lg-4 col-xl-2">
+                            <select id="collection-constellation-filter" class="form-select">
+                                <option value="" data-i18n="astrodex.collection_filter_constellation_all">All constellations</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-lg-4 col-xl-2">
+                            <div class="input-group">
+                                <select id="collection-sort" class="form-select">
+                                    <option value="catalogue_id" data-i18n="astrodex.collection_sort_catalogue">Sort by Catalogue ID</option>
+                                    <option value="name" data-i18n="astrodex.sort_by_name">Sort by Name</option>
+                                    <option value="caught" data-i18n="astrodex.collection_sort_caught">Sort by Captured</option>
+                                    <option value="difficulty" data-i18n="astrodex.collection_sort_difficulty">Sort by Difficulty</option>
+                                    <option value="magnitude" data-i18n="astrodex.collection_sort_magnitude">Sort by Magnitude</option>
+                                    <option value="constellation" data-i18n="astrodex.collection_sort_constellation">Sort by Constellation</option>
+                                    <option value="type" data-i18n="astrodex.sort_by_type">Sort by Type</option>
+                                </select>
+                                <button type="button" class="btn btn-primary" id="collection-sort-order">
+                                    <i class="bi bi-sort-up-alt" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="collection-grid" class="row row-cols-3 row-cols-sm-4 row-cols-md-5 row-cols-lg-6 row-cols-xl-8 row-cols-xxl-10 g-2"></div>
+                    <div id="collection-pagination"></div>
+                </div>
+            </div>
+
+        </div>

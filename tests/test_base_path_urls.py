@@ -59,11 +59,11 @@ def test_js_has_no_unprefixed_root_urls():
 def test_templates_prefix_their_urls():
     """Template src/href/action attributes carry the {{ base }} prefix (the PWA manifest links excepted)."""
     offenders = []
-    for path in sorted(TEMPLATES_DIR.glob("*.html")):
+    for path in sorted(TEMPLATES_DIR.rglob("*.html")):
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
             # The manifest is only linked when base is empty (no PWA under a prefix)
             if _TEMPLATE_ATTR.search(line) and 'rel="manifest"' not in line:
-                offenders.append(f"{path.name}:{number}: {line.strip()}")
+                offenders.append(f"{path.relative_to(ROOT).as_posix()}:{number}: {line.strip()}")
     assert not offenders, "Template URLs missing the {{ base }} prefix:\n" + "\n".join(offenders)
 
 

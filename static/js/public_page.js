@@ -1,7 +1,7 @@
 /**
  * My settings -> Profile -> "My public page": the page anybody can read without an account.
  *
- * Only its settings are here. The page itself has no script at all (templates/public_page.html).
+ * Only its settings are here. The page itself has no script at all (templates/public/page.html).
  * It is closed until the member opens it. Its gallery then shows all their pictures, except those
  * they exclude: in the window opened from here, on a picture of the Astrodex, or when adding one.
  */
