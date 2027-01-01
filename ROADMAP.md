@@ -219,7 +219,7 @@ absorbed the feature, so no registry is scoped.
 
 | | |
 |---|---|
-| **Why** | The connector pattern hardened through AllSky and MyAstroShine (one module per connector, `target_modules`, declared config/secret fields) is solid enough to point outward instead of only pulling data in. A lot of self-hosted astro setups already run Home Assistant for the rest of the observatory (power, roof, weather sensors); publishing MAB's own state as MQTT lets it show up on an existing HA dashboard instead of requiring a second one. Scoped as a publish-only connector - no inbound control, no device layer - so it does not need to wait for the v2.4+ live-equipment cluster. Replaces the dropped "Connector SDK and mab-plugins" idea in this slot - see [Architecture direction](#on-the-former-connector-sdk-and-mab-plugins-was-v16). |
+| **Why** | The connector pattern hardened through AllSky and MyAstroShine (one module per connector, `target_modules`, declared config/secret fields) is solid enough to point outward instead of only pulling data in. A lot of self-hosted astro setups already run Home Assistant for the rest of the observatory (power, roof, weather sensors); publishing MAB's own state as MQTT lets it show up on an existing HA dashboard instead of requiring a second one. Scoped as a publish-only connector - no inbound control, no device layer - so it does not need to wait for the v2.3+ live-equipment cluster. Replaces the dropped "Connector SDK and mab-plugins" idea in this slot - see [Architecture direction](#on-the-former-connector-sdk-and-mab-plugins-was-v16). |
 | **Effort** | Medium |
 | **Status** | ✅ Implemented (connector) |
 
@@ -352,9 +352,10 @@ What changed from the previous 2.x plan:
 - **Pulled forward inside 2.x**: plate solving, now paired with image annotation, and the Night
   Copilot.
 - **Pulled forward since**: club mode, from v2.2 to v1.12, with the instance's own name and logo
-  already in v1.11, after a first club running MyAstroBoard asked for them.
+  already in v1.11, after a first club running MyAstroBoard asked for them. The releases that
+  followed it move up by one number: Capture Bridges is now v2.2, Live Observatory v2.3+.
 - **Merged and deferred**: the former v2.4-v2.7 (Observatory Dashboard, NINA Companion, Smart
-  Automation, Observatory Orchestrator) become one demand-driven line, v2.4+. They are the most
+  Automation, Observatory Orchestrator) become one demand-driven line, v2.3+. They are the most
   expensive items, serve the narrowest audience, overlap with mature capture software, and carry a
   hardware-safety risk no other feature has.
 - **New**: share cards, year in review, achievements, automatic log import from FITS headers,
@@ -452,7 +453,7 @@ and can be turned off.
 - A "next within reach" view linking to the missing targets visible tonight
 - Sober by design and can be turned off; no ranking between users
 
-#### Profiles and Community (pulled forward from v2.2)
+#### Profiles and Community (pulled forward from the Club release)
 
 - A display name and a picture per account, shown wherever a member is named (shared pictures and
   equipment, photo map, Astrodex Stream), set in My settings -> Profile or in the first-run wizard
@@ -593,7 +594,7 @@ and V, planetary imaging calculator). What is left:
 
 | | |
 |---|---|
-| **Why** | A club or family install reaches many people at once, but today a shared instance only shares equipment, merges Astrodex views and adds up totals in the Community tab. Nothing gives the group a common goal or a next date. Moved up from v2.2, which was waiting for feedback from real groups: a first club now runs MyAstroBoard and offered to test ([discussion #351](https://github.com/myastroboard/myastroboard/discussions/351)). Comes after v1.11 because outings need its 7-night outlook, and the club page its public page. |
+| **Why** | A club or family install reaches many people at once, but today a shared instance only shares equipment, merges Astrodex views and adds up totals in the Community tab. Nothing gives the group a common goal or a next date. Moved up from the 2.x line, where it was waiting for feedback from real groups: a first club now runs MyAstroBoard and offered to test ([discussion #351](https://github.com/myastroboard/myastroboard/discussions/351)). Comes after v1.11 because outings need its 7-night outlook, and the club page its public page. |
 | **Effort** | Medium |
 | **Status** | 🗓️ Planned - after v1.11 |
 
@@ -727,15 +728,7 @@ Every planning tool up to this point still requires the user to decide what to s
 
 ---
 
-### v2.2 - Moved to v1.12
-
-The Club release planned here is now [v1.12](#v112---club), and the instance's own name and logo come
-with [v1.11](#v111---open-to-the-outside). The number stays unused, so that the releases below keep
-theirs.
-
----
-
-### v2.3 - Capture Bridges (file-based)
+### v2.2 - Capture Bridges (file-based)
 
 | | |
 |---|---|
@@ -763,7 +756,7 @@ theirs.
 
 ---
 
-### v2.4+ - Live Observatory (demand-driven)
+### v2.3+ - Live Observatory (demand-driven)
 
 | | |
 |---|---|
@@ -780,7 +773,7 @@ If it starts, it proceeds in this order, each step usable on its own:
 3. **Actions**, one at a time, each off by default and confirmed: push a sequence, GoTo, pause and resume on weather; never a roof or enclosure without an independent hardware safety
 4. **One-click night** - check weather, connect, start, monitor, park, report - only if the three previous steps are in use
 
-Already covered without any live connection: observatory state through the v1.6 MQTT connector and Home Assistant, the AllSky camera in the Observatory tab, and the after-the-fact picture of a night through the v1.10 FITS import and v2.3 file bridges.
+Already covered without any live connection: observatory state through the v1.6 MQTT connector and Home Assistant, the AllSky camera in the Observatory tab, and the after-the-fact picture of a night through the v1.10 FITS import and v2.2 file bridges.
 
 **i18n in 7 languages.**
 
@@ -842,6 +835,6 @@ Also:
 | v1.12 | Club (object of the month, outings, organisers, club page) | Clubs | Medium | 🗓️ Planned |
 | v2.0 | Interactive Sky Chart + mosaic planner | All | High | 💡 Idea |
 | v2.1 | Astro Intelligence (plate solve and annotation, Night Copilot) | All | High | 💡 Idea |
-| v2.3 | Capture Bridges, file-based (NINA sequence, PHD2 log) | Advanced | Medium | 💡 Idea |
-| v2.4+ | Live Observatory (former v2.4-v2.7), demand-driven | Advanced | Very High | 💡 Idea - not scheduled |
+| v2.2 | Capture Bridges, file-based (NINA sequence, PHD2 log) | Advanced | Medium | 💡 Idea |
+| v2.3+ | Live Observatory (former v2.4-v2.7), demand-driven | Advanced | Very High | 💡 Idea - not scheduled |
 | v3.0 | Personal Observatory OS | All | Very High | 💡 Idea |
