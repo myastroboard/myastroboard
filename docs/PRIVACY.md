@@ -201,6 +201,10 @@ receives the IP of a user who opens a launch whose webcast is live. Mention them
 The Transient Name Server (Israel, which the European Commission recognizes as giving adequate
 protection) only receives the name you type for it: give your club's rather than your own if you prefer.
 
+A service you put in front of the instance yourself, such as Cloudflare (United States), sees all its
+traffic, pictures and passwords included. It is then your processor: name it too
+([what to set](6.REVERSE_PROXY.md#behind-cloudflare)).
+
 ---
 
 ## Retention

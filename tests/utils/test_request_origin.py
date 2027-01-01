@@ -251,11 +251,20 @@ class TestOtherOriginsCannotReadAnswers:
 
 
 class TestPagesAreNotStored:
-    @pytest.mark.parametrize('path', ['/login', '/'])
+    @pytest.mark.parametrize('path', ['/login', '/', '/api/nothing.jpg'])
     def test_html_pages_are_never_kept_by_a_shared_cache(self, flask_app, path):
         """The sign-in page and the redirect to it depend on the request: no cache may reuse them."""
         with flask_app.test_client() as client:
             assert client.get(path).headers['Cache-Control'] == 'no-store'
+
+    @pytest.mark.parametrize('path', ['/api/auth/status', '/api/astrodex', '/api/object/M31.jpg'])
+    def test_data_is_never_kept_by_a_shared_cache(self, flask_app, path):
+        """Without this header a CDN told to cache everything would hand the data of a member to the next visitor.
+
+        An address that ends like a picture is enough for some, whatever the answer holds.
+        """
+        with flask_app.test_client() as client:
+            assert client.get(path).headers['Cache-Control'] == 'private'
 
     def test_static_files_keep_their_own_rule(self, flask_app):
         with flask_app.test_client() as client:

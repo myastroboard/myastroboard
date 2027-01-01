@@ -620,6 +620,9 @@ No external server required - purely local.
 - The aggregated version of the v1.11 public page for the whole instance, under its own name and logo,
   with the pictures the members marked public
 - Off by default, like every public page
+- A way for the club's own website to show these pictures without copying them by hand: a public list
+  (JSON) of what the members marked public, or an access token. To be chosen before building; the list is
+  preferred, a token gives access to more than what is public
 
 #### To settle with the pilot club
 

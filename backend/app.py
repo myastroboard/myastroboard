@@ -352,7 +352,7 @@ def protect_answers(response: Response) -> Response:
 
 @app.after_request
 def set_cache_headers(response: Response) -> Response:
-    """Long-term cache headers for versioned static assets, none at all for the HTML pages."""
+    """Long-term cache headers for versioned static assets, no shared copy of anything else by default."""
     if request.endpoint == 'static' or request.path.startswith('/static/'):
         # In development/debug, always bypass browser cache so frontend changes are visible immediately.
         in_debug_mode = (
@@ -374,10 +374,10 @@ def set_cache_headers(response: Response) -> Response:
         else:
             # Unversioned static assets get a short cache with revalidation
             response.headers['Cache-Control'] = 'public, max-age=3600, must-revalidate'
-    elif response.mimetype == 'text/html' and 'Cache-Control' not in response.headers:
-        # Pages and redirects depend on the session and on the sub-path: a shared cache in front of
-        # the app must not serve one visitor's copy to another
-        response.headers['Cache-Control'] = 'no-store'
+    elif 'Cache-Control' not in response.headers:
+        # Pages and redirects depend on the session and on the sub-path, data and files on who asks: a
+        # shared cache in front of the app (proxy, CDN) must not serve one visitor's copy to another
+        response.headers['Cache-Control'] = 'no-store' if response.mimetype == 'text/html' else 'private'
     return response
 
 

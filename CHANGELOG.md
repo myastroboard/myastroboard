@@ -37,6 +37,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Reverse proxy: **turn off *Cache Assets* in NGINX Proxy Manager**, which the documentation advised until now. It gives
   members' pictures to people who are not signed in. A picture no longer carries a session cookie it could keep either
   ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#leave-the-cache-of-the-proxy-off)).
+- Reverse proxy: data is now marked as private to whoever asked for it, so that a CDN told to cache everything does not
+  hand it to somebody else. New guide for Cloudflare ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#behind-cloudflare)).
 
 ### Breaking changes
 
