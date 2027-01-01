@@ -1,8 +1,9 @@
 """What a member's public page shows to anybody, without an account.
 
-Three switches have to be on for anything to be readable: the admin's (``public_pages_enabled``),
-the member's (``profile.public_page.enabled``), and for a picture, its own. ``find_page()`` checks
-the first two and is the only way in; ``gallery()`` only knows pictures that carry a public name.
+Two switches have to be on for anything to be readable: the admin's (``public_pages_enabled``) and the
+member's (``profile.public_page.enabled``). ``find_page()`` checks both and is the only way in. An open
+page shows every picture of the member but the ones they excluded (``community/public_gallery.py``);
+the other blocks are off until they turn them on.
 
 Everything here is built field by field from what may be shown, never by removing fields from a
 record. Left out on purpose, and never to be added: the login name, the account id, file names,
@@ -18,17 +19,16 @@ ones:
 
 import time
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from cache import cache_store
-from community import members
+from community import members, public_gallery
 from community.activity import TtlCache
-from db import documents
-from observation import achievements, astrodex
+from community.public_gallery import PublicPicture
+from observation import achievements
 from utils import app_settings, user_identity
 from utils.auth import user_manager
-from utils.json_values import finite_number
 from utils.lru_cache import LruCache
 from utils.repo_config import get_locations_for_user
 from utils.striped_locks import StripedLocks
@@ -37,7 +37,6 @@ from weather.week_outlook import GOOD_SCORE, current_outlook
 if TYPE_CHECKING:
     from utils.auth import User
 
-GALLERY_LIMIT = 60
 CONDITIONS_SLOT = timedelta(hours=6)
 # Out of 10. From this score up a night is fair; good starts at GOOD_SCORE
 _FAIR_SCORE = 4
@@ -46,7 +45,6 @@ _UNRATED_VERDICTS = frozenset({'no_darkness', 'no_data'})
 # The figures read the whole log and Astrodex of the member: made again at most this often
 _FIGURES_SECONDS = 600.0
 
-_galleries = LruCache(64)  # user id -> (revision of the Astrodex store, pictures)
 _figures = TtlCache(ttl=_FIGURES_SECONDS, max_entries=64)
 _conditions = LruCache(64)  # (location id, slot) -> conditions
 _making = StripedLocks(16)
@@ -72,20 +70,9 @@ class PublicPage:
         return self.settings[f'show_{block}'] is True
 
 
-@dataclass(frozen=True)
-class PublicPicture:
-    """A picture of the gallery. ``path`` is for the route that reduces it, never for a template."""
-
-    public_id: str
-    object_name: str
-    day: str
-    minutes: float | None
-    path: str
-
-
 def clear_caches() -> None:
     """Forget what was prepared for the pages (tests)."""
-    _galleries.clear()
+    public_gallery.clear_cache()
     _figures.clear()
     _conditions.clear()
 
@@ -110,50 +97,18 @@ def gallery_allowed(config: dict[str, Any]) -> bool:
     return not (config.get('astrodex') or {}).get('private', False)
 
 
-def _iso_day(value: Any) -> str:
-    """The day a text starts with, '' when it does not start with one."""
-    text = value[:10] if isinstance(value, str) else ''
-    try:
-        return date.fromisoformat(text).isoformat()
-    except ValueError:
-        return ''
-
-
-def _public_pictures(user_id: str) -> tuple[PublicPicture, ...]:
-    found: list[tuple[str, str, PublicPicture]] = []
-    for item in astrodex.load_user_astrodex(user_id).get('items', []):
-        for picture in item['pictures']:
-            public_id = picture.get(astrodex.PUBLIC_ID_FIELD)
-            path = astrodex.picture_file_path(user_id, picture.get('filename')) if public_id else None
-            if path is None:
-                continue
-            minutes = finite_number(picture.get('integration_minutes'))
-            day = _iso_day(picture.get('date'))
-            found.append(
-                (
-                    day,
-                    picture.get('created_at') or '',
-                    PublicPicture(public_id, item['name'], day, minutes if minutes and minutes > 0 else None, path),
-                )
-            )
-    found.sort(key=lambda entry: entry[:2], reverse=True)
-    return tuple(picture for _day, _created, picture in found[:GALLERY_LIMIT])
+def _shows_pictures(page: PublicPage, config: dict[str, Any]) -> bool:
+    return page.shows('gallery') and gallery_allowed(config)
 
 
 def gallery(page: PublicPage, config: dict[str, Any]) -> tuple[PublicPicture, ...]:
-    """The pictures the member marked as public, newest observation first.
+    """The pictures of the page, newest observation first: all of them except the excluded ones."""
+    return public_gallery.pictures_of(str(page.user.user_id)) if _shows_pictures(page, config) else ()
 
-    Read again as soon as any Astrodex changes, in any process: a picture that was withdrawn is gone
-    from the next request on.
-    """
-    if not page.shows('gallery') or not gallery_allowed(config):
-        return ()
-    user_id = str(page.user.user_id)
-    revision = documents.kind_revision(astrodex.ASTRODEX_KIND)
-    kept = _galleries.get(user_id)
-    if kept is None or kept[0] != revision:
-        kept = _galleries.put(user_id, (revision, _public_pictures(user_id)))
-    return kept[1]
+
+def find_picture(page: PublicPage, config: dict[str, Any], public_id: str) -> PublicPicture | None:
+    """The picture visitors know by this name, None when the page does not show it."""
+    return public_gallery.find_picture(str(page.user.user_id), public_id) if _shows_pictures(page, config) else None
 
 
 # --- Figures, badges, equipment ------------------------------------------------------------

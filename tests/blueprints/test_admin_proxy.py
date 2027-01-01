@@ -1,4 +1,4 @@
-"""The address of the reverse proxy in App settings -> Configuration (GET / POST /api/admin/app-settings)."""
+"""The address of the reverse proxy in App settings -> Network (GET / POST /api/admin/app-settings)."""
 
 import sys
 import types

@@ -48,7 +48,7 @@ with:
   photos. Treat it like a password: anyone who has the URL can view your stream, so it is not
   shown anywhere else in the interface.
 - **The shared stream URL** - shown only when Astrodex is **not** set to private
-  (App settings -> Configuration). Shows every user's photos merged, GPS coordinates stripped, with
+  (App settings -> Identity & sharing). Shows every user's photos merged, GPS coordinates stripped, with
   the owner's display name in the banner so a shared viewer (e.g. an astronomy club's screen) can tell whose
   photo is on display. An owner who chose no display name (My settings -> Profile) is not named: the
   stream opens without signing in, so it never shows a login name.
@@ -82,7 +82,7 @@ refresh cadence reliably lands on each photo instead of mostly skipping between 
 | Symptom | Likely cause |
 |---|---|
 | The <i class="bi bi-collection-play"></i> icon does not appear on the Astrodex page | The connector is not enabled - App settings -> Connectors -> Astrodex Stream. |
-| The modal has no shared URL | Astrodex is set to private (App settings -> Configuration) - the personal URL still works. |
+| The modal has no shared URL | Astrodex is set to private (App settings -> Identity & sharing) - the personal URL still works. |
 | The image shows a dark placeholder instead of a photo | The user has no eligible pictures yet (own photos for the personal URL, any visible photo for the shared one). If it only lasts one turn, that photo could not be drawn: the application log names its file. |
 | Home Assistant's camera stopped updating after a "Rotate keys" | Expected - re-add the camera in Home Assistant with the new URL from the Astrodex modal. |
 | Photos change less often than expected in Home Assistant | Home Assistant polls a still image on its own schedule; it is not pushed. Increase *Display duration per photo* rather than expecting frame-accurate sync. |

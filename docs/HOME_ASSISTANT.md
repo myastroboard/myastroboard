@@ -36,7 +36,7 @@ integration below works the same whichever way MyAstroBoard is installed (broker
 1. **Broker.** Create a user for MyAstroBoard on the broker (Mosquitto add-on: Settings ->
    Add-ons -> Mosquitto -> Configuration, or a Home Assistant user - the add-on accepts those).
    Note the broker's IP address and port (1883, or 8883 for TLS).
-2. **MQTT connection.** App settings -> Configuration -> *MQTT connections* -> **Add a connection**
+2. **MQTT connection.** App settings -> Network -> *MQTT connections* -> **Add a connection**
    (see [MQTT connections](#mqtt-connections)):
    - *Display name*: any name, shown in the connector's picker.
    - *Broker URL*: `mqtt://192.168.1.10:1883` (or `mqtts://host:8883` for TLS). Use the IP
@@ -92,7 +92,7 @@ the entities you do not need from the device page in Home Assistant.
 
 ### MQTT connections
 
-A broker is declared once, in App settings -> Configuration -> *MQTT connections*, and each MQTT
+A broker is declared once, in App settings -> Network -> *MQTT connections*, and each MQTT
 connector picks one. Several connectors can share a connection: each one opens its own client,
 which is why two connectors on one connection cannot be saved with the same client ID (a broker
 keeps one session per client ID and would disconnect them in turn).

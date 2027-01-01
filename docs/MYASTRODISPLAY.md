@@ -77,7 +77,7 @@ Nothing else to configure: the server generates the screens' tokens itself.
 - **Behind a reverse proxy**, turn on *Trust proxy headers* ([Reverse Proxy & HTTPS](6.REVERSE_PROXY.md)).
   Otherwise every screen and browser seems to come from the proxy's address and they share one
   pairing rate limit.
-- **Under Home Assistant ingress**, set *App settings -> Configuration -> External base URL* first: a
+- **Under Home Assistant ingress**, set *App settings -> Network -> External base URL* first: a
   screen cannot sign in to Home Assistant, so it needs the server's own address.
 
 As an administrator you also see *All screens on this instance* in *My settings -> My screens*, and can

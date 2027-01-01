@@ -557,8 +557,9 @@ and can be turned off.
 #### Public observatory page (opt-in)
 
 - A public address without login, per user, off by default and allowed by the administrator first
-- The user chooses block by block what is shown: pictures individually marked public, headline
-  figures, equipment, badges, tonight's conditions without position
+- The user chooses block by block what is shown: Astrodex pictures except the ones they exclude,
+  headline figures, equipment, badges, tonight's conditions without position
+- Visitors filter and sort the gallery, and choose the language of the page
 - No coordinates, no location name, no map, no script and no cookie; the Observation Log stays private
 - Link preview, and a small "tonight's sky" frame for a club website, under the instance's own name
   and logo
@@ -618,10 +619,10 @@ No external server required - purely local.
 #### Club page
 
 - The aggregated version of the v1.11 public page for the whole instance, under its own name and logo,
-  with the pictures the members marked public
+  with the pictures the members show on their own page
 - Off by default, like every public page
 - A way for the club's own website to show these pictures without copying them by hand: a public list
-  (JSON) of what the members marked public, or an access token. To be chosen before building; the list is
+  (JSON) of what the members show on their page, or an access token. To be chosen before building; the list is
   preferred, a token gives access to more than what is public
 
 #### To settle with the pilot club

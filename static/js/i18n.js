@@ -68,6 +68,14 @@ class I18nManager {
         return String(localStorage.getItem(storageKey) || '').trim() || 'MyAstroBoard';
     }
 
+    /** The name changed in the page (App settings): tell the components to write their texts again. */
+    refreshInstanceName() {
+        const name = this.resolveInstanceName();
+        if (name === this.instanceName) return;
+        this.instanceName = name;
+        this.dispatchLanguageChangeEvent();
+    }
+
     /**
      * Detect browser language preference
      * Falls back to English if unsupported

@@ -88,14 +88,51 @@ async function saveAppSettingsInstance() {
     );
 }
 
-/** Send or remove the logo; the page itself shows the change once it is loaded again. */
+/**
+ * Show the saved identity in the page without loading it again. Only the server writes these
+ * parts (the brand, the icons, the manifest), so they are taken from a fresh copy of the page.
+ */
+async function _refreshInstanceIdentity() {
+    try {
+        const response = await fetch(appUrl('/'), { cache: 'no-store' });
+        if (!response.ok || response.redirected) throw new Error(`HTTP ${response.status}`);
+        const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+
+        document.querySelectorAll('[data-instance-part]').forEach((part) => {
+            const source = fresh.querySelector(`[data-instance-part="${part.dataset.instancePart}"]`);
+            if (source) part.replaceChildren(...source.childNodes);
+        });
+        const icons = 'head link[rel="icon"], head link[rel="apple-touch-icon"]';
+        const oldIcons = [...document.querySelectorAll(icons)];
+        oldIcons[0]?.before(...fresh.querySelectorAll(icons));
+        oldIcons.forEach((link) => link.remove());
+        ['instance-name', 'apple-mobile-web-app-title'].forEach((name) => {
+            const source = fresh.querySelector(`meta[name="${name}"]`);
+            if (source) document.querySelector(`meta[name="${name}"]`)?.setAttribute('content', source.content);
+        });
+        // The address keeps its language, the version after the "?" is the new one
+        const manifest = document.getElementById('pwa-manifest');
+        const manifestVersion = fresh.getElementById('pwa-manifest')?.getAttribute('href').split('?')[1];
+        if (manifest && manifestVersion) {
+            manifest.setAttribute('href', `${manifest.getAttribute('href').split('?')[0]}?${manifestVersion}`);
+        }
+        i18n.refreshInstanceName();
+        window.languageSelector?.updatePageTranslations(); // the texts of the page itself, its title included
+        showMessage('success', i18n.t('settings.instance_saved'));
+    } catch (error) {
+        console.warn('The identity of the instance is saved, but this page could not show it:', error);
+        showMessage('success', i18n.t('settings.instance_reload'));
+    }
+}
+
+/** Send or remove the logo. */
 async function _changeInstanceLogo(options) {
     const input = document.getElementById('app-setting-instance-logo');
     if (input) input.disabled = true;
     try {
         const result = await fetchJSON('/api/admin/instance/logo', options);
         _showInstanceLogo(result.logo_path);
-        showMessage('success', i18n.t('settings.instance_reload'));
+        await _refreshInstanceIdentity();
     } catch (err) {
         console.error('Failed to change the logo of the instance:', err);
         const errorKey = err.data?.error_key;
@@ -280,7 +317,7 @@ async function _saveAppSettings(partial, section) {
         if (['proxy', 'instance', 'transients'].includes(section)) loadAppSettings();
         // The SkyTonight sub-tab and the N12 notification follow without loading the page again
         if (section === 'transients') setTransientsEnabled(Boolean(partial.tns_contact_name.trim()));
-        if (section === 'instance') showMessage('success', i18n.t('settings.instance_reload'));
+        if (section === 'instance') await _refreshInstanceIdentity();
 
         if (result.requires_restart) {
             showRestartBanner();
@@ -311,7 +348,7 @@ async function _saveAppSettings(partial, section) {
     }
 }
 
-// Location data in older pictures: count first, ask, then clean (App settings -> Configuration)
+// Location data in older pictures: count first, ask, then clean (App settings -> Identity & sharing)
 // Shows where the cleanup stands: a spinner while it runs, then the outcome in an alert.
 function _showPictureMetadataStatus(variant, text, busy = false) {
     const result = document.getElementById('picture-metadata-result');

@@ -1,4 +1,4 @@
-"""The operator's privacy notice and the cleanup of older pictures (App settings -> Configuration).
+"""The operator's privacy notice and the cleanup of older pictures (App settings -> Identity & sharing).
 
 Covers the admin settings route, the public /privacy page, the links on the login page and in
 the app, and the picture metadata cleanup route.

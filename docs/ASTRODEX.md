@@ -63,8 +63,8 @@ The object editor allows updating:
   [Picture size limits](#picture-size-limits).
 - Reorder pictures; set one as the main (cover) picture.
 - Delete individual pictures.
-- Show a picture on your [public page](PUBLIC_PAGE.md), once you opened one: the globe button. A picture
-  is never public before you say so.
+- Keep a picture off your [public page](PUBLIC_PAGE.md), if you opened one: a box in the add and edit
+  forms, or the globe button of the picture. Without an open page, none of this is there.
 - Pages that show many pictures at once (the Astrodex grid, the Community feed, montages) ask for a
   WebP preview (`?size=thumb`, 400 px, or `?size=medium`, 1080 px on the long side); the original file
   is served otherwise, at full resolution.
@@ -121,7 +121,7 @@ Shows every geotagged picture (one with `latitude`/`longitude` set via a locatio
 
 This does **not** perform any EXIF GPS extraction - it only visualizes coordinates a user already entered manually. It is powered by a dedicated, lightweight endpoint:
 
-`GET /api/astrodex/map` returns a flat list of geotagged pictures across all visible users, gated by its own **`config['astrodex']['map_private']`** flag (**App settings -> Configuration** -> Astrodex -> "Photo map private"; on by default for new installs, off for installs whose configuration predates the setting) - deliberately **independent** from the general `config['astrodex']['private']` sharing flag used by `/api/astrodex`. When `map_private` is off, every shared user's pictures appear on the map with their real coordinates, even though `/api/astrodex` itself always strips other users' exact coordinates for privacy in its own merged view. This app targets small trusted deployments (family/astro-club), so the map keeps its own, separately-labeled switch rather than being tied to the general sharing toggle; since real-world photo locations are often the observer's home, new installs start with it private.
+`GET /api/astrodex/map` returns a flat list of geotagged pictures across all visible users, gated by its own **`config['astrodex']['map_private']`** flag (**App settings -> Identity & sharing** -> Astrodex and Community -> "Photo map private"; on by default for new installs, off for installs whose configuration predates the setting) - deliberately **independent** from the general `config['astrodex']['private']` sharing flag used by `/api/astrodex`. When `map_private` is off, every shared user's pictures appear on the map with their real coordinates, even though `/api/astrodex` itself always strips other users' exact coordinates for privacy in its own merged view. This app targets small trusted deployments (family/astro-club), so the map keeps its own, separately-labeled switch rather than being tied to the general sharing toggle; since real-world photo locations are often the observer's home, new installs start with it private.
 
 ---
 
@@ -274,6 +274,7 @@ Each picture attached to an item:
 | `exposition_time` | integer (seconds) or `null` | Sub-exposure length. v1.3+: a validated whole number of seconds, entered through a dedicated number input - a picture created before v1.3 may still carry a free-text legacy value (e.g. `"1h (10sec)"`), shown as-is but never reinterpreted or accepted back from the edit form. |
 | `frames` | integer or `null` | Number of sub-exposures. Validated server-side (v1.3+). |
 | `integration_minutes` | number or `null` | Total integration time in minutes (v1.3+). Any two of `frames`/`exposition_time`/`integration_minutes` determine the third - the Add/Edit Picture modal computes the one you leave blank, mirroring the Observation Log entry model's own frame_count/sub_exposure_seconds/integration_minutes trio. |
+| `public_excluded` | `true` or absent | Kept off the [public page](PUBLIC_PAGE.md#keeping-a-picture-off-the-page) of its owner. |
 | `enhanced_by` | string or absent | `"myastroshine"` when this picture was produced by re-processing another one through [MyAstroShine](MYASTROSHINE.md). Absent otherwise. |
 | `enhanced_at` | ISO 8601 or absent | When the MyAstroShine round-trip completed. |
 | `enhanced_from_picture_id` | UUID or absent | The source picture this one was derived from. |

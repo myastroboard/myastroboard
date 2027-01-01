@@ -3,7 +3,7 @@
 The headers replace the address of the visitor, which the trusted networks and the sign-in limits
 rely on, and anybody who reaches the port can send them. ``ProxyHeadersMiddleware`` applies them
 only to the requests that come from the addresses the administrator gave (App settings ->
-Configuration -> Reverse proxy). Any other request keeps the address it really came from.
+Network -> Reverse proxy). Any other request keeps the address it really came from.
 
 Without an address, every request is believed, as before the setting existed: the port must then be
 reachable by the proxy only (docs/6.REVERSE_PROXY.md, step 3).
@@ -96,7 +96,7 @@ class ProxyHeadersMiddleware:
         self._next_warning = now + _WARNING_INTERVAL_SECONDS
         logger.warning(
             f"Ignoring the X-Forwarded-* headers sent by {_plain_address(peer)}: not an address of the reverse "
-            "proxy (App settings -> Configuration -> Reverse proxy)"
+            "proxy (App settings -> Network -> Reverse proxy)"
         )
 
 

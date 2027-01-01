@@ -6,7 +6,7 @@ after each UT midnight, and what changed during each of the last days. As it rec
 list is read once, then only the days that are missing.
 
 It asks every program that downloads them to say who is asking, in the ``User-Agent``. This is a name
-typed by the administrator (App settings -> Configuration), the only thing sent, and nothing is
+typed by the administrator (App settings -> SkyTonight), the only thing sent, and nothing is
 downloaded without it. The name of the application is refused: it would make all the instances look
 like one person, who would be blocked or contacted in their place.
 """

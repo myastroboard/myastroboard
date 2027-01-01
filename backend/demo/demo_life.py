@@ -383,8 +383,8 @@ def field_of_view_deg(setup: dict[str, Any]) -> tuple[float, float]:
     focal = float(scope['focal_length_mm']) * float(scope.get('reducer_barlow_factor') or 1.0)
     camera = setup['camera']
     return (
-        57.2958 * float(camera['sensor_width_mm']) / focal,
-        57.2958 * float(camera['sensor_height_mm']) / focal,
+        equipment_profiles.angular_field_deg(float(camera['sensor_width_mm']), focal),
+        equipment_profiles.angular_field_deg(float(camera['sensor_height_mm']), focal),
     )
 
 

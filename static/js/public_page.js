@@ -2,8 +2,8 @@
  * My settings -> Profile -> "My public page": the page anybody can read without an account.
  *
  * Only its settings are here. The page itself has no script at all (templates/public_page.html).
- * It is closed until the member opens it, and its gallery only holds the pictures ticked one by
- * one, in the window opened from here or on a picture of the Astrodex.
+ * It is closed until the member opens it. Its gallery then shows all their pictures, except those
+ * they exclude: in the window opened from here, on a picture of the Astrodex, or when adding one.
  */
 
 /* global DOMUtils, i18n, fetchJSON, appUrl, localizeApiError, showMessage, copyInputToClipboard,
@@ -46,62 +46,81 @@ function _ppField(input, id, label, help) {
     return field;
 }
 
-/** Show or withdraw one picture; true once the server has done it. */
-async function setPicturePublic(itemId, pictureId, isPublic) {
+/** Keep one picture off the page, or show it again; true once the server has done it. */
+async function setPictureExcluded(itemId, pictureId, excluded) {
     try {
         const [item, picture] = [itemId, pictureId].map(encodeURIComponent);
-        await fetchJSON(`/api/astrodex/items/${item}/pictures/${picture}/public`, {
+        await fetchJSON(`/api/astrodex/items/${item}/pictures/${picture}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ public: isPublic }),
+            body: JSON.stringify({ public_excluded: excluded }),
         });
         return true;
     } catch (error) {
-        console.error('Could not change the visibility of a picture:', error);
+        console.error('Could not change whether a picture is on the public page:', error);
         showMessage('error', localizeApiError(error?.data || null, 'public_page.picker_error'));
         return false;
     }
 }
 
-/** The window where the public pictures are ticked. */
-function _openPublicPicturePicker(pictures, onChange) {
+/** A picture of the window below, with the box that keeps it off the page. */
+function _ppPictureTile(picture, index, onChange) {
+    const id = `public-picker-${index}`;
+    const tile = _ppElement('label', 'public-picker-tile');
+    tile.setAttribute('for', id);
+    tile.classList.toggle('is-excluded', picture.excluded);
+    const image = document.createElement('img');
+    image.src = appUrl(`/api/astrodex/images/${encodeURIComponent(picture.filename)}?size=thumb`);
+    image.alt = '';
+    image.loading = 'lazy';
+    const line = _ppElement('span', 'public-picker-line');
+    const box = _ppElement('input', 'form-check-input');
+    box.type = 'checkbox';
+    box.id = id;
+    box.checked = picture.excluded;
+    box.addEventListener('change', async () => {
+        // A disabled box loses the focus, and the window its Escape key with it
+        const focused = document.activeElement === box;
+        box.disabled = true;
+        if (await setPictureExcluded(picture.item_id, picture.picture_id, box.checked)) {
+            picture.excluded = box.checked;
+            tile.classList.toggle('is-excluded', picture.excluded);
+            onChange();
+        } else {
+            box.checked = picture.excluded;
+        }
+        box.disabled = false;
+        if (focused) box.focus({ preventScroll: true });
+    });
+    line.append(box, _ppElement('span', null, picture.name));
+    tile.append(image, line);
+    if (picture.date) tile.appendChild(_ppElement('span', 'small text-muted', formatStringToDate(picture.date)));
+    return tile;
+}
+
+/** All the pictures, and which ones are kept off the page. */
+function _openExcludedPictures(pictures, onChange) {
     const content = document.createElement('div');
     content.appendChild(_ppElement('p', null, _ppText('picker_help')));
-    if (!pictures.length) content.appendChild(_ppElement('p', 'text-muted', _ppText('picker_none')));
-    const grid = _ppElement('div', 'public-picker');
-    pictures.forEach((picture, index) => {
-        const id = `public-picker-${index}`;
-        const tile = _ppElement('label', 'public-picker-tile');
-        tile.setAttribute('for', id);
-        const image = document.createElement('img');
-        image.src = appUrl(`/api/astrodex/images/${encodeURIComponent(picture.filename)}?size=thumb`);
-        image.alt = '';
-        image.loading = 'lazy';
-        const line = _ppElement('span', 'public-picker-line');
-        const box = _ppElement('input', 'form-check-input');
-        box.type = 'checkbox';
-        box.id = id;
-        box.checked = picture.public;
-        box.addEventListener('change', async () => {
-            // A disabled box loses the focus, and the window its Escape key with it
-            const focused = document.activeElement === box;
-            box.disabled = true;
-            if (await setPicturePublic(picture.item_id, picture.picture_id, box.checked)) {
-                picture.public = box.checked;
-                onChange();
-            } else {
-                box.checked = picture.public;
-            }
-            box.disabled = false;
-            if (focused) box.focus({ preventScroll: true });
-        });
-        const name = _ppElement('span', null, picture.name);
-        line.append(box, name);
-        tile.append(image, line);
-        if (picture.date) tile.appendChild(_ppElement('span', 'small text-muted', formatStringToDate(picture.date)));
-        grid.appendChild(tile);
-    });
-    content.appendChild(grid);
+    if (pictures.length) {
+        const only = _pfSwitch('public-picker-only', _ppText('picker_only'), null, false);
+        only.wrapper.classList.add('mb-3');
+        const none = _ppElement('p', 'text-muted', _ppText('picker_no_excluded'));
+        const grid = _ppElement('div', 'public-picker');
+        // Decided when the switch moves: a picture ticked by mistake stays there to be unticked
+        const filter = () => {
+            pictures.forEach((picture, index) => {
+                grid.children[index].classList.toggle('d-none', only.input.checked && !picture.excluded);
+            });
+            none.classList.toggle('d-none', !only.input.checked || pictures.some((picture) => picture.excluded));
+        };
+        pictures.forEach((picture, index) => grid.appendChild(_ppPictureTile(picture, index, onChange)));
+        only.input.addEventListener('change', filter);
+        filter();
+        content.append(only.wrapper, none, grid);
+    } else {
+        content.appendChild(_ppElement('p', 'text-muted', _ppText('picker_none')));
+    }
     createModal(_ppText('picker_title'), content, 'lg');
     openModal('modal_lg_close');
 }
@@ -193,7 +212,7 @@ function renderPublicPageSettings(container, data) {
     const blockInputs = {};
     PUBLIC_PAGE_BLOCKS.forEach((block) => {
         const notice = _ppBlockNotice(block, data);
-        const help = notice || _ppText(`block_${block}_help`, { limit: data.gallery_limit });
+        const help = notice || _ppText(`block_${block}_help`);
         const entry = _pfSwitch(`public-page-${block}`, _ppText(`block_${block}`), help, settings[`show_${block}`]);
         entry.input.disabled = Boolean(notice);
         blockInputs[block] = entry.input;
@@ -201,14 +220,17 @@ function renderPublicPageSettings(container, data) {
     });
     panel.appendChild(blocks);
 
-    const choose = _ppButton('btn-outline-primary btn-sm mt-2', 'bi-images', _ppText('choose_pictures'));
+    // Offered while the page is still closed too: what it will show is decided before it opens
+    const choose = _ppButton('btn-outline-primary btn-sm mt-2', 'bi-eye-slash', _ppText('picker_title'));
     const count = _ppElement('div', 'small text-muted mt-1');
+    const shownPictures = () => data.pictures.filter((picture) => !picture.excluded).length;
     const showCount = () => {
-        count.textContent = _ppText('public_count', { count: data.pictures.filter((picture) => picture.public).length });
+        const shown = shownPictures();
+        count.textContent = _ppText('gallery_count', { shown, excluded: data.pictures.length - shown });
     };
     showCount();
     choose.disabled = !data.gallery_allowed || !data.allowed;
-    choose.addEventListener('click', () => _openPublicPicturePicker(data.pictures, showCount));
+    choose.addEventListener('click', () => _openExcludedPictures(data.pictures, showCount));
     blockInputs.gallery.parentElement.append(choose, count);
 
     const site = _ppElement('select', 'form-select');
@@ -265,6 +287,9 @@ function renderPublicPageSettings(container, data) {
     panel.appendChild(actions);
 
     save.addEventListener('click', async () => {
+        const showsPictures = open.input.checked && blockInputs.gallery.checked && !blockInputs.gallery.disabled;
+        const showedPictures = settings.enabled && settings.show_gallery;
+        if (showsPictures && !showedPictures && !confirm(_ppText('confirm_open', { count: shownPictures() }))) return;
         save.disabled = true;
         const body = {
             enabled: open.input.checked,
@@ -318,4 +343,4 @@ window.addEventListener('i18nLanguageChanged', () => {
 });
 
 window.loadPublicPageSettings = loadPublicPageSettings;
-window.setPicturePublic = setPicturePublic;
+window.setPictureExcluded = setPictureExcluded;

@@ -40,7 +40,7 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Profile: display name, bio, Community choices | database, `users` table | Chosen by the user. The display name and picture replace the login name where other members already saw it; the rest is shown only to signed-in members, only once the user joins the Community and only for the blocks they turn on ([details](COMMUNITY.md)). |
 | Public page: address, title, text, and what the user shows on it | database, `users` table (profile) | Only once the user opens one, and the administrator allows it. **Readable by anybody, without an account**; see [Public pages](#public-pages). |
 | Name given to the Transient Name Server | database, setting `app_settings` | Typed by the administrator, who can give the club's rather than their own; only administrators see it. Empty by default, and then nothing is downloaded ([details](SKYTONIGHT.md#turning-it-on)). |
-| Public name of a picture (16 random characters) | database, `astrodex_pictures` | Only on the pictures the user marked as public; removed when the picture is withdrawn. |
+| Mark of a picture kept off the public page | database, `astrodex_pictures` | Only on the pictures the user excluded. The name a picture has on the public page is computed, and stored nowhere. |
 | Profile picture | `avatars/` | Optional; re-encoded as a 256 px WebP with no metadata. |
 | Web Push subscriptions | database, `users` table | Browser push endpoint + keys and the id of the session it was registered from, only if the user enabled notifications. Removed at sign-out, and when another account enables notifications in the same browser ([details](NOTIFICATIONS.md#push-subscription-flow)). |
 | Observing locations: name, latitude, longitude, timezone | database, configuration | A location is often the user's home: treat coordinates as personal data. |
@@ -79,7 +79,7 @@ The pictures of a restored backup are cleaned the same way; one that cannot be i
 and the administrator is told how many.
 
 Pictures uploaded before this protection existed (before 1.6.4) may still carry their original
-metadata. *App settings -> Configuration -> Privacy & search engines -> Check and clean older pictures*
+metadata. *App settings -> Identity & sharing -> Privacy & search engines -> Check and clean older pictures*
 removes it the same lossless way: it first counts the pictures concerned and asks before changing
 anything; a file is replaced only when the cleaned copy still opens as an image. From a terminal:
 `docker exec -u appuser myastroboard python backend/db/manage.py strip-picture-metadata` (add
@@ -92,7 +92,7 @@ the original file is kept but its pixels.
 The coordinates a user types **manually** on an Astrodex picture are different: they are
 deliberate data used by the photo map. On a new installation the map is private: each user only sees
 their own pictures. Installations created before this default keep sharing the map with every user
-whose Astrodex is shared, until an administrator enables *Configuration -> Astrodex -> Photo map
+whose Astrodex is shared, until an administrator enables *Identity & sharing -> Astrodex and Community -> Photo map
 private* (see [Astrodex](ASTRODEX.md)).
 
 ---
@@ -100,18 +100,20 @@ private* (see [Astrodex](ASTRODEX.md)).
 ## Public pages
 
 With [public pages](PUBLIC_PAGE.md), a member can publish a part of their data on the Internet. It is the
-one place where MyAstroBoard shows something about a user to people without an account, so it takes three
-decisions, each off by default: the administrator's, the member's, and one for each picture.
+one place where MyAstroBoard shows something about a user to people without an account, so it takes two
+decisions, each off by default: the administrator's, then the member's. The application tells the member
+how many pictures become public, and asks to confirm.
 
-- **Shown, when the member turns it on**: a title and a text written for this page, the pictures they
-  marked (object, date, integration time), total figures, badges, names of equipment, the score of the
-  night at one of their sites.
+- **Shown, when the member turns it on**: a title and a text written for this page, the pictures of their
+  Astrodex, later ones included, except those they exclude (name, type and constellation of the object,
+  date, integration time), total figures, badges, names of equipment, the score of the night at one of
+  their sites. Visitors can sort the pictures by the member's ratings, which are not shown.
 - **Never shown**: login name, e-mail, locations, coordinates, notes, the Observation Log, original files.
 - **What remains**: the score of the night follows the weather of the site, which can hint at the region;
   a picture of the whole sky shows where it was taken to whoever can read the stars.
 - **Visitors**: no cookie, no script, no third party. Their network address is counted in memory for the
   request limits, and is not written in the application log.
-- **Erasure**: closing the page or withdrawing a picture takes effect at the next request, and deleting the
+- **Erasure**: closing the page or excluding a picture takes effect at the next request, and deleting the
   account removes both. Copies made by visitors, search engines or web archives are out of reach.
 
 If you run the instance for others, you become the publisher of these pages: say so in your
@@ -124,7 +126,7 @@ the foot of every public page, is a place for it.
 ## Cookies
 
 MyAstroBoard sets two cookies, both `HttpOnly`, `SameSite=Lax`, and `Secure` when enabled in *App
-settings -> Configuration*:
+settings -> Network*:
 
 - the Flask **session cookie**, which keeps the user signed in. It lasts until the browser closes, or
   30 days when *Remember me* is ticked;
@@ -247,7 +249,7 @@ prefixes of the files in `astrodex/images/` and `observation_sessions/attachment
 - Role-based access (admin / user / read-only) and *local-only* accounts restricted to trusted
   networks ([details](AUTHENTICATION.md)).
 - Private by default towards search engines: `robots.txt` disallows crawling and the login page is
-  `noindex` unless you opt in (*App settings -> Configuration -> Privacy & search engines*). A public
+  `noindex` unless you opt in (*App settings -> Identity & sharing -> Privacy & search engines*). A public
   page is listed only when its owner wants it as well.
 - Connector secrets (MQTT connection passwords included) are stored apart from the configuration,
   in their own database setting (`connectors_secrets`), and never appear in backups, exports or API
@@ -265,7 +267,7 @@ Protect the `data/` volume and your backups: they hold everything on this page.
 Optional: an instance run for yourself and your household needs no notice (see
 [Who is responsible?](#who-is-responsible)), and nothing is shown until one is set. When you run it
 for others, the GDPR (Art. 13) asks you to tell them how their data is handled when it is
-collected. *App settings -> Configuration -> Privacy & search engines* takes either:
+collected. *App settings -> Identity & sharing -> Privacy & search engines* takes either:
 
 - the **address** of a notice you already publish (club website, association page), or
 - the **text** of the notice, which the instance then serves at `/privacy`, readable without an
@@ -299,8 +301,8 @@ Who can see it: administrators of this instance; other members only for what you
 choose which parts). Your observation log and your notes are never shown to other members;
 a shared picture shows the name you gave its location. Pictures are stripped of their GPS
 metadata on upload. [If public pages are on: anyone on the Internet can see the public page
-you open, if you open one, with the parts and the pictures you chose for it. You can close it
-at any time.]
+you open, if you open one, with the parts you chose and your Astrodex pictures, except those
+you exclude. You can close it at any time.]
 
 Third parties: weather providers (Open-Meteo, 7Timer! - China) receive the coordinates
 of the observing locations; map tiles (OpenStreetMap - United Kingdom) are loaded by our server, and

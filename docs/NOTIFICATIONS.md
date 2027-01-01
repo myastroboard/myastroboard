@@ -139,7 +139,7 @@ The `_check*` functions are defined at the bottom of their respective feature mo
 
 Web Push on iOS requires **Safari 16.4+** and the app must be **installed as a PWA** (Add to Home Screen). Push is not delivered to a regular Safari browser tab.
 
-The VAPID contact email must be set to a real email address. Apple APNs silently rejects pushes when the VAPID `sub` claim contains an invalid domain (e.g. `.local`). Set it in **App settings -> Configuration -> Notifications** in the admin UI.
+The VAPID contact email must be set to a real email address. Apple APNs silently rejects pushes when the VAPID `sub` claim contains an invalid domain (e.g. `.local`). Set it in **App settings -> Network -> Notifications** in the admin UI.
 
 The in-app **Test** button calls `POST /api/push/test`, which sends a real server-side push through the full VAPID -> push service -> service worker pipeline. On iOS, background the app immediately after tapping to see the notification appear.
 

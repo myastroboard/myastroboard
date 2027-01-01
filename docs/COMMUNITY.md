@@ -84,17 +84,17 @@ Private by default, as every sharing feature of MyAstroBoard:
   conditions are never shown. Only figures derived from it (counts, hours, badges, the day an
   object was first captured) appear, and only when the member shows them.
 - No position is ever shown: no location, no coordinates.
-- In **private Astrodex mode** (App settings -> Configuration), no picture is ever shown to
+- In **private Astrodex mode** (App settings -> Identity & sharing), no picture is ever shown to
   another member, whatever the member chose.
 - The profile lives on the account: deleting the account deletes it, and the personal data export
   includes it (`account.json`) with the picture (`profile/`). See [PRIVACY.md](PRIVACY.md).
 
 ## For the admin
 
-- **App settings -> Configuration -> Instance identity** gives the instance a name, a logo and a short
+- **App settings -> Identity & sharing -> Instance identity** gives the instance a name, a logo and a short
   description; the name and the description open the Community tab
   ([CONFIGURATION.md](CONFIGURATION.md#instance-identity)).
-- **App settings -> Configuration -> Community tab** turns the whole tab off (`community.enabled`,
+- **App settings -> Identity & sharing -> Astrodex and Community -> Community tab** turns the whole tab off (`community.enabled`,
   on by default). Turning it on shares nothing by itself: every member's profile stays hidden until
   they join. With the tab off, display names and pictures keep working.
 - **App settings -> Users -> Reset profile** clears a member's display name, bio and picture, and

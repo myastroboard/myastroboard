@@ -6,7 +6,6 @@ Manages user collections of celestial objects they have photographed
 import copy
 import os
 import re
-import secrets
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
@@ -39,10 +38,9 @@ UNUSED_ITEM_FIELDS = {'ra', 'dec', 'magnitude', 'size'}
 # The upload route names a picture <user_id>_<uuid4>.<extension>. The first uploads, before
 # accounts had a UUID, started with the login name instead.
 _UUID_PATTERN = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-# Name of a picture on its owner's public page. Present only while the picture is public, and drawn
-# again each time it becomes so: an address that was withdrawn never works again.
-PUBLIC_ID_FIELD = 'public_id'
-_PUBLIC_ID = re.compile(r'[0-9a-f]{16}')
+# Keeps a picture off its owner's public page, which shows all the others once it is open
+# (community/public_gallery.py). Only there, as True, on the pictures the owner excluded.
+PUBLIC_EXCLUDED_FIELD = 'public_excluded'
 _UPLOAD_SUFFIX = re.compile(rf'_{_UUID_PATTERN}\.(?:png|jpg|jpeg|gif|webp)')
 
 MAX_EXTERNAL_ALIASES = 20
@@ -134,14 +132,10 @@ def _clean_picture(picture: dict[str, Any]) -> dict[str, Any]:
     for field in _PICTURE_OBJECTS:
         if picture.get(field) is not None and not isinstance(picture[field], dict):
             picture[field] = None
-    if PUBLIC_ID_FIELD in picture and not is_public_id(picture[PUBLIC_ID_FIELD]):
-        del picture[PUBLIC_ID_FIELD]
+    # Any value but a plain "no" excludes: of the two mistakes, the one that shows nothing
+    if picture.pop(PUBLIC_EXCLUDED_FIELD, None):
+        picture[PUBLIC_EXCLUDED_FIELD] = True
     return picture
-
-
-def is_public_id(value: Any) -> bool:
-    """Whether ``value`` has the form of the name of a public picture."""
-    return isinstance(value, str) and _PUBLIC_ID.fullmatch(value) is not None
 
 
 def _clean_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -1128,6 +1122,7 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
                 or None,
                 'rating': picture_data.get('rating'),
                 'is_main': False,  # New pictures are not main by default
+                PUBLIC_EXCLUDED_FIELD: picture_data.get(PUBLIC_EXCLUDED_FIELD),
                 'created_at': datetime.now(UTC).isoformat(),
             }
 
@@ -1190,6 +1185,7 @@ def update_picture(user_id: str, item_id: str, picture_id: str, updates: dict[st
                         'combination_id',
                         'combination_used_components',
                         'rating',
+                        PUBLIC_EXCLUDED_FIELD,
                     ]
                     for field in allowed_fields:
                         if field in updates:
@@ -1272,30 +1268,6 @@ def set_main_picture(user_id: str, item_id: str, picture_id: str) -> bool:
                     return save_user_astrodex(user_id, astrodex)
 
     return False
-
-
-def set_picture_public(user_id: str, item_id: str, picture_id: str, public: bool) -> dict[str, Any] | None:
-    """Show a picture on the owner's public page, or withdraw it. The only place that does either.
-
-    Returns the picture, None when there is none to show (unknown, or without a file of this account).
-    """
-    astrodex = load_user_astrodex(user_id)
-    for item in astrodex['items']:
-        if item['id'] != item_id:
-            continue
-        for picture in item['pictures']:
-            if picture['id'] != picture_id:
-                continue
-            if public == (PUBLIC_ID_FIELD in picture):
-                return picture
-            if public:
-                if picture_file_path(user_id, picture.get('filename')) is None:
-                    return None
-                picture[PUBLIC_ID_FIELD] = secrets.token_hex(8)
-            else:
-                del picture[PUBLIC_ID_FIELD]
-            return picture if save_user_astrodex(user_id, astrodex) else None
-    return None
 
 
 def get_main_picture(item: dict[str, Any]) -> dict[str, Any] | None:

@@ -318,7 +318,8 @@ Open and close every Bootstrap modal with `openModal()` / `closeModal()` from
 `static/js/utils.js` - never `new bootstrap.Modal(...)` or `instance.hide()` directly, and
 never strip `.modal-backdrop` / `body.modal-open` by hand. The helper handles the
 close-before-open rule (Bootstrap 5.3 can't stack modals), instance disposal on the shared
-shells, the mid-transition `hide()` no-op, and Back-button dismissal. See
+shells, the mid-transition `hide()` no-op, and Back-button dismissal. A detail opened from another
+modal passes `returnToPrevious: true`, so that closing it shows that modal again. See
 `.github/instructions/copilot.instructions.md` (Frontend -> Modals).
 
 ### CSS Style Guide
@@ -640,7 +641,7 @@ Contributors will be acknowledged in:
 - **Feature pages read top-down**: what you see and do, then how it works, then the technical
   reference (routes, files, data model) at the end. Apply it to new pages and to sections you
   rewrite.
-- **Name screens as the UI does** (`App settings -> Configuration`, `My settings -> Customize`), with
+- **Name screens as the UI does** (`App settings -> Network`, `My settings -> Customize`), with
   `->` between levels.
 - **No version tags in headings** ("(v1.2)"): they age, and they change the anchor when removed. Say
   "since 1.2" in the text when it matters.

@@ -49,7 +49,7 @@ secret** (64 hex chars), shown once.
 ### 3. Allow the callback on the MyAstroShine side
 
 The board builds the callback URL from `X-Forwarded-Proto` / `X-Forwarded-Host` (so
-**App settings -> Configuration -> Reverse proxy** must be on when behind a proxy), or from the override
+**App settings -> Network -> Reverse proxy** must be on when behind a proxy), or from the override
 field. That URL - the public one **and** the override if you use one - must be in MyAstroShine's
 `astrodex_callback_urls` allowlist.
 
@@ -144,6 +144,7 @@ These are **not** editable - they are absent from `update_picture()`'s allowed f
 - `is_main` is always `False` - the item already has the source picture, and promotion stays a
   manual choice.
 - `rating` is copied only when **Copy the source photo's rating** is on.
+- A source kept off the [public page](PUBLIC_PAGE.md) gives a picture that is kept off it too.
 - The Edit Photo modal shows a discreet
   "Re-processed with MyAstroShine on `<date>`" line with a *view settings* disclosure that pretty-prints
   `enhanced_parameters`.

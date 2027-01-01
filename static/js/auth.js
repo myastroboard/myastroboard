@@ -46,7 +46,7 @@ const startupSubtabsByMain = {
     'observatory': [],
     'equipment': ['combinations', 'fov', 'exposure-calc', 'telescopes', 'cameras', 'mounts', 'filters', 'accessories'],
     'my-settings': ['customize', 'profile', 'location', 'notifications', 'security'],
-    'parameters': ['locations', 'configuration', 'connectors', 'logs', 'users', 'metrics', 'backup-restore']
+    'parameters': ['locations', 'skytonight-settings', 'sharing', 'network', 'connectors', 'logs', 'users', 'metrics', 'backup-restore']
 };
 
 // Sub-tabs the user or the admin can turn off: not offered while they are off
@@ -358,7 +358,9 @@ function getSubtabLabelKey(subtabName) {
         'locations': 'settings.locations',
         'connectors': 'settings.connectors',
         'backup-restore': 'settings.backup_restore',
-        'configuration': 'settings.configuration',
+        'skytonight-settings': 'settings.skytonight_tab',
+        'sharing': 'settings.sharing_tab',
+        'network': 'settings.network_tab',
         'logs': 'settings.logs',
         'users': 'settings.users',
         'metrics': 'settings.metrics'

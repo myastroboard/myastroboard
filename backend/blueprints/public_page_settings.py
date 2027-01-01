@@ -1,8 +1,8 @@
 """Public page settings Blueprint. Routes: /api/profile/public-page
 
 Where a member opens their public page, chooses its address and its blocks. Signed-in side only;
-what visitors read is in ``blueprints/public_page.py``. A picture is made public through its own
-route, ``/api/astrodex/items/<id>/pictures/<id>/public``.
+what visitors read is in ``blueprints/public_page.py``. An open page shows every picture; one is kept off
+it by changing that picture, ``PUT /api/astrodex/items/<id>/pictures/<id>`` with ``public_excluded``.
 """
 
 import ipaddress
@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from flask import Blueprint, jsonify, request
 
-from community import public_page
+from community import public_gallery, public_page
 from observation import astrodex
 from utils import app_settings, user_identity
 from utils.auth import get_current_user, user_manager, user_required
@@ -61,7 +61,7 @@ def _address_notice(base: str | None) -> str | None:
 
 
 def _own_pictures(user_id: str) -> list[dict[str, Any]]:
-    """The member's pictures that have a file, newest first, for the choice of the public ones."""
+    """The member's pictures that have a file, newest first, with the ones kept off the page."""
     pictures = [
         {
             'item_id': item['id'],
@@ -69,11 +69,11 @@ def _own_pictures(user_id: str) -> list[dict[str, Any]]:
             'filename': picture.get('filename'),
             'name': item['name'],
             'date': (picture.get('date') or '')[:10],
-            'public': astrodex.PUBLIC_ID_FIELD in picture,
+            'excluded': astrodex.PUBLIC_EXCLUDED_FIELD in picture,
         }
         for item in astrodex.load_user_astrodex(user_id).get('items', [])
         for picture in item['pictures']
-        if picture.get('filename')
+        if astrodex.picture_file_path(user_id, picture.get('filename'))
     ]
     pictures.sort(key=lambda picture: picture['date'], reverse=True)
     return pictures
@@ -89,7 +89,7 @@ def _payload(user: User) -> dict[str, Any]:
         'base_url': f'{base}/u/' if base else None,
         'address_notice': _address_notice(base),
         'gallery_allowed': public_page.gallery_allowed(config),
-        'gallery_limit': public_page.GALLERY_LIMIT,
+        'gallery_limit': public_gallery.GALLERY_LIMIT,
         'indexing_allowed': app_settings.get_app_settings().get('search_engine_indexing') is True,
         'locations': [
             {'id': location.get('id'), 'name': location.get('name')}

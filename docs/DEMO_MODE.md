@@ -147,7 +147,7 @@ Open `http://<host>:5050` from your local network and:
 2. **Protect the admin account** (*App settings -> Users -> Trusted networks and two-factor authentication*): add your local network as a trusted
    network, then set the admin account's scope to *local*. It can then only sign in from your
    network, never through the public address.
-3. **Trust the proxy headers** (*App settings -> Configuration -> Reverse proxy*) when the public address
+3. **Trust the proxy headers** (*App settings -> Network -> Reverse proxy*) when the public address
    goes through a tunnel or reverse proxy. Without it every visitor shares the proxy's IP
    address: one visitor's failed sign-ins would throttle every browser that never signed in, and if the proxy's address is
    inside a trusted network, every visitor would count as local. The startup log warns when demo
@@ -156,7 +156,7 @@ Open `http://<host>:5050` from your local network and:
    *HTTPS-only session cookie* can be turned on from the public HTTPS address: the cookie then
    carries the `Secure` flag there, and the admin still signs in at `http://<host>:5050` (an HTTP
    page gets the cookie without the flag; up to 1.9.0 the page reloaded forever instead).
-4. Leave *Search engine indexing* (*App settings -> Configuration -> Privacy & search engines*) as you want the demo to
+4. Leave *Search engine indexing* (*App settings -> Identity & sharing -> Privacy & search engines*) as you want the demo to
    be found or not.
 
 Do not set a location or create the demo account: demo mode does both (next step).
@@ -201,7 +201,7 @@ authentication in front, or visitors would hit a sign-in page again).
   sky coordinates only, like the object images of any install (see
   [PRIVACY.md](PRIVACY.md#third-parties)).
 - Visitors leave their IP address in the application log (trimmed after the log retention
-  period, *App settings -> Configuration -> Privacy & search engines*) and in your tunnel or proxy's logs.
+  period, *App settings -> Identity & sharing -> Privacy & search engines*) and in your tunnel or proxy's logs.
 - The only cookie is the session cookie, which here also carries the visitor's UI preferences
   (see [PRIVACY.md](PRIVACY.md#cookies)).
 

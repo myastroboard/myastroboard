@@ -30,7 +30,7 @@ Readable without an account (v1.11). They read no session and set no cookie. Eve
 404 for a page that does not exist, that its owner closed or that the administrator does not allow, and
 429 past the [limits](PUBLIC_PAGE.md#limits). HTML and pictures only: there is no public JSON.
 
-- `GET /u/<slug>` - The public page of a member. `?lang=` chooses the language
+- `GET /u/<slug>` - The public page of a member. `?lang=` chooses the language; `?kind=`, `?constellation=`, `?sort=` (`newest`, `oldest`, `longest`, `best`, `name`) and `?page=` what the gallery shows. A value it does not know is ignored
 - `GET /u/<slug>/sky` - Tonight's sky in a small page made for an `<iframe>` of another site; `?theme=light` or `?theme=dark`, `?lang=`
 - `GET /u/<slug>/photos/<public_id>/<size>` - A picture of the gallery as WebP, `size` `small` (400 px) or `large` (1080 px)
 - `GET /instance/<variant>.png` - A picture of the instance's logo, public (the sign-in page shows it): `logo`, `icon-32`, `icon-192`, `icon-512`, `icon-apple` or `icon-maskable`; 404 without a logo ([CONFIGURATION.md](CONFIGURATION.md#instance-identity))
@@ -224,7 +224,7 @@ Readable without an account (v1.11). They read no session and set no cookie. Eve
 
 ## MQTT connections
 
-Brokers shared by the MQTT connectors (App settings -> Configuration). All admin-only; the password is never returned, not even in part: a fixed `********` mask and a `has_password` flag.
+Brokers shared by the MQTT connectors (App settings -> Network). All admin-only; the password is never returned, not even in part: a fixed `********` mask and a `has_password` flag.
 
 - `GET /api/mqtt-connections` (admin) - Every connection: `id`, `name`, `url`, `username`, `tls_insecure`, `password` (`********` when one is stored, nothing of it revealed), `has_password`, `used_by` (connector names)
 - `POST /api/mqtt-connections` (admin) - Create from `{name, url, username?, password?, tls_insecure?}`; 201, or 400 with the reason (name required or taken, invalid URL...)
@@ -250,11 +250,10 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 - `GET /api/astrodex/items/<item_id>`
 - `PUT /api/astrodex/items/<item_id>`
 - `DELETE /api/astrodex/items/<item_id>`
-- `POST /api/astrodex/items/<item_id>/pictures`
-- `PUT /api/astrodex/items/<item_id>/pictures/<picture_id>`
+- `POST /api/astrodex/items/<item_id>/pictures` - `public_excluded: true` keeps the picture off the caller's [public page](PUBLIC_PAGE.md)
+- `PUT /api/astrodex/items/<item_id>/pictures/<picture_id>` - Partial update; `public_excluded` as above, `false` puts the picture back
 - `DELETE /api/astrodex/items/<item_id>/pictures/<picture_id>`
 - `POST /api/astrodex/items/<item_id>/pictures/<picture_id>/main`
-- `PUT /api/astrodex/items/<item_id>/pictures/<picture_id>/public` - Show one of the caller's pictures on their [public page](PUBLIC_PAGE.md), or withdraw it: `{"public": true}`. 403 to show one while the administrator has public pages off
 - `POST /api/astrodex/upload` - Multipart `file` (PNG, JPEG, WebP, GIF); returns its stored `filename`. `400` not a picture, `413` over 100 MB or [too many pixels](ASTRODEX.md#picture-size-limits), with a translated `error_key`
 - `GET /api/astrodex/images/<filename>` (`?size=thumb` / `?size=medium`: a WebP preview, at most 400 / 1080 px; any other value serves the original)
 - `GET /api/astrodex/check/<item_name>`
@@ -331,7 +330,7 @@ Astrodex <-> MyAstroShine image round-trip. Not a `BaseConnector` - config lives
 - `POST /api/observation-sessions/<session_id>/entries` - Side effect: auto-registers the target in Astrodex when `frame_count > 0`
 - `PUT /api/observation-sessions/<session_id>/entries/<entry_id>` - Same auto-registration whenever `frame_count` newly becomes `> 0`
 - `DELETE /api/observation-sessions/<session_id>/entries/<entry_id>`
-- `POST /api/observation-sessions/<session_id>/entries/<entry_id>/astrodex-picture` - Manual attach of an image already uploaded through `POST /api/astrodex/upload`; the notes of the entry are not copied to the picture
+- `POST /api/observation-sessions/<session_id>/entries/<entry_id>/astrodex-picture` - Manual attach of an image already uploaded through `POST /api/astrodex/upload`; the notes of the entry are not copied to the picture. `public_excluded: true` keeps it off the [public page](PUBLIC_PAGE.md)
 - `POST /api/observation-sessions/<session_id>/attachments` - Upload + record a generic session attachment (image/PDF/text/Word) in one step (v1.3.1); same `400` / `413` answers as `POST /api/astrodex/upload`
 - `GET /api/observation-sessions/attachments/<filename>` - Serve an attachment file, ownership-checked (v1.3.1)
 - `PUT /api/observation-sessions/<session_id>/attachments/<attachment_id>` - Set/clear an attachment's custom display name (v1.3.1)
@@ -399,7 +398,7 @@ the profile blocks they show.
 - `POST /api/profile/avatar` - Multipart `file` (PNG, JPEG, WebP, GIF; 8 MB max): cropped to a 256 px square WebP, metadata removed; replaces the previous picture
 - `DELETE /api/profile/avatar` - Remove the picture; the generated initials picture takes its place
 - `GET /api/users/<user_id>/avatar` - A member's picture, or a generated initials SVG; long-cached when called with the `v` parameter from `avatar_url`
-- `GET /api/profile/public-page` - The settings of the caller's [public page](PUBLIC_PAGE.md) (not read-only accounts), with what the editor needs: the sites and pictures to choose from, the full address and what is wrong with it (`address_notice`: `none`, `local`, `http` or null)
+- `GET /api/profile/public-page` - The settings of the caller's [public page](PUBLIC_PAGE.md) (not read-only accounts), with what the editor needs: the sites to choose from, the pictures and which ones are excluded, the full address and what is wrong with it (`address_notice`: `none`, `local`, `http` or null)
 - `PUT /api/profile/public-page` - Partial update of `enabled`, `slug`, `title`, `about`, `indexable`, `location_id`, `show_gallery`, `show_stats`, `show_badges`, `show_equipment`, `show_conditions`; 400 with an `error_key` for an invalid value or an address that cannot be used, 403 to open a page while the administrator has them off
 - `DELETE /api/users/<user_id>/profile` (admin) - Moderation: clear a member's display name, bio and picture, and close their public page with its address and texts
 - `GET /api/community/members` - Members who joined, in alphabetical order (identity, bio, membership date - no figures), and whether the caller joined

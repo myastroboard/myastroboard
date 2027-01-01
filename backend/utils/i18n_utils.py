@@ -17,6 +17,8 @@ Usage:
 
 import json
 import os
+import re
+import unicodedata
 from datetime import datetime
 from typing import Any
 
@@ -36,6 +38,18 @@ _TRANSLATION_FILENAMES = {
     'ca': 'ca.json',
 }
 SUPPORTED_LANGUAGES = list(_TRANSLATION_FILENAMES.keys())
+# As the language selectors of templates/index.html show them
+LANGUAGE_NAMES = {
+    'ca': 'Català',
+    'de': 'Deutsch',
+    'en': 'English',
+    'es': 'Español',
+    'fr': 'Français',
+    'it': 'Italiano',
+    'pt': 'Português',
+}
+
+_NOT_IN_A_KEY = re.compile(r'[^a-z0-9]+')
 
 # Cache for loaded translations
 _translation_cache: dict[str, dict[str, Any]] = {}
@@ -102,6 +116,16 @@ def _load_translation_file(language: str) -> dict[str, Any]:
     except (OSError, json.JSONDecodeError) as e:
         logger.error(f"Error loading translations for '{language}': {e}")
         return {}
+
+
+def text_key(text: str) -> str:
+    """The translation key of a stored value: "Canes Venatici" -> "canes_venatici".
+
+    The same as ``strToTranslateKey()`` in static/js/i18n.js.
+    """
+    letters = unicodedata.normalize('NFD', text).lower()
+    plain = ''.join(letter for letter in letters if not '\u0300' <= letter <= '\u036f')
+    return _NOT_IN_A_KEY.sub('_', plain).strip('_')
 
 
 class I18nManager:

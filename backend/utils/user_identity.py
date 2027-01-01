@@ -48,8 +48,8 @@ AVATAR_EXTENSIONS = frozenset({'png', 'jpg', 'jpeg', 'webp', 'gif'})
 # The profile blocks a member can show to the others, once they join the Community.
 COMMUNITY_BLOCKS: tuple[str, ...] = ('badges', 'stats', 'pictures', 'equipment', 'activity')
 
-# The blocks of the public page. Only the gallery is on once the page is open, and it starts empty:
-# it holds the pictures the member marked as public, one by one.
+# The blocks of the public page. Only the gallery is on once the page is open: a member who opens it is
+# told how many pictures it shows, and can keep some off it.
 PUBLIC_PAGE_BLOCKS: tuple[str, ...] = ('gallery', 'stats', 'badges', 'equipment', 'conditions')
 PUBLIC_TITLE_MAX_LENGTH = 60
 PUBLIC_ABOUT_MAX_LENGTH = 600
@@ -416,7 +416,7 @@ def public_page_path(user: Any) -> str | None:
 
 
 def community_enabled(config: Any) -> bool:
-    """The admin switch for the whole Community tab (App settings -> Configuration)."""
+    """The admin switch for the whole Community tab (App settings -> Identity & sharing)."""
     block = config.get('community') if isinstance(config, dict) else None
     return not isinstance(block, dict) or block.get('enabled') is not False
 

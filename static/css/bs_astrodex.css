@@ -55,14 +55,14 @@
     font-size: 0.75rem;
 }
 
-/* On the owner's public page: left corner, the main picture badge holds the right one */
-.public-badge {
+/* Kept off the owner's public page: left corner, the main picture badge holds the right one */
+.public-excluded-badge {
     position: absolute;
     top: 8px;
     left: 8px;
     padding: 4px 8px;
     border-radius: var(--border-radius-pill);
-    background: var(--success-700);
+    background: var(--photo-badge-bg);
     color: var(--text-light);
     font-size: 0.75rem;
 }

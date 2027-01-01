@@ -5,7 +5,7 @@
    it was the day it was found, and where it is tonight. Also the cards added to the events banner
    and the N12 alert for the browsers without Web Push.
    The list comes from the Transient Name Server and only exists once an admin has typed the
-   contact name it asks for (App settings -> Configuration); until then nothing shows here.
+   contact name it asks for (App settings -> SkyTonight); until then nothing shows here.
    Rules and limits: docs/SKYTONIGHT.md#new-supernovae-and-novae.
    ===================================================== */
 
@@ -373,9 +373,10 @@ function transientBannerEvent(item) {
         title: i18n.t(`transients.highlight_${item.kind}`, { name: item.name }),
         description: [
             item.galaxy ? i18n.t('transients.on_galaxy', { galaxy: item.galaxy }) : '',
-            i18n.t('transients.magnitude', { magnitude: _transientNumber(item.magnitude), date: _transientDay(item.discovered) }),
-            _transientTonight(item, item.timezone),
+            i18n.t('transients.magnitude_at_discovery', { magnitude: _transientNumber(item.magnitude) }),
         ].filter(Boolean).join(' · '),
+        timing_text: i18n.t('transients.banner_when', { date: _transientDay(item.discovered) }),
+        viewing_lines: [_transientTonight(item, item.timezone)],
         icon_class: `bi ${TRANSIENT_ICONS[item.kind] || 'bi-star'}`,
         icon_color_class: 'text-must-see',
         open: openTransientsTab,

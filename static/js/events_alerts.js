@@ -84,6 +84,7 @@ function formatEventTiming(event) {
  * Empty for every other event, and for a conjunction that cannot be seen.
  */
 function eventViewingLines(event) {
+    if (event?.viewing_lines) return event.viewing_lines; // already in words (transients.js)
     const details = event?.raw_data;
     if (!details) return [];
     if (details.contacts) {
@@ -358,11 +359,13 @@ function createEventAlertCard(event) {
         content.appendChild(descEl);
     }
 
-    if (event.peak_time && event.days_until_event !== undefined) {
+    const hasPeak = event.peak_time && event.days_until_event !== undefined;
+    const timing = event.timing_text || (hasPeak ? `${formatEventTiming(event)} · ${getEventStatusText(event)}` : '');
+    if (timing) {
         const metaEl = document.createElement('div');
         metaEl.className = 'event-banner__meta';
         metaEl.appendChild(DOMUtils.createIcon('bi bi-calendar-event text-danger', 'icon-inline me-1'));
-        metaEl.appendChild(document.createTextNode(`${formatEventTiming(event)} · ${getEventStatusText(event)}`));
+        metaEl.appendChild(document.createTextNode(timing));
         content.appendChild(metaEl);
     }
 

@@ -301,7 +301,7 @@ Stored in the database (setting `app_settings`) via `backend/utils/app_settings.
 | `tns_contact_name` | `""` | Who runs this instance, for the source of the new supernovae and novae; empty turns the list off. See [SKYTONIGHT.md](SKYTONIGHT.md#new-supernovae-and-novae) |
 | `search_engine_indexing` | `false` | Set `true` to let search engines crawl and index the login page. Instances are private by default (`/robots.txt` disallows everything, login page is `noindex, nofollow`) |
 
-These are managed in **App settings -> Configuration** in the admin UI, or via `GET/POST /api/admin/app-settings`.
+These are managed in **App settings** in the admin UI ([where each one is](CONFIGURATION.md#app-settings-tab-layout)), or via `GET/POST /api/admin/app-settings`.
 
 ---
 

@@ -1,7 +1,7 @@
 """MQTT connections Blueprint. Routes: /api/mqtt-connections/*
 
 The broker profiles shared by the MQTT connectors (utils/mqtt_connections.py), managed from
-Parameters -> Configuration. Every route is admin-only: a connection carries broker credentials.
+App settings -> Network. Every route is admin-only: a connection carries broker credentials.
 The password is never returned - only masked, with a ``has_password`` flag.
 """
 

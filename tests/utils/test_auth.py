@@ -2541,9 +2541,10 @@ class TestStartupTabs:
         [
             (('astrodex', 'plan-my-night'), ('skytonight', 'plan-my-night')),
             (('spaceflight', 'iss'), ('spaceflight', 'orbital-stations')),
+            (('parameters', 'configuration'), ('parameters', 'skytonight-settings')),
             (('astrodex', 'wishlist'), ('astrodex', 'wishlist')),
         ],
-        ids=['plan-moved-to-skytonight', 'iss-renamed', 'unchanged'],
+        ids=['plan-moved-to-skytonight', 'iss-renamed', 'configuration-split', 'unchanged'],
     )
     def test_saved_choice_of_a_moved_subtab_is_carried_over(self, saved, expected):
         """A user who opened the app on a sub-tab that moved still lands on it."""

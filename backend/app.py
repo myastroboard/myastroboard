@@ -138,7 +138,7 @@ from utils import app_settings as _app_settings
 
 _startup_settings = _app_settings.get_app_settings()
 
-# Time-based log retention (App settings -> Configuration -> Privacy), read live from app settings
+# Time-based log retention (App settings -> Logs), read live from app settings
 from utils.logging_config import refresh_log_levels, set_log_level_provider, set_log_retention_provider
 
 set_log_retention_provider(_app_settings.get_log_retention_days)
@@ -146,7 +146,7 @@ set_log_retention_provider(_app_settings.get_log_retention_days)
 # Log file / console levels (Parameters -> Logs), unless LOG_LEVEL / CONSOLE_LOG_LEVEL are set
 set_log_level_provider(_app_settings.get_log_levels)
 
-# Configure reverse proxy support - configurable via App settings -> Configuration -> Reverse proxy
+# Configure reverse proxy support - configurable via App settings -> Network -> Reverse proxy
 if _startup_settings['trust_proxy_headers']:  # pragma: no cover
     from utils.proxy_headers import ProxyHeadersMiddleware
 
@@ -514,7 +514,7 @@ _ROBOTS_TXT_PUBLIC_PAGES = "Allow: /u/\nAllow: /static/css/public_page.css\nAllo
 @app.route('/robots.txt')
 def robots_txt():
     """Serve robots.txt - only allows crawling /login when an admin has
-    opted in via App settings -> Configuration -> Privacy & search engines (search_engine_indexing).
+    opted in via App settings -> Identity & sharing -> Privacy & search engines (search_engine_indexing).
     Private (Disallow: /) by default so self-hosted instances are not
     crawlable out of the box.
 
@@ -720,7 +720,7 @@ if demo_mode.is_demo_mode():  # pragma: no cover - startup notice only
         logger.warning(
             "DEMO_MODE: reverse proxy headers are not trusted - behind a tunnel or proxy every visitor "
             "then shares the proxy's IP (sign-in throttling, trusted networks). "
-            "Turn on App settings -> Configuration -> Reverse proxy."
+            "Turn on App settings -> Network -> Reverse proxy."
         )
 
 

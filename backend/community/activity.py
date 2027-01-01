@@ -15,7 +15,6 @@ Who takes part:
 """
 
 import datetime
-import re
 import threading
 from collections import OrderedDict
 from collections.abc import Iterable
@@ -25,6 +24,7 @@ from community import members
 from observation import achievement_definitions, achievements
 from utils import user_identity
 from utils.logging_config import get_logger
+from utils.natural_order import natural_key
 
 logger = get_logger(__name__)
 
@@ -35,24 +35,6 @@ FEED_LIMIT = 40
 PROFILE_FEED_LIMIT = 10
 FEED_ITEMS_PER_KIND = 6
 REMAINING_EXAMPLES = 8
-
-_NAME_PARTS = re.compile(r'[0-9]+|[^0-9]+')
-
-
-def _natural_key(text: str) -> tuple[Any, ...]:
-    """ "M 2" before "M 10".
-
-    A number is compared by its length then its digits, never converted: a name is free text,
-    and not every digit character or digit run converts to a number.
-    """
-    parts: list[Any] = []
-    for part in _NAME_PARTS.findall(text):
-        if part[0] in '0123456789':
-            digits = part.lstrip('0')
-            parts.append((0, len(digits), digits))
-        else:
-            parts.append((1, 0, part.casefold()))
-    return tuple(parts)
 
 
 def _member_digests(member: dict[str, Any], since: str, pictures_shared: bool) -> list[dict[str, Any]]:
@@ -85,7 +67,7 @@ def _member_digests(member: dict[str, Any], since: str, pictures_shared: bool) -
     identity = user_identity.public_identity(user)
     digests = []
     for day, entry in days.items():
-        entry['new_objects'].sort(key=lambda item: _natural_key(str(item['name'] or '')))
+        entry['new_objects'].sort(key=lambda item: natural_key(str(item['name'] or '')))
         digests.append(
             {
                 'date': day,
@@ -178,7 +160,7 @@ def build_together(member_data: Iterable[dict[str, Any]], totals: dict[str, int]
                         for member in achievements.catalogue_members(row['catalogue'])
                         if member['target_id'] not in keys
                     ),
-                    key=_natural_key,
+                    key=natural_key,
                 )
             except Exception:
                 remaining = []

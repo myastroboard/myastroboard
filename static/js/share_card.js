@@ -794,7 +794,7 @@ async function openShareCard(model) {
     titleEl.textContent = model.title || _shT('share.title', 'Share');
     DOMUtils.clear(bodyEl);
     bodyEl.appendChild(DOMUtils.createSpinnerWrapper(_shT('common.loading', 'Loading...')));
-    openModal(modalEl, { backdrop: true });
+    openModal(modalEl, { returnToPrevious: true }); // a picture is shared from its Astrodex sheet
 
     const [image] = await Promise.all([
         loadShareCardImage(model),

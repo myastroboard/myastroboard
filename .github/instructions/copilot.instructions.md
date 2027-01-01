@@ -183,8 +183,8 @@ Full rationale and examples: [CONTRIBUTING.md#inline-style-attribute](../../CONT
 #### Modals (MANDATORY)
 
 All Bootstrap modal show/hide goes through the helpers in `static/js/utils.js`:
-`openModal(elementOrId, { backdrop, keyboard, focus, onShown, onHidden, history })`
-and `closeModal(elementOrId?)` (one id, or every shown modal when called bare).
+`openModal(elementOrId, { backdrop, keyboard, focus, onShown, onHidden, history, returnToPrevious })`
+and `closeModal(elementOrId?)` (one id, or every modal when called bare).
 
 - **NEVER** call `new bootstrap.Modal(...)` / `bootstrap.Modal.getOrCreateInstance(...)` /
   `instance.show()` / `instance.hide()` directly. `openModal` closes whatever is already on
@@ -197,6 +197,10 @@ and `closeModal(elementOrId?)` (one id, or every shown modal when called bare).
   wizard).
 - **NEVER** remove `.modal-backdrop` nodes or `body.modal-open` by hand. `forceCleanupModals()`
   (called from `switchMainTab`/`switchSubTab`) is the only safety net and it does this correctly.
+- **A detail or a form that can be opened from another modal passes `returnToPrevious: true`**: closing it
+  (cross, Escape, Back, or `closeModal(id)` after a save) brings the other modal back as it was left. Without it, the
+  modal replaces everything on screen. The two must be different elements: a detail with its own
+  entry point gets its own modal (`#object-info-modal`), never a shared shell that may be the one underneath.
 - Content goes into the modal **before** `openModal`; use `onShown` for work that needs a
   laid-out container (Leaflet/Chart.js sizing) and `onHidden` for teardown.
 - Dedicated modals live in `templates/index.html`; reuse a generic shell
@@ -484,7 +488,7 @@ Key environment variables (set in docker-compose.yml or .env):
 
 `SECRET_KEY`, `TRUST_PROXY_HEADERS`, `SESSION_COOKIE_SECURE` and `VAPID_CONTACT_EMAIL` are no longer
 read: the secret key is generated once and stored in the database, the others are set in App settings
--> Configuration (`utils/app_settings.py` logs a warning when they are still in the environment).
+-> Network (`utils/app_settings.py` logs a warning when they are still in the environment).
 
 ## Common Tasks
 

@@ -138,11 +138,13 @@ def tan_grid(
     """Sky coordinates (radians) of the pixel centres of a square TAN image.
 
     The image is ``size`` pixels wide, covers *fov_deg* across, and is centred on
-    (*ra_deg*, *dec_deg*), north up and east left - the hips2fits conventions.
+    (*ra_deg*, *dec_deg*), north up and east left - the hips2fits conventions: *fov_deg* is
+    the angle between the two edges, so the image spans ``2 * tan(fov / 2)`` in the tangent
+    plane. Taking the angle itself would be 5 % off at 45 degrees.
     *row_start* / *row_stop* return only that band of rows (the whole image by default).
     """
     row_stop = size if row_stop is None else row_stop
-    scale = math.radians(fov_deg) / size
+    scale = 2 * math.tan(math.radians(fov_deg) / 2) / size
     centre = (size - 1) / 2
     offsets = (np.arange(size) - centre) * scale
     shape = (row_stop - row_start, size)

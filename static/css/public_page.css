@@ -1,64 +1,72 @@
 /* Public pages (/u/...): templates/public_page.html, public_sky.html, public_page_missing.html.
-   On their own on purpose: no Bootstrap, no other style sheet of the app, no script. The theme
-   follows the device of the visitor; the widget can also be told which one to use. */
 
-:root {
-    --pp-bg: #f4f6fa;
-    --pp-surface: #ffffff;
-    --pp-border: #d5dce6;
-    --pp-text: #1f2937;
-    --pp-muted: #4b5563;
-    --pp-accent: #0e6a86;
-    --pp-good: #047857;
-    --pp-fair: #b45309;
-    --pp-poor: #b91c1c;
-}
+   The look of the application (sky gradient, panels, underlined titles, dark plate, object cards)
+   without its style sheets, which need Bootstrap and a script to choose the theme. Only the colours
+   are shared, from bs_variables.css. */
 
+/* The theme follows the device of the visitor. bs_variables.css holds its dark colours under
+   [data-theme="dark"], which takes a script to set: the ones used here are repeated, and
+   tests/blueprints/test_public_page.py checks that they are the same. */
 @media (prefers-color-scheme: dark) {
-    :root:not(.pp-light) {
-        --pp-bg: #0b1220;
-        --pp-surface: #131d30;
-        --pp-border: #26344d;
-        --pp-text: #e6ebf3;
-        --pp-muted: #a9b5c8;
-        --pp-accent: #67c6e3;
-        --pp-good: #34d399;
-        --pp-fair: #fbbf24;
-        --pp-poor: #f87171;
+    html:not([data-theme]) {
+        --bg-gradient: linear-gradient(130deg, #050b14 0%, #0b1a28 45%, #123348 100%);
+        --surface-1: rgba(15, 23, 42, 0.85);
+        --surface-elevated: rgba(15, 23, 42, 0.9);
+        --surface-card: #0f172a;
+        --surface-card-gradient: linear-gradient(160deg, rgba(17, 30, 47, 0.94) 0%, rgba(11, 23, 39, 0.96) 100%);
+        --surface-panel: rgba(15, 23, 42, 0.95);
+        --surface-border: rgba(148, 163, 184, 0.2);
+        --surface-border-strong: rgba(148, 163, 184, 0.35);
+        --surface-hover: rgba(56, 189, 248, 0.16);
+        --text-light: #f8fafc;
+        --text-color: #e5e7eb;
+        --text-grey: #a1a1aa;
+        --border-violet: #38bdf8;
+        --accent-1: #38bdf8;
+        --accent-2: #22d3ee;
+        --accent-soft: rgba(56, 189, 248, 0.16);
+        --info-card-shadow: rgba(15, 23, 42, 0.45);
+        --info-card-border: rgba(148, 163, 184, 0.2);
+        --shadow-card-unified: 0 8px 20px rgba(2, 8, 23, 0.46);
+        --quality-good: rgba(59, 130, 246, 0.18);
+        --quality-good-text: #93c5fd;
+        --quality-fair: rgba(245, 158, 11, 0.18);
+        --quality-fair-text: #fcd34d;
+        --quality-bad: rgba(239, 68, 68, 0.18);
+        --quality-bad-text: #fca5a5;
+        --input-bg: #0b1220;
+        --input-border: rgba(148, 163, 184, 0.35);
+        --domain-astrodex: #fbbf24;
     }
-}
-
-:root.pp-dark {
-    --pp-bg: #0b1220;
-    --pp-surface: #131d30;
-    --pp-border: #26344d;
-    --pp-text: #e6ebf3;
-    --pp-muted: #a9b5c8;
-    --pp-accent: #67c6e3;
-    --pp-good: #34d399;
-    --pp-fair: #fbbf24;
-    --pp-poor: #f87171;
 }
 
 * {
     box-sizing: border-box;
 }
 
+html {
+    background: #0b1f33;
+    font-family: "Avenir Next", "Segoe UI Variable", "Bahnschrift", "Trebuchet MS", "Segoe UI", sans-serif;
+}
+
 body {
     margin: 0;
-    background: var(--pp-bg);
-    color: var(--pp-text);
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    line-height: 1.5;
+    color: var(--text-color);
+    letter-spacing: 0.02em;
+    line-height: 1.55;
+    text-rendering: optimizeLegibility;
 }
 
-a {
-    color: var(--pp-accent);
-}
-
-a:focus-visible {
-    outline: 3px solid var(--pp-accent);
-    outline-offset: 2px;
+/* The sky behind everything: the gradient of the application with its two glows */
+body::before {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background:
+        radial-gradient(circle min(29vw, 390px) at 85% 6vw, color-mix(in srgb, var(--accent-2) 22%, transparent), transparent),
+        radial-gradient(circle min(26vw, 360px) at 8% 95%, color-mix(in srgb, var(--accent-1) 28%, transparent), transparent),
+        var(--bg-gradient);
+    content: "";
 }
 
 h1,
@@ -71,33 +79,59 @@ figure {
     margin: 0;
 }
 
+h1,
+h2 {
+    line-height: 1.24;
+    text-wrap: balance;
+}
+
 ul {
     padding: 0;
     list-style: none;
 }
 
-/* ── Header and footer ─────────────────────────────────────────────────── */
-
-.pp-header {
-    padding: 2.5rem 1rem 2rem;
-    background: linear-gradient(160deg, #0b1220, #173a5e);
-    color: #ffffff;
-    text-align: center;
+.bi {
+    flex: none;
+    margin-right: 0.35rem;
 }
 
-.pp-header h1 {
-    margin-top: 0.75rem;
-    font-size: clamp(1.75rem, 5vw, 2.75rem);
-    line-height: 1.2;
-    overflow-wrap: anywhere;
+a {
+    color: var(--accent-1);
+}
+
+a:focus-visible,
+summary:focus-visible {
+    outline: 3px solid var(--accent-2);
+    outline-offset: 2px;
+}
+
+/* ── Header, title and footer: on the sky, which stays dark in both themes ─ */
+
+.pp-header,
+.pp-main,
+.pp-footer {
+    width: 100%;
+    max-width: 82rem;
+    margin: 0 auto;
+    padding-inline: 1.35rem;
+}
+
+.pp-header {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+    padding-block: 1rem 0;
+    color: var(--text-light);
 }
 
 .pp-instance {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.6rem;
     align-items: center;
-    justify-content: center;
-    color: #d3deec;
+    min-width: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
 }
 
 .pp-instance span {
@@ -110,10 +144,25 @@ ul {
     object-fit: contain;
 }
 
+.pp-hero {
+    max-width: 52rem;
+    margin: 0 auto;
+    padding: 1.5rem 1.35rem 2rem;
+    color: var(--text-light);
+    text-align: center;
+    text-shadow: 0 8px 30px rgb(0 0 0 / 28%);
+}
+
+.pp-hero h1 {
+    font-size: clamp(2rem, 5vw, 2.8rem);
+    font-weight: 800;
+    letter-spacing: 0.015em;
+    overflow-wrap: anywhere;
+}
+
 .pp-about {
-    max-width: 42rem;
-    margin: 1rem auto 0;
-    color: #e6ebf3;
+    margin-top: 0.75rem;
+    font-size: 1.05rem;
     white-space: pre-line;
     overflow-wrap: anywhere;
 }
@@ -122,63 +171,216 @@ ul {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 1.5rem;
-    justify-content: center;
-    padding: 2rem 1rem;
-    font-size: 0.875rem;
+    align-items: center;
+    justify-content: space-between;
+    padding-block: 1.25rem 1.75rem;
+    border-top: 1px solid color-mix(in srgb, var(--text-light) 14%, transparent);
+    font-size: 0.9rem;
 }
 
-/* ── Sections ──────────────────────────────────────────────────────────── */
+.pp-footer a {
+    display: inline-flex;
+    gap: 0.5rem;
+    align-items: center;
+    color: color-mix(in srgb, var(--text-light) 78%, transparent);
+    text-decoration: none;
+}
+
+.pp-footer .bi {
+    margin: 0;
+}
+
+.pp-footer a:hover {
+    color: var(--text-light);
+    text-decoration: underline;
+}
+
+/* ── Panels ────────────────────────────────────────────────────────────── */
 
 .pp-main {
-    max-width: 72rem;
-    margin: 0 auto;
-    padding: 1.5rem 1rem 0;
+    padding-bottom: 1rem;
 }
 
+/* No backdrop-filter and no overflow: both would trap the menus inside the panel */
 .pp-section {
-    margin-bottom: 1.5rem;
-    padding: 1.25rem;
-    border: 1px solid var(--pp-border);
-    border-radius: 0.75rem;
-    background: var(--pp-surface);
+    margin-bottom: 1rem;
+    padding: 0.95rem;
+    border: 1px solid var(--surface-border);
+    border-radius: var(--border-radius-xl);
+    background: linear-gradient(160deg, var(--surface-elevated), var(--surface-1));
+    box-shadow: var(--shadow-sm);
 }
 
 .pp-section h2 {
-    margin-bottom: 1rem;
-    font-size: 1.25rem;
+    margin-bottom: 0.85rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 2px solid var(--border-violet);
+    font-size: 1.3rem;
+    letter-spacing: 0.01em;
 }
 
-.pp-section h2 .bi {
-    color: var(--pp-accent);
+.pp-section h2 .bi,
+.pp-widget h1 .bi {
+    color: var(--domain-astrodex);
 }
 
-.pp-muted {
-    color: var(--pp-muted);
+.pp-muted,
+.pp-fact,
+.pp-found {
+    color: var(--text-grey);
 }
 
 .pp-empty {
-    padding: 3rem 1rem;
-    color: var(--pp-muted);
+    padding: 2rem 1rem;
     text-align: center;
 }
 
 .pp-missing {
-    padding-top: 20vh;
+    max-width: 40rem;
+    margin: 18vh auto;
+    padding: 2rem;
     text-align: center;
+}
+
+.pp-missing h1 {
+    margin-bottom: 0.75rem;
+    font-size: 1.6rem;
+}
+
+/* ── Menus: a list of links under a button, without a script ───────────── */
+
+.pp-menu {
+    position: relative;
+    min-width: 0;
+}
+
+.pp-menu summary,
+.pp-button {
+    display: flex;
+    gap: 0.35rem;
+    align-items: center;
+    min-height: 2.6rem;
+    padding: 0.35rem 0.9rem;
+    border: 1px solid var(--input-border);
+    border-radius: var(--border-radius);
+    background: var(--input-bg);
+    color: var(--text-color);
+    cursor: pointer;
+    text-decoration: none;
+}
+
+.pp-menu summary {
+    list-style: none;
+}
+
+.pp-menu summary::-webkit-details-marker {
+    display: none;
+}
+
+.pp-menu summary > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pp-menu summary::after {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin: 0 0.15rem 0.2rem 0.5rem;
+    border: solid currentcolor;
+    border-width: 0 2px 2px 0;
+    content: "";
+    opacity: 0.7;
+    transform: rotate(45deg);
+}
+
+/* A click anywhere else closes the menu: it lands on this, which belongs to the button */
+.pp-menu[open] > summary::before {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    content: "";
+    cursor: default;
+}
+
+.pp-menu summary:hover,
+.pp-button:hover,
+.pp-menu .pp-menu-active {
+    border-color: var(--accent-1);
+}
+
+.pp-menu-active {
+    font-weight: var(--font-semibold);
+}
+
+.pp-menu ul {
+    position: absolute;
+    top: calc(100% + 0.25rem);
+    left: 0;
+    z-index: 5;
+    min-width: 100%;
+    max-height: min(24rem, 60vh);
+    padding: 0.35rem;
+    overflow-y: auto;
+    border: 1px solid var(--surface-border-strong);
+    border-radius: var(--border-radius);
+    background: var(--surface-card);
+    box-shadow: var(--shadow-lg);
+}
+
+.pp-menu li a {
+    display: flex;
+    gap: 1.5rem;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 2.4rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--border-radius-half);
+    color: var(--text-color);
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.pp-menu li a:hover {
+    background: var(--surface-hover);
+}
+
+.pp-menu li a[aria-current] {
+    background: var(--accent-soft);
+    font-weight: var(--font-semibold);
+}
+
+.pp-count {
+    color: var(--text-grey);
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.pp-languages {
+    flex: none;
+    margin-left: auto;
+}
+
+.pp-languages summary {
+    min-height: 2.25rem;
+    border-color: color-mix(in srgb, var(--text-light) 22%, transparent);
+    border-radius: var(--border-radius-pill);
+    background: color-mix(in srgb, var(--text-light) 9%, transparent);
+    color: var(--text-light);
+    font-size: 0.9rem;
+}
+
+.pp-languages ul {
+    right: 0;
+    left: auto;
 }
 
 /* ── Tonight ───────────────────────────────────────────────────────────── */
 
-.pp-tonight-content {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 1.5rem;
-    align-items: center;
-}
-
 .pp-conditions {
     display: flex;
-    flex: 1 1 16rem;
     gap: 1rem;
     align-items: center;
 }
@@ -189,8 +391,8 @@ ul {
     gap: 0.25rem;
     align-items: baseline;
     padding: 0.5rem 1rem;
-    border: 2px solid currentcolor;
-    border-radius: 0.75rem;
+    border: 1px solid currentcolor;
+    border-radius: var(--border-radius-xl);
 }
 
 .pp-score strong {
@@ -199,59 +401,87 @@ ul {
 }
 
 .pp-score-good {
-    color: var(--pp-good);
+    background: var(--quality-good);
+    color: var(--quality-good-text);
 }
 
 .pp-score-fair {
-    color: var(--pp-fair);
+    background: var(--quality-fair);
+    color: var(--quality-fair-text);
 }
 
 .pp-score-poor {
-    color: var(--pp-poor);
+    background: var(--quality-bad);
+    color: var(--quality-bad-text);
 }
 
 .pp-score-none {
-    color: var(--pp-muted);
+    color: var(--text-grey);
 }
 
 .pp-verdict {
-    font-size: 1.125rem;
-    font-weight: 600;
+    font-size: 1.1rem;
+    font-weight: var(--font-semibold);
 }
 
-.pp-moon {
-    color: var(--pp-muted);
-}
+/* ── Figures: the dark plate of the application (.stat-plate) ──────────── */
 
-/* ── Figures ───────────────────────────────────────────────────────────── */
-
-.pp-stats {
+.pp-plate {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: 1rem 1.5rem;
+    align-items: center;
+    padding: 1.25rem 1.5rem;
+    border: 1px solid var(--info-card-border);
+    border-radius: var(--border-radius-xl);
+    background: var(--bg-gradient);
+    box-shadow: 0 12px 32px var(--info-card-shadow);
+    color: var(--text-light);
 }
 
-.pp-stats div {
+.pp-plate div {
     display: flex;
     flex-direction: column-reverse;
 }
 
-.pp-stats dt {
-    color: var(--pp-muted);
-    font-size: 0.875rem;
+.pp-plate-first {
+    min-width: 11rem;
 }
 
-.pp-stats dd {
-    font-size: 1.75rem;
-    font-weight: 700;
-    line-height: 1.2;
+.pp-plate dt {
+    font-size: 0.82rem;
+    opacity: 0.8;
+}
+
+.pp-plate dd {
+    font-size: 1.4rem;
+    font-weight: var(--font-semibold);
+    line-height: 1.25;
+}
+
+.pp-plate dd .bi {
+    font-size: 0.95rem;
+    opacity: 0.6;
+}
+
+.pp-plate .pp-plate-first dt {
+    margin-top: 0.35rem;
+    font-size: 0.95rem;
+    opacity: 0.9;
+}
+
+.pp-plate .pp-plate-first dd {
+    font-size: clamp(2.5rem, 6vw, 3.25rem);
+    font-weight: 300;
+    letter-spacing: -0.02em;
+    line-height: 1;
 }
 
 .pp-catalogues {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
     gap: 0.5rem 2rem;
-    margin-top: 1.25rem;
+    margin-top: 1rem;
 }
 
 .pp-catalogues li {
@@ -264,41 +494,99 @@ ul {
 .pp-catalogues progress {
     width: 100%;
     height: 0.5rem;
-    accent-color: var(--pp-accent);
+    accent-color: var(--accent-1);
 }
 
-/* ── Gallery ───────────────────────────────────────────────────────────── */
+/* ── Gallery: the cards of the Astrodex ────────────────────────────────── */
+
+.pp-toolbar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 14rem)) 1fr;
+    gap: 0.6rem;
+    align-items: center;
+    margin-bottom: 1rem;
+}
+
+.pp-found {
+    grid-column: -2;
+    justify-self: end;
+    font-size: 0.9rem;
+}
 
 .pp-gallery {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(46%, 15rem), 1fr));
-    gap: 0.75rem;
+    gap: 1rem;
+}
+
+.pp-gallery li {
+    scroll-margin-top: 1rem;
 }
 
 .pp-gallery a {
-    position: relative;
-    display: block;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    height: 100%;
+    padding-bottom: 0.9rem;
     overflow: hidden;
-    border-radius: 0.5rem;
-    background: #0b1220;
-    color: #ffffff;
+    border: 1px solid color-mix(in srgb, var(--domain-astrodex) 24%, var(--surface-border));
+    border-radius: var(--border-radius-card);
+    background: var(--surface-card-gradient);
+    box-shadow: var(--shadow-card-unified);
+    color: var(--text-color);
+    text-decoration: none;
+    transition: transform var(--transition-normal);
+}
+
+.pp-gallery a:hover {
+    transform: var(--hover-lift-md);
 }
 
 .pp-gallery img {
     display: block;
     width: 100%;
-    aspect-ratio: 4 / 3;
+    margin-bottom: 0.6rem;
+    aspect-ratio: 3 / 2;
+    background: #050b14;
     object-fit: cover;
 }
 
-.pp-caption {
-    position: absolute;
-    inset: auto 0 0;
-    padding: 1.5rem 0.75rem 0.5rem;
-    background: linear-gradient(transparent, rgb(0 0 0 / 75%));
-    font-size: 0.9375rem;
-    font-weight: 600;
+.pp-gallery strong,
+.pp-gallery span {
+    padding-inline: 0.9rem;
     overflow-wrap: anywhere;
+}
+
+.pp-gallery strong {
+    font-size: 1.1rem;
+}
+
+.pp-type {
+    color: var(--accent-1);
+    font-size: 0.9rem;
+}
+
+.pp-gallery .pp-fact {
+    font-size: 0.85rem;
+}
+
+.pp-pin {
+    color: #dc3545;
+}
+
+.pp-pages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.pp-pages .bi-chevron-right {
+    margin: 0;
 }
 
 /* A picture opens when the address of the page names it, so the Back button closes it */
@@ -359,6 +647,10 @@ html:has(.pp-viewer:target) {
     text-decoration: none;
 }
 
+.pp-viewer a .bi {
+    margin: 0;
+}
+
 .pp-viewer-close {
     top: 0.75rem;
     right: 0.75rem;
@@ -383,54 +675,97 @@ html:has(.pp-viewer:target) {
 }
 
 .pp-badges li {
-    padding: 0.375rem 0.75rem;
-    border: 1px solid var(--pp-border);
-    border-radius: 999px;
+    padding: 0.375rem 0.85rem;
+    border: 1px solid var(--surface-border-strong);
+    border-radius: var(--border-radius-pill);
+    background: var(--surface-1);
 }
 
 .pp-badges .bi {
-    color: var(--pp-accent);
+    color: var(--domain-astrodex);
 }
 
 .pp-equipment {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
     gap: 1rem;
 }
 
 .pp-equipment li {
     display: flex;
     flex-direction: column;
+    gap: 0.2rem;
     min-width: 0;
+    padding: 0.9rem;
+    border: 1px solid var(--surface-border);
+    border-radius: var(--border-radius-card);
+    background: var(--surface-card-gradient);
+    box-shadow: var(--shadow-sm);
     overflow-wrap: anywhere;
 }
 
-.pp-equipment span {
-    color: var(--pp-muted);
-}
-
 /* ── Widget for other web sites ────────────────────────────────────────── */
-
-.pp-widget {
-    background: var(--pp-surface);
-}
 
 .pp-widget main {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
+    min-height: 100vh;
     padding: 0.875rem;
+    background: var(--surface-panel);
 }
 
 .pp-widget h1 {
     font-size: 1rem;
 }
 
-.pp-widget .pp-conditions {
-    flex: none;
-}
-
 .pp-widget-source {
     font-size: 0.8125rem;
     overflow-wrap: anywhere;
+}
+
+/* ── Phone ─────────────────────────────────────────────────────────────── */
+
+@media (max-width: 767px) {
+    .pp-header,
+    .pp-main,
+    .pp-footer {
+        padding-inline: 0.75rem;
+    }
+
+    /* The list takes the width of the row, whichever button opened it */
+    .pp-toolbar {
+        position: relative;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pp-toolbar .pp-menu {
+        position: static;
+    }
+
+    .pp-toolbar summary {
+        padding-inline: 0.55rem;
+        font-size: 0.9rem;
+    }
+
+    .pp-toolbar summary .bi {
+        margin-right: 0;
+    }
+
+    .pp-plate {
+        padding: 1rem;
+    }
+
+    .pp-plate-first {
+        grid-column: 1 / -1;
+    }
+
+    .pp-gallery {
+        gap: 0.6rem;
+    }
+
+    .pp-gallery strong,
+    .pp-gallery span {
+        padding-inline: 0.65rem;
+    }
 }

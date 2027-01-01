@@ -9,21 +9,24 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Features
 
 - Instance identity: give your instance its own name, logo and short description, shown on the sign-in page, in the
-  header and for the installed app (App settings -> Configuration, [CONFIGURATION.md](docs/CONFIGURATION.md#instance-identity)).
+  header and for the installed app (App settings -> Identity & sharing, [CONFIGURATION.md](docs/CONFIGURATION.md#instance-identity)).
 - The week ahead: the next seven nights scored and compared, with the hours and the best targets of each, an optional
   "best night of the week" notification and a `best_night` Home Assistant sensor
   (Astrophotography -> Astro weather, [ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#week-outlook-weatherweek_outlookpy)).
-- Public page: each member can open a page anyone can read without an account, with the pictures and blocks they choose,
-  and a "tonight's sky" frame for other web sites. Off until the administrator, then the member, turn it on
-  (App settings -> Configuration, My settings -> Profile, [PUBLIC_PAGE.md](docs/PUBLIC_PAGE.md)).
+- Public page: each member can open a page anyone can read without an account, with their Astrodex pictures (except the
+  ones they exclude), filters, seven languages and a "tonight's sky" frame for other web sites. Off until the
+  administrator, then the member, turn it on
+  (App settings -> Identity & sharing, My settings -> Profile, [PUBLIC_PAGE.md](docs/PUBLIC_PAGE.md)).
 - Planets: a score for each planet tonight, from the forecast seeing and its height, with the best moment to look
   (Astrophotography -> Planets, [ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#the-planetary-score-astroweatherplanetary_scorepy)).
 - Calendar: planets and bright stars hidden by the Moon, and close pairs with a bright star, with the local time and the
   altitude to look at, and an optional notification for the remarkable ones. Adds the event type "Lunar Occultation" for the
   Lovelace card and MyAstroDisplay ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#conjunctions-and-occultations-astroweatherclose_approachespy)).
 - Supernovae and novae: the stars that have just exploded, where each one is tonight, and an optional notification. Off
-  until the administrator types the name the source asks for (App settings -> Configuration, SkyTonight -> Supernovae and
+  until the administrator types the name the source asks for (App settings -> SkyTonight, then SkyTonight -> Supernovae and
   novae, [SKYTONIGHT.md](docs/SKYTONIGHT.md#new-supernovae-and-novae)).
+- App settings: the long Configuration page is now three, **SkyTonight**, **Identity & sharing** and **Network**. Old
+  bookmarks still work ([CONFIGURATION.md](docs/CONFIGURATION.md#app-settings-tab-layout)).
 
 ### Fixes
 
@@ -39,6 +42,10 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#leave-the-cache-of-the-proxy-off)).
 - Reverse proxy: data is now marked as private to whoever asked for it, so that a CDN told to cache everything does not
   hand it to somebody else. New guide for Cloudflare ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#behind-cloudflare)).
+- Framing: the frame of a short lens no longer overflows the picture, which now goes up to 120 degrees wide, and its field
+  of view is exact: it used to read up to 17 % too wide ([EQUIPMENT.md](docs/EQUIPMENT.md)).
+- Windows: closing the sheet of a target, or a form, opened from another window brings that window back as you left it
+  (a night of the week ahead, the year heatmap, an Astrodex sheet, the framing simulator).
 
 ### Breaking changes
 

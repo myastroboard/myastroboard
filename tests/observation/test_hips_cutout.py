@@ -103,12 +103,29 @@ def test_tan_grid_spans_the_requested_field():
     assert span == pytest.approx(2.0 * 199 / 200, rel=1e-3)
 
 
+@pytest.mark.parametrize(
+    'fov, degrees_per_pixel', [(4.0, 0.040016254184527), (45.0, 0.47465377882114), (120.0, 1.9847840235185)]
+)
+def test_tan_grid_has_the_scale_of_hips2fits(fov, degrees_per_pixel):
+    """The scale at the centre is the CDELT2 hips2fits writes for the same 100 px image, wide fields included."""
+    _, dec = hc.tan_grid(40.0, 0.0, fov, 100)
+    # Pixel centres half a pixel each side of the target, back to the tangent plane
+    step = math.tan(dec[49, 50]) - math.tan(dec[50, 50])
+    assert math.degrees(step) == pytest.approx(degrees_per_pixel, rel=1e-3)
+
+
+def test_tan_grid_spans_a_wide_field_exactly():
+    """The two edges of a wide image are the requested angle apart, not its small-angle estimate."""
+    ra, _ = hc.tan_grid(180.0, 0.0, 100.0, 2001)
+    assert math.degrees(ra[1000, 0] - ra[1000, 2000]) == pytest.approx(100.0, abs=0.05)
+
+
 def test_tan_grid_handles_the_pole():
     """A grid centred on the celestial pole yields valid coordinates, the corners furthest away."""
     ra, dec = hc.tan_grid(0.0, 90.0, 10.0, 64)
     assert np.isfinite(ra).all() and np.isfinite(dec).all()
     # Corner pixel centre: 31.5 pixels from the centre along both axes, gnomonic distance.
-    corner_rho = math.hypot(31.5, 31.5) * math.radians(10.0) / 64
+    corner_rho = math.hypot(31.5, 31.5) * 2 * math.tan(math.radians(5.0)) / 64
     assert math.degrees(dec.min()) == pytest.approx(90.0 - math.degrees(math.atan(corner_rho)))
 
 

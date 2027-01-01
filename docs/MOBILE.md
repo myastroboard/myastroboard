@@ -56,7 +56,7 @@ server cannot be reached, an offline page appears and retries the connection eve
    after tapping to see it.
 3. Each device subscribes on its own; the preferences are shared by all your devices.
 
-The administrator must set a real contact email in App settings -> Configuration -> Notifications,
+The administrator must set a real contact email in App settings -> Network -> Notifications,
 or Apple drops every push. Full reference: [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
 ## At the telescope

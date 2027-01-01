@@ -1,4 +1,4 @@
-"""What goes on a public page (community/public_page.py): the evening, the gallery, the figures."""
+"""What goes on a public page (community/public_page.py): the evening, the figures."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -118,68 +118,6 @@ class TestEvening:
     def test_not_shown(self, caches, changes):
         caches['week_outlook'] = _week(_night(DAWN))
         assert public_page.conditions(_page(**changes), {}, DAWN - timedelta(hours=8)) is None
-
-
-class TestGallery:
-    @pytest.fixture
-    def stored(self, monkeypatch):
-        """The Astrodex of the member, read once for each revision."""
-        store = {'revision': 1, 'items': [], 'reads': 0}
-
-        def _load(_user_id):
-            store['reads'] += 1
-            return {'items': store['items']}
-
-        monkeypatch.setattr(public_page.astrodex, 'load_user_astrodex', _load)
-        monkeypatch.setattr(
-            public_page.astrodex, 'picture_file_path', lambda _user, name: f'/images/{name}' if name else None
-        )
-        monkeypatch.setattr(public_page.documents, 'kind_revision', lambda _kind: store['revision'])
-        public_page.clear_caches()
-        yield store
-        public_page.clear_caches()
-
-    def _item(self, name, *pictures):
-        return {'name': name, 'pictures': list(pictures)}
-
-    def test_newest_first_and_bounded(self, stored):
-        stored['items'] = [
-            self._item(
-                'M 31',
-                *(
-                    {
-                        'filename': f'{day}.jpg',
-                        'public_id': f'{day:016x}',
-                        'date': f'2026-{1 + day // 28:02d}-{1 + day % 28:02d}',
-                    }
-                    for day in range(70)
-                ),
-            )
-        ]
-        shown = public_page.gallery(_page(), {})
-        assert len(shown) == public_page.GALLERY_LIMIT
-        assert [picture.day for picture in shown] == sorted((picture.day for picture in shown), reverse=True)
-        assert shown[0].path == '/images/69.jpg'
-
-    def test_read_again_only_when_an_astrodex_changed(self, stored):
-        for _ in range(3):
-            assert public_page.gallery(_page(), {}) == ()
-        assert stored['reads'] == 1
-        stored['items'] = [self._item('M 31', {'filename': 'a.jpg', 'public_id': 'a' * 16})]
-        stored['revision'] = 2
-        assert len(public_page.gallery(_page(), {})) == 1
-
-    def test_odd_values_do_not_stop_the_page(self, stored):
-        stored['items'] = [
-            self._item(
-                'M 31',
-                {'filename': 'a.jpg', 'public_id': 'a' * 16, 'date': 'last summer', 'integration_minutes': 'long'},
-                {'filename': '', 'public_id': 'b' * 16},
-                {'filename': 'c.jpg'},
-            )
-        ]
-        (picture,) = public_page.gallery(_page(), {})
-        assert (picture.day, picture.minutes) == ('', None)
 
 
 class TestBadges:

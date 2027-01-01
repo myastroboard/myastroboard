@@ -294,8 +294,9 @@ authentication, and the download of their personal data. Details: [USER_SETTINGS
 Administration of the instance (admin only). Details: [CONFIGURATION.md](CONFIGURATION.md).
 
 - **Locations**: up to five location presets, attributed to users ([LOCATIONS.md](LOCATIONS.md)).
-- **Configuration**: SkyTonight constraints, Astrodex privacy, notifications contact, reverse proxy,
-  MQTT connections.
+- **SkyTonight**: observability constraints, *Run SkyTonight now*, supernovae and novae.
+- **Identity & sharing**: name and logo of the instance, Astrodex and Community sharing, public pages, privacy.
+- **Network**: reverse proxy, notifications contact, MQTT connections.
 
 ![Param settings](img/params_settings.png)
 

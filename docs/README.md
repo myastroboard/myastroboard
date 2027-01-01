@@ -44,7 +44,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Share Cards](SHARE_CARDS.md) - ready-to-post images of a picture, a session, tonight's sky or an event
 - [My Progress](MY_PROGRESS.md) - year in review, badges, seasonal challenges, Messier marathon
 - [Profiles and Community](COMMUNITY.md) - display name and picture, member directory, activity feed, shared totals
-- [Public page](PUBLIC_PAGE.md) - a page anyone can read without an account: your best pictures, tonight's sky
+- [Public page](PUBLIC_PAGE.md) - a page anyone can read without an account: your pictures, tonight's sky
 
 ### Equipment
 
@@ -108,7 +108,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 | Equipment | Exposure Calc | [EXPOSURE_CALC.md](EXPOSURE_CALC.md) |
 | My settings | Customize, Profile, Location, Notifications, Security | [USER_SETTINGS.md](USER_SETTINGS.md) |
 | App settings | Locations | [LOCATIONS.md](LOCATIONS.md) |
-| App settings | Configuration, Logs, Metrics, Backup / Restore | [CONFIGURATION.md](CONFIGURATION.md) |
+| App settings | SkyTonight, Identity & sharing, Network, Logs, Metrics, Backup / Restore | [CONFIGURATION.md](CONFIGURATION.md) |
 | App settings | Connectors | [CONNECTORS.md](CONNECTORS.md) |
 | App settings | Users | [AUTHENTICATION.md](AUTHENTICATION.md) |
 | Header | Sky status widget, location switcher | [LOCATIONS.md](LOCATIONS.md) |

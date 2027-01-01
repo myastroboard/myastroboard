@@ -1475,7 +1475,7 @@ def fully_initialize_caches():
                 )
             )
 
-        # Only once the admin has given the name its source asks for (App settings -> Configuration)
+        # Only once the admin has given the name its source asks for (App settings -> SkyTonight)
         if get_tns_contact_name():
             global_jobs.append(
                 (

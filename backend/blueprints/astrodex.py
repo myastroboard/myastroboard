@@ -176,6 +176,13 @@ def _public_gallery_open(user: User, private_mode: bool) -> bool:
     return not private_mode and _app_settings.public_pages_enabled() and page['enabled'] and page['show_gallery']
 
 
+def _picture_error(data: dict[str, Any]) -> str | None:
+    """Why what a client sent for a picture cannot be stored, or None."""
+    if not isinstance(data.get(astrodex.PUBLIC_EXCLUDED_FIELD, False), bool):
+        return f'{astrodex.PUBLIC_EXCLUDED_FIELD} must be true or false'
+    return astrodex.picture_text_error(data)
+
+
 @astrodex_bp.route('/api/astrodex', methods=['GET'])
 @login_required
 def get_astrodex():
@@ -211,7 +218,7 @@ def get_astrodex():
                 'updated_at': astrodex_data.get('updated_at'),
                 'private_mode': astrodex_data.get('private_mode', private_mode),
                 'current_user_id': user_id,
-                # Whether a picture marked as public shows somewhere, so whether to offer it
+                # Whether the pictures show on a public page, so whether to offer to keep one off it
                 'public_gallery_open': _public_gallery_open(user, private_mode),
             }
         )
@@ -497,7 +504,7 @@ def add_picture_to_astrodex_item(item_id: str):
         picture_data = json_object_body()
         if picture_data is None:
             return jsonify({'error': 'A JSON object is required'}), 400
-        text_error = astrodex.picture_text_error(picture_data)
+        text_error = _picture_error(picture_data)
         if text_error:
             return jsonify({'error': text_error}), 400
 
@@ -565,7 +572,7 @@ def update_picture_api(item_id: str, picture_id: str) -> Response | tuple[Respon
         updates = json_object_body()
         if updates is None:
             return jsonify({'error': 'A JSON object is required'}), 400
-        text_error = astrodex.picture_text_error(updates)
+        text_error = _picture_error(updates)
         if text_error:
             return jsonify({'error': text_error}), 400
 
@@ -651,30 +658,6 @@ def set_main_picture_api(item_id: str, picture_id: str):
             return jsonify({'error': 'Picture not found'}), 404
     except Exception as e:
         logger.error(f"Error setting main picture: {e}")
-        return jsonify({'error': 'Internal server error'}), 500
-
-
-@astrodex_bp.route('/api/astrodex/items/<item_id>/pictures/<picture_id>/public', methods=['PUT'])
-@user_required
-def set_picture_public_api(item_id: str, picture_id: str):
-    """Show a picture on the caller's public page (``{"public": true}``) or withdraw it."""
-    try:
-        user = get_current_user()
-        if not user:  # pragma: no cover
-            return jsonify({'error': 'User not authenticated'}), 401
-        payload = request.get_json(silent=True)
-        public = payload.get('public') if isinstance(payload, dict) else None
-        if not isinstance(public, bool):
-            return jsonify({'error': 'public must be true or false'}), 400
-        # Withdrawing always works, whatever the admin decided meanwhile
-        if public and not _app_settings.public_pages_enabled():
-            return jsonify({'error': 'Public pages are turned off', 'error_key': 'public_page.error_disabled'}), 403
-        picture = astrodex.set_picture_public(user.user_id, item_id, picture_id, public)
-        if picture is None:
-            return jsonify({'error': 'Picture not found'}), 404
-        return jsonify({'status': 'success', 'public': astrodex.PUBLIC_ID_FIELD in picture})
-    except Exception as e:
-        logger.error(f"Error changing the visibility of a picture: {e}")
         return jsonify({'error': 'Internal server error'}), 500
 
 

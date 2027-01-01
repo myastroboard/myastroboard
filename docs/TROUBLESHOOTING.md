@@ -118,8 +118,8 @@ in App settings -> Users, and *Trust proxy headers* when a reverse proxy sits in
 2. App settings -> Metrics -> *SkyTonight Scheduler* shows the last run and its error, if any.
 3. SkyTonight -> Logs shows the last run's log.
 4. Constraints that are too strict hide everything: check minimum altitude, size limits and the
-   observable fraction in App settings -> Configuration ([SKYTONIGHT.md](SKYTONIGHT.md#observability-constraints)).
-5. **Run SkyTonight Now** (App settings -> Configuration) starts a run at once.
+   observable fraction in App settings -> SkyTonight ([SKYTONIGHT.md](SKYTONIGHT.md#observability-constraints)).
+5. **Run SkyTonight Now** (App settings -> SkyTonight) starts a run at once.
 
 ### Object pictures are grey placeholders
 
@@ -145,7 +145,7 @@ pause lifts by itself and the banner shows when Celestrak is asked again.
 ### Push notifications never arrive on iPhone or iPad
 
 1. The app must be installed on the Home Screen and opened from there ([MOBILE.md](MOBILE.md)).
-2. The contact email must be set in App settings -> Configuration -> Notifications: Apple rejects
+2. The contact email must be set in App settings -> Network -> Notifications: Apple rejects
    pushes without a real address ([NOTIFICATIONS.md](NOTIFICATIONS.md)).
 
 The *Test* button in My settings -> Notifications sends a real push through the server. When it
@@ -160,4 +160,4 @@ after tapping it to see the notification.
 - MyAstroShine: [MYASTROSHINE.md](MYASTROSHINE.md)
 
 From the Home Assistant sidebar, stream addresses and the MyAstroShine return address need an
-**External base URL** (App settings -> Configuration -> Reverse proxy).
+**External base URL** (App settings -> Network -> Reverse proxy).

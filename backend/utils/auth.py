@@ -97,7 +97,17 @@ STARTUP_SUBTABS_BY_MAIN: dict[str, tuple[str, ...]] = {
     'observatory': (),
     'equipment': ('combinations', 'fov', 'exposure-calc', 'telescopes', 'cameras', 'mounts', 'filters', 'accessories'),
     'my-settings': ('customize', 'profile', 'location', 'notifications', 'security'),
-    'parameters': ('locations', 'configuration', 'connectors', 'logs', 'users', 'metrics', 'backup-restore'),
+    'parameters': (
+        'locations',
+        'skytonight-settings',
+        'sharing',
+        'network',
+        'connectors',
+        'logs',
+        'users',
+        'metrics',
+        'backup-restore',
+    ),
 }
 ALLOWED_STARTUP_MAIN_TABS = set(STARTUP_SUBTABS_BY_MAIN)
 ALLOWED_STARTUP_SUBTABS = {subtab for subtabs in STARTUP_SUBTABS_BY_MAIN.values() for subtab in subtabs}
@@ -105,6 +115,7 @@ ALLOWED_STARTUP_SUBTABS = {subtab for subtabs in STARTUP_SUBTABS_BY_MAIN.values(
 _MOVED_STARTUP_SUBTABS = {
     ('astrodex', 'plan-my-night'): ('skytonight', 'plan-my-night'),  # v1.10
     ('spaceflight', 'iss'): ('spaceflight', 'orbital-stations'),
+    ('parameters', 'configuration'): ('parameters', 'skytonight-settings'),  # v1.11, split in three
 }
 # A stored account may still hold one of these: it must stay valid, or one such account would
 # fail the load of every account. sanitize_user_preferences() maps it to its new place.

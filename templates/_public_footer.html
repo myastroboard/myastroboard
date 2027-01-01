@@ -1,4 +1,4 @@
 <footer class="pp-footer">
-    <a href="https://myastroboard.org" rel="noopener noreferrer">{{ t('auth.powered_by_myastroboard') }}</a>
-    {% if privacy_notice_link %}<a href="{{ privacy_notice_link }}" rel="noopener noreferrer">{{ t('privacy_notice.title') }}</a>{% endif %}
+    <a href="https://myastroboard.org" rel="noopener noreferrer"><img src="{{ base }}/static/favicon.svg" alt="" width="24" height="24">{{ t('auth.powered_by_myastroboard') }}</a>
+    {% if privacy_notice_link %}<a href="{{ privacy_notice_link }}" rel="noopener noreferrer"><i class="bi bi-shield-check" aria-hidden="true"></i>{{ t('privacy_notice.title') }}</a>{% endif %}
 </footer>

@@ -8,6 +8,9 @@ import io
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from html import unescape
+from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from PIL import Image
@@ -16,7 +19,7 @@ from PIL.ExifTags import GPS, IFD, Base
 from app import app
 from blueprints import public_page as visitor_routes
 from cache import cache_store
-from community import public_page
+from community import public_gallery, public_page
 from observation import astrodex, observation_sessions
 from tests.session_helpers import fill_session
 from utils import app_settings, image_thumbnails, repo_config
@@ -97,14 +100,16 @@ def _settings(**changes):
 
 @pytest.fixture
 def member(tmp_path):
-    """A member with an open page, a public picture, a private one, and a log."""
+    """A member with an open page, a picture on it, one they excluded, and a log."""
     user_manager.create_user(LOGIN, 'password-123', 'user')
     user = user_manager.get_user_by_username(LOGIN)
     user_id = user.user_id
     user_manager.update_user_profile(user_id, {'display_name': 'Members Only Name', 'bio': 'bio for the members'})
     user_manager.update_public_page(user_id, {'enabled': True, 'slug': SLUG, 'title': 'Night garden'})
     for name in ('Orion Nebula', 'Hidden Galaxy'):
-        item = astrodex.create_astrodex_item(user_id, {'name': name, 'notes': 'item-note'})
+        item = astrodex.create_astrodex_item(
+            user_id, {'name': name, 'type': 'Emission Nebula', 'constellation': 'Orion', 'notes': 'item-note'}
+        )
         filename = f'{user_id}_{"a" * 8}-{"b" * 4}-{"c" * 4}-{"d" * 4}-{abs(hash(name)) % 10**12:012d}.jpg'
         (tmp_path / 'images' / filename).write_bytes(_jpeg())
         picture = astrodex.add_picture_to_item(
@@ -120,10 +125,10 @@ def member(tmp_path):
                 'latitude': SITE['latitude'],
                 'longitude': SITE['longitude'],
                 'elevation': SITE['elevation'],
+                'public_excluded': name == 'Hidden Galaxy',
             },
         )
-        if name == 'Orion Nebula':
-            astrodex.set_picture_public(user_id, item['id'], picture['id'], True)
+        assert picture
     observation_sessions.create_session(
         user_id, LOGIN, {'date': '2026-11-12', 'location_id': SITE['id'], 'notes': 'log-note'}
     )
@@ -137,6 +142,26 @@ def _show(user, **changes):
 def _public_id(user):
     (picture,) = public_page.gallery(public_page.find_page(SLUG), {})
     return picture.public_id
+
+
+def _exclude(user, excluded=True, name='Orion Nebula'):
+    item, picture = _picture(user, name)
+    assert astrodex.update_picture(user.user_id, item['id'], picture['id'], {'public_excluded': excluded})
+
+
+def _add(user, name, count=1, **item):
+    """More pictures on the page, all from the same file."""
+    added = astrodex.create_astrodex_item(user.user_id, {'name': name, **item})
+    _item, source = _picture(user)
+    for _ in range(count):
+        astrodex.add_picture_to_item(
+            user.user_id, added['id'], {'filename': source['filename'], 'date': '2026-10-01', 'integration_minutes': 30}
+        )
+
+
+def _names(html):
+    """The names of the pictures of the gallery, in the order of the page."""
+    return re.findall(r'loading="lazy">\s*<strong>(.*?)</strong>\s*(?:<span|</a>)', html)
 
 
 def _picture(user, name='Orion Nebula'):
@@ -178,7 +203,7 @@ def _store_evening(now=None, **night):
 
 
 class TestNothingUnasked:
-    """Three switches, all off by default: one that is off is enough."""
+    """Two switches, both off by default: one that is off is enough. Then the pictures that are excluded."""
 
     def test_off_for_a_new_install_and_a_new_account(self):
         assert app_settings._DEFAULTS['public_pages_enabled'] is False
@@ -187,10 +212,19 @@ class TestNothingUnasked:
         assert page['enabled'] is False
         assert page['indexable'] is False
 
-    def test_opening_a_page_makes_no_existing_picture_public(self, member, visitor):
-        item, picture = _picture(member, 'Hidden Galaxy')
-        assert astrodex.PUBLIC_ID_FIELD not in picture
-        assert 'Hidden Galaxy' not in visitor.get(f'/u/{SLUG}').get_data(as_text=True)
+    def test_an_excluded_picture_is_nowhere_on_the_page(self, member, visitor):
+        """Neither in the gallery nor in what the filters offer and count."""
+        html = visitor.get(f'/u/{SLUG}').get_data(as_text=True)
+        assert _names(html) == ['Orion Nebula']
+        assert 'Hidden Galaxy' not in html
+
+    def test_any_mark_on_a_picture_excludes_it(self, member, visitor):
+        """A record written by hand or restored: of the two mistakes, the one that shows nothing."""
+        collection = astrodex.load_user_astrodex(member.user_id)
+        for item in collection['items']:
+            item['pictures'][0]['public_excluded'] = 'false'
+        astrodex.save_user_astrodex(member.user_id, collection)
+        assert _names(visitor.get(f'/u/{SLUG}').get_data(as_text=True)) == []
 
     def test_only_the_gallery_is_on_once_open(self, member, visitor):
         _store_evening()
@@ -297,13 +331,12 @@ class TestNothingGivenAway:
         assert 'pp-conditions' not in visitor.get(f'/u/{SLUG}').get_data(as_text=True)
         assert visitor.get(f'/u/{SLUG}/sky').status_code == 404
 
-    def test_the_other_members_do_not_learn_the_name_of_a_public_picture(self, member):
-        """It would lead from an account of the instance to the page, which shows no account."""
+    def test_the_other_members_do_not_learn_what_is_excluded(self, member):
         user_manager.create_user('curious', 'password-123', 'user')
         curious = user_manager.get_user_by_username('curious')
         seen = astrodex.get_visible_astrodex(curious.user_id, 'curious', private_mode=False)
         assert any(item['name'] == 'Orion Nebula' for item in seen['items'])
-        assert astrodex.PUBLIC_ID_FIELD not in json.dumps(seen)
+        assert astrodex.PUBLIC_EXCLUDED_FIELD not in json.dumps(seen)
 
 
 class TestText:
@@ -317,13 +350,20 @@ class TestText:
         assert '&lt;script&gt;' in html
 
     def test_an_object_name_is_text(self, member, visitor):
-        item = astrodex.create_astrodex_item(member.user_id, {'name': '<svg onload=alert(1)>'})
-        _source, source = _picture(member)
-        picture = astrodex.add_picture_to_item(member.user_id, item['id'], {'filename': source['filename']})
-        astrodex.set_picture_public(member.user_id, item['id'], picture['id'], True)
+        markup = '<svg onload=alert(1)>'
+        _add(member, markup, type=markup, constellation=markup)
         html = visitor.get(f'/u/{SLUG}').get_data(as_text=True)
         assert '<svg' not in html
         assert '&lt;svg onload' in html
+
+    def test_nothing_of_the_address_is_repeated(self, member, visitor):
+        """Filters, order, page and language: a value that is not one of the page's own is dropped."""
+        _add(member, 'M 31', 30)
+        odd = quote('evil"><b>')
+        query = '&'.join(f'{name}={odd}' for name in ('lang', 'kind', 'constellation', 'sort', 'page', 'evil'))
+        html = visitor.get(f'/u/{SLUG}?{query}').get_data(as_text=True)
+        assert 'evil' not in html
+        assert len(_names(html)) == public_gallery.PAGE_SIZE
 
     def test_no_script_and_no_inline_style(self, member, visitor):
         """The policy refuses both, so a page that used them would be broken."""
@@ -358,6 +398,101 @@ class TestText:
         assert 'Nights of imaging' not in html
 
 
+class TestGallery:
+    """Filters, order and pages: plain links, since the page has no script."""
+
+    def _links(self, html, part):
+        """What each link of a menu of the gallery leads to, by its text."""
+        found = re.findall(r'<a href="([^"]*)#gallery"[^>]*><span>([^<]*)</span>', html)
+        links = {unescape(text): unescape(address) for address, text in found}
+        return {text: address for text, address in links.items() if part in address}
+
+    def test_each_link_gives_what_it_says(self, member, visitor):
+        _add(member, 'M 31', type='Galaxy', constellation='Andromeda')
+        _add(member, 'M 33', type='Galaxy', constellation='Triangulum')
+        html = visitor.get(f'/u/{SLUG}').get_data(as_text=True)
+        galaxies = self._links(html, 'kind=')['Galaxies']
+        html = visitor.get(galaxies).get_data(as_text=True)
+        assert sorted(_names(html)) == ['M 31', 'M 33']
+        andromeda = self._links(html, 'constellation=')['Andromeda']
+        assert 'kind=galaxy' in andromeda
+        assert _names(visitor.get(andromeda).get_data(as_text=True)) == ['M 31']
+        by_name = self._links(html, 'sort=')['By name']
+        assert _names(visitor.get(by_name).get_data(as_text=True)) == ['M 31', 'M 33']
+
+    def test_a_card_says_what_the_object_is(self, member, visitor):
+        card = visitor.get(f'/u/{SLUG}?lang=fr').get_data(as_text=True).split('id="thumb-')[1].split('</li>')[0]
+        assert [
+            text for text in ('Nébuleuse à émission', 'Orion', '12 novembre 2026', '3 h 20') if text not in card
+        ] == []
+
+    def test_the_rating_serves_to_sort_and_is_not_shown(self, member, visitor):
+        item, picture = _picture(member)
+        astrodex.update_picture(member.user_id, item['id'], picture['id'], {'rating': 4.5})
+        _add(member, 'M 31')
+        html = visitor.get(f'/u/{SLUG}?sort=best').get_data(as_text=True)
+        assert _names(html) == ['Orion Nebula', 'M 31']
+        assert '4.5' not in html
+
+    def test_pages_follow_each_other(self, member, visitor):
+        _add(member, 'M 31', 30)
+        address, seen = f'/u/{SLUG}?sort=name&lang=es', []
+        while address:
+            html = visitor.get(address).get_data(as_text=True)
+            seen += _names(html)
+            assert '<html lang="es">' in html
+            following = re.search(r'href="([^"]*)#gallery" rel="next"', html)
+            address = unescape(following.group(1)) if following else None
+        assert seen == ['M 31'] * 30 + ['Orion Nebula']
+
+    def test_the_pictures_of_a_page_open_one_after_the_other(self, member, visitor):
+        """Each picture of the page has its large view, and no other picture has one."""
+        _add(member, 'M 31', 30)
+        html = visitor.get(f'/u/{SLUG}?page=2').get_data(as_text=True)
+        thumbs, views = re.findall(r'id="thumb-(\w+)"', html), re.findall(r'id="photo-(\w+)"', html)
+        assert thumbs == views and len(views) == 31 - public_gallery.PAGE_SIZE
+        assert set(re.findall(r'href="#photo-(\w+)"', html)) == set(views)
+
+    def test_filters_without_any_picture_in_common(self, member, visitor):
+        _add(member, 'M 31', type='Galaxy', constellation='Andromeda')
+        html = visitor.get(f'/u/{SLUG}?kind=galaxy&constellation=orion&lang=fr').get_data(as_text=True)
+        assert _names(html) == []
+        assert 'Aucune photo ne correspond' in html
+        assert f'href="/u/{SLUG}?lang=fr#gallery"' in html
+
+    def test_a_single_picture_needs_no_filter(self, member, visitor):
+        assert 'pp-toolbar' not in visitor.get(f'/u/{SLUG}').get_data(as_text=True)
+
+
+class TestLanguage:
+    def test_the_visitor_can_choose(self, member, visitor):
+        """Whatever the browser asks for, and without losing the filters."""
+        _add(member, 'M 31', type='Galaxy')
+        html = visitor.get(f'/u/{SLUG}?kind=galaxy&sort=name', headers={'Accept-Language': 'de'}).get_data(as_text=True)
+        assert '<html lang="de">' in html
+        links = {
+            code: unescape(link) for link, code in re.findall(r'<a href="(\?[^"]*)" lang="(..)" hreflang="\2"', html)
+        }
+        assert set(links) == set(SUPPORTED_LANGUAGES)
+        html = visitor.get(f'/u/{SLUG}{links["it"]}', headers={'Accept-Language': 'de'}).get_data(as_text=True)
+        assert '<html lang="it">' in html
+        assert _names(html) == ['M 31']
+        # The choice follows every other link of the page: there is no cookie to remember it
+        gallery_links = re.findall(r'href="([^"]*)#gallery"', html)
+        assert gallery_links and all('lang=it' in link for link in gallery_links)
+
+    def test_a_link_to_the_page_keeps_the_language_of_each_reader(self, member, visitor):
+        """Nobody chose one: the links do not force the language of the first reader on the next."""
+        _add(member, 'M 31')
+        html = visitor.get(f'/u/{SLUG}', headers={'Accept-Language': 'fr'}).get_data(as_text=True)
+        gallery_links = re.findall(r'href="([^"]*)#gallery"', html)
+        assert gallery_links and not any('lang=' in link for link in gallery_links)
+
+    def test_also_on_a_page_that_is_missing(self, visitor):
+        html = visitor.get('/u/nobody-here?lang=pt').get_data(as_text=True)
+        assert '<html lang="pt">' in html and 'hreflang="ca"' in html
+
+
 class TestHeaders:
     def test_the_page_runs_nothing_and_cannot_be_framed(self, member, visitor):
         headers = visitor.get(f'/u/{SLUG}').headers
@@ -377,7 +512,7 @@ class TestHeaders:
         assert 'frame-ancestors *' in response.headers['Content-Security-Policy']
         assert "default-src 'none'" in response.headers['Content-Security-Policy']
         html = response.get_data(as_text=True)
-        assert 'class="pp-dark"' in html
+        assert 'data-theme="dark"' in html
         assert '<form' not in html and '<button' not in html
 
     def test_a_picture_opened_alone_runs_nothing(self, member, visitor):
@@ -407,6 +542,7 @@ class TestHeaders:
         html = visitor.get(f'/u/{SLUG}').get_data(as_text=True)
         address = f'https://sky.example.org/board/u/{SLUG}'
         assert f'property="og:url" content="{address}"' in html
+        assert f'<link href="{address}" rel="canonical">' in html
         assert f'property="og:image" content="{address}/photos/{_public_id(member)}/large"' in html
 
     def test_only_reading_is_possible(self, visitor):
@@ -433,17 +569,15 @@ class TestPictures:
         assert response.status_code == 404
         assert response.data == b'Not found'
 
-    def test_a_picture_withdrawn_is_gone_at_once_and_for_good(self, member, visitor):
-        item, picture = _picture(member)
-        old = f'/u/{SLUG}/photos/{picture["public_id"]}/small'
-        assert visitor.get(old).status_code == 200
-        astrodex.set_picture_public(member.user_id, item['id'], picture['id'], False)
-        assert visitor.get(old).status_code == 404
+    def test_a_picture_excluded_is_gone_at_once(self, member, visitor):
+        """Even one already drawn and kept in memory."""
+        address = f'/u/{SLUG}/photos/{_public_id(member)}/small'
+        assert visitor.get(address).status_code == 200
+        _exclude(member)
+        assert visitor.get(address).status_code == 404
         assert 'Orion Nebula' not in visitor.get(f'/u/{SLUG}').get_data(as_text=True)
-        # Public again: under another name, the old address stays dead
-        astrodex.set_picture_public(member.user_id, item['id'], picture['id'], True)
-        assert visitor.get(old).status_code == 404
-        assert visitor.get(f'/u/{SLUG}/photos/{_public_id(member)}/small').status_code == 200
+        _exclude(member, False)
+        assert visitor.get(address).status_code == 200
 
     def test_the_private_mode_of_the_astrodex_wins(self, member, visitor):
         public_id = _public_id(member)
@@ -464,7 +598,15 @@ class TestPictures:
         user_manager.update_public_page(neighbour.user_id, {'enabled': True, 'slug': 'next-door'})
         assert visitor.get(f'/u/next-door/photos/{_public_id(member)}/small').status_code == 404
 
-    def test_a_private_picture_has_no_address(self, member, visitor):
+    def test_an_excluded_picture_has_no_address(self, member, visitor):
+        """Its own name neither, for whoever noted it while it was shown."""
+        _exclude(member, False, 'Hidden Galaxy')
+        page = public_page.find_page(SLUG)
+        noted = next(
+            picture.public_id for picture in public_page.gallery(page, {}) if picture.object_name == 'Hidden Galaxy'
+        )
+        _exclude(member, True, 'Hidden Galaxy')
+        assert visitor.get(f'/u/{SLUG}/photos/{noted}/small').status_code == 404
         _item, hidden = _picture(member, 'Hidden Galaxy')
         for name in (hidden['id'], hidden['filename'], '0' * 16, '..%2f..%2fetc', ''):
             assert visitor.get(f'/u/{SLUG}/photos/{name}/small').status_code == 404
@@ -479,13 +621,12 @@ class TestPictures:
         item = astrodex.create_astrodex_item(thief.user_id, {'name': 'Mine'})
         collection = astrodex.load_user_astrodex(thief.user_id)
         collection['items'][0]['pictures'] = [
-            {'id': 'p1', 'filename': picture['filename'], 'public_id': 'f' * 16},
-            {'id': 'p2', 'filename': '../../myastroboard.db', 'public_id': 'e' * 16},
+            {'id': 'p1', 'filename': picture['filename']},
+            {'id': 'p2', 'filename': '../../myastroboard.db'},
         ]
         astrodex.save_user_astrodex(thief.user_id, collection)
         assert item
-        for public_id in ('f' * 16, 'e' * 16):
-            assert visitor.get(f'/u/thief-page/photos/{public_id}/small').status_code == 404
+        assert public_page.gallery(public_page.find_page('thief-page'), {}) == ()
 
 
 class TestCost:
@@ -532,3 +673,34 @@ class TestCost:
                 fill_session(session, member)
             signed_in.get(f'/u/{SLUG}')
         assert lines == []
+
+
+class TestStyle:
+    """The pages have their own style sheet, which takes its colours from the one of the application."""
+
+    CSS = Path(__file__).parents[2] / 'static' / 'css'
+
+    def _dark_colours(self):
+        text = (self.CSS / 'public_page.css').read_text(encoding='utf-8')
+        block = text.split('html:not([data-theme]) {')[1].split('}')[0]
+        return dict(re.findall(r'(--[\w-]+): ([^;]+);', block))
+
+    def _application_colours(self, selector):
+        text = (self.CSS / 'bs_variables.css').read_text(encoding='utf-8')
+        return dict(re.findall(r'(--[\w-]+): ([^;]+);', text.split(f'{selector} {{')[1].split('\n}')[0]))
+
+    def test_the_dark_theme_is_the_one_of_the_application(self):
+        application = self._application_colours('html[data-theme="dark"]')
+        copied = self._dark_colours()
+        assert copied == {name: application[name] for name in copied}
+
+    def test_no_dark_colour_is_forgotten(self):
+        """A colour that changes with the theme and is not repeated would keep its light value at night."""
+        text = (self.CSS / 'public_page.css').read_text(encoding='utf-8')
+        light, dark = self._application_colours(':root'), self._application_colours('html[data-theme="dark"]')
+        waiting, used = set(re.findall(r'var\((--[\w-]+)\)', text)), set()
+        while waiting:  # a token can be made of others
+            name = waiting.pop()
+            used.add(name)
+            waiting |= set(re.findall(r'var\((--[\w-]+)\)', light[name])) - used
+        assert {name for name in used if name in dark} - set(self._dark_colours()) == set()

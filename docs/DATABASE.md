@@ -85,7 +85,7 @@ docker exec -u appuser myastroboard python backend/db/manage.py strip-picture-me
 
 `reset-password` prints a generated password unless `--password` is given. `strip-picture-metadata`
 removes the GPS position and camera details still in pictures stored before 1.6.4 (the same as the
-button in *App settings -> Configuration*, see [PRIVACY.md](PRIVACY.md#photo-metadata)); drop
+button in *App settings -> Identity & sharing*, see [PRIVACY.md](PRIVACY.md#photo-metadata)); drop
 `--dry-run` to apply it.
 
 ## Network shares

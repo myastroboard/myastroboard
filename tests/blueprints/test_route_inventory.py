@@ -183,7 +183,6 @@ EXPECTED_ROUTES = {
     ('/api/astrodex/items/<item_id>/pictures/<picture_id>', ('DELETE',)),
     ('/api/astrodex/items/<item_id>/pictures/<picture_id>', ('PUT',)),
     ('/api/astrodex/items/<item_id>/pictures/<picture_id>/main', ('POST',)),
-    ('/api/astrodex/items/<item_id>/pictures/<picture_id>/public', ('PUT',)),
     ('/api/astrodex/map', ('GET',)),
     ('/api/astrodex/stream/<user_id>/<token>/current.jpg', ('GET',)),
     ('/api/astrodex/stream/shared/<token>/current.jpg', ('GET',)),

@@ -1,4 +1,4 @@
-"""Opening and setting a public page, and marking a picture as public, over HTTP."""
+"""Opening and setting a public page, and keeping a picture off it, over HTTP."""
 
 import uuid
 
@@ -172,50 +172,58 @@ class TestSettings:
 
 
 class TestPicture:
-    def test_a_picture_becomes_public_and_private_again(self, tmp_path, monkeypatch):
-        client, user = _signed_in()
-        path = _with_picture(user, tmp_path, monkeypatch)
-        assert client.put(f'{path}/public', json={'public': True}).get_json() == {'status': 'success', 'public': True}
-        assert client.get(ROUTE).get_json()['pictures'][0]['public'] is True
-        assert client.put(f'{path}/public', json={'public': False}).get_json()['public'] is False
+    def _own(self, client):
+        return client.get(ROUTE).get_json()['pictures'][0]
 
-    def test_not_by_changing_the_picture_itself(self, tmp_path, monkeypatch):
-        """The edit form and the upload do not know this field."""
+    def test_a_picture_is_excluded_and_put_back(self, tmp_path, monkeypatch):
         client, user = _signed_in()
         path = _with_picture(user, tmp_path, monkeypatch)
-        assert client.put(path, json={'public_id': 'a' * 16, 'date': '2026-11-13'}).status_code == 200
-        item = astrodex.load_user_astrodex(user.user_id)['items'][0]
-        added = astrodex.add_picture_to_item(
-            user.user_id, item['id'], {'filename': item['pictures'][0]['filename'], 'public_id': 'b' * 16}
-        )
-        assert astrodex.PUBLIC_ID_FIELD not in added
-        assert all(
-            astrodex.PUBLIC_ID_FIELD not in picture
-            for picture in astrodex.load_user_astrodex(user.user_id)['items'][0]['pictures']
-        )
+        assert self._own(client)['excluded'] is False
+        answer = client.put(path, json={'public_excluded': True}).get_json()
+        assert answer['picture']['public_excluded'] is True
+        assert self._own(client)['excluded'] is True
+        answer = client.put(path, json={'public_excluded': False}).get_json()
+        assert 'public_excluded' not in answer['picture']
+        assert self._own(client)['excluded'] is False
 
-    @pytest.mark.parametrize('body', [{}, {'public': 'true'}, {'public': 1}, ['x'], None])
-    def test_needs_a_clear_answer(self, tmp_path, monkeypatch, body):
+    def test_another_change_leaves_it_excluded(self, tmp_path, monkeypatch):
+        """From the edit form of somebody whose page is closed, which does not show the box."""
         client, user = _signed_in()
         path = _with_picture(user, tmp_path, monkeypatch)
-        assert client.put(f'{path}/public', json=body).status_code == 400
+        client.put(path, json={'public_excluded': True})
+        assert client.put(path, json={'date': '2026-11-13'}).status_code == 200
+        assert self._own(client) | {'excluded': True, 'date': '2026-11-13'} == self._own(client)
+
+    def test_excluded_from_the_start(self, tmp_path, monkeypatch):
+        """A new picture is on an open page at once: the form that adds it can prevent it."""
+        client, user = _signed_in()
+        path = _with_picture(user, tmp_path, monkeypatch)
+        item_path, _picture_id = path.rsplit('/', 1)
+        filename = f'{user.user_id}_{uuid.uuid4()}.jpg'
+        (tmp_path / filename).write_bytes(b'x')
+        added = client.post(item_path, json={'filename': filename, 'public_excluded': True}).get_json()['picture']
+        assert added['public_excluded'] is True
+        filename = f'{user.user_id}_{uuid.uuid4()}.jpg'
+        (tmp_path / filename).write_bytes(b'x')
+        assert 'public_excluded' not in client.post(item_path, json={'filename': filename}).get_json()['picture']
+
+    @pytest.mark.parametrize('value', ['true', 1, None, ['x']])
+    def test_needs_a_clear_answer(self, tmp_path, monkeypatch, value):
+        client, user = _signed_in()
+        path = _with_picture(user, tmp_path, monkeypatch)
+        assert client.put(path, json={'public_excluded': value}).status_code == 400
+        assert client.post(path.rsplit('/', 1)[0], json={'public_excluded': value}).status_code == 400
 
     def test_not_the_picture_of_somebody_else(self, tmp_path, monkeypatch):
-        _owner_client, owner = _signed_in()
+        owner_client, owner = _signed_in()
         path = _with_picture(owner, tmp_path, monkeypatch)
+        owner_client.put(path, json={'public_excluded': True})
         client, _user = _signed_in()
-        assert client.put(f'{path}/public', json={'public': True}).status_code == 404
+        assert client.put(path, json={'public_excluded': False}).status_code == 404
         read_only, _user = _signed_in('read-only')
-        assert read_only.put(f'{path}/public', json={'public': True}).status_code == 403
-        assert app.test_client().put(f'{path}/public', json={'public': True}).status_code == 401
-
-    def test_turned_off_by_the_admin_it_can_still_be_withdrawn(self, tmp_path, monkeypatch):
-        client, user = _signed_in()
-        path = _with_picture(user, tmp_path, monkeypatch)
-        client.put(f'{path}/public', json={'public': True})
-        _settings(public_pages_enabled=False)
-        assert client.put(f'{path}/public', json={'public': True}).status_code == 403
-        assert client.put(f'{path}/public', json={'public': False}).get_json()['public'] is False
+        assert read_only.put(path, json={'public_excluded': False}).status_code == 403
+        assert app.test_client().put(path, json={'public_excluded': False}).status_code == 401
+        assert self._own(owner_client)['excluded'] is True
 
     def test_the_astrodex_offers_it_only_when_it_would_show(self, tmp_path, monkeypatch):
         client, user = _signed_in()

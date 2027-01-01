@@ -1,5 +1,5 @@
 // ======================
-// MQTT connections - Parameters -> Configuration
+// MQTT connections - App settings -> Network
 // ======================
 //
 // The brokers shared by the MQTT connectors (backend: utils/mqtt_connections.py,
@@ -307,5 +307,5 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 window.addEventListener('i18nLanguageChanged', () => {
-    if (document.getElementById('configuration-subtab')?.classList.contains('active')) loadMqttConnections();
+    if (document.getElementById('network-subtab')?.classList.contains('active')) loadMqttConnections();
 });

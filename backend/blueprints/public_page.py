@@ -19,14 +19,15 @@ The settings of a page are on the other side of the sign-in: ``blueprints/public
 
 from datetime import date
 from typing import Any
+from urllib.parse import urlencode
 
 from flask import Blueprint, Response, render_template, request
 
 from blueprints.progress import _location_bortle
-from community import public_page
-from observation import astrodex
+from community import public_gallery, public_page
+from community.public_gallery import PublicPicture
 from utils import app_settings
-from utils.i18n_utils import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, I18nManager
+from utils.i18n_utils import DEFAULT_LANGUAGE, LANGUAGE_NAMES, SUPPORTED_LANGUAGES, I18nManager, text_key
 from utils.image_thumbnails import PREVIEW_SIZES, THUMBNAIL_MIMETYPE, ready_thumbnail, thumbnail_bytes
 from utils.ingress import external_base_url
 from utils.logging_config import get_logger
@@ -38,12 +39,12 @@ logger = get_logger(__name__)
 
 public_page_bp = Blueprint('public_page', __name__, url_prefix='/u')
 
-# A page with all its pictures is about 70 requests. Visitors behind a proxy that is not declared
-# in the settings count as one, so the limit is well above what one of them needs.
+# A page with its pictures is about 35 requests. Visitors behind a proxy that is not declared in the
+# settings count as one, so the limit is well above what one of them needs.
 _requests = SlidingWindowCounter(max_events=600, window_seconds=60)
 # Making a preview decodes a whole photograph. Made once, it is kept in memory: only a first visit,
 # or somebody trying to keep the server busy, asks for many.
-_previews = SlidingWindowCounter(max_events=150, window_seconds=600)
+_previews = SlidingWindowCounter(max_events=300, window_seconds=600)
 _all_previews = SlidingWindowCounter(max_events=600, window_seconds=600)
 _EVERYBODY = 'all'
 
@@ -77,6 +78,17 @@ _CATALOGUE_KEYS = {
         'AbellPNe',
         'AbellClusters',
     )
+}
+# The filters of the gallery: icon, then the keys of their name, of the choice that filters nothing,
+# and the start of the keys of the other choices
+_FILTERS = {
+    'kind': ('bi-stars', 'skytonight.table_type', 'skytonight.search_all_types', 'progress.class_'),
+    'constellation': (
+        'bi-geo-alt',
+        'skytonight.table_constellation',
+        'skytonight.search_all_constellations',
+        'constellations.',
+    ),
 }
 _BADGES_WITH_OWN_TEXT = frozenset({'first_class', 'dark_site', 'new_moon_night'})
 
@@ -115,16 +127,29 @@ def keep_out_of_search_engines(response: Response) -> Response:
     return response
 
 
-def _language() -> str:
+def _asked_language() -> str:
+    """The language the visitor chose on the page, '' when it follows their browser."""
     asked = request.args.get('lang', '')
-    if asked in SUPPORTED_LANGUAGES:
+    return asked if asked in SUPPORTED_LANGUAGES else ''
+
+
+def _language() -> str:
+    asked = _asked_language()
+    if asked:
         return asked
     return request.accept_languages.best_match(SUPPORTED_LANGUAGES, DEFAULT_LANGUAGE) or DEFAULT_LANGUAGE
 
 
 def _render(template: str, status: int = 200, **content: Any) -> Response:
     language = _language()
-    html = render_template(template, t=I18nManager(language).t, lang=language, version=get_repo_version(), **content)
+    html = render_template(
+        template,
+        t=I18nManager(language).t,
+        lang=language,
+        version=get_repo_version(),
+        languages=_languages_view(language, **content.get('blocks', {}).get('gallery', {}).get('choice', {})),
+        **content,
+    )
     response = Response(html, status=status, mimetype='text/html')
     response.headers['Vary'] = 'Accept-Language'
     return response
@@ -189,28 +214,122 @@ def _conditions_view(evening: dict[str, Any], t: Any) -> dict[str, Any]:
     }
 
 
+def _query(**values: str | int) -> str:
+    """The end of an address, with only what differs from the page as it opens."""
+    kept = {name: value for name, value in values.items() if value}
+    return f'?{urlencode(kept)}' if kept else ''
+
+
+def _picture_view(picture: PublicPicture, t: Any) -> dict[str, str]:
+    return {
+        'id': picture.public_id,
+        'name': picture.object_name,
+        'type': t(picture.type_key) if picture.type_key else '',
+        'constellation': t(f'constellations.{picture.constellation}') if picture.constellation else '',
+        'day': picture.day,
+        'day_text': _day(picture.day, t),
+        'integration': _duration(picture.minutes) if picture.minutes else '',
+    }
+
+
+def _gallery_view(pictures: tuple[PublicPicture, ...], t: Any) -> dict[str, Any]:
+    """The part of the gallery that was asked for, and the links to the others.
+
+    The links are made from the choices ``public_gallery.view()`` understood, never from the address.
+    """
+    asked = request.args
+    shown = public_gallery.view(
+        pictures,
+        kind=asked.get('kind', ''),
+        constellation=asked.get('constellation', ''),
+        sort=asked.get('sort', ''),
+        page=asked.get('page', 1, type=int),
+    )
+    choice = {
+        'kind': shown.kind,
+        'constellation': shown.constellation,
+        'sort': '' if shown.sort == public_gallery.NEWEST else shown.sort,
+    }
+
+    def link(**changes: str | int) -> str:
+        return _query(**{**choice, **changes, 'lang': _asked_language()})
+
+    def option(name: str, value: str, label: str, count: int | None = None) -> dict[str, Any]:
+        return {'label': label, 'count': count, 'link': link(**{name: value}), 'current': value == choice[name]}
+
+    def filter_menu(name: str, counts: dict[str, int]) -> dict[str, Any]:
+        icon, title, everything, label = _FILTERS[name]
+        chosen = choice[name]
+        return {
+            'icon': icon,
+            'label': t(f'{label}{chosen}') if chosen else t(title),
+            'active': bool(chosen),
+            'options': [
+                option(name, '', t(everything)),
+                *(option(name, value, t(f'{label}{value}'), count) for value, count in counts.items()),
+            ],
+        }
+
+    sorts = {sort: t(f'public_page.sort_{sort}') for sort in shown.sorts}
+    constellations = sorted(shown.constellations.items(), key=lambda entry: text_key(t(f'constellations.{entry[0]}')))
+    filters = [filter_menu('kind', shown.kinds), filter_menu('constellation', dict(constellations))]
+    sort_menu = {
+        'icon': 'bi-sort-down',
+        'label': sorts[shown.sort],
+        'active': False,
+        'options': [
+            option('sort', '' if sort == public_gallery.NEWEST else sort, label) for sort, label in sorts.items()
+        ],
+    }
+    # A filter with a single choice sorts nothing out, nor does an order for a single picture
+    menus = [menu for menu in filters if menu['active'] or len(menu['options']) > 2]
+    if shown.total > 1:
+        menus.append(sort_menu)
+    return {
+        'pictures': [_picture_view(picture, t) for picture in shown.pictures],
+        'found': shown.found,
+        'menus': menus,
+        'everything': link(kind='', constellation=''),
+        'page': shown.page,
+        'pages': shown.pages,
+        'previous': link(page=shown.page - 1 if shown.page > 2 else 0) if shown.page > 1 else None,
+        'next': link(page=shown.page + 1) if shown.page < shown.pages else None,
+        'choice': {**choice, 'page': shown.page if shown.page > 1 else 0},
+    }
+
+
+def _languages_view(language: str, **choice: str | int) -> list[dict[str, Any]]:
+    """The languages of the page, each with the link that shows the same thing in that language."""
+    return [
+        {'code': code, 'name': name, 'link': _query(**choice, lang=code), 'current': code == language}
+        for code, name in LANGUAGE_NAMES.items()
+    ]
+
+
+def _figures_view(stats: dict[str, Any], t: Any) -> list[dict[str, Any]]:
+    """The figures, the one that says most first.
+
+    Those that are zero are left out: nights only count what is in the Observation Log.
+    """
+    integration = stats['integration_minutes']
+    figures = [
+        ('bi-hourglass-split', _duration(integration) if integration else '', 'public_page.stats_integration'),
+        ('bi-stars', stats['objects'], 'public_page.stats_objects'),
+        ('bi-moon-stars', stats['nights'], 'public_page.stats_nights'),
+        ('bi-compass', stats['constellations'], 'public_page.stats_constellations'),
+    ]
+    return [{'icon': icon, 'value': value, 'label': t(label)} for icon, value, label in figures if value]
+
+
 def _blocks_view(blocks: dict[str, Any], t: Any) -> dict[str, Any]:
     """The blocks as the template shows them: texts and numbers, nothing else."""
     view: dict[str, Any] = {}
     if 'gallery' in blocks:
-        view['gallery'] = [
-            {
-                'id': picture.public_id,
-                'name': picture.object_name,
-                'day': picture.day,
-                'day_text': _day(picture.day, t),
-                'integration': _duration(picture.minutes) if picture.minutes else '',
-            }
-            for picture in blocks['gallery']
-        ]
+        view['gallery'] = _gallery_view(blocks['gallery'], t)
     if 'stats' in blocks:
         stats = blocks['stats']
         view['stats'] = {
-            # Figures that are zero are left out: nights only count what is in the Observation Log
-            'integration': _duration(stats['integration_minutes']) if stats['integration_minutes'] else '',
-            'objects': stats['objects'],
-            'nights': stats['nights'],
-            'constellations': stats['constellations'],
+            'figures': _figures_view(stats, t),
             'catalogues': [
                 {**row, 'name': _catalogue_name(row['catalogue'], t)} for row in stats['catalogues'] if row['total']
             ],
@@ -231,7 +350,7 @@ def _blocks_view(blocks: dict[str, Any], t: Any) -> dict[str, Any]:
 
 @public_page_bp.route('/<slug>', methods=['GET'])
 def show_page(slug: str):
-    """The public page of a member."""
+    """The public page of a member (``?lang=``, and ``kind``, ``constellation``, ``sort``, ``page`` for the gallery)."""
     page = public_page.find_page(slug)
     if page is None:
         return _no_page()
@@ -281,10 +400,9 @@ def show_picture(slug: str, public_id: str, size: str):
     """A picture of the gallery, at one of two reduced sizes."""
     max_side = _PICTURE_SIZES.get(size)
     page = public_page.find_page(slug)
-    if max_side is None or page is None or not astrodex.is_public_id(public_id):
+    if max_side is None or page is None:
         return _no_picture()
-    shown = public_page.gallery(page, load_config())
-    picture = next((picture for picture in shown if picture.public_id == public_id), None)
+    picture = public_page.find_picture(page, load_config(), public_id)
     if picture is None:
         return _no_picture()
     data = ready_thumbnail(picture.path, max_side)

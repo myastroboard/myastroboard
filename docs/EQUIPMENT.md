@@ -94,13 +94,11 @@ The constant 206 265 arcsec ≈ 1 radian.
 
 #### Field of view (degrees)
 
-$$\text{FOV}_\text{h} = \frac{57.3 \times \text{sensor width}\ [mm]}{\text{focal length}\ [mm]}$$
+$$\text{FOV} = 2 \arctan\left(\frac{\text{sensor side}\ [mm]}{2 \times \text{focal length}\ [mm]}\right)$$
 
-$$\text{FOV}_\text{v} = \frac{57.3 \times \text{sensor height}\ [mm]}{\text{focal length}\ [mm]}$$
-
-$$\text{FOV}_\text{diag} = \frac{57.3 \times \sqrt{\text{width}^2 + \text{height}^2}}{\text{focal length}}$$
-
-The constant 57.3° ≈ 1 radian (small-angle approximation valid for typical FOV values).
+The sensor side is its width, its height, or its diagonal $\sqrt{\text{width}^2 + \text{height}^2}$.
+Through a telescope this equals the usual shortcut `57.3 x side / focal length`; with a camera lens
+the shortcut is too wide (86° instead of 74° for a 24 mm lens on a full-frame sensor).
 
 #### Sampling classification (Nyquist criterion)
 

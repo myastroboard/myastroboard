@@ -25,7 +25,7 @@ transit time, the [best equipment combinations](#equipment-combination-recommend
 Wishlist button.
 
 The results are recomputed twice a day, before dusk and after dawn ([Scheduler](#scheduler)); after changing a constraint,
-**Run SkyTonight Now** in App settings -> Configuration recomputes them at once.
+**Run SkyTonight Now** in App settings -> SkyTonight recomputes them at once.
 
 ---
 
@@ -173,7 +173,7 @@ by itself.
 
 ### Turning it on
 
-*App settings -> Configuration -> Supernovae and novae* asks for **the name of whoever runs the
+*App settings -> SkyTonight -> Supernovae and novae* asks for **the name of whoever runs the
 instance**: yours, or your club's. The list, its notification and its banner do not exist until it is
 given, and nothing is downloaded.
 
@@ -386,9 +386,10 @@ the frame is an exact rectangle on the image whatever the field of view.
 
 The server downloads each image once and keeps it in `data/cache/framing_images/` (trimmed to
 200 MiB, oldest first); the browser never calls CDS. To bound that cache, the field of view of a
-background is one of a fixed ladder (0.25 to 45 degrees): the page picks the smallest step that is
-about 1.6 times wider than the widest selected frame, unless the zoom buttons chose another. The request carries the target's catalogue
-coordinates and nothing about the user.
+background is one of a fixed ladder (0.25 to 120 degrees, enough for a 14 mm lens on a full-frame
+camera): the page picks the smallest step that is about 1.6 times wider than the widest selected
+frame, unless the zoom buttons chose another. The request carries the target's catalogue coordinates
+and nothing about the user.
 
 When CDS hips2fits cannot be reached, the server builds the same cut-out itself from the tiles of
 the DSS2 colour HiPS published by mirror sites (ESA ESASky, MAST, CSIRO, China-VO - the list CDS

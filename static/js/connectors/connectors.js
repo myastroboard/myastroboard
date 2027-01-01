@@ -129,7 +129,7 @@ const _CONNECTOR_UI = {
     },
     mqtt: {
         icon: 'bi bi-broadcast me-2 text-info',
-        // The broker is a shared MQTT connection (Parameters -> Configuration), picked here
+        // The broker is a shared MQTT connection (App settings -> Network), picked here
         // in place of a URL - the backend's CONNECTION_FIELD and URL_FROM_CONNECTION.
         connectionField: 'mqtt_connection_id',
         connectionReplacesUrl: true,
@@ -391,7 +391,7 @@ function _connectionPicker(c, field) {
     manage.textContent = i18n.t('connectors.mqtt_connection_manage');
     manage.addEventListener('click', event => {
         event.preventDefault();
-        switchSubTab('parameters', 'configuration');
+        switchSubTab('parameters', 'network');
         document.getElementById('mqtt-connections-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     help.appendChild(manage);
