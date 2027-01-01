@@ -222,6 +222,7 @@ calls_per_hour_per_location(job) = 3600 / TTL_seconds(job)
 Open-Meteo, per location, per hour:
   scheduled hourly-forecast job     (TTL 3600s)  -> 1.0 call/h
   astro-analysis job                (TTL 1800s)  -> 2.0 call/h  [scheduled `astro_weather` cache job]
+  week-outlook job                  (TTL 10800s) -> 0.33 call/h [scheduled `week_outlook` cache job]
   live-conditions fetch             (debounced)  -> ≤ 12 call/h worst case
       (SKYTONIGHT_LIVE_CONDITIONS_DEBOUNCE_SECONDS = 300, per-location server-side)
   ⇒ steady state ≈ 3 calls/h/location; bounded worst case ≈ 15 calls/h/location
@@ -251,7 +252,8 @@ See also `docs/CACHE_SYSTEM.md`. Caches are split into two buckets:
   `astro_cache.json`): `moon_report`, `dark_window`, `moon_planner`, `sun_report`,
   `best_window_*`, `solar_eclipse`, `lunar_eclipse`, `horizon_graph`, `aurora`,
   `iss_passes`, `css_passes`, `planetary_events`, `special_phenomena`,
-  `solar_system_events`, `sidereal_time`, `seeing_forecast`, `weather_forecast`.
+  `solar_system_events`, `sidereal_time`, `seeing_forecast`, `weather_forecast`,
+  `astro_weather`, `week_outlook`.
 - **Global** (single slot, external data does not vary by observer): `spaceflight_*`,
   `iers`, AllSky connector, version check. The ISS/CSS **TLE fetch** is also global
   (satellite-specific, has its own on-disk cache); only the local pass-visibility

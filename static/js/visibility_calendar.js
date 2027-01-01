@@ -112,7 +112,7 @@ async function openVisibilityCalendar(identifier, year, label) {
     setTitle(label || id);
 
     openModal(modalEl, {
-        backdrop: true,
+        returnToPrevious: true, // opened from the year heatmap too
         onHidden: () => _vcDestroyChartIn(bodyEl),
     });
 

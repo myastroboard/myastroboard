@@ -174,9 +174,9 @@ def test_field_of_view_accounts_for_the_reducer():
     """The refractor's 0.85x reducer widens its field compared with the bare focal length."""
     smart = demo_life.field_of_view_deg(demo_life._setup_by_key('smart'))
     refractor = demo_life.field_of_view_deg(demo_life._setup_by_key('refractor'))
-    # The Seestar records in portrait: its field is narrow across and tall.
-    assert smart == (pytest.approx(57.2958 * 3.2 / 250), pytest.approx(57.2958 * 5.6 / 250))
-    assert refractor[0] == pytest.approx(57.2958 * 11.31 / (600 * 0.85))
+    # The Seestar records in portrait: 3.2 x 5.6 mm behind 250 mm, narrow across and tall.
+    assert smart == (pytest.approx(0.7334, abs=1e-4), pytest.approx(1.2834, abs=1e-4))
+    assert refractor[0] == pytest.approx(1.2706, abs=1e-4)  # 11.31 mm behind 510 mm
 
 
 def test_pick_targets_keeps_fitting_observable_unknown_targets_by_score():
@@ -403,7 +403,9 @@ def test_a_check_expands_constellations_stored_as_abbreviations(demo_env):
     user = _demo_user()
     item = astrodex.load_user_astrodex(user.user_id, user.username)['items'][0]
     astrodex.update_astrodex_item(user.user_id, item['id'], {'constellation': 'Ori'})
-    session = observation_sessions.create_session(user.user_id, user.username, {'date': '2026-11-01'})
+    # Recent, as the same check deletes the nights older than DEMO_HISTORY_DAYS
+    recent = (date.today() - timedelta(days=5)).isoformat()
+    session = observation_sessions.create_session(user.user_id, user.username, {'date': recent})
     data = observation_sessions.load_user_sessions(user.user_id, user.username)
     stored = next(s for s in data['sessions'] if s['id'] == session['id'])
     stored['entries'] = [{'id': 'e1', 'name': 'NGC 891', 'constellation': 'And'}]

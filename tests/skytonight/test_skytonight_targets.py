@@ -303,6 +303,32 @@ def test_find_target_matches_id_names_and_aliases_ignoring_spacing_and_case(monk
     assert skytonight_targets.find_target('M 33') is None
 
 
+def test_a_new_supernova_is_found_by_its_name_when_the_catalogues_do_not_have_it(monkeypatch):
+    """The framing, the object page and the calendar work for it like for any other target."""
+    from skytonight import transients
+
+    supernova = SkyTonightTarget(
+        target_id='transient-2026ahvu',
+        category='transients',
+        object_type='Supernova',
+        preferred_name='SN 2026ahvu',
+        catalogue_names={'TNS': 'SN 2026ahvu'},
+    )
+    asked = []
+    monkeypatch.setattr(transients, 'find', lambda name: asked.append(name) or supernova)
+    monkeypatch.setattr(
+        skytonight_targets, 'load_targets_dataset', lambda **_kwargs: {'targets': _sample_targets(), 'lookup': {}}
+    )
+
+    for name in ('SN 2026ahvu', 'at2026ahvu', 'transient-2026ahvu'):
+        assert skytonight_targets.find_target(name) is supernova
+    assert skytonight_targets.get_lookup_entry('TNS', 'SN 2026ahvu')['target_id'] == 'transient-2026ahvu'
+    asked.clear()
+    for name in ('M 33', 'NGC 2026', 'SNR 2026', 'Sh2-155'):
+        assert skytonight_targets.find_target(name) is None
+    assert asked == [], 'the list is only read for a name that could be one of its own'
+
+
 def test_find_target_without_an_identifier_does_not_load_the_dataset(monkeypatch):
     """A blank or empty identifier finds nothing, without reading the dataset."""
     loads = []

@@ -2390,3 +2390,39 @@ html[data-theme="red"] .text-bg-primary {
     font-family: var(--bs-font-monospace);
     font-size: 0.85rem;
 }
+
+/* Identity of the instance (templates/_instance_brand.html): a logo of any shape next to a name of
+   any length, in the header and on the sign-in page. */
+.instance-logo {
+    height: 1.25em;
+    width: auto;
+    max-width: 4em;
+    object-fit: contain;
+    vertical-align: middle;
+}
+
+.instance-name {
+    overflow-wrap: anywhere;
+}
+
+.instance-description {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.instance-logo-field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.instance-logo-field .btn {
+    flex-shrink: 0;
+}
+
+.instance-logo-preview {
+    width: 2.5rem;
+    height: 2.5rem;
+    flex-shrink: 0;
+    object-fit: contain;
+}

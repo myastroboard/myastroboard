@@ -54,6 +54,94 @@ class TestSanitizeProfile:
         assert len(user_identity.sanitize_profile({'bio': 'y' * 500})['bio']) == user_identity.BIO_MAX_LENGTH
 
 
+class TestPublicPage:
+    def test_closed_and_empty_by_default(self):
+        page = user_identity.default_profile()['public_page']
+        assert page['enabled'] is False
+        assert page['indexable'] is False
+        shown = {block for block in user_identity.PUBLIC_PAGE_BLOCKS if page[f'show_{block}']}
+        assert shown == {'gallery'}  # which holds nothing until a picture is marked
+
+    @pytest.mark.parametrize(
+        'stored',
+        [
+            'yes',
+            ['enabled'],
+            {'enabled': 'true', 'slug': 'my-page'},
+            {'enabled': True},
+            {'enabled': True, 'slug': '../../etc'},
+            {'enabled': True, 'slug': ['my-page']},
+        ],
+    )
+    def test_a_damaged_record_is_a_closed_page(self, stored):
+        assert user_identity.sanitize_profile({'public_page': stored})['public_page']['enabled'] is False
+        assert user_identity.public_page_path(_user(public_page=stored)) is None
+
+    def test_a_stored_record_survives(self):
+        stored = {'enabled': True, 'slug': 'my-page', 'title': 'Hello', 'show_conditions': True, 'extra': 1}
+        page = user_identity.sanitize_profile({'public_page': stored})['public_page']
+        assert (page['enabled'], page['slug'], page['title'], page['show_conditions']) == (
+            True,
+            'my-page',
+            'Hello',
+            True,
+        )
+        assert 'extra' not in page
+        assert user_identity.public_page_path(_user(public_page=stored)) == '/u/my-page'
+
+    @pytest.mark.parametrize(
+        ('slug', 'usable'),
+        [
+            ('my-page', True),
+            ('m31', True),
+            ('a' * 40, True),
+            ('a' * 41, False),
+            ('ab', False),
+            ('-abc', False),
+            ('abc-', False),
+            ('a--b', False),
+            ('My-Page', False),
+            ('my_page', False),
+            ('my.page', False),
+            ('my-page' + chr(10), False),
+            ('caf' + chr(0xE9), False),
+            ('a%2fb', False),
+            (None, False),
+            (123, False),
+        ],
+    )
+    def test_addresses(self, slug, usable):
+        assert user_identity.is_public_slug(slug) is usable
+
+    @pytest.mark.parametrize(
+        ('slug', 'name', 'same'),
+        [
+            ('jean-dupont', 'Jean.Dupont', True),
+            ('jeandupont', 'jean dupont', True),
+            ('helene', 'H' + chr(0xE9) + 'l' + chr(0xE8) + 'ne', True),
+            ('jean-dupont-sky', 'Jean.Dupont', False),
+            ('orion', chr(0x30A2) + chr(0x30A4), False),
+        ],
+    )
+    def test_an_address_that_spells_a_name(self, slug, name, same):
+        assert user_identity.reads_like(slug, name) is same
+
+    def test_texts_are_cleaned(self):
+        profile = user_identity.apply_public_page_update(
+            None,
+            {'title': '  My' + chr(0) + chr(10) + ' sky ', 'about': 'one' + chr(10) * 5 + 'two' + chr(0x202E)},
+        )
+        assert profile['public_page']['title'] == 'My sky'
+        assert profile['public_page']['about'] == 'one' + chr(10) * 2 + 'two'
+
+    def test_the_rest_of_the_profile_is_left_alone(self):
+        before = {'display_name': 'Vega', 'bio': 'text', 'community': {'listed': True}}
+        after = user_identity.apply_public_page_update(before, {'slug': 'my-page', 'display_name': 'Other'})
+        assert after['display_name'] == 'Vega'
+        assert after['community']['listed'] is True
+        assert 'display_name' not in after['public_page']
+
+
 class TestDisplayName:
     @pytest.mark.parametrize(
         ('raw', 'expected'),

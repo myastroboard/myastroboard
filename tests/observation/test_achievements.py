@@ -121,6 +121,11 @@ class TestClassification:
             ('Planet', 'bodies', 'planet'),
             ('Comet', 'comets', 'comet'),
             ('Double star', 'deep_sky', 'star'),
+            ('Supernova remnant', 'deep_sky', 'nebula'),
+            ('Supernova', 'transients', 'star'),
+            ('Nova', 'transients', 'star'),
+            ('Cataclysmic Variable', 'transients', 'star'),
+            ('Unclassified Transient', 'transients', 'other'),
             ('Object of other/unknown type', 'deep_sky', 'other'),
         ],
     )

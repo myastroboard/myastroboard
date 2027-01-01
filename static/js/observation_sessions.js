@@ -2531,6 +2531,10 @@ function showObservationAttachPictureModal(sessionId, entryId) {
     notes.rows = 2;
     form.appendChild(_obsField('col-12', i18n.t('observation_log.picture_notes'), notes, notes.id));
 
+    // The picture goes to the Astrodex, so to the public page of a member who opened one
+    const exclusion = buildPublicExclusionField('observation-picture');
+    if (exclusion) form.appendChild(exclusion);
+
     const actions = document.createElement('div');
     actions.className = 'col-12 text-end';
     const submit = document.createElement('button');
@@ -2587,7 +2591,7 @@ async function attachObservationEntryPicture(sessionId, entryId, submitButton) {
 
         // Step 2: attach it to this entry's Astrodex item (created on the fly if needed).
         const notesValue = document.getElementById('observation-picture-notes')?.value || '';
-        const body = { filename: uploadResult.filename };
+        const body = { filename: uploadResult.filename, ...collectPublicExclusion('observation-picture') };
         if (notesValue.trim()) body.notes = notesValue;
 
         await fetchJSON(`${OBSERVATION_LOG_API}/${sessionId}/entries/${entryId}/astrodex-picture`, {

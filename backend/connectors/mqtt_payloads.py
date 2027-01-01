@@ -462,6 +462,8 @@ SKY_COMPONENTS = [
     sensor("best_window_duration", "Best window duration", device_class="duration", unit="h", precision=1),
     sensor("best_window_score", "Best window score", icon="mdi:star-half-full", precision=0),
     sensor("best_window_moon", "Best window moon condition", icon="mdi:moon-waning-gibbous"),
+    sensor("best_night", "Best night of the week", device_class="date", icon="mdi:calendar-star", attributes=True),
+    sensor("best_night_score", "Best night score", icon="mdi:star-half-full", precision=1),
     sensor("top_target", "Top target tonight", icon="mdi:star-shooting", attributes=True),
     sensor("top_target_score", "Top target AstroScore", icon="mdi:star", precision=2),
     sensor("night_start", "SkyTonight night start", device_class="timestamp"),
@@ -552,12 +554,45 @@ EVENTS_COMPONENTS = [
 ]
 
 
+def _week_night(night: dict[str, Any]) -> dict[str, Any]:
+    """One night of the week outlook as published (``weather.week_outlook``), codes untranslated."""
+    return {
+        "date": night["date"],
+        "score": num(night.get("score"), 1),
+        "verdict": night["verdict"],
+        "confidence": night["confidence"],
+        "dark_start": night["start"],
+        "dark_end": night["end"],
+        "moonless_hours": num(night["moonless_hours"], 1),
+        "moon_illumination": num(night["moon_illumination_percent"], 0),
+    }
+
+
+def _week_state(location_id: str, now: datetime) -> dict[str, Any]:
+    """The best night of the week ahead, and the seven nights it was chosen from."""
+    from weather.week_outlook import current_outlook  # lazy: feature package
+
+    stored, _ = _location_cache("week_outlook", location_id)
+    outlook = current_outlook(stored, now)
+    if not outlook:
+        return {}
+    nights = [_week_night(night) for night in outlook["nights"]]
+    best = next((night for night in nights if night["date"] == outlook["best_date"]), None)
+    return {
+        "best_night": best["date"] if best else None,
+        "best_night_score": best["score"] if best else None,
+        # Without a good night there is no best one, but the nights are still worth showing
+        "best_night_attributes": {**(best or {}), "nights": nights},
+    }
+
+
 def _sky_state(location: dict[str, Any], now: datetime) -> dict[str, Any]:
     lid = str(location.get("id") or "")
     tz = _tz(location.get("timezone"))
     state: dict[str, Any] = {key: None for key, _ in SKY_COMPONENTS}
     state["top_target_attributes"] = {}
     state["next_full_moon_attributes"] = {}
+    state["best_night_attributes"] = {}
 
     sun_data, _ = _location_cache("sun_report", lid)
     sun = (sun_data or {}).get("sun") or {}
@@ -626,6 +661,7 @@ def _sky_state(location: dict[str, Any], now: datetime) -> dict[str, Any]:
     state["best_window_duration"] = num(best.get("duration_hours"), 1)
     state["best_window_score"] = num(best.get("score"), 0)
     state["best_window_moon"] = text(best.get("moon_condition"))
+    state.update(_week_state(lid, now))
 
     results = _skytonight_results(lid)
     meta = results.get("metadata") or {}

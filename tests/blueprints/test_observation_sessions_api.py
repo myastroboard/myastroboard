@@ -1053,6 +1053,18 @@ class TestAttachPicture:
             picture = next(p for p in item['pictures'] if p['id'] == payload['astrodex_picture_id'])
             assert picture['notes'] == notes
 
+    def test_kept_off_the_public_page_from_the_log(self, client, admin_user_id):
+        """The picture goes to the Astrodex, so to the page of a member who opened one: the form can exclude it."""
+        session = _create_session(client)
+        entry = _add_entry(client, session['id']).get_json()['data']
+        url = f"/api/observation-sessions/{session['id']}/entries/{entry['id']}/astrodex-picture"
+
+        for body, excluded in (({'public_excluded': True}, True), ({'public_excluded': False}, False), ({}, False)):
+            payload = client.post(url, json={'filename': _uploaded_picture(), **body}).get_json()
+            item = astrodex.get_astrodex_item(admin_user_id, payload['astrodex_item_id'])
+            picture = next(p for p in item['pictures'] if p['id'] == payload['astrodex_picture_id'])
+            assert picture.get('public_excluded', False) is excluded
+
     def test_attach_picture_without_frame_count(self, client):
         """A photo can be attached before any numbers were logged."""
         session = _create_session(client)

@@ -61,6 +61,7 @@ class EventType(Enum):
     CSS_LUNAR_TRANSIT = "CSS Lunar Transit"
     MOON_PHASE = "Moon Phase"
     MOON_CONJUNCTION = "Moon Conjunction"
+    LUNAR_OCCULTATION = "Lunar Occultation"
     PLANETARY_CONJUNCTION = "Planetary Conjunction"
     PLANETARY_OPPOSITION = "Planetary Opposition"
     PLANETARY_ELONGATION = "Planetary Elongation"
@@ -243,6 +244,7 @@ class EventsAggregator:
             EventType.CSS_LUNAR_TRANSIT.value: "bi bi-moon-stars",
             EventType.MOON_PHASE.value: "bi bi-moon-stars",
             EventType.MOON_CONJUNCTION.value: "bi bi-moon-stars",
+            EventType.LUNAR_OCCULTATION.value: "bi bi-moon-fill",
             EventType.PLANETARY_CONJUNCTION.value: "bi bi-conjonction",
             EventType.PLANETARY_OPPOSITION.value: "bi bi-bullseye",
             EventType.PLANETARY_ELONGATION.value: "bi bi-arrows-angle-expand",
@@ -259,6 +261,14 @@ class EventsAggregator:
         }
         return mapping.get(event_type, fallback)
 
+    @staticmethod
+    def _separation(raw: dict[str, Any]) -> str:
+        """The gap between two objects in degrees: two decimals under one degree, one above."""
+        separation = raw.get("separation_degrees")
+        if separation is None:
+            return ""
+        return f"{float(separation):.{2 if float(separation) < 1.0 else 1}f}"
+
     def _localize_planetary_text(self, event_data: dict[str, Any]) -> tuple[str, str]:
         """Localize planetary event title and description using raw_data."""
         event_type = event_data.get("event_type", "")
@@ -268,17 +278,23 @@ class EventsAggregator:
 
         if event_type == EventType.MOON_CONJUNCTION.value:
             planet = self._translate_planet_name(str(raw.get("planet2", "")))
-            sep = raw.get("separation_degrees")
-            sep_value = f"{float(sep):.1f}" if sep is not None else ""
             return (
                 self._t("events_api.planetary.moon_conjunction_title", fallback_title, planet=planet),
                 self._t(
                     "events_api.planetary.moon_conjunction_description",
                     fallback_description,
                     planet=planet,
-                    separation_degrees=sep_value,
+                    separation_degrees=self._separation(raw),
                 ),
             )
+
+        if event_type == EventType.LUNAR_OCCULTATION.value:
+            body = self._translate_planet_name(str(raw.get("planet2", "")))
+            description = self._t("events_api.planetary.occultation_description", fallback_description, planet=body)
+            if raw.get("grazing"):
+                note = self._t("events_api.planetary.occultation_grazing", "It may just miss the edge of the Moon.")
+                description = f"{description} {note}"
+            return self._t("events_api.planetary.occultation_title", fallback_title, planet=body), description
 
         if event_type == EventType.PLANETARY_CONJUNCTION.value:
             planet1 = self._translate_planet_name(str(raw.get("planet1", "")))
@@ -290,6 +306,7 @@ class EventsAggregator:
                     fallback_description,
                     planet1=planet1,
                     planet2=planet2,
+                    separation_degrees=self._separation(raw),
                 ),
             )
 
@@ -335,7 +352,7 @@ class EventsAggregator:
         event_type = event_data.get("event_type", "")
         raw = event_data.get("raw_data", {}) or {}
 
-        if event_type == EventType.MOON_CONJUNCTION.value:
+        if event_type in (EventType.MOON_CONJUNCTION.value, EventType.LUNAR_OCCULTATION.value):
             return (raw.get("planet2") or None, None)
         if event_type == EventType.PLANETARY_CONJUNCTION.value:
             return (raw.get("planet1") or None, raw.get("planet2") or None)
@@ -805,6 +822,15 @@ class EventsAggregator:
                 if event is not None:
                     events.append(event)
 
+        # Likewise for the exact New Moons ('new_moons'): three nights in a row are under 2%.
+        occurrences: list[tuple[str, str, datetime.date]] = []  # phase, time as sent, local date
+        new_moons = moon_data.get("new_moons")
+        exact_new_moons = isinstance(new_moons, list)
+        for time_str in new_moons if exact_new_moons else []:
+            peak = self._moment_of_the_week(time_str)
+            if peak is not None:
+                occurrences.append(("New Moon", peak.isoformat(timespec="minutes"), peak.date()))
+
         nights = moon_data.get("next_7_nights", [])
         for night in nights:
             date_str = night.get("date")
@@ -817,16 +843,19 @@ class EventsAggregator:
                 if exact_full_moons:
                     continue
                 phase_type = "Full Moon"
-                importance = EventImportance.MEDIUM.value
             elif illumination <= 2:
+                if exact_new_moons:
+                    continue
                 phase_type = "New Moon"
-                importance = EventImportance.MEDIUM.value
             else:
                 continue  # Ignore other phases for now
-            phase_date = datetime.datetime.fromisoformat(date_str).replace(tzinfo=self.timezone)
-            days_until = (phase_date.date() - self.local_now.date()).days
+            occurrences.append((phase_type, date_str, datetime.datetime.fromisoformat(date_str).date()))
+
+        importance = EventImportance.MEDIUM.value
+        for phase_type, date_str, phase_date in occurrences:
+            days_until = (phase_date - self.local_now.date()).days
             event = AstronomicalEvent(
-                id=f"moon_phase_{date_str}_{phase_type.lower().replace(' ', '_')}",
+                id=f"moon_phase_{phase_date.isoformat()}_{phase_type.lower().replace(' ', '_')}",
                 event_type=EventType.MOON_PHASE.value,
                 icon_class=self._phase_icon_class(phase_type),
                 icon_color_class=self._importance_icon_color_class(importance),
@@ -850,6 +879,14 @@ class EventsAggregator:
             events.append(event)
         return events
 
+    def _moment_of_the_week(self, time_str: Any) -> datetime.datetime | None:
+        """A cached ISO time in the local timezone; None when malformed or not in the next 7 days."""
+        try:
+            peak = datetime.datetime.fromisoformat(time_str).astimezone(self.timezone)
+        except TypeError, ValueError:
+            return None
+        return peak if 0 <= (peak.date() - self.local_now.date()).days <= 7 else None
+
     def _full_moon_title(self, details: dict[str, Any]) -> str:
         """Localized Full Moon title: 'Beaver Supermoon', 'Pleine lune du Castor', ..."""
         folk_key = details.get("folk_name")
@@ -865,16 +902,10 @@ class EventsAggregator:
     def _full_moon_event(self, details: dict[str, Any], moon_data: dict[str, Any]) -> AstronomicalEvent | None:
         """One Full Moon event from an ``astroweather.full_moons`` entry, or None when
         it is malformed or outside the 7-day window. A supermoon is HIGH importance."""
-        time_str = details.get("time")
-        if not isinstance(time_str, str):
-            return None
-        try:
-            peak = datetime.datetime.fromisoformat(time_str).astimezone(self.timezone)
-        except ValueError:
+        peak = self._moment_of_the_week(details.get("time"))
+        if peak is None:
             return None
         days_until = (peak.date() - self.local_now.date()).days
-        if days_until < 0 or days_until > 7:
-            return None
 
         supermoon = bool(details.get("supermoon"))
         importance = EventImportance.HIGH.value if supermoon else EventImportance.MEDIUM.value
@@ -1358,6 +1389,9 @@ class EventsAggregator:
             try:
                 peak_time_str = event_data.get("peak_time")
                 if not peak_time_str:
+                    continue
+                # The cache is a day old at most: what it holds may be over since
+                if self._event_window_has_ended(event_data):
                     continue
 
                 peak_time = self._parse_iso_time(peak_time_str)

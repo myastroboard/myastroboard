@@ -14,7 +14,7 @@ services:
       - ./data:/app/data
 
     environment:
-      # Timezone (affects log timestamps only - set observation timezone in App settings -> Configuration)
+      # Timezone (affects log timestamps only - set observation timezone in App settings -> Locations)
       # UTC is recommended for server deployments
       - TZ=UTC
 
@@ -31,7 +31,7 @@ services:
       #- PGID=101
 
       # Security, reverse proxy, and push notification settings are managed
-      # through the admin UI: App settings -> Configuration
+      # through the admin UI: App settings -> Network
       # They are stored in the database (data/myastroboard.db) and persist across container rebuilds.
 
     restart: unless-stopped

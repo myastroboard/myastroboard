@@ -36,6 +36,7 @@ from typing import Any
 # The two AllSky cache TTLs are the connector's own, declared on its class.
 # connectors/ imports nothing from cache/, so this edge closes no cycle.
 from connectors.allsky_connector import AllSkyConnector
+from utils.app_settings import get_tns_contact_name
 from utils.constants import (
     CACHE_TTL_ASTRO_WEATHER,
     CACHE_TTL_AURORA,
@@ -59,6 +60,8 @@ from utils.constants import (
     CACHE_TTL_SPACEFLIGHT_LAUNCHES,
     CACHE_TTL_SPECIAL_PHENOMENA,
     CACHE_TTL_SUN_REPORT,
+    CACHE_TTL_TRANSIENTS,
+    CACHE_TTL_WEEK_OUTLOOK,
     DATA_DIR_CACHE,
     WEATHER_CACHE_TTL,
 )
@@ -115,11 +118,12 @@ LOCATION_SCOPED_CACHE_TTLS = {
     "planets_tonight": CACHE_TTL_PLANETS_TONIGHT,
     "weather_forecast": WEATHER_CACHE_TTL,
     "astro_weather": CACHE_TTL_ASTRO_WEATHER,
+    "week_outlook": CACHE_TTL_WEEK_OUTLOOK,
 }
 
 # Names checked by is_astronomical_cache_ready() - the Open-Meteo-backed caches are
-# intentionally excluded (they have a live-fetch fallback path and must not gate readiness).
-_LIVE_FETCH_LOCATION_CACHES = frozenset({"weather_forecast", "astro_weather"})
+# intentionally excluded (an outage of that service must not hold the whole dashboard back).
+_LIVE_FETCH_LOCATION_CACHES = frozenset({"weather_forecast", "astro_weather", "week_outlook"})
 _READINESS_LOCATION_CACHES = tuple(n for n in LOCATION_SCOPED_CACHE_TTLS if n not in _LIVE_FETCH_LOCATION_CACHES)
 
 # name -> {location_id -> {"timestamp": float, "data": Any, "signature": dict (when known)}}
@@ -129,6 +133,9 @@ _location_caches = {name: {} for name in LOCATION_SCOPED_CACHE_TTLS}
 _spaceflight_launches_cache = {"timestamp": 0, "data": None}
 _spaceflight_astronauts_cache = {"timestamp": 0, "data": None}
 _spaceflight_events_cache = {"timestamp": 0, "data": None}
+
+# New supernovae and novae (skytonight/transients.py)
+_transients_cache: dict[str, Any] = {"timestamp": 0, "data": None}
 
 # IERS-A Earth-orientation data cache (managed by scheduler, long TTL)
 _iers_cache = {"timestamp": 0, "data": None}
@@ -144,6 +151,7 @@ _GLOBAL_SHARED_CACHES = {
     "spaceflight_astronauts": _spaceflight_astronauts_cache,
     "spaceflight_events": _spaceflight_events_cache,
     "iers": _iers_cache,
+    "transients": _transients_cache,
 }
 
 # Track the last known location signatures to detect changes, keyed by
@@ -795,6 +803,7 @@ def get_cache_init_status(location_ids: list[Any] | None = None) -> dict[str, bo
         return is_cache_valid(get_location_cache_entry(name, location_id), LOCATION_SCOPED_CACHE_TTLS[name])
 
     allsky_health_available = _allsky_job_availability()
+    transients_available = bool(get_tns_contact_name())
 
     status: dict[str, Any] = {name: _loc_valid(name, primary_id) for name in LOCATION_SCOPED_CACHE_TTLS}
     status.update(
@@ -807,6 +816,8 @@ def get_cache_init_status(location_ids: list[Any] | None = None) -> dict[str, bo
     )
     if allsky_health_available:
         status["allsky_health"] = _is_execution_metrics_valid("allsky_health", AllSkyConnector.HEALTH_CACHE_TTL)
+    if transients_available:
+        status["transients"] = is_cache_valid(_transients_cache, CACHE_TTL_TRANSIENTS)
 
     per_location = {
         location_id: {name: _loc_valid(name, location_id) for name in LOCATION_SCOPED_CACHE_TTLS}
@@ -836,6 +847,7 @@ def get_cache_init_status(location_ids: list[Any] | None = None) -> dict[str, bo
                 # Jobs that can never run (connector/module not configured)
                 # must not appear in the metrics table as permanently "stale".
                 **({"allsky_health": AllSkyConnector.HEALTH_CACHE_TTL} if allsky_health_available else {}),
+                **({"transients": CACHE_TTL_TRANSIENTS} if transients_available else {}),
             },
             "execution_metrics": get_cache_metrics(),
         }

@@ -1920,7 +1920,7 @@ async function showCombinationModal(id = null) {
     `;
 
     createModal(title, modalContent, 'lg');
-    openModal('#modal_lg_close', { backdrop: 'static' });
+    openModal('#modal_lg_close', { backdrop: 'static', returnToPrevious: true }); // from the framing simulator
 
     document.getElementById('combinationForm').addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1972,6 +1972,7 @@ async function saveCombination(id) {
         closeModal('#modal_lg_close');
         await loadEquipmentType('combinations');
         renderCombinationsTab();
+        if (id) window.dispatchEvent(new CustomEvent('equipmentCombinationSaved', { detail: { id } }));
         showMessage('success', id ? i18n.t('equipment.combination_updated') : i18n.t('equipment.combination_created'));
     } catch (error) {
         console.error('Error saving combination:', error);

@@ -78,23 +78,27 @@ Private by default, as every sharing feature of MyAstroBoard:
 
 - Nobody is listed until they join. A member who did not join answers 404 to everyone else.
 - Only the blocks a member turns on leave their account, and only to signed-in members of the
-  instance. There is no public page.
+  instance. The [public page](PUBLIC_PAGE.md), readable without an account, is another thing: it has its
+  own switches, its own texts and its own pictures, and nothing of the Community goes on it by itself.
 - The **Observation Log stays private**: its notes, its sessions, its locations and its
   conditions are never shown. Only figures derived from it (counts, hours, badges, the day an
   object was first captured) appear, and only when the member shows them.
 - No position is ever shown: no location, no coordinates.
-- In **private Astrodex mode** (App settings -> Configuration), no picture is ever shown to
+- In **private Astrodex mode** (App settings -> Identity & sharing), no picture is ever shown to
   another member, whatever the member chose.
 - The profile lives on the account: deleting the account deletes it, and the personal data export
   includes it (`account.json`) with the picture (`profile/`). See [PRIVACY.md](PRIVACY.md).
 
 ## For the admin
 
-- **App settings -> Configuration -> Community tab** turns the whole tab off (`community.enabled`,
+- **App settings -> Identity & sharing -> Instance identity** gives the instance a name, a logo and a short
+  description; the name and the description open the Community tab
+  ([CONFIGURATION.md](CONFIGURATION.md#instance-identity)).
+- **App settings -> Identity & sharing -> Astrodex and Community -> Community tab** turns the whole tab off (`community.enabled`,
   on by default). Turning it on shares nothing by itself: every member's profile stays hidden until
   they join. With the tab off, display names and pictures keep working.
-- **App settings -> Users -> Reset profile** clears a member's display name, bio and picture
-  (moderation). Their account, data and Community choices are kept.
+- **App settings -> Users -> Reset profile** clears a member's display name, bio and picture, and
+  closes their public page (moderation). Their account, data and Community choices are kept.
 - A new login name may not read like the display name of a member either: choose another one, or reset
   that profile first.
 - The users table shows the display name under the login name.

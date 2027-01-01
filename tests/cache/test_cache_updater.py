@@ -271,6 +271,36 @@ class TestCacheUpdateFunctionsBasic:
         assert decoded_records[0]["raw"] == "encoded_bytes"
 
     @patch("cache.cache_updater.cache_store")
+    @patch("cache.cache_updater.compute_week_outlook", return_value={"nights": [{"date": "2027-01-04"}]})
+    def test_update_week_outlook_cache(self, mock_compute, mock_cache_store, mock_config, monkeypatch):
+        """The week outlook of a preset is stored under its id."""
+        from cache import cache_updater
+
+        monkeypatch.setattr(cache_updater, "is_openmeteo_rate_limited", lambda: False)
+        cache_updater.update_week_outlook_cache(config=mock_config)
+
+        assert mock_compute.call_args.args[0]["id"] == LOC_ID
+        assert _loc_payload(mock_cache_store, "week_outlook") == {"nights": [{"date": "2027-01-04"}]}
+
+    @pytest.mark.parametrize(
+        ("limited", "outcome"),
+        [(True, None), (False, None), (False, RuntimeError("no network"))],
+        ids=["rate limited", "no forecast", "error"],
+    )
+    def test_update_week_outlook_cache_keeps_the_stored_nights(self, limited, outcome, mock_config, monkeypatch):
+        """Whatever keeps a refresh from getting a forecast, the stored nights stay; no request while paused."""
+        from cache import cache_updater
+
+        store, compute = MagicMock(), MagicMock(side_effect=[outcome])
+        monkeypatch.setattr(cache_updater, "cache_store", store)
+        monkeypatch.setattr(cache_updater, "compute_week_outlook", compute)
+        monkeypatch.setattr(cache_updater, "is_openmeteo_rate_limited", lambda: limited)
+        cache_updater.update_week_outlook_cache(config=mock_config)
+
+        store.update_location_cache.assert_not_called()
+        assert compute.called is not limited
+
+    @patch("cache.cache_updater.cache_store")
     @patch("cache.cache_updater.get_astro_weather_analysis")
     def test_update_astro_weather_cache_success(self, mock_get_analysis, mock_cache_store, mock_config):
         """The astro_weather cache stores the analysis, JSON-sanitised, under the preset id."""
@@ -578,6 +608,7 @@ class TestAdditionalCachePaths:
         assert mock_full_moons.call_args.args[1] == 2
         payload = _loc_payload(mock_cache_store, "moon_planner")
         assert payload["full_moons"] == mock_full_moons.return_value
+        assert 1 <= len(payload["new_moons"]) <= 2
 
     @patch("cache.cache_updater.cache_store")
     @patch("cache.cache_updater.MoonPlanner")
@@ -2201,6 +2232,33 @@ class TestFullyInitializeCachesAdditional:
 
         # set_cache_initialization_in_progress(False) must still be called in finally
         mock_cache_store.set_cache_initialization_in_progress.assert_called_with(False)
+
+    @pytest.mark.parametrize(("name", "runs"), [("", 0), ("Club du Ciel", 1)])
+    @patch("cache.cache_updater.cache_store")
+    @patch("cache.cache_updater.load_config")
+    @patch("cache.cache_updater.check_and_handle_config_changes")
+    def test_the_new_supernovae_are_read_only_with_a_name(
+        self, _check, mock_load_config, mock_cache_store, mock_config, monkeypatch, name, runs
+    ):
+        """Nothing is asked of the Transient Name Server until the admin has typed the name it wants."""
+        from cache import cache_updater
+        from skytonight import transients
+
+        mock_load_config.return_value = mock_config
+        stale = {"timestamp": 0, "data": None}
+        mock_cache_store._transients_cache = stale
+        mock_cache_store.is_cache_valid.side_effect = lambda entry, _ttl: entry is not stale
+        mock_cache_store.is_cache_valid_for_today.return_value = True
+        mock_cache_store.load_location_cache.return_value = {"timestamp": 999, "data": {"x": 1}}
+        monkeypatch.setattr(cache_updater, "get_tns_contact_name", lambda: name)
+        update = MagicMock()
+        monkeypatch.setattr(transients, "update", update)
+
+        cache_updater.fully_initialize_caches()
+
+        assert update.call_count == runs
+        recorded = [call.args[0] for call in mock_cache_store.record_cache_execution.call_args_list]
+        assert recorded == ["transients"] * runs
 
     @patch("cache.cache_updater.cache_store")
     @patch("cache.cache_updater.load_config")

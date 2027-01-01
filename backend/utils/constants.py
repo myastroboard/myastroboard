@@ -80,6 +80,10 @@ CACHE_TTL_SIDEREAL_TIME = 3600  # 1 hour  - hourly precision is sufficient
 CACHE_TTL_SEEING_FORECAST = 21600  # 6 hours - 7Timer API resolution
 CACHE_TTL_PLANETS_TONIGHT = 3600  # 1 hour  - tonight's planets; moves to the next night soon after dawn
 
+# New supernovae and novae - the TNS writes its list once a day, shortly after 0:00 UTC. A turn with
+# nothing missing asks it nothing; after a failure this is also how long before it is asked again.
+CACHE_TTL_TRANSIENTS = 10800  # 3 hours
+
 # IERS-A Earth-orientation data - covers ~1 year ahead from download date; 21-day TTL is well within that window
 CACHE_TTL_IERS = 1814400  # 21 days
 
@@ -90,6 +94,7 @@ CACHE_TTL_SPACEFLIGHT_EVENTS = 7200  # 2 hours - free tier budget; events timeli
 
 # Weather API configuration
 WEATHER_CACHE_TTL = 3600  # seconds (1 hour)
+CACHE_TTL_WEEK_OUTLOOK = 10800  # 3 hours - seven nights ahead; one Open-Meteo request per location and refresh
 CACHE_TTL_ASTRO_WEATHER = 1800  # 30 min - jet-stream-aware astro analysis; matches Open-Meteo hourly resolution
 
 # Version update check configuration

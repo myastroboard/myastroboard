@@ -246,14 +246,14 @@ function buildObjectInfoCardHtml(data, opts = {}) {
 }
 
 /**
- * Open the lg modal and show an object-info card for *identifier*.
- * Used from the SkyTonight table info icon.
+ * Show an object-info card for *identifier* in its own modal: it opens from a table, and
+ * over the modals that list targets, which come back when it closes.
  *
  * @param {string} identifier
  */
 async function showObjectInfoModal(identifier) {
-    const titleEl = document.getElementById('modal_lg_close_title');
-    const bodyEl  = document.getElementById('modal_lg_close_body');
+    const titleEl = document.getElementById('object-info-modal-title');
+    const bodyEl  = document.getElementById('object-info-modal-body');
     if (!titleEl || !bodyEl) return;
 
     const t = (key, fb) => (typeof i18n !== 'undefined' && i18n.has(key)) ? i18n.t(key) : fb;
@@ -272,7 +272,7 @@ async function showObjectInfoModal(identifier) {
     _loadDiv.appendChild(document.createTextNode(t('object_info.loading', 'Loading object data…')));
     bodyEl.appendChild(_loadDiv);
 
-    openModal('#modal_lg_close', { backdrop: true });
+    openModal('object-info-modal', { returnToPrevious: true });
 
     const data = await fetchObjectInfo(identifier);
 

@@ -40,8 +40,12 @@ FRAMING_IMAGE_CACHE_MAX_BYTES = 200 * 1024 * 1024
 IMAGE_SIZE_PX = 1000
 
 # Allowed fields of view (degrees, full width of the image). From a long-focal planetary
-# setup to a camera lens.
-FOV_LADDER_DEG: tuple[float, ...] = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 45.0)
+# setup to a 14 mm lens on a full-frame camera (114 degrees across the diagonal): beyond, a
+# gnomonic image, like a rectilinear lens, stretches its edges too much to be read.
+FOV_LADDER_DEG: tuple[float, ...] = (
+    *(0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0, 24.0, 32.0, 45.0),
+    *(60.0, 80.0, 100.0, 120.0),
+)
 
 # (connect, read) seconds. A wide cut-out takes CDS noticeably longer to render than the
 # 400 px object thumbnails, hence the long read timeout; the short connect timeout keeps
@@ -54,7 +58,7 @@ _MOVING_OTYPE_TOKENS = ('planet', 'comet', 'asteroid', 'moon', 'minor')
 
 # "<ra>_<dec>_<fov>.jpg", e.g. "10.684708_41.268750_4.00.jpg". Validates the image route's
 # path segment (path traversal safety) and recovers what to fetch when the file is missing.
-_IMAGE_FILENAME_RE = re.compile(r'^(-?\d{1,3}\.\d{6})_(-?\d{1,2}\.\d{6})_(\d{1,2}\.\d{2})\.jpg$')
+_IMAGE_FILENAME_RE = re.compile(r'^(-?\d{1,3}\.\d{6})_(-?\d{1,2}\.\d{6})_(\d{1,3}\.\d{2})\.jpg$')
 
 _PRUNE_EVERY_WRITES = 20
 

@@ -14,7 +14,7 @@ if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
 from tests.session_helpers import fill_session
-from utils import app_settings, ingress
+from utils import app_settings, ingress, instance_identity
 
 PREFIX = '/api/hassio_ingress/tok3n-XyZ'
 SUPERVISOR = {'REMOTE_ADDR': ingress.SUPERVISOR_IP}
@@ -280,6 +280,13 @@ class TestPagesUnderIngress:
         assert 'href="/static/css/bs_main.css' in html
         assert 'rel="manifest"' in html
         assert '<meta name="app-base" content="">' in html
+
+    def test_the_logo_of_the_instance_is_prefixed(self, ingress_client, monkeypatch):
+        """Every address of the logo stays inside the prefix, or Home Assistant answers for it."""
+        identity = instance_identity.InstanceIdentity(name='Club', logo='0123456789abcdef')
+        monkeypatch.setattr(instance_identity, 'get_identity', lambda: identity)
+        html = ingress_client.get('/login', headers=INGRESS_HEADERS, environ_base=SUPERVISOR).get_data(as_text=True)
+        assert html.count(f'{PREFIX}/instance/') == html.count('/instance/') == 4
 
     def test_unauthenticated_root_redirects_inside_the_prefix(self, ingress_client):
         resp = ingress_client.get('/', headers=INGRESS_HEADERS, environ_base=SUPERVISOR)

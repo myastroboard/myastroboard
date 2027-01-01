@@ -1,0 +1,11 @@
+<header class="pp-header">
+    <p class="pp-instance">
+        {% if instance.logo %}
+        <img src="{{ base }}{{ instance.logo_path() }}" alt="" height="36" class="pp-instance-logo">
+        {% else %}
+        <img src="{{ base }}/static/favicon.svg" alt="" width="36" height="36">
+        {% endif %}
+        <span>{{ instance.name }}</span>
+    </p>
+    {% include "_public_languages.html" %}
+</header>

@@ -10,6 +10,7 @@ from astroweather.moon_calendar import (
     _illumination_percent,
     build_phase_calendar,
     full_moon_dates,
+    new_moon_times,
     phase_at,
 )
 
@@ -212,3 +213,23 @@ class TestFullMoonDates:
     def test_range_without_full_moon_is_empty(self):
         """A week between two Full Moons gives no date."""
         assert full_moon_dates(datetime.date(2026, 1, 10), datetime.date(2026, 1, 17), "UTC") == []
+
+
+class TestNewMoonTimes:
+    """new_moon_times() - the exact instants behind the upcoming events."""
+
+    def test_2027_new_moons_match_jpl_de421(self):
+        """Within a minute of the instants Skyfield computes from the DE421 ephemeris."""
+        reference = ["2027-01-07T20:24:23+00:00", "2027-02-06T15:56:07+00:00", "2027-03-08T09:29:29+00:00"]
+        found = new_moon_times(datetime.date(2027, 1, 1), datetime.date(2027, 3, 31), "UTC")
+        assert len(found) == len(reference)
+        for ours, theirs in zip(found, reference, strict=True):
+            gap = datetime.datetime.fromisoformat(ours) - datetime.datetime.fromisoformat(theirs)
+            assert abs(gap) <= datetime.timedelta(minutes=1)
+
+    def test_dates_are_those_of_the_location(self):
+        """The same instant is already the next day in Auckland."""
+        day = datetime.date(2027, 1, 8)
+        found = new_moon_times(day, day, "Pacific/Auckland")
+        assert len(found) == 1 and found[0].startswith("2027-01-08T09:2") and found[0].endswith("+13:00")
+        assert new_moon_times(day, day, PARIS) == []

@@ -1047,6 +1047,31 @@ class TestValidateUserPreferences:
             'lead_minutes': 2880,
         }
 
+    def test_default_notifications_keep_the_best_night_alert_off(self):
+        """N10 (best night of the week) is opt-in: an existing account gets no new kind of message."""
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']['N10'] == {'enabled': False}
+
+    def test_default_notifications_keep_the_remarkable_event_alert_off(self):
+        """N11 (close conjunction, occultation, Lunar X) is opt-in too, twelve hours ahead."""
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']['N11'] == {
+            'enabled': False,
+            'lead_minutes': 720,
+        }
+
+    def test_default_notifications_keep_the_new_object_alert_off(self):
+        """N12 (new supernova or nova) is opt-in too, for the bright ones."""
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']['N12'] == {
+            'enabled': False,
+            'magnitude_limit': 13,
+        }
+
+    @pytest.mark.parametrize(('limit', 'valid'), [(8, True), (16, True), (7, False), (17, False), ('13', False)])
+    def test_notification_magnitude_limit(self, limit, valid):
+        """Only a magnitude the page offers, or close to it, is stored."""
+        prefs = {'notifications': {'triggers': {'N12': {'magnitude_limit': limit}}}}
+        ok, message = auth.UserManager.validate_user_preferences(prefs)
+        assert ok is valid, message
+
 
 def _saved_view(**overrides):
     """A valid saved DSO filter view, as the SkyTonight filter bar stores it."""
@@ -2516,9 +2541,10 @@ class TestStartupTabs:
         [
             (('astrodex', 'plan-my-night'), ('skytonight', 'plan-my-night')),
             (('spaceflight', 'iss'), ('spaceflight', 'orbital-stations')),
+            (('parameters', 'configuration'), ('parameters', 'skytonight-settings')),
             (('astrodex', 'wishlist'), ('astrodex', 'wishlist')),
         ],
-        ids=['plan-moved-to-skytonight', 'iss-renamed', 'unchanged'],
+        ids=['plan-moved-to-skytonight', 'iss-renamed', 'configuration-split', 'unchanged'],
     )
     def test_saved_choice_of_a_moved_subtab_is_carried_over(self, saved, expected):
         """A user who opened the app on a sub-tab that moved still lands on it."""

@@ -1,5 +1,6 @@
 """Tests for the framing simulator's target resolution and image cache (observation/sky_framing.py)."""
 
+import math
 import os
 import sys
 import types
@@ -12,6 +13,7 @@ import requests as _req_module
 if 'psutil' not in sys.modules:
     sys.modules['psutil'] = types.ModuleType('psutil')
 
+from equipment import equipment_profiles
 from observation import object_info as oi
 from observation import sky_framing
 from skytonight.skytonight_models import SkyTonightCoordinates, SkyTonightTarget
@@ -209,6 +211,13 @@ def test_parse_image_filename_accepts_every_ladder_step():
         assert parsed == (0.0, -45.5, fov)
 
 
+def test_the_widest_background_holds_a_very_wide_lens():
+    """A full-frame sensor behind a 14 mm lens fits in the widest background, whatever its rotation."""
+    diagonal = equipment_profiles.angular_field_deg(math.hypot(36.0, 24.0), 14.0)
+    assert sky_framing.FOV_LADDER_DEG[-1] > diagonal
+    assert list(sky_framing.FOV_LADDER_DEG) == sorted(sky_framing.FOV_LADDER_DEG)
+
+
 @pytest.mark.parametrize(
     'filename',
     [
@@ -218,7 +227,8 @@ def test_parse_image_filename_accepts_every_ladder_step():
         '10.684708_41.268750_4.00.png',
         '10.684708_41.268750_4.0.jpg',  # one decimal only
         '10.684708_41.268750_4.01.jpg',  # not a ladder step
-        '10.684708_41.268750_90.00.jpg',  # beyond the ladder
+        '10.684708_41.268750_90.00.jpg',  # between two steps of the ladder
+        '10.684708_41.268750_150.00.jpg',  # beyond the ladder
         '400.000000_41.268750_4.00.jpg',
         '10.684708_95.000000_4.00.jpg',
     ],

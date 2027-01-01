@@ -1,6 +1,6 @@
 """Weather, Moon, Aurora and Seeing forecast Blueprint.
 
-Routes: /api/weather/*, /api/moon/*, /api/aurora/predictions, /api/seeing-forecast
+Routes: /api/weather/*, /api/moon/*, /api/aurora/predictions, /api/seeing-forecast, /api/week-outlook
 """
 
 import datetime
@@ -13,9 +13,10 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from flask import Blueprint, jsonify, request
 
-from astroweather import moon_calendar, moon_physical, planets_tonight
+from astroweather import moon_calendar, moon_physical, planetary_score, planets_tonight
 from cache import cache_store
 from equipment import equipment_profiles, planetary_imaging
+from skytonight import night_targets
 from utils.auth import get_current_user, login_required
 from utils.constants import CACHE_TTL, CACHE_TTL_ASTRO_WEATHER, WEATHER_CACHE_TTL
 from utils.i18n_utils import I18nManager
@@ -25,6 +26,7 @@ from utils.repo_config import load_config
 from utils.route_helpers import _active_location_cache, _resolve_active_location
 from weather.weather_astro import blend_observation_components
 from weather.weather_openmeteo import get_hourly_forecast
+from weather.week_outlook import NIGHT_COUNT, current_outlook
 
 logger = get_logger(__name__)
 
@@ -475,13 +477,22 @@ def _planets_tonight_payload(location: dict[str, Any]) -> dict[str, Any]:
 def get_planets_tonight_api():
     """Return each planet's visibility tonight (rise, transit, set, best time and altitude) with its
     magnitude, phase and apparent diameter, plus Jupiter's moons, for the active location.
-    Pure ephemeris - always available."""
+    Pure ephemeris - always available - but for ``planetary_score``, null without a seeing forecast."""
     try:
         location = _resolve_active_location()
         payload = _planets_tonight_payload(location)
+        _, seeing = _active_location_cache("seeing_forecast")
+        scores = planetary_score.planetary_scores(
+            payload["planets"],
+            (seeing.get("data") or {}).get("seeing_forecast"),
+            float(location.get("latitude", 0.0)),
+            float(location.get("longitude", 0.0)),
+            float(location.get("elevation", 0.0) or 0.0),
+        )
         return jsonify(
             {
                 **payload,
+                "planets": [{**planet, "planetary_score": scores[planet["id"]]} for planet in payload["planets"]],
                 "timezone": location.get("timezone", "UTC"),
                 "location": {"id": location.get("id"), "name": location.get("name")},
             }
@@ -596,4 +607,64 @@ def get_seeing_forecast_api():
 
     except Exception as e:
         logger.error(f"Error getting Seeing forecast cache: {e}")
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+@weather_bp.route("/api/week-outlook", methods=["GET"])
+@login_required
+def get_week_outlook_api():
+    """The next seven nights at the active location, each with its score and summary, from cache only"""
+    try:
+        _, entry = _active_location_cache("week_outlook")
+        outlook = current_outlook(entry.get("data"))
+        if outlook is None:
+            return jsonify({"status": "pending", "message": "The week outlook is not ready yet"}), 202
+        return jsonify(outlook)
+    except Exception as e:
+        logger.error(f"Error getting the week outlook: {e}")
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+# What the detail of a night shows of a target: the whole SkyTonight row is five times this
+_NIGHT_TARGET_FIELDS = (
+    "target_id",
+    "preferred_name",
+    "catalogue_names",
+    "object_type",
+    "constellation",
+    "magnitude",
+    "size_arcmin",
+    "astro_score",
+    "difficulty",
+    "moon_angular_distance",
+)
+_NIGHT_TARGET_OBSERVATION_FIELDS = ("max_altitude", "max_altitude_time", "observable_hours", "rise_time", "set_time")
+
+
+@weather_bp.route("/api/week-outlook/<night>/targets", methods=["GET"])
+@login_required
+def get_week_outlook_targets_api(night: str):
+    """The best deep-sky targets of one night of the week outlook (``night``: YYYY-MM-DD)"""
+    try:
+        location = _resolve_active_location()
+        today = datetime.datetime.now(ZoneInfo(str(location.get("timezone") or "UTC"))).date()
+        try:
+            night_date = datetime.date.fromisoformat(night)
+        except ValueError:
+            return jsonify({'error': 'Invalid date, expected YYYY-MM-DD'}), 400
+        # Yesterday's date is the night still in progress after midnight
+        if not -1 <= (night_date - today).days <= NIGHT_COUNT:
+            return jsonify({'error': 'This night is outside the week outlook'}), 400
+
+        result = night_targets.best_targets_for_night(location, night_date)
+        targets = [
+            {
+                **{field: target.get(field) for field in _NIGHT_TARGET_FIELDS},
+                **{field: target["observation"].get(field) for field in _NIGHT_TARGET_OBSERVATION_FIELDS},
+            }
+            for target in result["targets"]
+        ]
+        return jsonify({**result, "targets": targets})
+    except Exception as e:
+        logger.error(f"Error computing the targets of a coming night: {e}")
         return jsonify({'error': 'Internal server error'}), 500

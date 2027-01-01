@@ -38,7 +38,7 @@ const DEFAULT_USER_PREFERENCES = {
 const startupSubtabsByMain = {
     'forecast-astro': ['astro-weather', 'window', 'moon', 'planets', 'sun', 'aurora', 'calendar'],
     'forecast-weather': ['weather', 'seeing', 'trend'],
-    'skytonight': ['skytonight-plot', 'skytonight-report', 'skytonight-beginner', 'skytonight-bodies', 'skytonight-comets', 'plan-my-night'],
+    'skytonight': ['skytonight-plot', 'skytonight-report', 'skytonight-beginner', 'skytonight-bodies', 'skytonight-comets', 'skytonight-transients', 'plan-my-night'],
     'spaceflight': ['launches', 'astronauts', 'space-events', 'orbital-stations'],
     'astrodex': ['astrodex', 'observation-log', 'projects', 'analytics', 'progress', 'wishlist', 'photo-map', 'catalogue-collection'],
     'community': ['community-activity', 'community-members'],
@@ -46,13 +46,14 @@ const startupSubtabsByMain = {
     'observatory': [],
     'equipment': ['combinations', 'fov', 'exposure-calc', 'telescopes', 'cameras', 'mounts', 'filters', 'accessories'],
     'my-settings': ['customize', 'profile', 'location', 'notifications', 'security'],
-    'parameters': ['locations', 'configuration', 'connectors', 'logs', 'users', 'metrics', 'backup-restore']
+    'parameters': ['locations', 'skytonight-settings', 'sharing', 'network', 'connectors', 'logs', 'users', 'metrics', 'backup-restore']
 };
 
-// Sub-tabs the user can turn off: not offered while they are off
+// Sub-tabs the user or the admin can turn off: not offered while they are off
 function _startupSubtabHidden(subtabName) {
     const prefs = currentUserPreferences || {};
     if (subtabName === 'skytonight-beginner') return prefs.beginner_catalog_enabled === false;
+    if (subtabName === 'skytonight-transients') return !transientsEnabled();
     if (subtabName === 'progress') return prefs.achievements_enabled === false;
     if (subtabName === 'notifications') return !document.querySelector('.sub-tab-btn[data-subtab="notifications"]');
     return false;
@@ -329,6 +330,7 @@ function getSubtabLabelKey(subtabName) {
         'skytonight-beginner': 'skytonight.beginner_catalog_tab_label',
         'skytonight-bodies': 'skytonight.bodies',
         'skytonight-comets': 'skytonight.comets',
+        'skytonight-transients': 'transients.title',
         'plan-my-night': 'navbar.plan_my_night',
         'astrodex': 'navbar.astrodex',
         'observation-log': 'navbar.observation_log',
@@ -356,7 +358,9 @@ function getSubtabLabelKey(subtabName) {
         'locations': 'settings.locations',
         'connectors': 'settings.connectors',
         'backup-restore': 'settings.backup_restore',
-        'configuration': 'settings.configuration',
+        'skytonight-settings': 'settings.skytonight_tab',
+        'sharing': 'settings.sharing_tab',
+        'network': 'settings.network_tab',
         'logs': 'settings.logs',
         'users': 'settings.users',
         'metrics': 'settings.metrics'
@@ -840,6 +844,16 @@ function displayUsers(users) {
             displayName.className = 'small text-muted fw-normal';
             displayName.textContent = user.display_name;
             usernameCell.appendChild(displayName);
+        }
+        // What this account shows to anybody, for the admin to have a look
+        if (user.public_page_path) {
+            const publicPage = document.createElement('a');
+            publicPage.className = 'small fw-normal d-block';
+            publicPage.href = appUrl(user.public_page_path);
+            publicPage.target = '_blank';
+            publicPage.rel = 'noopener';
+            DOMUtils.append(publicPage, DOMUtils.createIcon('bi bi-globe2 icon-inline'), i18n.t('users.public_page'));
+            usernameCell.appendChild(publicPage);
         }
 
         const roleCell = document.createElement('td');

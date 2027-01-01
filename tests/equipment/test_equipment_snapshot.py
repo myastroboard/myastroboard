@@ -67,7 +67,7 @@ def test_snapshot_copies_the_components_and_derived_figures(equipment):
     assert snapshot['mount'] == {'name': 'EQ6'}
     assert snapshot['filters'] == ['L-eXtreme', 'UV/IR cut']  # a deleted filter is left out
     assert snapshot['lens'] is None
-    # 206.265 * 3.76 / 900 and 57.3 * 23.5 / 900, 57.3 * 15.7 / 900
+    # 206.265 * 3.76 / 900, then the angles of 23.5 mm and 15.7 mm behind 900 mm
     assert snapshot['image_scale_arcsec_per_px'] == pytest.approx(0.862, abs=1e-3)
     assert snapshot['fov_h_deg'] == pytest.approx(1.496, abs=1e-3)
     assert snapshot['fov_v_deg'] == pytest.approx(0.9996, abs=1e-3)

@@ -19,6 +19,7 @@ class I18nManager {
         this.fallbackLanguage = 'en';
         this.loadedLanguages = new Set();
         this.appVersion = this.resolveAppVersion();
+        this.instanceName = this.resolveInstanceName();
         
         // Initialize with default language.
         // this.ready resolves once the primary language translations are loaded,
@@ -50,6 +51,29 @@ class I18nManager {
 
         const persistedVersion = String(localStorage.getItem('myastroboard_app_version') || '').trim();
         return persistedVersion;
+    }
+
+    /**
+     * The name of this instance, which replaces {app_name} in every text. The pages carry it in
+     * meta[name="instance-name"]; the offline page, a static file, uses the one seen last.
+     */
+    resolveInstanceName() {
+        const storageKey = 'myastroboard_instance_name';
+        const meta = document.querySelector('meta[name="instance-name"]');
+        const name = meta ? String(meta.content || '').trim() : '';
+        if (name) {
+            localStorage.setItem(storageKey, name);
+            return name;
+        }
+        return String(localStorage.getItem(storageKey) || '').trim() || 'MyAstroBoard';
+    }
+
+    /** The name changed in the page (App settings): tell the components to write their texts again. */
+    refreshInstanceName() {
+        const name = this.resolveInstanceName();
+        if (name === this.instanceName) return;
+        this.instanceName = name;
+        this.dispatchLanguageChangeEvent();
     }
 
     /**
@@ -159,9 +183,10 @@ class I18nManager {
         let result = typeof current === 'string' ? current : key;
 
         // Replace placeholders in the format {key}
-        for (const [paramKey, paramValue] of Object.entries(params)) {
+        for (const [paramKey, paramValue] of Object.entries({ app_name: this.instanceName, ...params })) {
             const placeholder = `{${paramKey}}`;
-            result = result.replaceAll(placeholder, String(paramValue));
+            // A function, because "$&" and the like mean something else in a replacement text
+            result = result.replaceAll(placeholder, () => String(paramValue));
         }
 
         return result;

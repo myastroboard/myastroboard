@@ -9,6 +9,7 @@ const API_ENDPOINT_EVENTS = `${API_BASE}/api/events/upcoming`;
 
 // Cache for events data
 let cachedEvents = null;
+let cachedHighlights = []; // new supernovae and novae worth a card in the banner (transients.js)
 let lastEventsUpdate = null;
 const EVENTS_CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 const EVENTS_ROTARY_INTERVAL = 5000; // 5 seconds
@@ -79,6 +80,43 @@ function formatEventTiming(event) {
 }
 
 /**
+ * When to look at a conjunction from here, or the two moments of an occultation: one sentence each.
+ * Empty for every other event, and for a conjunction that cannot be seen.
+ */
+function eventViewingLines(event) {
+    if (event?.viewing_lines) return event.viewing_lines; // already in words (transients.js)
+    const details = event?.raw_data;
+    if (!details) return [];
+    if (details.contacts) {
+        const clock = (iso) => formatTimeOnly(iso);
+        return [['disappearance', 'disappears'], ['reappearance', 'reappears']].map(([name, key]) => {
+            const contact = details.contacts[name];
+            if (!contact.visible) return i18n.t(`calendar.${key}_hidden`, { time: clock(contact.time) });
+            return i18n.t(`calendar.${key}`, {
+                time: clock(contact.time),
+                edge: i18n.t(contact.limb === 'lit' ? 'calendar.edge_lit' : 'calendar.edge_dark'),
+                altitude: Math.round(contact.altitude_degrees),
+            });
+        });
+    }
+    if (!details.best_time) return [];
+    const separation = Number(details.best_separation_degrees);
+    return [i18n.t('calendar.best_seen', {
+        when: formatTimeThenDate(details.best_time),
+        altitude: Math.round(details.best_altitude_degrees),
+        separation: separation.toFixed(separation < 1 ? 2 : 1),
+    })];
+}
+
+/** One line of {@link eventViewingLines} with its icon. */
+function createEventViewingLine(text, className) {
+    const line = document.createElement('div');
+    line.className = className;
+    DOMUtils.append(line, DOMUtils.createIcon('bi bi-eye', 'icon-inline me-1'), text);
+    return line;
+}
+
+/**
  * Like getDaysUntilText, but a multi-day event reads as "happening now" for its whole
  * start_time..end_time span instead of only on the exact peak day.
  */
@@ -122,15 +160,18 @@ async function loadAndDisplayEvents() {
         // Check cache first
         const now = new Date().getTime();
         if (cachedEvents && lastEventsUpdate && (now - lastEventsUpdate) < EVENTS_CACHE_DURATION) {
-            displayEvents(cachedEvents);
+            displayEvents(cachedEvents, cachedHighlights);
             return;
         }
 
         const currentLang = (typeof i18n !== 'undefined' && typeof i18n.getCurrentLanguage === 'function')
             ? i18n.getCurrentLanguage()
             : 'en';
-        const response = await fetch(`${API_ENDPOINT_EVENTS}?lang=${encodeURIComponent(currentLang)}`);
-        
+        const [response, highlights] = await Promise.all([
+            fetch(`${API_ENDPOINT_EVENTS}?lang=${encodeURIComponent(currentLang)}`),
+            fetchTransientHighlights(),
+        ]);
+
         if (!response.ok) {
             console.warn(`Failed to fetch events: ${response.status}`);
             return;
@@ -138,8 +179,9 @@ async function loadAndDisplayEvents() {
 
         const eventsData = await response.json();
         cachedEvents = eventsData;
+        cachedHighlights = highlights;
         lastEventsUpdate = new Date().getTime();
-        displayEvents(eventsData);
+        displayEvents(eventsData, highlights);
     } catch (error) {
         console.error("Error loading events:", error);
     }
@@ -147,8 +189,10 @@ async function loadAndDisplayEvents() {
 
 /**
  * Display events in the alerts container & timeline section
+ * @param {object} eventsData
+ * @param {Array<object>} [highlights] new supernovae and novae, shown in the banner only: they have no date to come
  */
-function displayEvents(eventsData) {
+function displayEvents(eventsData, highlights = []) {
     const container = document.getElementById('events-alerts-container');
     if (!container) {
         console.warn("Events alert container not found in DOM");
@@ -194,8 +238,12 @@ function displayEvents(eventsData) {
     }
 
     // BANNER EVENTS MANAGEMENT
-    // If no next event or no visible events, hide the events banner
-    if (!nextEvent || visibleEvents.length === 0) {
+    // The next event first, then what has just appeared in the sky, then the other events
+    const bannerEvents = nextEvent ? visibleEvents.slice() : [];
+    bannerEvents.splice(1, 0, ...highlights.map(transientBannerEvent));
+
+    // Nothing to show: hide the events banner
+    if (bannerEvents.length === 0) {
         // No events to display
         container.style.display = 'none';
         return;
@@ -205,10 +253,7 @@ function displayEvents(eventsData) {
     container.style.display = 'block';
 
     // Display up to first 5 events in continuous rotary banner
-    if (visibleEvents && visibleEvents.length > 0) {
-        const rotaryEvents = visibleEvents.slice(0, 5);
-        startEventsRotary(container, rotaryEvents);
-    }
+    startEventsRotary(container, bannerEvents.slice(0, 5));
 }
 
 function stopEventsRotary() {
@@ -314,13 +359,17 @@ function createEventAlertCard(event) {
         content.appendChild(descEl);
     }
 
-    if (event.peak_time && event.days_until_event !== undefined) {
+    const hasPeak = event.peak_time && event.days_until_event !== undefined;
+    const timing = event.timing_text || (hasPeak ? `${formatEventTiming(event)} · ${getEventStatusText(event)}` : '');
+    if (timing) {
         const metaEl = document.createElement('div');
         metaEl.className = 'event-banner__meta';
         metaEl.appendChild(DOMUtils.createIcon('bi bi-calendar-event text-danger', 'icon-inline me-1'));
-        metaEl.appendChild(document.createTextNode(`${formatEventTiming(event)} · ${getEventStatusText(event)}`));
+        metaEl.appendChild(document.createTextNode(timing));
         content.appendChild(metaEl);
     }
+
+    eventViewingLines(event).forEach(text => content.appendChild(createEventViewingLine(text, 'event-banner__meta')));
 
     if (event.altitude_limited) {
         const altitudeNoteEl = document.createElement('div');
@@ -346,7 +395,8 @@ function createEventAlertCard(event) {
     btn.appendChild(btnLabel);
     btn.addEventListener('click', (e) => {
         e.preventDefault();
-        scrollToEventDetails(event.event_type, event.structure_key);
+        if (event.open) event.open();
+        else scrollToEventDetails(event.event_type, event.structure_key);
     });
     actionEl.appendChild(btn);
     banner.appendChild(actionEl);
@@ -419,6 +469,7 @@ function createEventTimeline(events) {
         description.className = 'text-muted';
         description.textContent = event.description ?? '';
         item.appendChild(description);
+        eventViewingLines(event).forEach(text => item.appendChild(createEventViewingLine(text, 'small mb-1')));
 
         // Site-specific note: this event is real, but the target never clears
         // the configured altitude/airmass floor from this location (e.g. a
@@ -619,7 +670,8 @@ function _checkSolsysWindowNotifications(eventsData) {
     const leadMs = notificationManager.getLeadMinutes('N9') * 60 * 1000;
 
     for (const event of events) {
-        if (!_eventSpansMultipleDays(event)) continue;
+        // A conjunction also lasts days, but it is N11 that announces the ones worth it
+        if (!_eventSpansMultipleDays(event) || event.raw_data?.remarkable !== undefined) continue;
         const peak = event.peak_time ? new Date(event.peak_time).getTime() : null;
         if (!peak || peak <= now) continue; // already at/past peak - too late for a heads-up
 
@@ -643,5 +695,52 @@ function _checkSolsysWindowNotifications(eventsData) {
             { url: '#forecast-astro/calendar', tag: `mab-N9-${event.event_type}-${event.peak_time}` }
         );
         break; // one solar-system-window notification per check cycle
+    }
+}
+
+const N11_ANNOUNCED_KEY = 'myastroboard_remarkable_announced';
+
+/**
+ * N11 - a remarkable event the location can see (close conjunction, occultation, Lunar X), for the
+ * browsers without Web Push. Same rule as the server (_check_n11_remarkable): each event once.
+ */
+function _checkRemarkableNotifications(eventsData) {
+    if (typeof notificationManager === 'undefined' || !notificationManager.isTriggerEnabled('N11')) return;
+    const leadMs = notificationManager.getLeadMinutes('N11') * 60 * 1000;
+    const now = Date.now();
+    let announced = [];
+    try {
+        announced = JSON.parse(localStorage.getItem(N11_ANNOUNCED_KEY)) || [];
+    } catch (_error) {
+        announced = [];
+    }
+
+    for (const event of eventsData?.upcoming_events || []) {
+        const details = event.raw_data;
+        if (details?.remarkable !== true) continue;
+        const when = details.best_time || event.peak_time;
+        const contact = Object.values(details.contacts || {}).find(item => item.time === when);
+        const altitude = contact?.altitude_degrees ?? details.best_altitude_degrees ?? details.raw_data?.best_moon_altitude_deg;
+        const msUntil = Date.parse(when) - now;
+        // The day, not the time: a new calculation may move the moment by a few minutes
+        const id = `${event.event_type} ${details.title} ${String(when).slice(0, 10)}`;
+        if (!(msUntil > 0 && msUntil <= leadMs) || !Number.isFinite(altitude) || announced.includes(id)) continue;
+
+        const minutes = Math.round(msUntil / 60000);
+        notificationManager.notify(
+            'N11',
+            i18n.t('settings.push_n11_title'),
+            i18n.t(minutes >= 90 ? 'settings.push_n11_body' : 'settings.push_n11_body_soon', {
+                title: event.title,
+                time: formatTimeOnly(when),
+                hours: Math.round(msUntil / 3600000),
+                minutes,
+                altitude: Math.round(altitude),
+            }),
+            { url: '#forecast-astro/calendar', tag: `mab-N11-${id}` }
+        ).then((shown) => {
+            if (shown) localStorage.setItem(N11_ANNOUNCED_KEY, JSON.stringify([...announced, id].slice(-20)));
+        });
+        break; // one per check cycle
     }
 }

@@ -36,7 +36,7 @@ integration below works the same whichever way MyAstroBoard is installed (broker
 1. **Broker.** Create a user for MyAstroBoard on the broker (Mosquitto add-on: Settings ->
    Add-ons -> Mosquitto -> Configuration, or a Home Assistant user - the add-on accepts those).
    Note the broker's IP address and port (1883, or 8883 for TLS).
-2. **MQTT connection.** App settings -> Configuration -> *MQTT connections* -> **Add a connection**
+2. **MQTT connection.** App settings -> Network -> *MQTT connections* -> **Add a connection**
    (see [MQTT connections](#mqtt-connections)):
    - *Display name*: any name, shown in the connector's picker.
    - *Broker URL*: `mqtt://192.168.1.10:1883` (or `mqtts://host:8883` for TLS). Use the IP
@@ -92,7 +92,7 @@ the entities you do not need from the device page in Home Assistant.
 
 ### MQTT connections
 
-A broker is declared once, in App settings -> Configuration -> *MQTT connections*, and each MQTT
+A broker is declared once, in App settings -> Network -> *MQTT connections*, and each MQTT
 connector picks one. Several connectors can share a connection: each one opens its own client,
 which is why two connectors on one connection cannot be saved with the same client ID (a broker
 keeps one session per client ID and would disconnect them in turn).
@@ -270,6 +270,8 @@ tables below are generated from `backend/connectors/mqtt_payloads.py`.
 | `best_window_duration` | Best window duration | sensor (duration, h) |  |
 | `best_window_score` | Best window score | sensor |  |
 | `best_window_moon` | Best window moon condition | sensor |  |
+| `best_night` | Best night of the week | sensor (date) | the evening it begins, among the seven nights of the [week outlook](ASTROPHOTOGRAPHY.md#week-outlook-weatherweek_outlookpy); *unknown* when no night is good. Attributes (untranslated codes): `score`, `verdict`, `confidence` (`forecast` up to three days, `trend` beyond), `dark_start`, `dark_end`, `moonless_hours`, `moon_illumination`, and `nights`, the same fields for each of the seven nights |
+| `best_night_score` | Best night score | sensor | 0-10, same scale as `observation_score` |
 | `top_target` | Top target tonight | sensor | attributes: type, constellation, magnitude, max altitude, observable hours, `top_targets` (top 5) |
 | `top_target_score` | Top target AstroScore | sensor |  |
 | `night_start` | SkyTonight night start | sensor (timestamp) |  |
@@ -310,7 +312,7 @@ Nearest hourly forecast row plus the astro analysis.
 
 | Key | Entity name | Kind | Notes |
 |---|---|---|---|
-| `next_event` | Next event | sensor | same "next event" as the dashboard banner; attributes: event_type, description, start / peak / end, importance, events_count, plus the event's raw (untranslated) variable piece where applicable - `eclipse_type` (solar/lunar eclipses), `planet`/`planet2` (planetary conjunction/opposition/elongation/retrograde, moon conjunction), `shower_name` (meteor showers), `comet_name` (comet appearances), `folk_name` / `supermoon` / `micromoon` / `blue_moon` (Full Moon, `event_type` "Moon Phase"; same values as the `next_full_moon` attributes, null for any other event); state and `description` are English-only by design (MQTT is a background publish loop with no session language to read) - clients that want a localized display should translate client-side off `event_type` and these attributes, the same way `top_target_attributes.object_type` already needs to be |
+| `next_event` | Next event | sensor | same "next event" as the dashboard banner; attributes: event_type, description, start / peak / end, importance, events_count, plus the event's raw (untranslated) variable piece where applicable - `eclipse_type` (solar/lunar eclipses), `planet`/`planet2` (planetary conjunction/opposition/elongation/retrograde, moon conjunction, lunar occultation; a bright star for some of them), `shower_name` (meteor showers), `comet_name` (comet appearances), `folk_name` / `supermoon` / `micromoon` / `blue_moon` (Full Moon, `event_type` "Moon Phase"; same values as the `next_full_moon` attributes, null for any other event); state and `description` are English-only by design (MQTT is a background publish loop with no session language to read) - clients that want a localized display should translate client-side off `event_type` and these attributes, the same way `top_target_attributes.object_type` already needs to be |
 | `next_event_at` | Next event at | sensor (timestamp) |  |
 | `next_iss_pass_at` | Next ISS pass | sensor (timestamp) |  |
 | `next_iss_pass_peak_altitude` | Next ISS pass peak altitude | sensor (°) |  |

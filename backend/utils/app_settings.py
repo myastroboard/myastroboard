@@ -42,6 +42,15 @@ _DEFAULTS: dict[str, Any] = {
     # /privacy. Linked from the login page, the footer and My settings -> Security when set.
     "privacy_notice_url": "",
     "privacy_notice_text": "",
+    # Whose instance this is, shown to anybody who reaches it (utils/instance_identity.py). The logo is
+    # the version of the stored picture, set by its own upload route.
+    "instance_name": "",
+    "instance_description": "",
+    "instance_logo": "",
+    # Whether members may open a page readable without an account (/u/...)
+    "public_pages_enabled": False,
+    # Who downloads the list of new supernovae and novae, for its source (skytonight/tns_client.py); "" = off
+    "tns_contact_name": "",
 }
 
 # What stands in front of this host. Never part of a backup, and left as it is by a restore: trusting
@@ -216,6 +225,17 @@ def privacy_notice_link(base: str = '') -> str | None:
     return None
 
 
+def public_pages_enabled() -> bool:
+    """Whether the admin lets members open a public page (only a stored ``true`` counts)."""
+    return get_app_settings().get('public_pages_enabled') is True
+
+
+def get_tns_contact_name() -> str:
+    """The name to give to the TNS as it is stored; ``tns_client.contact_name()`` checks it before any use."""
+    name = get_app_settings().get('tns_contact_name')
+    return name if isinstance(name, str) else ''
+
+
 def reload_app_settings() -> dict[str, Any]:
     """Force a reload from the database (call after a restore)."""
     global _cache
@@ -233,6 +253,6 @@ def _warn_deprecated_env_vars() -> None:
     if deprecated:
         logger.warning(
             f"Deprecated environment variables detected and ignored: {', '.join(deprecated)}. "
-            "These settings are now managed through the admin UI (App settings -> Configuration). "
+            "These settings are now managed through the admin UI (App settings -> Network). "
             "Please remove them from your docker-compose file."
         )

@@ -26,10 +26,14 @@ class TestShootingMode:
             'Globular Cluster',
             'Reflection Nebula',
             'Dark Nebula',
+            'Supernova',
+            'Nova',
+            'Cataclysmic Variable',
+            'Tidal Disruption Event',
         ],
     )
     def test_continuum_types_are_broadband(self, object_type):
-        """Galaxies, clusters, reflection and dark nebulae are broadband subjects."""
+        """Galaxies, clusters, reflection and dark nebulae, new stars are broadband subjects."""
         assert advice.shooting_mode(object_type) == advice.BROADBAND
 
     def test_type_wins_over_catalogue(self):

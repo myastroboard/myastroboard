@@ -38,6 +38,9 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | Two-factor secret (if enabled) | database, `users` table | TOTP seed, needed to verify codes, and the 30-second step of the last code accepted, so that it is accepted once. |
 | Preferences (language, time format, default/active location...) | database, `users` table | Includes the badges already seen and the dismissed year in review (v1.9), and the saved SkyTonight filter views; badges and the year in review themselves are computed on read, never stored ([details](MY_PROGRESS.md)). |
 | Profile: display name, bio, Community choices | database, `users` table | Chosen by the user. The display name and picture replace the login name where other members already saw it; the rest is shown only to signed-in members, only once the user joins the Community and only for the blocks they turn on ([details](COMMUNITY.md)). |
+| Public page: address, title, text, and what the user shows on it | database, `users` table (profile) | Only once the user opens one, and the administrator allows it. **Readable by anybody, without an account**; see [Public pages](#public-pages). |
+| Name given to the Transient Name Server | database, setting `app_settings` | Typed by the administrator, who can give the club's rather than their own; only administrators see it. Empty by default, and then nothing is downloaded ([details](SKYTONIGHT.md#turning-it-on)). |
+| Mark of a picture kept off the public page | database, `astrodex_pictures` | Only on the pictures the user excluded. The name a picture has on the public page is computed, and stored nowhere. |
 | Profile picture | `avatars/` | Optional; re-encoded as a 256 px WebP with no metadata. |
 | Web Push subscriptions | database, `users` table | Browser push endpoint + keys and the id of the session it was registered from, only if the user enabled notifications. Removed at sign-out, and when another account enables notifications in the same browser ([details](NOTIFICATIONS.md#push-subscription-flow)). |
 | Observing locations: name, latitude, longitude, timezone | database, configuration | A location is often the user's home: treat coordinates as personal data. |
@@ -50,12 +53,13 @@ database `myastroboard.db` ([details](DATABASE.md)), pictures and attachments as
 | FITS import: camera id (`TELESCOP`, a per-device serial on smart telescopes) -> combination, its `FILTER` values -> equipment filter, file object name -> target | database, `user_documents` kind `fits_mappings` | Private; the equipment links are deletable one by one from the FITS badge in Equipment. The pictures are never uploaded; the browser reads their headers locally and never sends the observing site written in them ([details](OBSERVATION_LOG.md#import-from-fits-files)). |
 | MyAstroDisplay screens: name, firmware version, pairing date, last contact, location choice, SHA-256 of the screen's token | database, `user_documents` (kind `myastrodisplay`) | Only once the user pairs a screen. The token itself is never stored; pending 6-digit codes live 10 minutes in the `myastrodisplay_pairings` setting, with a digest of the network address the screen uses, and are never backed up ([details](MYASTRODISPLAY.md)). |
 | Pictures sent to MyAstroShine: ids of the account, object and picture | database, `myastroshine_issued_handoffs` setting | 12 hours at most; never backed up ([details](MYASTROSHINE.md#handoff-token)). |
+| Name, logo and description of the instance | database, `app_settings`; `instance/` | Written by the administrator, and **public**: the sign-in page shows them without an account. The logo is re-encoded without metadata ([details](CONFIGURATION.md#instance-identity)). |
 | Application log | `myastroboard.log*` | Contains usernames, client IP addresses (sign-ins, refused access) and location names. Exact coordinates are masked, and long values are cut. See [Retention](#retention). |
 | Pre-1.7 data archive | `backups/pre-1.7-*.zip` | Written once by the 1.7 upgrade (every 1.6 data file, secrets included); delete it from *App settings -> Backup / Restore* once you no longer need to go back to 1.6. Data of accounts deleted later remains in it until then. |
 
 The browser keeps only two cookies and a few display settings in `localStorage`
 (language, theme, time format, map style, a photo filter, a dismissed orbital-station notice, the
-last seen app version), the ids of the accounts that enabled notifications in this browser, and a mark while a
+last seen app version, the last best night announced, the name of the instance), the ids of the accounts that enabled notifications in this browser, and a mark while a
 sign-out waits for the server. None of them is used for tracking. See [Cookies](#cookies).
 
 ### Photo metadata
@@ -75,7 +79,7 @@ The pictures of a restored backup are cleaned the same way; one that cannot be i
 and the administrator is told how many.
 
 Pictures uploaded before this protection existed (before 1.6.4) may still carry their original
-metadata. *App settings -> Configuration -> Privacy & search engines -> Check and clean older pictures*
+metadata. *App settings -> Identity & sharing -> Privacy & search engines -> Check and clean older pictures*
 removes it the same lossless way: it first counts the pictures concerned and asks before changing
 anything; a file is replaced only when the cleaned copy still opens as an image. From a terminal:
 `docker exec -u appuser myastroboard python backend/db/manage.py strip-picture-metadata` (add
@@ -88,15 +92,41 @@ the original file is kept but its pixels.
 The coordinates a user types **manually** on an Astrodex picture are different: they are
 deliberate data used by the photo map. On a new installation the map is private: each user only sees
 their own pictures. Installations created before this default keep sharing the map with every user
-whose Astrodex is shared, until an administrator enables *Configuration -> Astrodex -> Photo map
+whose Astrodex is shared, until an administrator enables *Identity & sharing -> Astrodex and Community -> Photo map
 private* (see [Astrodex](ASTRODEX.md)).
+
+---
+
+## Public pages
+
+With [public pages](PUBLIC_PAGE.md), a member can publish a part of their data on the Internet. It is the
+one place where MyAstroBoard shows something about a user to people without an account, so it takes two
+decisions, each off by default: the administrator's, then the member's. The application tells the member
+how many pictures become public, and asks to confirm.
+
+- **Shown, when the member turns it on**: a title and a text written for this page, the pictures of their
+  Astrodex, later ones included, except those they exclude (name, type and constellation of the object,
+  date, integration time), total figures, badges, names of equipment, the score of the night at one of
+  their sites. Visitors can sort the pictures by the member's ratings, which are not shown.
+- **Never shown**: login name, e-mail, locations, coordinates, notes, the Observation Log, original files.
+- **What remains**: the score of the night follows the weather of the site, which can hint at the region;
+  a picture of the whole sky shows where it was taken to whoever can read the stars.
+- **Visitors**: no cookie, no script, no third party. Their network address is counted in memory for the
+  request limits, and is not written in the application log.
+- **Erasure**: closing the page or excluding a picture takes effect at the next request, and deleting the
+  account removes both. Copies made by visitors, search engines or web archives are out of reach.
+
+If you run the instance for others, you become the publisher of these pages: say so in your
+[privacy notice](#privacy-notice-template), and serve the instance over HTTPS. In some countries a public
+web site must also name its publisher (in France, the *mentions legales*): your privacy notice, linked at
+the foot of every public page, is a place for it.
 
 ---
 
 ## Cookies
 
 MyAstroBoard sets two cookies, both `HttpOnly`, `SameSite=Lax`, and `Secure` when enabled in *App
-settings -> Configuration*:
+settings -> Network*:
 
 - the Flask **session cookie**, which keeps the user signed in. It lasts until the browser closes, or
   30 days when *Remember me* is ticked;
@@ -133,7 +163,8 @@ else about the visitor is stored.
 ## Third parties
 
 MyAstroBoard contacts external services to compute forecasts and display maps. None of them
-receives account data, but some receive coordinates or the user's IP address.
+receives account data, but some receive coordinates or the user's IP address, and one the name the
+administrator types for it.
 
 | Service | What it receives | Sent by | Why |
 |---|---|---|---|
@@ -145,6 +176,7 @@ receives account data, but some receive coordinates or the user's IP address.
 | CelesTrak, The Space Devs, NOAA SWPC, JPL, Minor Planet Center, CDS Strasbourg, wheretheiss.at, tle.ivanstanojevic.me | Nothing personal | Server | Satellites, launches and their pictures, space weather, ephemerides, object images |
 | DSS2 sky survey mirrors: [ESA ESASky](https://sky.esa.int) (Spain/EU), [MAST](https://archive.stsci.edu) on Amazon S3 (United States), [CSIRO CASDA](https://research.csiro.au/casda/) (Australia), [China-VO](https://nadc.china-vo.org) (China) | Sky coordinates of catalogue objects, from the server's IP; nothing about the users | Server | Object images and framing backgrounds, only while CDS hips2fits is unreachable |
 | SIMBAD mirrors: [CfA Harvard](https://simbad.cfa.harvard.edu) (United States), [IDIA](https://simbad.idia.ac.za) (South Africa) | Names of the astronomical objects looked up, from the server's IP; nothing about the users | Server | Object information, only while CDS SIMBAD is unreachable |
+| [Transient Name Server](https://www.wis-tns.org) (Weizmann Institute of Science, Israel) | The name the administrator typed for it, from the server's IP; nothing about the members or the locations | Server | List of new supernovae and novae, only once that name is given ([details](SKYTONIGHT.md#turning-it-on)) |
 | GitHub | Nothing personal | Server | Check for new releases and download their changelog |
 | MyMemory | Public spaceflight texts only | Server | On-demand translation of launch descriptions |
 | [YouTube](https://www.youtube.com) (Google, United States) | The browser's IP; YouTube's cookies once the user plays the video | Browser | The live webcast player embedded in a launch's detail window, only while that launch's webcast is live |
@@ -168,6 +200,12 @@ Optional integrations send data only when an administrator enables them:
 Transfers outside the EU: 7Timer (China) receives location coordinates, the OpenStreetMap Foundation
 (United Kingdom) receives the map areas viewed, from the server's IP, and YouTube (United States)
 receives the IP of a user who opens a launch whose webcast is live. Mention them in your privacy notice.
+The Transient Name Server (Israel, which the European Commission recognizes as giving adequate
+protection) only receives the name you type for it: give your club's rather than your own if you prefer.
+
+A service you put in front of the instance yourself, such as Cloudflare (United States), sees all its
+traffic, pictures and passwords included. It is then your processor: name it too
+([what to set](6.REVERSE_PROXY.md#behind-cloudflare)).
 
 ---
 
@@ -211,7 +249,8 @@ prefixes of the files in `astrodex/images/` and `observation_sessions/attachment
 - Role-based access (admin / user / read-only) and *local-only* accounts restricted to trusted
   networks ([details](AUTHENTICATION.md)).
 - Private by default towards search engines: `robots.txt` disallows crawling and the login page is
-  `noindex` unless you opt in (*App settings -> Configuration -> Privacy & search engines*).
+  `noindex` unless you opt in (*App settings -> Identity & sharing -> Privacy & search engines*). A public
+  page is listed only when its owner wants it as well.
 - Connector secrets (MQTT connection passwords included) are stored apart from the configuration,
   in their own database setting (`connectors_secrets`), and never appear in backups, exports or API
   responses.
@@ -228,7 +267,7 @@ Protect the `data/` volume and your backups: they hold everything on this page.
 Optional: an instance run for yourself and your household needs no notice (see
 [Who is responsible?](#who-is-responsible)), and nothing is shown until one is set. When you run it
 for others, the GDPR (Art. 13) asks you to tell them how their data is handled when it is
-collected. *App settings -> Configuration -> Privacy & search engines* takes either:
+collected. *App settings -> Identity & sharing -> Privacy & search engines* takes either:
 
 - the **address** of a notice you already publish (club website, association page), or
 - the **text** of the notice, which the instance then serves at `/privacy`, readable without an
@@ -261,7 +300,9 @@ Who can see it: administrators of this instance; other members only for what you
 (shared Astrodex, photo map, and your Community profile if you join the Community - you
 choose which parts). Your observation log and your notes are never shown to other members;
 a shared picture shows the name you gave its location. Pictures are stripped of their GPS
-metadata on upload.
+metadata on upload. [If public pages are on: anyone on the Internet can see the public page
+you open, if you open one, with the parts you chose and your Astrodex pictures, except those
+you exclude. You can close it at any time.]
 
 Third parties: weather providers (Open-Meteo, 7Timer! - China) receive the coordinates
 of the observing locations; map tiles (OpenStreetMap - United Kingdom) are loaded by our server, and

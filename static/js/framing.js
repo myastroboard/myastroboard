@@ -316,16 +316,26 @@ async function openFraming(identifier, options = {}) {
 
     let teardown = () => {};
     let closed = false;
+    const render = async (renderOptions) => {
+        teardown();
+        teardown = () => {};
+        const release = await renderFramingInto(id, bodyEl, renderOptions);
+        if (closed) release();
+        else teardown = release;
+    };
+    // "Edit this combination" opens its form over the simulator: once saved, show its frame
+    const onCombinationSaved = (event) => render({ ...options, combinationId: event.detail.id });
+    window.addEventListener('equipmentCombinationSaved', onCombinationSaved);
     openModal(modalEl, {
         backdrop: true,
         onHidden: () => {
             closed = true;
+            window.removeEventListener('equipmentCombinationSaved', onCombinationSaved);
             teardown();
         },
     });
 
-    teardown = await renderFramingInto(id, bodyEl, options);
-    if (closed) teardown();
+    await render(options);
 }
 
 /**
@@ -379,8 +389,8 @@ function _frBuildUnframeable(items) {
             edit.textContent = _frT('framing.unframeable_edit', 'Edit this combination');
             edit.addEventListener('click', async () => {
                 edit.disabled = true;
-                const opened = await editCombinationById(item.combination_id);
-                if (!opened) edit.disabled = false;
+                await editCombinationById(item.combination_id);
+                edit.disabled = false;
             });
             row.appendChild(edit);
         }
@@ -443,7 +453,7 @@ function _frBuildSimulator(data, containerEl, preferredId, project = null, onFra
     targetName.textContent = data.target.name;
     heading.appendChild(targetName);
     const targetMeta = [];
-    if (data.target.object_type) targetMeta.push(data.target.object_type);
+    if (data.target.object_type) targetMeta.push(tSkyTonightType(data.target.object_type));
     targetMeta.push(
         data.target.size_arcmin
             ? _frT('framing.target_size', "apparent size {size}'", { size: _frNumber(data.target.size_arcmin) })

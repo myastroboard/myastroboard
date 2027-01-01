@@ -1,0 +1,7 @@
+{# Logo and name of the instance, inside the h1 of a page; logo_size is the height set aside before the CSS loads #}
+{% if instance.logo %}
+<img src="{{ base }}{{ instance.logo_path() }}" alt="" height="{{ logo_size }}" class="instance-logo">
+{% else %}
+<img src="{{ base }}/static/img/favicon-animated.svg" alt="" width="{{ logo_size }}" height="{{ logo_size }}" class="{{ logo_class }}">
+{% endif %}
+<span class="instance-name">{{ instance.name }}</span>

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}"{% if theme %} data-theme="{{ theme }}"{% endif %}>
+<head>
+    {# The only page another web site may put in a frame: nothing in it acts on anything #}
+    <title>{{ t('public_page.tonight') }} - {{ title }}</title>
+    {% include "_public_head.html" %}
+    <meta name="robots" content="noindex, nofollow">
+</head>
+<body class="pp-widget">
+    <main>
+        <h1><i class="bi bi-cloud-moon" aria-hidden="true"></i>{{ t('public_page.tonight') }}</h1>
+        {% include "_public_conditions.html" %}
+        <p class="pp-widget-source"><a href="{{ base }}/u/{{ slug }}" target="_blank" rel="noopener noreferrer">{{ title }}</a></p>
+    </main>
+</body>
+</html>

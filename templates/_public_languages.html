@@ -1,0 +1,8 @@
+<details class="pp-menu pp-languages" name="pp-menu">
+    <summary aria-label="{{ t('common.language') }}"><i class="bi bi-translate" aria-hidden="true"></i><span>{% for language in languages if language.current %}{{ language.name }}{% endfor %}</span></summary>
+    <ul>
+        {% for language in languages %}
+        <li><a href="{{ language.link }}" lang="{{ language.code }}" hreflang="{{ language.code }}"{% if language.current %} aria-current="true"{% endif %}><span>{{ language.name }}</span></a></li>
+        {% endfor %}
+    </ul>
+</details>

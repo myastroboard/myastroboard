@@ -912,7 +912,8 @@ def _load_pyongc_rows() -> list[PyOngcRow]:
 
         try:
             ra_hours = float(coords[0][0] + (coords[0][1] / 60.0) + (coords[0][2] / 3600.0))
-            dec_sign = -1.0 if float(coords[1][0]) < 0 else 1.0
+            # Just south of the equator the degrees are -0.0: smaller than nothing, but signed
+            dec_sign = math.copysign(1.0, float(coords[1][0]))
             dec_abs = abs(float(coords[1][0])) + (float(coords[1][1]) / 60.0) + (float(coords[1][2]) / 3600.0)
             dec_degrees = dec_sign * dec_abs
         except TypeError, ValueError, IndexError:

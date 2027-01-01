@@ -410,6 +410,9 @@ function _restoreNotices(data) {
     if (data.proxy_trust_left_out) {
         notices.push(i18n.t('settings.restore_notice_proxy', { setting: i18n.t('settings.app_settings_trust_proxy_label') }));
     }
+    if (data.public_pages_closed) {
+        notices.push(i18n.t('settings.restore_notice_public_pages', { setting: i18n.t('settings.public_pages_enable') }));
+    }
     return notices;
 }
 

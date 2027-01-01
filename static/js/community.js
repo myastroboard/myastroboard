@@ -159,12 +159,12 @@ function _cmRenderSingleAccountNote(accountCount) {
         'community.single_account_note',
         'You are the only account on this instance: the Community comes to life with several members. If you do not need it, you can turn it off.'
     )} `);
-    const link = _cmEl('a', 'alert-link', _cmT('community.single_account_link', 'App settings -> Configuration'));
-    link.href = '#parameters/configuration';
+    const link = _cmEl('a', 'alert-link', _cmT('community.single_account_link', 'App settings -> Identity & sharing'));
+    link.href = '#parameters/sharing';
     link.addEventListener('click', (event) => {
         event.preventDefault();
         if (typeof switchMainTab === 'function') switchMainTab('parameters');
-        if (typeof switchSubTab === 'function') switchSubTab('parameters', 'configuration');
+        if (typeof switchSubTab === 'function') switchSubTab('parameters', 'sharing');
         // Scroll the window itself: scrollIntoView() would scroll the nearest overflow:hidden
         // panel instead and shift its content out of view. Once the tab is laid out.
         requestAnimationFrame(() => {

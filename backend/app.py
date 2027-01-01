@@ -4,6 +4,7 @@ Provides astronomy planning and configuration management
 """
 
 import atexit
+import json
 import os
 import sys
 from types import FrameType
@@ -76,13 +77,21 @@ from space import (
     css_passes,  # noqa: F401
     iss_passes,  # noqa: F401
 )
-from utils import account_sessions, demo_mode, request_limits, request_origin, response_headers
+from utils import (
+    account_sessions,
+    demo_mode,
+    instance_identity,
+    request_limits,
+    request_origin,
+    response_headers,
+)
 
 # Authentication
 # user_manager is unused directly by this module but kept as a test-patching seam,
 # same reason as the re-exports below (monkeypatch.setattr(app.user_manager, ...)).
 from utils.auth import get_current_user, user_manager  # noqa: F401
 from utils.constants import DATA_DIR_CACHE
+from utils.i18n_utils import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from utils.json_provider import PlainJSONProvider
 from utils.logging_config import get_logger
 from utils.txtconf_loader import get_repo_version
@@ -130,7 +139,7 @@ from utils import app_settings as _app_settings
 
 _startup_settings = _app_settings.get_app_settings()
 
-# Time-based log retention (App settings -> Configuration -> Privacy), read live from app settings
+# Time-based log retention (App settings -> Logs), read live from app settings
 from utils.logging_config import refresh_log_levels, set_log_level_provider, set_log_retention_provider
 
 set_log_retention_provider(_app_settings.get_log_retention_days)
@@ -138,7 +147,7 @@ set_log_retention_provider(_app_settings.get_log_retention_days)
 # Log file / console levels (Parameters -> Logs), unless LOG_LEVEL / CONSOLE_LOG_LEVEL are set
 set_log_level_provider(_app_settings.get_log_levels)
 
-# Configure reverse proxy support - configurable via App settings -> Configuration -> Reverse proxy
+# Configure reverse proxy support - configurable via App settings -> Network -> Reverse proxy
 if _startup_settings['trust_proxy_headers']:  # pragma: no cover
     from utils.proxy_headers import ProxyHeadersMiddleware
 
@@ -181,12 +190,15 @@ from blueprints.connectors_myastroshine import connectors_myastroshine_bp
 from blueprints.equipment import equipment_bp
 from blueprints.exports import exports_bp
 from blueprints.imaging_projects import imaging_projects_bp
+from blueprints.instance import instance_bp
 from blueprints.locations import locations_bp
 from blueprints.misc import misc_bp
 from blueprints.mqtt_connections import mqtt_connections_bp
 from blueprints.observation_sessions import observation_sessions_bp
 from blueprints.plan_my_night import plan_my_night_bp
 from blueprints.progress import progress_bp
+from blueprints.public_page import public_page_bp
+from blueprints.public_page_settings import public_page_settings_bp
 from blueprints.push import push_bp
 from blueprints.session_analytics import session_analytics_bp
 
@@ -194,6 +206,7 @@ from blueprints.session_analytics import session_analytics_bp
 from blueprints.skytonight_api import skytonight_bp
 from blueprints.tracking import tracking_bp
 from blueprints.weather import weather_bp
+from skytonight import transients
 from skytonight.skytonight_scheduler_manager import get_or_create_skytonight_scheduler
 
 app.register_blueprint(skytonight_bp)
@@ -209,6 +222,7 @@ app.register_blueprint(mqtt_connections_bp)
 app.register_blueprint(astrodex_stream_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(misc_bp)
+app.register_blueprint(instance_bp)
 app.register_blueprint(weather_bp)
 app.register_blueprint(tracking_bp)
 app.register_blueprint(astronomy_bp)
@@ -220,6 +234,8 @@ app.register_blueprint(session_analytics_bp)
 app.register_blueprint(imaging_projects_bp)
 app.register_blueprint(progress_bp)
 app.register_blueprint(community_bp)
+app.register_blueprint(public_page_bp)
+app.register_blueprint(public_page_settings_bp)
 app.register_blueprint(exports_bp)
 
 
@@ -279,6 +295,9 @@ def sync_log_levels():
 @app.before_request
 def log_session_restoration():
     """Log when a user session is restored from cookie"""
+    # The public pages are the same for everybody: they never look at the session
+    if request.blueprint == public_page_bp.name:
+        return
     # Only log for non-static routes and when session exists
     if request.endpoint and not request.endpoint.startswith('static'):
         if 'username' in session and not hasattr(g, 'session_logged'):
@@ -311,11 +330,18 @@ def inject_base_path() -> dict[str, Any]:
     except Exception as error:  # a settings read error must never break a page
         logger.warning(f'Could not read the privacy notice setting: {error}')
         privacy_link = None
+    try:
+        identity = instance_identity.get_identity()
+    except Exception as error:
+        logger.warning(f'Could not read the identity of the instance: {error}')
+        identity = instance_identity.InstanceIdentity()
     return {
         'base': request.script_root,
         'demo_mode': demo_mode.is_demo_mode(),
         # The operator's privacy notice (GDPR Art. 13), linked from the login page and the footer
         'privacy_notice_link': privacy_link,
+        # Name, logo and description of the instance (the MyAstroBoard ones unless the admin set them)
+        'instance': identity,
     }
 
 
@@ -327,7 +353,7 @@ def protect_answers(response: Response) -> Response:
 
 @app.after_request
 def set_cache_headers(response: Response) -> Response:
-    """Long-term cache headers for versioned static assets, none at all for the HTML pages."""
+    """Long-term cache headers for versioned static assets, no shared copy of anything else by default."""
     if request.endpoint == 'static' or request.path.startswith('/static/'):
         # In development/debug, always bypass browser cache so frontend changes are visible immediately.
         in_debug_mode = (
@@ -349,10 +375,10 @@ def set_cache_headers(response: Response) -> Response:
         else:
             # Unversioned static assets get a short cache with revalidation
             response.headers['Cache-Control'] = 'public, max-age=3600, must-revalidate'
-    elif response.mimetype == 'text/html' and 'Cache-Control' not in response.headers:
-        # Pages and redirects depend on the session and on the sub-path: a shared cache in front of
-        # the app must not serve one visitor's copy to another
-        response.headers['Cache-Control'] = 'no-store'
+    elif 'Cache-Control' not in response.headers:
+        # Pages and redirects depend on the session and on the sub-path, data and files on who asks: a
+        # shared cache in front of the app (proxy, CDN) must not serve one visitor's copy to another
+        response.headers['Cache-Control'] = 'no-store' if response.mimetype == 'text/html' else 'private'
     return response
 
 
@@ -381,7 +407,7 @@ def index():
     # Get version for cache busting
     version = get_repo_version()
 
-    return render_template('index.html', version=version)
+    return render_template('index.html', version=version, transients_enabled=transients.is_enabled())
 
 
 @app.route('/login')
@@ -424,23 +450,38 @@ def privacy_notice_page():
     )
 
 
+# English is the manifest without a language in its name
+_LOCALIZED_MANIFESTS = {
+    lang: f'manifest.{lang}.webmanifest' for lang in SUPPORTED_LANGUAGES if lang != DEFAULT_LANGUAGE
+}
+
+
+def _manifest_response(filename: str) -> Response:
+    """A PWA manifest of the static folder, under the name and logo of the instance when it has its own."""
+    identity = instance_identity.get_identity()
+    if identity.is_custom:
+        with open(os.path.join(STATIC_DIR, filename), encoding='utf-8') as handle:
+            manifest = instance_identity.personalize_manifest(json.load(handle), identity)
+        response = Response(json.dumps(manifest), mimetype='application/manifest+json')
+    else:
+        response = send_from_directory(STATIC_DIR, filename, mimetype='application/manifest+json')
+    response.headers['Cache-Control'] = 'no-cache, must-revalidate'
+    return response
+
+
 @app.route('/manifest.webmanifest')
 def web_manifest():
     """Serve PWA web manifest (English / default)"""
-    response = send_from_directory(STATIC_DIR, 'manifest.webmanifest', mimetype='application/manifest+json')
-    response.headers['Cache-Control'] = 'no-cache, must-revalidate'
-    return response
+    return _manifest_response('manifest.webmanifest')
 
 
 @app.route('/manifest.<lang>.webmanifest')
 def web_manifest_localized(lang: str):
     """Serve localized PWA web manifest"""
-    allowed = {'fr', 'es', 'de', 'it', 'pt', 'ca'}
-    if lang not in allowed:
+    filename = _LOCALIZED_MANIFESTS.get(lang)
+    if filename is None:
         return '', 404
-    response = send_from_directory(STATIC_DIR, f'manifest.{lang}.webmanifest', mimetype='application/manifest+json')
-    response.headers['Cache-Control'] = 'no-cache, must-revalidate'
-    return response
+    return _manifest_response(filename)
 
 
 @app.route('/sw.js')
@@ -474,16 +515,23 @@ _ROBOTS_TXT_INDEXABLE = (
     "Disallow: /manifest.ca.webmanifest\n"
 )
 _ROBOTS_TXT_PRIVATE = "User-agent: *\nDisallow: /\n"
+_ROBOTS_TXT_PUBLIC_PAGES = "Allow: /u/\nAllow: /static/css/public_page.css\nAllow: /static/vendor/bootstrap-icons/\n"
 
 
 @app.route('/robots.txt')
 def robots_txt():
     """Serve robots.txt - only allows crawling /login when an admin has
-    opted in via App settings -> Configuration -> Privacy & search engines (search_engine_indexing).
+    opted in via App settings -> Identity & sharing -> Privacy & search engines (search_engine_indexing).
     Private (Disallow: /) by default so self-hosted instances are not
-    crawlable out of the box."""
+    crawlable out of the box.
+
+    Public pages (/u/) may be read once the admin allows them, otherwise a link to one shows
+    without its preview: what is indexed is decided by each page (noindex unless its owner and
+    the admin both want it)."""
     indexable = bool(_app_settings.get_app_settings().get('search_engine_indexing', False))
     content = _ROBOTS_TXT_INDEXABLE if indexable else _ROBOTS_TXT_PRIVATE
+    if _app_settings.public_pages_enabled():
+        content = content.replace('User-agent: *\n', f'User-agent: *\n{_ROBOTS_TXT_PUBLIC_PAGES}', 1)
     response = Response(content, mimetype='text/plain')
     response.headers['Cache-Control'] = 'public, max-age=3600, must-revalidate'
     return response
@@ -679,7 +727,7 @@ if demo_mode.is_demo_mode():  # pragma: no cover - startup notice only
         logger.warning(
             "DEMO_MODE: reverse proxy headers are not trusted - behind a tunnel or proxy every visitor "
             "then shares the proxy's IP (sign-in throttling, trusted networks). "
-            "Turn on App settings -> Configuration -> Reverse proxy."
+            "Turn on App settings -> Network -> Reverse proxy."
         )
 
 

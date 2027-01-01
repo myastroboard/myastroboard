@@ -15,13 +15,18 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import Connection
 
 from db import collections, schema
-from db.engine import bump_revision, read, transaction
+from db.engine import bump_revision, get_revision, read, transaction
 
 _table = schema.user_documents
 
 
 def _store(kind: str) -> str:
     return f'doc:{kind}'
+
+
+def kind_revision(kind: str) -> int:
+    """Changes each time a document of ``kind`` is written or deleted, by any account or process."""
+    return get_revision(_store(kind))
 
 
 def _now() -> str:

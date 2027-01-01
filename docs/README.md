@@ -44,6 +44,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Share Cards](SHARE_CARDS.md) - ready-to-post images of a picture, a session, tonight's sky or an event
 - [My Progress](MY_PROGRESS.md) - year in review, badges, seasonal challenges, Messier marathon
 - [Profiles and Community](COMMUNITY.md) - display name and picture, member directory, activity feed, shared totals
+- [Public page](PUBLIC_PAGE.md) - a page anyone can read without an account: your pictures, tonight's sky
 
 ### Equipment
 
@@ -68,7 +69,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Locations](LOCATIONS.md) - up to five location presets, attribution, per-user active location
 - [Users and authentication](AUTHENTICATION.md) - roles, sessions, trusted networks, two-factor authentication
 - [Connectors](CONNECTORS.md) - AllSky, MQTT, MyAstroShine, Astrodex Stream and MyAstroDisplay setup
-- [Notifications](NOTIFICATIONS.md) - browser and Web Push notifications (triggers N1-N9, VAPID, iOS)
+- [Notifications](NOTIFICATIONS.md) - browser and Web Push notifications (triggers N1-N12, VAPID, iOS)
 - [Database](DATABASE.md) - SQLite storage, upgrade from 1.6, recovery command line
 - [Privacy & GDPR](PRIVACY.md) - personal data inventory, third parties, retention, user rights
 - [Demo Mode](DEMO_MODE.md) - a public, read-only demo instance
@@ -92,7 +93,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 |---|---|---|
 | Astrophotography | Astrophotography, Best window, Moon, Sun, Aurora Borealis, Events Calendar | [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md) |
 | Weather | Weather, Seeing Forecast, Observation Conditions | [WEATHER.md](WEATHER.md) |
-| SkyTonight | Plot, Deep Sky Objects, Solar System Bodies, Comets, Logs, DSO not found? | [SKYTONIGHT.md](SKYTONIGHT.md) |
+| SkyTonight | Plot, Deep Sky Objects, Solar System Bodies, Comets, Supernovae and novae, Logs, DSO not found? | [SKYTONIGHT.md](SKYTONIGHT.md) |
 | SkyTonight | Beginner | [BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md) |
 | Astrodex | Astrodex, Photo Map, Catalogue Collection | [ASTRODEX.md](ASTRODEX.md) |
 | SkyTonight | Plan my night | [PLAN_MY_NIGHT.md](PLAN_MY_NIGHT.md) |
@@ -107,7 +108,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 | Equipment | Exposure Calc | [EXPOSURE_CALC.md](EXPOSURE_CALC.md) |
 | My settings | Customize, Profile, Location, Notifications, Security | [USER_SETTINGS.md](USER_SETTINGS.md) |
 | App settings | Locations | [LOCATIONS.md](LOCATIONS.md) |
-| App settings | Configuration, Logs, Metrics, Backup / Restore | [CONFIGURATION.md](CONFIGURATION.md) |
+| App settings | SkyTonight, Identity & sharing, Network, Logs, Metrics, Backup / Restore | [CONFIGURATION.md](CONFIGURATION.md) |
 | App settings | Connectors | [CONNECTORS.md](CONNECTORS.md) |
 | App settings | Users | [AUTHENTICATION.md](AUTHENTICATION.md) |
 | Header | Sky status widget, location switcher | [LOCATIONS.md](LOCATIONS.md) |

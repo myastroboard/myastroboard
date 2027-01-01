@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    {# The same answer for a page that does not exist and for one that is not shown: it must not tell which #}
+    <title>{{ t('public_page.missing_title') }}</title>
+    {% include "_public_head.html" %}
+    <meta name="robots" content="noindex, nofollow">
+</head>
+<body>
+    <header class="pp-header">{% include "_public_languages.html" %}</header>
+    <main class="pp-main">
+        <section class="pp-section pp-missing">
+            <h1>{{ t('public_page.missing_title') }}</h1>
+            <p>{{ t('public_page.missing_text') }}</p>
+        </section>
+    </main>
+</body>
+</html>

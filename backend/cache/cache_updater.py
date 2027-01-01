@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -23,6 +23,7 @@ from astroweather.aurora_predictions import get_aurora_report
 from astroweather.full_moons import upcoming_full_moons
 from astroweather.horizon_graph import HorizonGraphService
 from astroweather.moon_astrotonight import AstroTonightService
+from astroweather.moon_calendar import new_moon_times
 from astroweather.moon_eclipse import LunarEclipseService
 from astroweather.moon_phases import MoonService
 from astroweather.moon_planner import MoonPlanner
@@ -37,6 +38,7 @@ from connectors.allsky_connector import AllSkyConnector
 from space.css_passes import get_css_passes_report
 from space.iss_passes import get_iss_passes_report
 from utils import _sanitize_for_json, outbound
+from utils.app_settings import get_tns_contact_name
 from utils.constants import (
     CACHE_TTL_ASTRO_WEATHER,
     CACHE_TTL_AURORA,
@@ -59,12 +61,15 @@ from utils.constants import (
     CACHE_TTL_SPACEFLIGHT_LAUNCHES,
     CACHE_TTL_SPECIAL_PHENOMENA,
     CACHE_TTL_SUN_REPORT,
+    CACHE_TTL_TRANSIENTS,
+    CACHE_TTL_WEEK_OUTLOOK,
     WEATHER_CACHE_TTL,
 )
 from utils.logging_config import get_logger
 from utils.repo_config import get_all_locations, get_install_default_location, get_scheduler_locations, load_config
 from weather.weather_astro import get_astro_weather_analysis
-from weather.weather_openmeteo import get_hourly_forecast
+from weather.weather_openmeteo import get_hourly_forecast, is_openmeteo_rate_limited
+from weather.week_outlook import compute_week_outlook
 
 # Initialize logger for this module
 logger = get_logger(__name__)
@@ -250,6 +255,9 @@ def update_moon_planner_cache(config: dict[str, Any] | None = None, location: di
             "location": location,
             "next_7_nights": nights,
             "full_moons": full_moons,
+            "new_moons": new_moon_times(
+                today_start.date(), today_start.date() + timedelta(days=35), location["timezone"]
+            ),
             "units": {"dark_hours": "hours", "altitude": "degrees", "illumination": "percent"},
         }
 
@@ -436,6 +444,35 @@ def update_astro_weather_cache(config: dict[str, Any] | None = None, location: d
 
     except Exception as e:
         logger.error(f"Failed to update Astro weather analysis cache: {e}")
+
+
+def update_week_outlook_cache(config: dict[str, Any] | None = None, location: dict[str, Any] | None = None):
+    """Update the seven-night outlook of one location (weather.week_outlook).
+
+    A refresh that cannot reach Open-Meteo keeps the stored nights: they stay valid until they are
+    over, and the next cycle tries again.
+    """
+    try:
+        logger.debug("Updating week outlook cache...")
+        if config is None:
+            config = load_config()
+        location = _resolve_job_location(config, location)
+        logger.debug(_masked_location_log(location))
+
+        if is_openmeteo_rate_limited():
+            logger.info("Week outlook refresh postponed: Open-Meteo asked for a pause")
+            return
+
+        outlook = compute_week_outlook(location)
+        if outlook is None:
+            logger.warning("No forecast for the week outlook of location %s; keeping the stored one", location["id"])
+            return
+
+        cache_store.update_location_cache("week_outlook", location["id"], outlook, location=location)
+        logger.info(f"Week outlook cache updated at {datetime.now().isoformat()}")
+
+    except Exception as e:
+        logger.error(f"Failed to update week outlook cache: {e}")
 
 
 def update_solar_eclipse_cache(config: dict[str, Any] | None = None, location: dict[str, Any] | None = None):
@@ -1200,6 +1237,14 @@ def update_iers_cache():
         logger.error("Failed to refresh IERS-A data: %s. Will retry next scheduler cycle.", e)
 
 
+def update_transients_cache():
+    """Read what the Transient Name Server published since the last time; raises when it could not be read."""
+    # Lazy: the cache package must not import a feature package at module level
+    from skytonight import transients
+
+    transients.update()
+
+
 def update_allsky_health_cache(config: dict[str, Any] | None = None):
     """Runs per-module reachability checks against the AllSky instance and stores results in cache."""
     if config is None:
@@ -1286,6 +1331,7 @@ _LOCATION_JOBS = (
     ("best_window", "best_window_strict", "update_best_window_cache", CACHE_TTL_BEST_WINDOW, True),
     ("weather_forecast", "weather_forecast", "update_weather_cache", WEATHER_CACHE_TTL, False),
     ("astro_weather", "astro_weather", "update_astro_weather_cache", CACHE_TTL_ASTRO_WEATHER, False),
+    ("week_outlook", "week_outlook", "update_week_outlook_cache", CACHE_TTL_WEEK_OUTLOOK, False),
 )
 
 # Network-bound jobs that can run concurrently (pure API calls, no shared state).
@@ -1301,6 +1347,7 @@ _PARALLELIZABLE_JOBS = {
     "spaceflight_astronauts",
     "spaceflight_events",
     "iers",
+    "transients",
 }
 
 
@@ -1425,6 +1472,18 @@ def fully_initialize_caches():
                     partial(update_allsky_health_cache, config=config),
                     AllSkyConnector.HEALTH_CACHE_TTL,
                     cache_store._allsky_health_cache,
+                )
+            )
+
+        # Only once the admin has given the name its source asks for (App settings -> SkyTonight)
+        if get_tns_contact_name():
+            global_jobs.append(
+                (
+                    "transients",
+                    "transients",
+                    update_transients_cache,
+                    CACHE_TTL_TRANSIENTS,
+                    cache_store._transients_cache,
                 )
             )
 

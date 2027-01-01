@@ -62,6 +62,8 @@ _COPIED_PICTURE_FIELDS = (
     'elevation',
     'combination_id',
     'combination_used_components',
+    # A picture kept off the public page: so is what is made from it
+    astrodex.PUBLIC_EXCLUDED_FIELD,
 )
 
 # Immutable provenance fields stamped on the enhanced duplicate. These are NOT

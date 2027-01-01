@@ -823,6 +823,7 @@ def create_user():
             [
                 (_prefix_suffix('User ', 'already exists'), 'users.username_already_exists'),
                 (_prefix_suffix('Name ', ' is the display name of another member'), 'users.username_is_display_name'),
+                (_prefix_suffix('Name ', ' is the address of a public page'), 'users.username_is_public_address'),
                 (lambda t: t.startswith('Invalid role'), 'users.invalid_role'),
                 (lambda t: t.startswith('Invalid account scope'), 'users.invalid_account_scope'),
             ],
@@ -884,6 +885,7 @@ def update_user(user_id: str):
                 (_prefix_suffix('User with ID ', ' not found'), 'users.user_not_found'),
                 (_prefix_suffix('Username ', ' already taken'), 'users.username_already_taken'),
                 (_prefix_suffix('Name ', ' is the display name of another member'), 'users.username_is_display_name'),
+                (_prefix_suffix('Name ', ' is the address of a public page'), 'users.username_is_public_address'),
                 (lambda t: t.startswith('Invalid role'), 'users.invalid_role'),
                 (lambda t: t.startswith('Invalid account scope'), 'users.invalid_account_scope'),
             ],

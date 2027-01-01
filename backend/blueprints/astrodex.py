@@ -13,7 +13,8 @@ from equipment import equipment_profiles
 from observation import astrodex, beginner_catalog, catalogue_collection, record_fields, wishlist
 from skytonight import skytonight_targets
 from skytonight.skytonight_storage import get_dso_results_file, has_dso_results
-from utils import load_json_file, uploads
+from utils import app_settings as _app_settings
+from utils import load_json_file, uploads, user_identity
 from utils import normalize_catalogue_key as _normalize_catalogue_key_for_difficulty
 from utils.auth import get_current_user, login_required, user_manager, user_required
 from utils.constellation_names import full_constellation_name
@@ -169,6 +170,19 @@ def _enrich_astrodex_items_with_difficulty(items: list[Any], location_id: str | 
     return items
 
 
+def _public_gallery_open(user: User, private_mode: bool) -> bool:
+    """Whether the caller has a public page that shows pictures (docs/PUBLIC_PAGE.md)."""
+    page = user_identity.sanitize_profile(user.profile)['public_page']
+    return not private_mode and _app_settings.public_pages_enabled() and page['enabled'] and page['show_gallery']
+
+
+def _picture_error(data: dict[str, Any]) -> str | None:
+    """Why what a client sent for a picture cannot be stored, or None."""
+    if not isinstance(data.get(astrodex.PUBLIC_EXCLUDED_FIELD, False), bool):
+        return f'{astrodex.PUBLIC_EXCLUDED_FIELD} must be true or false'
+    return astrodex.picture_text_error(data)
+
+
 @astrodex_bp.route('/api/astrodex', methods=['GET'])
 @login_required
 def get_astrodex():
@@ -204,6 +218,8 @@ def get_astrodex():
                 'updated_at': astrodex_data.get('updated_at'),
                 'private_mode': astrodex_data.get('private_mode', private_mode),
                 'current_user_id': user_id,
+                # Whether the pictures show on a public page, so whether to offer to keep one off it
+                'public_gallery_open': _public_gallery_open(user, private_mode),
             }
         )
     except Exception as e:
@@ -488,7 +504,7 @@ def add_picture_to_astrodex_item(item_id: str):
         picture_data = json_object_body()
         if picture_data is None:
             return jsonify({'error': 'A JSON object is required'}), 400
-        text_error = astrodex.picture_text_error(picture_data)
+        text_error = _picture_error(picture_data)
         if text_error:
             return jsonify({'error': text_error}), 400
 
@@ -556,7 +572,7 @@ def update_picture_api(item_id: str, picture_id: str) -> Response | tuple[Respon
         updates = json_object_body()
         if updates is None:
             return jsonify({'error': 'A JSON object is required'}), 400
-        text_error = astrodex.picture_text_error(updates)
+        text_error = _picture_error(updates)
         if text_error:
             return jsonify({'error': text_error}), 400
 

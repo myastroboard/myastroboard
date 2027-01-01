@@ -37,6 +37,10 @@ How the other members of the instance see you ([COMMUNITY.md](COMMUNITY.md)):
 **See my profile as the others do** previews your Community profile, even before you join. Saved
 with `PUT /api/profile`; the picture has its own route (`POST /api/profile/avatar`).
 
+**My public page**, below, is for people without an account: a page with your Astrodex pictures, except
+those you exclude, and the other parts you choose. It is closed until you open it
+([PUBLIC_PAGE.md](PUBLIC_PAGE.md)), and only offered when the administrator allows these pages.
+
 ## Location
 
 The locations an administrator gave you access to ([LOCATIONS.md](LOCATIONS.md)):

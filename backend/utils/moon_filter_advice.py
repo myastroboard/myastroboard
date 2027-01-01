@@ -70,6 +70,10 @@ _BROADBAND_TYPES = frozenset(
         'star',
         'double star',
         'variable star',
+        'supernova',
+        'nova',
+        'cataclysmic variable',
+        'tidal disruption event',
         'comet',
     }
 )

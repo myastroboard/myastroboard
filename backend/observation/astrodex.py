@@ -38,6 +38,9 @@ UNUSED_ITEM_FIELDS = {'ra', 'dec', 'magnitude', 'size'}
 # The upload route names a picture <user_id>_<uuid4>.<extension>. The first uploads, before
 # accounts had a UUID, started with the login name instead.
 _UUID_PATTERN = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+# Keeps a picture off its owner's public page, which shows all the others once it is open
+# (community/public_gallery.py). Only there, as True, on the pictures the owner excluded.
+PUBLIC_EXCLUDED_FIELD = 'public_excluded'
 _UPLOAD_SUFFIX = re.compile(rf'_{_UUID_PATTERN}\.(?:png|jpg|jpeg|gif|webp)')
 
 MAX_EXTERNAL_ALIASES = 20
@@ -129,6 +132,9 @@ def _clean_picture(picture: dict[str, Any]) -> dict[str, Any]:
     for field in _PICTURE_OBJECTS:
         if picture.get(field) is not None and not isinstance(picture[field], dict):
             picture[field] = None
+    # Any value but a plain "no" excludes: of the two mistakes, the one that shows nothing
+    if picture.pop(PUBLIC_EXCLUDED_FIELD, None):
+        picture[PUBLIC_EXCLUDED_FIELD] = True
     return picture
 
 
@@ -1116,6 +1122,7 @@ def add_picture_to_item(user_id: str, item_id: str, picture_data: dict[str, Any]
                 or None,
                 'rating': picture_data.get('rating'),
                 'is_main': False,  # New pictures are not main by default
+                PUBLIC_EXCLUDED_FIELD: picture_data.get(PUBLIC_EXCLUDED_FIELD),
                 'created_at': datetime.now(UTC).isoformat(),
             }
 
@@ -1178,6 +1185,7 @@ def update_picture(user_id: str, item_id: str, picture_id: str, updates: dict[st
                         'combination_id',
                         'combination_used_components',
                         'rating',
+                        PUBLIC_EXCLUDED_FIELD,
                     ]
                     for field in allowed_fields:
                         if field in updates:

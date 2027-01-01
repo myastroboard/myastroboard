@@ -13,7 +13,8 @@ from typing import Any
 from flask import Blueprint, Response, jsonify, request, send_file, session
 
 from db import legacy_import
-from utils import account_sessions, backup_archive, repo_config
+from skytonight import tns_client, transients
+from utils import account_sessions, backup_archive, instance_identity, repo_config
 from utils import app_settings as _app_settings
 from utils.auth import admin_required, user_manager
 from utils.constants import DATA_DIR, SKYTONIGHT_LOGS_DIR, SKYTONIGHT_SCHEDULER_STATUS_FILE
@@ -39,6 +40,8 @@ def get_app_settings_api():
     log_level, console_log_level = _app_settings.get_log_levels()
     proxy_addresses = settings.get('proxy_addresses')
     proxy_address = forwarding_peer(request.environ)
+    identity = instance_identity.get_identity()
+    found = transients.current()
     return jsonify(
         {
             'vapid_contact_email': settings.get('vapid_contact_email', ''),
@@ -55,6 +58,15 @@ def get_app_settings_api():
             'privacy_notice_url': _app_settings.get_privacy_notice()['url'],
             'privacy_notice_text': _app_settings.get_privacy_notice()['text'],
             'privacy_notice_text_max_length': _app_settings.PRIVACY_NOTICE_TEXT_MAX_LENGTH,
+            'instance_name': '' if identity.name == instance_identity.DEFAULT_NAME else identity.name,
+            'instance_name_max_length': instance_identity.NAME_MAX_LENGTH,
+            'instance_description': identity.description,
+            'instance_description_max_length': instance_identity.DESCRIPTION_MAX_LENGTH,
+            'instance_logo_path': identity.logo_path(),
+            'public_pages_enabled': _app_settings.public_pages_enabled(),
+            'tns_contact_name': tns_client.contact_name(),
+            'tns_contact_name_max_length': tns_client.CONTACT_MAX_LENGTH,
+            'transients': {key: found[key] for key in ('state', 'through', 'stale', 'failure')},
             'log_retention_days': _app_settings.get_log_retention_days(),
             'log_level': log_level,
             'console_log_level': console_log_level,
@@ -63,6 +75,18 @@ def get_app_settings_api():
             'console_log_level_env': env_log_level('CONSOLE_LOG_LEVEL'),
         }
     )
+
+
+_IDENTITY_ERRORS = {
+    'settings.instance_name_too_long': 'The name of the instance is too long',
+    'settings.instance_name_invalid': 'The name of the instance contains invalid characters',
+    'settings.instance_description_too_long': 'The description of the instance is too long',
+}
+_TNS_NAME_ERRORS = {
+    'settings.tns_name_too_long': 'The name is too long',
+    'settings.tns_name_invalid': 'The name is not valid',
+    'settings.tns_name_application': 'The name of the application is not accepted',
+}
 
 
 def _believed_proxies(settings: dict[str, Any]) -> Any:
@@ -119,6 +143,26 @@ def update_app_settings_api():
             }
         ), 400
 
+    try:
+        instance_name = instance_identity.normalize_name(
+            data.get('instance_name', old_settings.get('instance_name', ''))
+        )
+        instance_description = instance_identity.normalize_description(
+            data.get('instance_description', old_settings.get('instance_description', ''))
+        )
+    except instance_identity.IdentityError as error:
+        return jsonify({'error': _IDENTITY_ERRORS[error.key], 'error_key': error.key}), 400
+
+    try:
+        tns_contact_name = tns_client.normalize_contact_name(
+            data.get('tns_contact_name', _app_settings.get_tns_contact_name())
+        )
+    except tns_client.ContactNameError as error:
+        # Only a name that was typed is refused: one from a restored backup must not block the other settings
+        if 'tns_contact_name' in data:
+            return jsonify({'error': _TNS_NAME_ERRORS[error.key], 'error_key': error.key}), 400
+        tns_contact_name = ''
+
     # Turning on HTTPS-only cookies from a plain-HTTP page would lock the admin out: the browser
     # drops every Secure cookie the server sends to that page, so signing in (and out) stops
     # working there. Only the switch from off to on is refused; a value already on is kept.
@@ -132,6 +176,20 @@ def update_app_settings_api():
             {
                 'error': 'Open this page over HTTPS before turning on HTTPS-only session cookies',
                 'error_key': 'settings.app_settings_session_secure_needs_https',
+            }
+        ), 400
+
+    public_pages_enabled = data.get('public_pages_enabled', old_settings.get('public_pages_enabled')) is True
+    if (
+        public_pages_enabled
+        and not _app_settings.public_pages_enabled()
+        and any(user.is_admin() and user.is_using_default_password() for user in user_manager.all_users())
+    ):
+        # A public address brings visitors to the sign-in page too
+        return jsonify(
+            {
+                'error': 'Change the default administrator password before opening public pages',
+                'error_key': 'settings.public_pages_default_password',
             }
         ), 400
 
@@ -154,9 +212,17 @@ def update_app_settings_api():
         'external_base_url': external_base_url,
         'privacy_notice_url': privacy_notice_url,
         'privacy_notice_text': privacy_notice_text,
+        'instance_name': instance_name,
+        'instance_description': instance_description,
+        # Changed by its own route only (blueprints/instance.py)
+        'instance_logo': old_settings.get('instance_logo', ''),
+        'public_pages_enabled': public_pages_enabled,
+        'tns_contact_name': tns_contact_name,
     }
 
     _app_settings.save_app_settings(new_settings)
+    if tns_contact_name != old_settings.get('tns_contact_name', ''):
+        transients.contact_name_changed(tns_contact_name)
 
     # Log levels apply right away in this worker; the other workers follow within seconds
     refresh_log_levels(force=True)
@@ -180,6 +246,7 @@ def update_app_settings_api():
         f"search_engine_indexing={new_settings['search_engine_indexing']}, "
         f"external_base_url={new_settings['external_base_url'] or 'unset'}, "
         f"log_retention_days={new_settings['log_retention_days']}, "
+        f"tns_contact={'set' if new_settings['tns_contact_name'] else 'empty'}, "
         f"log_level={new_settings['log_level']}, "
         f"console_log_level={new_settings['console_log_level']}"
     )
@@ -317,7 +384,8 @@ def backup_restore_api():
     are deleted with their data and files). A restore that fails changes nothing.
 
     The answer names what the administrator should look at: ``accounts`` whose way in changed,
-    ``screens_left_out``, ``pictures_not_cleaned`` and ``proxy_trust_left_out``.
+    ``screens_left_out``, ``pictures_not_cleaned``, ``proxy_trust_left_out`` and
+    ``public_pages_closed``.
 
     No size cap is enforced on the archive: Astrodex portfolios containing many large
     astrophotography images can legitimately exceed hundreds of MB. It is read from the temporary
@@ -362,7 +430,7 @@ def backup_restore_api():
         if account and session_version is not None:
             account_sessions.keep_open(account.changed_from(session_version))
 
-        if 'app_settings' in plan.settings:
+        if 'app_settings' in plan.settings or report.public_pages_closed:
             _app_settings.reload_app_settings()
             refresh_log_levels(force=True)
 
@@ -377,6 +445,7 @@ def backup_restore_api():
                 'screens_left_out': report.screens_left_out,
                 'pictures_not_cleaned': report.pictures_not_cleaned,
                 'proxy_trust_left_out': report.proxy_trust_left_out,
+                'public_pages_closed': report.public_pages_closed,
             }
         )
 

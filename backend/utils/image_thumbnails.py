@@ -90,6 +90,12 @@ def _remember(key: tuple[Any, ...], data: bytes) -> None:
             _cache_bytes -= len(old)
 
 
+def ready_thumbnail(path: str, max_side: int) -> bytes | None:
+    """The preview when it has been made already, None otherwise: costs nothing either way."""
+    key = _cache_key(path, max_side)
+    return _cached(key) if key else None
+
+
 def thumbnail_bytes(path: str, max_side: int = THUMBNAIL_MAX_SIDE) -> bytes | None:
     """The WebP preview of the picture at ``path``, or None when it cannot be made.
 

@@ -63,7 +63,7 @@ Kp forecast and a visibility assessment for your latitude.
 
 ### Events Calendar
 
-Upcoming sky events - conjunctions, oppositions, meteor showers, eclipses, ISS transits - with the
+Upcoming sky events - conjunctions, lunar occultations, oppositions, meteor showers, eclipses, ISS transits - with the
 parameters that help you prioritize them. An event can be turned into a share card.
 
 ![Events](img/astrophoto_events.png)
@@ -132,6 +132,9 @@ The Moon and planets, and the comets currently observable, from live orbital ele
 ![Bodies](img/skytonight_bodies.png)
 
 ![Comets](img/skytonight_comets.png)
+
+Once your administrator turned it on, a **Supernovae and novae** sub-tab lists the stars that have just
+exploded, and where each one is tonight ([details](SKYTONIGHT.md#new-supernovae-and-novae)).
 
 ### Plan My Night
 
@@ -291,8 +294,9 @@ authentication, and the download of their personal data. Details: [USER_SETTINGS
 Administration of the instance (admin only). Details: [CONFIGURATION.md](CONFIGURATION.md).
 
 - **Locations**: up to five location presets, attributed to users ([LOCATIONS.md](LOCATIONS.md)).
-- **Configuration**: SkyTonight constraints, Astrodex privacy, notifications contact, reverse proxy,
-  MQTT connections.
+- **SkyTonight**: observability constraints, *Run SkyTonight now*, supernovae and novae.
+- **Identity & sharing**: name and logo of the instance, Astrodex and Community sharing, public pages, privacy.
+- **Network**: reverse proxy, notifications contact, MQTT connections.
 
 ![Param settings](img/params_settings.png)
 

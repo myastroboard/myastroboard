@@ -259,6 +259,7 @@ _SHARED_DIRS = {
     ('space/css_passes.py', 'SKYFIELD_CACHE_DIR'): 'ephemeris cache',
     ('space/iss_passes.py', 'SKYFIELD_CACHE_DIR'): 'ephemeris cache',
     ('space/spaceflight_tracker.py', '_SPACEFLIGHT_IMAGES_DIR'): 'launch images cache',
+    ('utils/instance_identity.py', 'INSTANCE_DIR'): 'logo of the instance, set by the admin',
     ('utils/backup_files.py', 'WORKING_DIR'): 'name of a folder a restore makes in a covered one, and removes',
 }
 

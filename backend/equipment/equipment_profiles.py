@@ -3,6 +3,7 @@ Equipment Profiles Module - Astrophotography Equipment Management
 Manages user equipment profiles: telescopes, cameras, mounts, filters, and combinations
 """
 
+import math
 import re
 import uuid
 from collections.abc import Callable, Iterator
@@ -136,8 +137,6 @@ class Camera:
 
     def __post_init__(self):
         """Calculate derived values"""
-        import math
-
         self.sensor_diagonal_mm = round(math.sqrt(self.sensor_width_mm**2 + self.sensor_height_mm**2), 2)
 
 
@@ -1384,6 +1383,15 @@ def delete_accessory(user_id: str, accessory_id: str) -> tuple[bool, EquipmentUs
 # ============================================================
 
 
+def angular_field_deg(sensor_mm: float, focal_length_mm: float) -> float:
+    """Angle a flat sensor of *sensor_mm* covers behind *focal_length_mm*, in degrees.
+
+    Exact for any lens that keeps straight lines straight. The usual "57.3 x sensor / focal"
+    is the same for a telescope, but 17 % too wide for a 24 mm lens on a full-frame sensor.
+    """
+    return math.degrees(2.0 * math.atan(sensor_mm / (2.0 * focal_length_mm)))
+
+
 def calculate_fov(
     telescope_focal_length_mm: float,
     camera_sensor_width_mm: float,
@@ -1404,15 +1412,12 @@ def calculate_fov(
     Returns:
         FOVCalculation object with all calculated values
     """
-    import math
-
-    # FOV (degrees) = 57.3 × sensor dimension / focal length
-    horizontal_fov_deg = round(57.3 * camera_sensor_width_mm / telescope_focal_length_mm, 4)
-    vertical_fov_deg = round(57.3 * camera_sensor_height_mm / telescope_focal_length_mm, 4)
+    horizontal_fov_deg = round(angular_field_deg(camera_sensor_width_mm, telescope_focal_length_mm), 4)
+    vertical_fov_deg = round(angular_field_deg(camera_sensor_height_mm, telescope_focal_length_mm), 4)
 
     # Diagonal FOV
     sensor_diagonal_mm = math.sqrt(camera_sensor_width_mm**2 + camera_sensor_height_mm**2)
-    diagonal_fov_deg = round(57.3 * sensor_diagonal_mm / telescope_focal_length_mm, 4)
+    diagonal_fov_deg = round(angular_field_deg(sensor_diagonal_mm, telescope_focal_length_mm), 4)
 
     # Image scale (arcsec/pixel) = 206.265 × pixel size (µm) / focal length (mm)
     # Note: pixel size stays in micrometers, NOT converted to mm

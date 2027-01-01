@@ -3,10 +3,18 @@ Tests for moon_astrotonight.py (AstroTonightService).
 Focuses on pure-logic _score, BestWindow dataclass, and mocked best_windows_all_modes.
 """
 
+import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
+import astronomy
+import astropy.units as u
+import numpy as np
 import pytest
+from astropy.time import Time
 
+from astroweather import moon_astrotonight
 from astroweather.moon_astrotonight import AstroTonightService, BestWindow
 
 
@@ -116,10 +124,7 @@ class TestAstroTonightInit:
         svc = AstroTonightService(51.5, -0.1, "Europe/London")
         assert svc.latitude == 51.5
         assert svc.longitude == -0.1
-
-    def test_location_object_created(self):
-        svc = AstroTonightService(0.0, 0.0, "UTC")
-        assert svc.location is not None
+        assert svc.timezone.key == "Europe/London"
 
 
 class TestBestWindowsAllModesReal:
@@ -152,107 +157,108 @@ class TestBestWindowsAllModesReal:
         for window in result.values():
             assert window.score in valid_scores
 
-    def test_moon_illumination_returns_float(self):
-        import datetime
-        from zoneinfo import ZoneInfo
 
-        svc = AstroTonightService(45.5, -73.5, "America/Montreal")
-        dt = datetime.datetime(2026, 6, 4, 22, 0, 0, tzinfo=ZoneInfo("America/Montreal"))
-        result = svc._moon_illumination(dt)
-        assert isinstance(result, float)
-        assert 0.0 <= result <= 100.0
+PARIS = ZoneInfo("Europe/Paris")
 
 
-class TestBestWindowsAllModesBranchCoverage:
-    """Covers branches in best_windows_all_modes via mocked arrays."""
+def _freeze(monkeypatch, moment):
+    """``datetime.datetime.now()`` of the service returns this moment."""
 
-    def test_shorter_second_window_does_not_replace_best(self):
-        """
-        duration <= best_duration branch.
-        Array layout:
-         - slots 0-19: dark → window1 (100 min)
-         - slots 20-29: not dark → close window1 (100 min best)
-         - slots 30-34: dark → window2 (25 min)
-         - slots 35-39: not dark → close window2 (25 < 100 → False branch at 141)
-         - slots 40+:  dark → window3 opens and stays open → closes at end of scan
-        """
-        from unittest.mock import MagicMock, patch
+    class _Frozen(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return moment.astimezone(tz)
 
-        import numpy as np
+    # The name used by the service only: astropy reads the clock of the datetime module too
+    clock = SimpleNamespace(datetime=_Frozen, date=datetime.date, timedelta=datetime.timedelta, UTC=datetime.UTC)
+    monkeypatch.setattr(moon_astrotonight, "datetime", clock)
 
-        svc = AstroTonightService(45.5, -73.5, "America/Montreal")
 
-        # Determine number of time steps: 18:00 → next 06:00 at 5-min intervals
-        # = 12h × 12 steps/h + 1 = 145 steps
-        n = 145
-        sun_alts = np.full(n, 5.0)  # not dark by default
-        moon_alts = np.full(n, -5.0)  # moon always below horizon
+def _grid_of(sun_alts, moon_alts, illumination=50.0):
+    """A night grid (noon to noon, one sample every 5 minutes) with these altitudes."""
+    start = Time("2026-12-21T11:00:00", scale="utc")
+    return {
+        "time": start + np.arange(len(sun_alts)) * 5 * u.min,
+        "sun_alt_deg": sun_alts,
+        "moon_alt_deg": moon_alts,
+        "moon_illumination_pct": illumination,
+    }
 
-        # Window 1: slots 0-19 dark (100 min)
-        sun_alts[:20] = -20.0
-        # slots 20-29: not dark (sun_alts already 5.0)
-        # Window 2: slots 30-34 dark (25 min)
-        sun_alts[30:35] = -20.0
-        # slots 35-39: not dark
-        # Window 3: slots 40+ dark - stays open until end of scan
-        sun_alts[40:] = -20.0
 
-        def _make_alt_mock(alts_array):
-            alt_mock = MagicMock()
-            alt_mock.to_value.return_value = alts_array
-            transformed = MagicMock()
-            transformed.alt = alt_mock
-            coord = MagicMock()
-            coord.transform_to.return_value = transformed
-            return coord
+class TestWholeNight:
+    """The window covers the astronomical night, which lasts past 18:00 - 06:00 in winter."""
 
-        with (
-            patch('astroweather.moon_astrotonight.get_sun', return_value=_make_alt_mock(sun_alts)),
-            patch('astroweather.moon_astrotonight.get_body', return_value=_make_alt_mock(moon_alts)),
-            patch('astroweather.moon_astrotonight.Time', return_value=MagicMock()),
-            patch('astroweather.moon_astrotonight.AltAz', return_value=MagicMock()),
-            patch.object(svc, '_moon_illumination', return_value=50.0),
-        ):
-            result = svc.best_windows_all_modes()
+    @pytest.mark.parametrize(
+        ("moment", "night"),
+        [
+            (datetime.datetime(2026, 12, 10, 15, 0, tzinfo=PARIS), datetime.date(2026, 12, 10)),
+            (datetime.datetime(2026, 12, 10, 23, 0, tzinfo=PARIS), datetime.date(2026, 12, 10)),
+            (datetime.datetime(2026, 12, 11, 2, 0, tzinfo=PARIS), datetime.date(2026, 12, 10)),
+            # Still dark at 06:20 in December: the night in progress, not the next one
+            (datetime.datetime(2026, 12, 11, 6, 20, tzinfo=PARIS), datetime.date(2026, 12, 10)),
+            (datetime.datetime(2026, 12, 11, 9, 0, tzinfo=PARIS), datetime.date(2026, 12, 11)),
+        ],
+    )
+    def test_new_moon_window_runs_from_dusk_to_dawn(self, monkeypatch, moment, night):
+        """Checked against an independent ephemeris (Astronomy Engine): the Moon is new on 2026-12-09."""
+        observer = astronomy.Observer(48.85, 2.35, 0)
+        noon = astronomy.Time.Make(night.year, night.month, night.day, 11, 0, 0)
+        dusk = astronomy.SearchAltitude(astronomy.Body.Sun, observer, astronomy.Direction.Set, noon, 1, -18.0)
+        assert dusk is not None
+        dawn = astronomy.SearchAltitude(astronomy.Body.Sun, observer, astronomy.Direction.Rise, dusk, 1, -18.0)
+        assert dawn is not None
+        _freeze(monkeypatch, moment)
 
-        assert isinstance(result, dict)
-        for mode in ("strict", "practical", "illumination"):
-            assert mode in result
+        window = AstroTonightService(48.85, 2.35, "Europe/Paris").best_windows_all_modes()["illumination"]
 
-    def test_end_window_shorter_than_best_does_not_replace(self):
-        """end-of-scan window duration < best mid-scan → no update."""
-        from unittest.mock import MagicMock, patch
+        for shown, exact in ((window.start, dusk), (window.end, dawn)):
+            local = datetime.datetime.strptime(shown, "%Y-%m-%d %H:%M").replace(tzinfo=PARIS)
+            expected = exact.Utc().replace(tzinfo=datetime.UTC)
+            assert abs((local - expected).total_seconds()) <= 6 * 60
+        assert window.score == 100
 
-        import numpy as np
+    def test_no_window_where_the_night_never_gets_dark(self, monkeypatch):
+        _freeze(monkeypatch, datetime.datetime(2026, 6, 21, 2, 0, tzinfo=ZoneInfo("Europe/Stockholm")))
+        windows = AstroTonightService(59.33, 18.07, "Europe/Stockholm").best_windows_all_modes()
+        assert {window.start for window in windows.values()} == {"Not found"}
+        assert {window.score for window in windows.values()} == {0}
 
-        svc = AstroTonightService(45.5, -73.5, "America/Montreal")
-        n = 145  # 18:00 → 06:00 at 5-min steps
 
-        # Window 1: slots 0-39 dark (200 min) → becomes best during scan
-        # Slots 40-104: not dark
-        # Window 2: slots 105-144 dark (39 × 5 = 195 min at end) → shorter, does not replace
-        sun_alts = np.full(n, 5.0)
-        sun_alts[:40] = -20.0
-        sun_alts[105:] = -20.0
-        moon_alts = np.full(n, -5.0)  # moon always below horizon
+class TestLongestWindow:
+    """Which run of usable samples is kept."""
 
-        def _make_alt_mock(alts_array):
-            alt_mock = MagicMock()
-            alt_mock.to_value.return_value = alts_array
-            transformed = MagicMock()
-            transformed.alt = alt_mock
-            coord = MagicMock()
-            coord.transform_to.return_value = transformed
-            return coord
+    def _windows(self, monkeypatch, sun_alts, moon_alts, illumination=50.0):
+        _freeze(monkeypatch, datetime.datetime(2026, 12, 21, 20, 0, tzinfo=PARIS))
+        monkeypatch.setattr(
+            moon_astrotonight,
+            "night_body_altitude_grid",
+            lambda *_args, **_kw: _grid_of(sun_alts, moon_alts, illumination),
+        )
+        return AstroTonightService(48.85, 2.35, "Europe/Paris").best_windows_all_modes()
 
-        with (
-            patch('astroweather.moon_astrotonight.get_sun', return_value=_make_alt_mock(sun_alts)),
-            patch('astroweather.moon_astrotonight.get_body', return_value=_make_alt_mock(moon_alts)),
-            patch('astroweather.moon_astrotonight.Time', return_value=MagicMock()),
-            patch('astroweather.moon_astrotonight.AltAz', return_value=MagicMock()),
-            patch.object(svc, '_moon_illumination', return_value=50.0),
-        ):
-            result = svc.best_windows_all_modes()
+    def test_the_longest_run_wins_wherever_it_is(self, monkeypatch):
+        sun_alts = np.full(289, 5.0)
+        sun_alts[20:40] = -20.0
+        sun_alts[60:110] = -20.0
+        sun_alts[150:170] = -20.0
+        window = self._windows(monkeypatch, sun_alts, np.full(289, -5.0))["strict"]
+        assert window.duration_hours == pytest.approx(50 * 5 / 60, abs=0.01)
+        assert window.start == "2026-12-21 17:00"
+        assert window.end == "2026-12-21 21:10"
 
-        # Best window should be window 1 (200 min ≈ 3.33 h), not window 2 (195 min)
-        assert result['strict'].duration_hours == pytest.approx(200 / 60, abs=0.05)
+    def test_a_run_that_lasts_to_the_end_is_closed(self, monkeypatch):
+        window = self._windows(monkeypatch, np.full(289, -20.0), np.full(289, -5.0))["strict"]
+        assert window.end == "2026-12-22 12:00"
+
+    def test_each_mode_has_its_own_moon_rule(self, monkeypatch):
+        """Down for strict, below 5 degrees for practical, faint for illumination."""
+        sun_alts = np.full(289, -20.0)
+        moon_alts = np.full(289, 40.0)
+        moon_alts[:12] = -1.0
+        moon_alts[12:36] = 3.0
+        bright = self._windows(monkeypatch, sun_alts, moon_alts)
+        assert bright["strict"].duration_hours == 1.0
+        assert bright["practical"].duration_hours == 3.0
+        assert bright["illumination"].start == "Not found"
+        faint = self._windows(monkeypatch, sun_alts, moon_alts, illumination=14.9)
+        assert faint["illumination"].duration_hours == pytest.approx(24.08, abs=0.01)

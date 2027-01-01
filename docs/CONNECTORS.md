@@ -468,7 +468,7 @@ key and the VAPID keys already follow. Consequences:
 ### MQTT connections
 
 A broker is declared once, as a connection (`utils/mqtt_connections.py`, managed in
-App settings -> Configuration through `blueprints/mqtt_connections.py`), and shared by every
+App settings -> Network through `blueprints/mqtt_connections.py`), and shared by every
 connector that talks MQTT - the Home Assistant publisher and the AllSky sensor reader today, a
 Home Assistant sensor reader tomorrow - on the same broker or on separate ones.
 

@@ -666,6 +666,15 @@ class AstroWeatherAnalyzer:
 
         return result
 
+    def analyze_forecast(self, df: pd.DataFrame) -> pd.DataFrame:
+        """A fetched forecast with every analysis column ``observation_scores`` and the charts read."""
+        df = self.analyze_cloud_layers(df)
+        df = self.calculate_seeing_forecast(df)
+        df = self.calculate_transparency_forecast(df)
+        df = self.analyze_dew_point_alerts(df)
+        df = self.analyze_wind_tracking_impact(df)
+        return self.analyze_precipitation_impact(df)
+
     def generate_comprehensive_analysis(self, forecast_hours: int = 24) -> dict[str, Any] | None:
         """
         Generate comprehensive astrophotography weather analysis
@@ -679,15 +688,7 @@ class AstroWeatherAnalyzer:
                 logger.warning("Could not fetch weather data")
                 return None
 
-            df = weather_data["data"]
-
-            # Apply all analysis methods
-            df = self.analyze_cloud_layers(df)
-            df = self.calculate_seeing_forecast(df)
-            df = self.calculate_transparency_forecast(df)
-            df = self.analyze_dew_point_alerts(df)
-            df = self.analyze_wind_tracking_impact(df)
-            df = self.analyze_precipitation_impact(df)
+            df = self.analyze_forecast(weather_data["data"])
 
             # Convert datetime for JSON serialization
             df_json = df.copy()

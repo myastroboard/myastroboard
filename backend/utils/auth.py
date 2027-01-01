@@ -78,6 +78,7 @@ STARTUP_SUBTABS_BY_MAIN: dict[str, tuple[str, ...]] = {
         'skytonight-beginner',
         'skytonight-bodies',
         'skytonight-comets',
+        'skytonight-transients',
         'plan-my-night',
     ),
     'spaceflight': ('launches', 'astronauts', 'space-events', 'orbital-stations'),
@@ -96,7 +97,17 @@ STARTUP_SUBTABS_BY_MAIN: dict[str, tuple[str, ...]] = {
     'observatory': (),
     'equipment': ('combinations', 'fov', 'exposure-calc', 'telescopes', 'cameras', 'mounts', 'filters', 'accessories'),
     'my-settings': ('customize', 'profile', 'location', 'notifications', 'security'),
-    'parameters': ('locations', 'configuration', 'connectors', 'logs', 'users', 'metrics', 'backup-restore'),
+    'parameters': (
+        'locations',
+        'skytonight-settings',
+        'sharing',
+        'network',
+        'connectors',
+        'logs',
+        'users',
+        'metrics',
+        'backup-restore',
+    ),
 }
 ALLOWED_STARTUP_MAIN_TABS = set(STARTUP_SUBTABS_BY_MAIN)
 ALLOWED_STARTUP_SUBTABS = {subtab for subtabs in STARTUP_SUBTABS_BY_MAIN.values() for subtab in subtabs}
@@ -104,6 +115,7 @@ ALLOWED_STARTUP_SUBTABS = {subtab for subtabs in STARTUP_SUBTABS_BY_MAIN.values(
 _MOVED_STARTUP_SUBTABS = {
     ('astrodex', 'plan-my-night'): ('skytonight', 'plan-my-night'),  # v1.10
     ('spaceflight', 'iss'): ('spaceflight', 'orbital-stations'),
+    ('parameters', 'configuration'): ('parameters', 'skytonight-settings'),  # v1.11, split in three
 }
 # A stored account may still hold one of these: it must stay valid, or one such account would
 # fail the load of every account. sanitize_user_preferences() maps it to its new place.
@@ -139,9 +151,9 @@ _DSO_VIEW_BOOL_FILTERS = {'fotoEnabled', 'fovFit'}
 MAX_PREFERENCE_LOCATION_IDS = 50
 MAX_LOCATION_ID_LENGTH = 64
 # Range of the numbers a notification trigger holds. Mirrors the fixed <select> options backing
-# #notif-lead-<id> (1 min to 7 days) and #notif-kp-threshold (Kp index, standardized 0-9) in
-# templates/index.html.
-_TRIGGER_NUMBER_RANGES = {'lead_minutes': (1, 10080), 'kp_threshold': (0, 9)}
+# #notif-lead-<id> (1 min to 7 days), #notif-kp-threshold (Kp index, standardized 0-9) and
+# #notif-magnitude-limit in templates/index.html.
+_TRIGGER_NUMBER_RANGES = {'lead_minutes': (1, 10080), 'kp_threshold': (0, 9), 'magnitude_limit': (8, 16)}
 
 DEFAULT_USER_PREFERENCES = {
     'startup_main_tab': 'forecast-astro',
@@ -184,6 +196,12 @@ DEFAULT_USER_PREFERENCES = {
             'N8': {'enabled': True, 'lead_minutes': 10},
             # Lead time in day-equivalent minutes (2 days), like static/js/notifications.js
             'N9': {'enabled': True, 'lead_minutes': 2880},
+            # Best night of the week: opt-in, it is planning news and not an event about to happen
+            'N10': {'enabled': False},
+            # Remarkable sky event (close conjunction, occultation, Lunar X): opt-in, added after N1-N9
+            'N11': {'enabled': False, 'lead_minutes': 720},
+            # New supernova or nova: opt-in; the limit is the magnitude it had when it was found
+            'N12': {'enabled': False, 'magnitude_limit': 13},
         },
     },
     # Multi-location profiles (v1.2):
@@ -291,7 +309,7 @@ def _valid_location_ids(value: list[Any]) -> list[str]:
 
 
 def _trigger_number_error(key: str, value: Any) -> str | None:
-    """Return why ``lead_minutes`` or ``kp_threshold`` is invalid, or None when it is valid."""
+    """Return why a number of ``_TRIGGER_NUMBER_RANGES`` is invalid, or None when it is valid."""
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         return "must be a number"
     low, high = _TRIGGER_NUMBER_RANGES[key]
@@ -1025,6 +1043,7 @@ class UserManager:
         if self._username_taken(username):
             raise ValueError(f"User {username} already exists")
         self._check_not_a_display_name(username)
+        self._check_not_a_public_address(username)
 
         if role not in [ROLE_ADMIN, ROLE_USER, ROLE_READ_ONLY]:
             raise ValueError(f"Invalid role: {role}")
@@ -1093,6 +1112,16 @@ class UserManager:
             if key and key == user_identity.name_key(user.profile.get('display_name')):
                 raise ValueError(f"Name {username} is the display name of another member")
 
+    def _check_not_a_public_address(self, username: str):
+        """Raise ValueError when ``username`` reads like the address of a public page, anybody's.
+
+        The other half of ``_check_public_slug``: that address would give a login name away.
+        """
+        for user in self.users.values():
+            slug = user_identity.sanitize_profile(user.profile)['public_page']['slug']
+            if slug and user_identity.reads_like(slug, username):
+                raise ValueError(f"Name {username} is the address of a public page")
+
     def get_user_by_id(self, user_id: str):
         """Get user by UUID"""
         self._reload_users_if_changed()
@@ -1128,6 +1157,7 @@ class UserManager:
             if self._username_taken(username, exclude_user_id=user_id):
                 raise ValueError(f"Username {username} already taken")
             self._check_not_a_display_name(username, exclude_user_id=user_id)
+            self._check_not_a_public_address(username)
             logger.info(f"Changing username from {user.username} to {username}")
             user.username = username
             end_sessions = True
@@ -1600,6 +1630,8 @@ class UserManager:
                 'totp_enabled': user.totp_enabled,
                 'display_name': user.display_name,
                 'avatar_url': user_identity.avatar_url(user),
+                # Address of the page this account opened to the public, None without one
+                'public_page_path': user_identity.public_page_path(user),
             }
             for user in self.users.values()
         ]
@@ -1652,6 +1684,47 @@ class UserManager:
         return copy.deepcopy(user.profile)
 
     @_serialized_users_write
+    def update_public_page(self, user_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        """Change the settings of the member's public page; raises ``user_identity.ProfileError``."""
+        self._reload_users_if_changed()
+        user = self.get_user_by_id(user_id)
+        if not user:
+            raise ValueError("User not found")
+        profile = user_identity.apply_public_page_update(user.profile, updates)
+        page = profile['public_page']
+        previous = user_identity.sanitize_profile(user.profile)['public_page']
+        if page['slug'] and page['slug'] != previous['slug']:
+            self._check_public_slug(page['slug'], user)
+        user.profile = profile
+        self.save_users()
+        if page['enabled'] != previous['enabled']:
+            logger.info(f"Public page of user {user.username} {'opened' if page['enabled'] else 'closed'}")
+        return copy.deepcopy(page)
+
+    def _check_public_slug(self, slug: str, owner: User) -> None:
+        """Refuse an address in use, or one that gives a login name away to anybody who reads it."""
+        if user_identity.reads_like(slug, owner.username):
+            raise user_identity.ProfileError('The address is the login name', 'public_page.error_slug_login_name')
+        for user in self.users.values():
+            if user.user_id == owner.user_id:
+                continue
+            other = user_identity.sanitize_profile(user.profile)['public_page']['slug']
+            # One answer for both: it does not tell which of the two it is
+            if slug == other or user_identity.reads_like(slug, user.username):
+                raise user_identity.ProfileError('Address already used', 'public_page.error_slug_taken')
+
+    def get_user_by_public_slug(self, slug: str) -> User | None:
+        """The account whose public page has this address, open or not."""
+        if not user_identity.is_public_slug(slug):
+            return None
+        self._reload_users_if_changed()
+        for user in self.users.values():
+            page = user.profile.get('public_page')
+            if isinstance(page, dict) and page.get('slug') == slug:
+                return user
+        return None
+
+    @_serialized_users_write
     def set_user_avatar(self, user_id: str, filename: str | None) -> str | None:
         """Point the profile at a new avatar file (None removes it); return the previous file name."""
         self._reload_users_if_changed()
@@ -1667,7 +1740,9 @@ class UserManager:
 
     @_serialized_users_write
     def reset_user_profile(self, user_id: str) -> str | None:
-        """Moderation: clear the display name, bio and avatar (Community choices are kept).
+        """Moderation: clear the display name, bio and avatar, and close the public page with its texts.
+
+        Community choices are kept.
 
         Returns the avatar file name that was dropped, so the caller deletes the file.
         """
@@ -1677,7 +1752,7 @@ class UserManager:
             raise ValueError("User not found")
         previous = (user.profile.get('avatar') or {}).get('filename')
         profile = copy.deepcopy(user.profile)
-        profile.update({'display_name': None, 'bio': '', 'avatar': None})
+        profile.update({'display_name': None, 'bio': '', 'avatar': None, 'public_page': None})
         user.profile = user_identity.sanitize_profile(profile)
         self.save_users()
         logger.info(f"Profile of user {user.username} (ID: {user_id}) reset by an admin")

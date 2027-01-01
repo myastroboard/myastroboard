@@ -460,6 +460,7 @@ function setupNavbarAutoCollapse() {
 const _SUBTAB_ALIASES = {
     'log-export': 'logs', // Parameters -> Log export now sits under Logs
     'iss': 'orbital-stations', // Spaceflight -> ISS became Orbital Stations (ISS + CSS)
+    'configuration': 'skytonight-settings', // App settings -> Configuration was split in three
 };
 
 function resolveSubtabAlias(subtabName) {
@@ -491,9 +492,9 @@ function switchSubTab(parentTab, subtabName, options = {}) {
         case 'location':
             if (typeof loadMyLocationSettings === 'function') loadMyLocationSettings();
             break; // My Settings tab (v1.2)
-        case 'configuration':
+        case 'network':
             if (typeof loadMqttConnections === 'function') loadMqttConnections();
-            break; // Parameters tab (the rest of the page is loaded at startup by loadConfiguration)
+            break; // Parameters tab (its other settings, SkyTonight and Identity & sharing are loaded at startup)
         case 'logs':
             loadLogs();
             loadLogLevels();
@@ -522,6 +523,7 @@ function switchSubTab(parentTab, subtabName, options = {}) {
             break; // Weather Forecast tab
         case 'astro-weather':
             loadAstroWeather();
+            loadWeekOutlook();
             break; // Astro Forecast tab
         case 'window':
             loadBestDarkWindow();

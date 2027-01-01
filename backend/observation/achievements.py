@@ -112,7 +112,7 @@ def classify_object(object_type: Any, category: Any = '', name: Any = '') -> str
         return CLASS_SUN
     if kind == 'moon' or label in ('moon', 'lune', 'luna', 'mond', 'lua'):
         return CLASS_MOON
-    if 'nebula' in kind or 'hii' in kind or 'supernova' in kind or 'molecular cloud' in kind:
+    if 'nebula' in kind or 'hii' in kind or 'remnant' in kind or 'molecular cloud' in kind:
         return CLASS_NEBULA
     if 'planet' in kind or group == 'bodies':
         return CLASS_PLANET
@@ -120,7 +120,8 @@ def classify_object(object_type: Any, category: Any = '', name: Any = '') -> str
         return CLASS_GALAXY
     if 'cluster' in kind or 'association' in kind:
         return CLASS_CLUSTER
-    if 'star' in kind:
+    # A supernova or a nova is a star, unlike what it leaves behind
+    if 'star' in kind or 'nova' in kind or 'cataclysmic' in kind:
         return CLASS_STAR
     return CLASS_OTHER
 

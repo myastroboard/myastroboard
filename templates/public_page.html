@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    {# Read by anybody, without an account (blueprints/public_page.py): no script, no inline style, and
+       only the values the route built for this page. Never pass it a user, an item or a picture record. #}
+    {% set gallery = blocks.gallery %}
+    {% set cover = gallery.pictures[0] if gallery and gallery.pictures else none %}
+    <title>{{ title }} - {{ instance.name }}</title>
+    {% include "_public_head.html" %}
+    {% include "_head_icons.html" %}
+    <meta name="robots" content="{{ 'index, nofollow' if indexable else 'noindex, nofollow' }}">
+    {% set summary = (about or t('public_page.summary', title=title)) | replace('\n', ' ') | truncate(200) %}
+    <meta name="description" content="{{ summary }}">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="{{ instance.name }}">
+    <meta property="og:title" content="{{ title }}">
+    <meta property="og:description" content="{{ summary }}">
+    {% if address %}
+    {# The same page whatever the filters and the language: one entry for the search engines #}
+    <link href="{{ address }}/u/{{ slug }}" rel="canonical">
+    <meta property="og:url" content="{{ address }}/u/{{ slug }}">
+    {% if cover %}
+    <meta property="og:image" content="{{ address }}/u/{{ slug }}/photos/{{ cover.id }}/large">
+    <meta property="og:image:type" content="image/webp">
+    <meta property="og:image:alt" content="{{ cover.name }}">
+    {% endif %}
+    {% endif %}
+    <meta name="twitter:card" content="{{ 'summary_large_image' if address and cover else 'summary' }}">
+</head>
+<body>
+    {% include "_public_header.html" %}
+    <div class="pp-hero">
+        <h1>{{ title }}</h1>
+        {% if about %}<p class="pp-about">{{ about }}</p>{% endif %}
+    </div>
+
+    <main class="pp-main">
+        {% if blocks.conditions %}
+        <section class="pp-section" aria-labelledby="pp-tonight-title">
+            <h2 id="pp-tonight-title"><i class="bi bi-cloud-moon" aria-hidden="true"></i>{{ t('public_page.tonight') }}</h2>
+            {% with conditions = blocks.conditions %}{% include "_public_conditions.html" %}{% endwith %}
+        </section>
+        {% endif %}
+
+        {% if blocks.stats %}
+        <section class="pp-section" aria-labelledby="pp-stats-title">
+            <h2 id="pp-stats-title"><i class="bi bi-bar-chart" aria-hidden="true"></i>{{ t('public_page.stats') }}</h2>
+            <dl class="pp-plate">
+                {% for figure in blocks.stats.figures %}
+                <div class="{{ 'pp-plate-first' if loop.first else 'pp-plate-figure' }}">
+                    <dt>{{ figure.label }}</dt>
+                    <dd>{% if not loop.first %}<i class="bi {{ figure.icon }}" aria-hidden="true"></i>{% endif %}{{ figure.value }}</dd>
+                </div>
+                {% endfor %}
+            </dl>
+            {% if blocks.stats.catalogues %}
+            <ul class="pp-catalogues">
+                {% for catalogue in blocks.stats.catalogues %}
+                <li>
+                    <span>{{ catalogue.name }}</span>
+                    <progress value="{{ catalogue.captured }}" max="{{ catalogue.total }}" aria-label="{{ catalogue.name }}"></progress>
+                    <span class="pp-muted">{{ catalogue.captured }} / {{ catalogue.total }}</span>
+                </li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% if gallery %}
+        <section class="pp-section" id="gallery" aria-labelledby="pp-gallery-title">
+            <h2 id="pp-gallery-title"><i class="bi bi-images" aria-hidden="true"></i>{{ t('public_page.gallery') }}</h2>
+            {% set here = base ~ '/u/' ~ slug %}
+            {% if gallery.menus %}
+            <nav class="pp-toolbar" aria-label="{{ t('public_page.filters') }}">
+                {% for menu in gallery.menus %}
+                <details class="pp-menu" name="pp-menu">
+                    <summary class="{{ 'pp-menu-active' if menu.active }}"><i class="bi {{ menu.icon }}" aria-hidden="true"></i><span>{{ menu.label }}</span></summary>
+                    <ul>
+                        {% for option in menu.options %}
+                        <li><a href="{{ here }}{{ option.link }}#gallery"{% if option.current %} aria-current="true"{% endif %}><span>{{ option.label }}</span>{% if option.count %}<span class="pp-count">{{ option.count }}</span>{% endif %}</a></li>
+                        {% endfor %}
+                    </ul>
+                </details>
+                {% endfor %}
+                <p class="pp-found">{{ t('public_page.found', count=gallery.found) }}</p>
+            </nav>
+            {% endif %}
+            {% if gallery.pictures %}
+            <ul class="pp-gallery">
+                {% for picture in gallery.pictures %}
+                <li id="thumb-{{ picture.id }}">
+                    <a href="#photo-{{ picture.id }}">
+                        <img src="{{ here }}/photos/{{ picture.id }}/small"
+                             srcset="{{ here }}/photos/{{ picture.id }}/small 400w, {{ here }}/photos/{{ picture.id }}/large 1080w"
+                             sizes="(max-width: 575px) 46vw, 290px" alt="" loading="lazy">
+                        <strong>{{ picture.name }}</strong>
+                        {% if picture.type %}<span class="pp-type">{{ picture.type }}</span>{% endif %}
+                        {% if picture.constellation %}<span class="pp-fact"><i class="bi bi-geo-alt pp-pin" aria-hidden="true"></i>{{ picture.constellation }}</span>{% endif %}
+                        {% if picture.day_text %}<span class="pp-fact"><i class="bi bi-calendar-event" aria-hidden="true"></i>{{ picture.day_text }}</span>{% endif %}
+                        {% if picture.integration %}<span class="pp-fact"><i class="bi bi-hourglass-split" aria-hidden="true"></i>{{ picture.integration }}</span>{% endif %}
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="pp-empty">{{ t('public_page.nothing_found') }} <a href="{{ here }}{{ gallery.everything }}#gallery">{{ t('public_page.show_all') }}</a></p>
+            {% endif %}
+            {% if gallery.pages > 1 %}
+            <nav class="pp-pages" aria-label="{{ t('public_page.pages') }}">
+                {% if gallery.previous is not none %}<a class="pp-button" href="{{ here }}{{ gallery.previous }}#gallery" rel="prev"><i class="bi bi-chevron-left" aria-hidden="true"></i>{{ t('public_page.page_previous') }}</a>{% endif %}
+                <span>{{ gallery.page }} / {{ gallery.pages }}</span>
+                {% if gallery.next is not none %}<a class="pp-button" href="{{ here }}{{ gallery.next }}#gallery" rel="next">{{ t('public_page.page_next') }}<i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+            </nav>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% if blocks.badges %}
+        <section class="pp-section" aria-labelledby="pp-badges-title">
+            <h2 id="pp-badges-title"><i class="bi bi-trophy" aria-hidden="true"></i>{{ t('public_page.badges') }}</h2>
+            <ul class="pp-badges">
+                {% for badge in blocks.badges %}
+                <li title="{{ badge.description }}"><i class="bi {{ badge.icon }}" aria-hidden="true"></i>{{ badge.name }}</li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+
+        {% if blocks.equipment %}
+        <section class="pp-section" aria-labelledby="pp-equipment-title">
+            <h2 id="pp-equipment-title"><i class="bi bi-camera" aria-hidden="true"></i>{{ t('public_page.equipment') }}</h2>
+            <ul class="pp-equipment">
+                {% for setup in blocks.equipment %}
+                <li>
+                    <strong>{{ setup.name }}</strong>
+                    {% if setup.telescope %}<span class="pp-fact"><i class="bi bi-binoculars" aria-hidden="true"></i>{{ setup.telescope }}</span>{% endif %}
+                    {% if setup.camera %}<span class="pp-fact"><i class="bi bi-camera" aria-hidden="true"></i>{{ setup.camera }}</span>{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
+
+        {% if not gallery and not blocks.stats and not blocks.conditions and not blocks.badges and not blocks.equipment %}
+        <section class="pp-section"><p class="pp-empty">{{ t('public_page.empty') }}</p></section>
+        {% endif %}
+    </main>
+
+    {# A picture opens when the address of the page names it (:target), so the Back button closes it #}
+    {% for picture in (gallery.pictures if gallery else []) %}
+    <div class="pp-viewer" id="photo-{{ picture.id }}" role="dialog" aria-label="{{ picture.name }}">
+        <a class="pp-viewer-close" href="#thumb-{{ picture.id }}" aria-label="{{ t('public_page.close') }}"><i class="bi bi-x-lg" aria-hidden="true"></i></a>
+        {% if loop.previtem %}<a class="pp-viewer-step pp-viewer-previous" href="#photo-{{ loop.previtem.id }}" aria-label="{{ t('public_page.previous') }}"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>{% endif %}
+        {% if loop.nextitem %}<a class="pp-viewer-step pp-viewer-next" href="#photo-{{ loop.nextitem.id }}" aria-label="{{ t('public_page.next') }}"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+        <figure>
+            <img src="{{ base }}/u/{{ slug }}/photos/{{ picture.id }}/large" alt="{{ picture.name }}" loading="lazy">
+            <figcaption>
+                <strong>{{ picture.name }}</strong>
+                {% if picture.type %}<span>{{ picture.type }}</span>{% endif %}
+                {% if picture.constellation %}<span>{{ picture.constellation }}</span>{% endif %}
+                {% if picture.day_text %}<time datetime="{{ picture.day }}">{{ picture.day_text }}</time>{% endif %}
+                {% if picture.integration %}<span>{{ t('public_page.integration', duration=picture.integration) }}</span>{% endif %}
+            </figcaption>
+        </figure>
+    </div>
+    {% endfor %}
+
+    {% include "_public_footer.html" %}
+</body>
+</html>

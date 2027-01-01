@@ -1779,7 +1779,8 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
             ax,
             0.5,
             0.5,
-            f"myastroboard.org  -  {t('common.title_html') or 'MyAstroBoard'}",
+            # The signature of the project, whatever name the instance goes by
+            f"myastroboard.org  -  {t('common.title_html').replace('{app_name}', 'MyAstroBoard') or 'MyAstroBoard'}",
             va='center',
             ha='center',
             fontsize=7.5,

@@ -77,7 +77,7 @@ Nothing else to configure: the server generates the screens' tokens itself.
 - **Behind a reverse proxy**, turn on *Trust proxy headers* ([Reverse Proxy & HTTPS](6.REVERSE_PROXY.md)).
   Otherwise every screen and browser seems to come from the proxy's address and they share one
   pairing rate limit.
-- **Under Home Assistant ingress**, set *App settings -> Configuration -> External base URL* first: a
+- **Under Home Assistant ingress**, set *App settings -> Network -> External base URL* first: a
   screen cannot sign in to Home Assistant, so it needs the server's own address.
 
 As an administrator you also see *All screens on this instance* in *My settings -> My screens*, and can
@@ -204,7 +204,7 @@ The figures are the ones of the web interface: the **score** is the observation 
 **Event animations**: when an event comes (ISS or Chinese station pass, transit, eclipse, aurora,
 meteor shower, comet, planet, Moon, equinox...), the screen plays an animation drawn for it, with a
 live countdown, until the event is over or a tap closes it. Passes and transits start 10 minutes
-before, eclipses 15 minutes before. A long press on *Tonight* replays the next event's animation.
+before, eclipses and lunar occultations 15 minutes before. A long press on *Tonight* replays the next event's animation.
 
 | ISS pass | Moon conjunction |
 |---|---|

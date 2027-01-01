@@ -9,35 +9,32 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="MyAstroBoard">
+    <meta name="apple-mobile-web-app-title" content="{{ instance.name }}">
     <meta name="app-version" content="{{ version }}">
     <meta name="description" content="MyAstroBoard - Astronomy observation planning dashboard with weather forecasts, SkyTonight targets, lunar and solar events, ISS passes, and equipment management.">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="instance-name" content="{{ instance.name }}">
     <meta name="app-base" content="{{ base }}">
     {% if demo_mode %}<meta name="demo-mode" content="1">{% endif %}
     <script src="{{ base }}/static/js/theme.js?v={{ version }}"></script>
-    <title data-i18n="common.title_html">MyAstroBoard - Astronomy Observation Planning Dashboard</title>
-    <link rel="icon" type="image/svg+xml" href="{{ base }}/static/favicon.svg">
-    <link rel="icon" type="image/x-icon" href="{{ base }}/static/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ base }}/static/ico/ios/32.png?v={{ version }}">
-    <link rel="icon" type="image/png" sizes="16x16" href="{{ base }}/static/ico/ios/16.png?v={{ version }}">
+    <title data-i18n="common.title_html">{{ instance.name }} - Astronomy Observation Planning Dashboard</title>
+    {% include "_head_icons.html" %}
     <script>
       localStorage.setItem('myastroboard_app_version', '{{ version }}');
     </script>
     {# No PWA under a sub-path (HA ingress): the manifest and service worker are root-scoped #}
     {% if not base %}
-    <link rel="manifest" href="/static/manifest.webmanifest?v={{ version }}" id="pwa-manifest">
+    <link rel="manifest" href="/manifest.webmanifest?v={{ version }}{{ instance.version }}" id="pwa-manifest">
     <script>
       (function() {
         var lang = localStorage.getItem('myastroboard_language') || '';
         var supported = ['fr', 'es', 'de', 'it', 'pt', 'ca'];
         if (supported.indexOf(lang) !== -1) {
-          document.getElementById('pwa-manifest').href = '/manifest.' + lang + '.webmanifest?v={{ version }}';
+          document.getElementById('pwa-manifest').href = '/manifest.' + lang + '.webmanifest?v={{ version }}{{ instance.version }}';
         }
       })();
     </script>
     {% endif %}
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ base }}/static/ico/ios/180.png?v={{ version }}">
     <link href="{{ base }}/static/vendor/bootstrap/css/bootstrap.min.css?v={{ version }}" rel="stylesheet">
     <!-- Bootstrap Icons loaded asynchronously - icons use font-display:swap so no FOUT on layout -->
     <link href="{{ base }}/static/vendor/bootstrap-icons/font/bootstrap-icons.min.css?v={{ version }}" rel="stylesheet" media="print" onload="this.media='all'">
@@ -97,11 +94,11 @@
         <link rel="stylesheet" href="{{ base }}/static/css/bs_timeline.css?v={{ version }}">
     </noscript>
 </head>
-<body>
+<body data-transients="{{ 'on' if transients_enabled else 'off' }}">
 
     <div class="hero text-center mb-2 pb-1">
-        <h1 class="display-5 fw-bold">
-            <img src="{{ base }}/static/img/favicon-animated.svg" alt="MyAstroBoard Logo" width="40" height="40"> MyAstroBoard
+        <h1 class="display-5 fw-bold" data-instance-part="brand">
+            {% with logo_size=40, logo_class="" %}{% include "_instance_brand.html" %}{% endwith %}
         </h1>
         <!--<p class="lead mb-2" data-i18n="common.slogan">
             Astronomy Observation Planning Dashboard
@@ -369,6 +366,16 @@
                     </h2>
                     <p class="text-muted small mb-2" data-i18n="astro_weather.night_score_description">Hourly astrophotography score from sunset to sunrise.</p>
                     <div class="night-score-timeline-scroll"><div id="night-timeline-display"></div></div>
+                </div>
+
+                <!-- Week outlook: the next seven nights (week_outlook.js) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container" id="week-outlook-main">
+                    <h2>
+                        <i class="bi bi-calendar-week icon-inline text-info" aria-hidden="true"></i>
+                        <span data-i18n="week_outlook.title">The Week Ahead</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="week_outlook.description">Seven nights, each scored over its dark hours on the same scale as tonight. The first three are a forecast, the others a trend.</p>
+                    <div id="week-outlook-display"></div>
                 </div>
 
                 <!-- Horizon Graph -->
@@ -1166,6 +1173,15 @@
                 </ul>
             </div>
 
+            <div data-instance-part="description">
+                {% if instance.description %}
+                <!-- Whose instance this is: written by the administrator, escaped by Jinja -->
+                <div class="community-instance shadow p-2 mb-3 rounded bg-sub-container">
+                    <div class="community-instance-name">{{ instance.name }}</div>
+                    <p class="instance-description">{{ instance.description }}</p>
+                </div>
+                {% endif %}
+            </div>
             <div id="community-activity-subtab" class="sub-tab-content active">
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
@@ -1421,7 +1437,7 @@
                 </ul>
             </div>
 
-            <!-- Profile Sub-tab: display name, avatar, Community choices (profile.js) -->
+            <!-- Profile Sub-tab: display name, avatar, Community choices (profile.js), public page (public_page.js) -->
             <div id="profile-subtab" class="sub-tab-content">
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
@@ -1431,6 +1447,7 @@
                         How the other members of this instance see you. Until you join the Community, they only see your display name and picture, where your name already appears (shared pictures and equipment).
                     </div>
                     <div id="profile-editor"></div>
+                    <div id="public-page-editor"></div>
                 </div>
             </div>
 
@@ -1656,7 +1673,7 @@
                     <!-- VAPID misconfiguration warning (shown to all users when server email is invalid) -->
                     <div id="notif-vapid-warning" class="alert alert-warning mb-3" role="alert" style="display:none;">
                         <i class="bi bi-exclamation-triangle-fill icon-inline" aria-hidden="true"></i>
-                        <span data-i18n="settings.notifications_vapid_not_configured">Background push notifications may not work: the contact email is not configured. Administrators can set it in App settings -> Configuration -> Notifications.</span>
+                        <span data-i18n="settings.notifications_vapid_not_configured">Background push notifications may not work: the contact email is not configured. Administrators can set it in App settings -> Network -> Notifications.</span>
                     </div>
 
                     <!-- Master toggle + enable button -->
@@ -1881,6 +1898,57 @@
                             </div>
                         </div>
 
+                        <!-- N10 - Best night of the week ahead -->
+                        <div class="col-12">
+                            <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N10" data-trigger="N10" role="switch">
+                                    <label class="form-check-label" for="notif-trigger-N10">
+                                        <i class="bi bi-calendar-week text-info icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.notifications_n10">Best night of the week</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- N11 - Remarkable sky event (close conjunction, occultation, Lunar X) -->
+                        <div class="col-12">
+                            <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N11" data-trigger="N11" role="switch">
+                                    <label class="form-check-label" for="notif-trigger-N11">
+                                        <i class="bi bi-binoculars text-info icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.notifications_n11">Remarkable sky event (close conjunction, occultation, Lunar X)</span>
+                                    </label>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 ms-auto">
+                                    <label class="form-label mb-0 text-muted small" for="notif-lead-N11" data-i18n="settings.notifications_lead_label">Notify before</label>
+                                    <select class="form-select form-select-sm notif-lead-select w-auto" id="notif-lead-N11" data-trigger="N11">
+                                        <!-- Options built by fillNotifLeadHoursSelect() (notifications.js) -->
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- N12 - New supernova or nova observable tonight (only while an admin has the list turned on) -->
+                        <div class="col-12 d-none" id="notif-row-N12">
+                            <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N12" data-trigger="N12" role="switch">
+                                    <label class="form-check-label" for="notif-trigger-N12">
+                                        <i class="bi bi-stars text-danger icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.notifications_n12">New supernova or nova observable tonight</span>
+                                    </label>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 ms-auto">
+                                    <label class="form-label mb-0 text-muted small" for="notif-magnitude-limit" data-i18n="settings.notifications_magnitude_label">Up to magnitude</label>
+                                    <select class="form-select form-select-sm w-auto" id="notif-magnitude-limit">
+                                        <!-- Options built by fillNotifMagnitudeSelect() (notifications.js) -->
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
                     </div>
 
                     <!-- Per-location mute (only shown when the user has >1 attributed location, v1.2) -->
@@ -2075,8 +2143,18 @@
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link sub-tab-btn" href="#" data-subtab="configuration">
-                            <i class="bi bi-gear text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.configuration">Configuration</span>
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="skytonight-settings">
+                            <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.skytonight_tab">SkyTonight</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="sharing">
+                            <i class="bi bi-globe2 text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.sharing_tab">Identity &amp; sharing</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="network">
+                            <i class="bi bi-hdd-network text-secondary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.network_tab">Network</span>
                         </a>
                     </li>
                     <li class="nav-item">
@@ -2130,47 +2208,8 @@
                 </div>
             </div>
 
-            <!-- Configuration Sub-tab -->
-            <div id="configuration-subtab" class="sub-tab-content">
-                <div class="shadow p-2 mb-3 rounded bg-sub-container">
-                    <h2>
-                        <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.astrodex">Astrodex</span>
-                    </h2>
-
-                    <div class="alert alert-info" role="alert">
-                        <span data-i18n="settings.astrodex_info_1">
-                            The Astrodex is shared by default between all users. Thats mean every body can fill the Astrodex, but only the owner of the picture can edit or delete it.
-                        </span><br>
-                        <span data-i18n="settings.astrodex_info_2">
-                            If needed, you can set up a private Astrodex for each user.
-                        </span>
-                    </div>
-
-                    <div class="bg-features p-3 rounded">
-                        <div id="feature-objects-wrapper" class="form-check form-switch">
-                            <input type="checkbox" id="astrodex-private" class="form-check-input" switch>
-                            <label class="form-check-label" for="astrodex-private"> <span data-i18n="settings.astrodex_private">Private Astrodex</span></label>
-                            <div class="form-text" data-i18n="settings.astrodex_private_info">Enable this option to set up a private Astrodex for each user</div>
-                        </div>
-                        <div id="feature-astrodex-map-private-wrapper" class="form-check form-switch mt-3">
-                            <input type="checkbox" id="astrodex-map-private" class="form-check-input" switch>
-                            <label class="form-check-label" for="astrodex-map-private"> <span data-i18n="settings.astrodex_map_private">Photo map private</span></label>
-                            <div class="form-text" data-i18n="settings.astrodex_map_private_info">When on (the default for new installs), each user's Photo Map shows only their own photos. When off, it shows everyone the exact GPS locations of every user's photos.</div>
-                        </div>
-                        <div id="feature-community-wrapper" class="form-check form-switch mt-3">
-                            <input type="checkbox" id="community-enabled" class="form-check-input" switch>
-                            <label class="form-check-label" for="community-enabled"> <span data-i18n="settings.community_enabled">Community tab</span></label>
-                            <div class="form-text" data-i18n="settings.community_enabled_info">The member directory, profiles and activity feed. Turning it on shares nothing by itself: each member chooses whether to join and what to show.</div>
-                        </div>
-                    </div>
-
-                    <div class="button-group mt-2">
-                        <button type="button" id="save-astrodex" class="btn btn-primary">
-                            <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="settings.save_configuration">Save Astrodex Settings</span>
-                        </button>
-                    </div>
-                </div>
-
+            <!-- SkyTonight Sub-tab: what the calculation keeps, and the lists it adds -->
+            <div id="skytonight-settings-subtab" class="sub-tab-content">
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
                         <i class="bi bi-link text-secondary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.constraints">Constraints</span>
@@ -2304,34 +2343,149 @@
                         When new SkyTonight settings are saved, a manual run may be required to see changes on dashboard, or wait for the next scheduled run.
                     </div>
 
-                    <div class="button-group">
+                    <div class="button-group d-flex flex-wrap gap-2">
                         <button type="button" id="save-advanced" class="btn btn-primary">
-                            <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="settings.save_advanced_settings">Save Advanced Settings</span>
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <button type="button" id="run-now" class="btn btn-outline-primary">
+                            <i class="bi bi-play-circle icon-inline" aria-hidden="true"></i> <span data-i18n="scheduler.run_now">Run SkyTonight Now</span>
                         </button>
                     </div>
                 </div>
 
-                <!-- Notifications (VAPID contact email) -->
+                <!-- New supernovae and novae: the contact name the Transient Name Server asks for -->
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
-                        <i class="bi bi-bell text-info icon-inline" aria-hidden="true"></i>
-                        <span data-i18n="settings.app_settings_notifications_title">Notifications</span>
+                        <i class="bi bi-stars text-danger icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="transients.title">Supernovae and novae</span>
                     </h2>
                     <div class="alert alert-info" role="alert">
-                        <span data-i18n="settings.app_settings_notifications_desc">Configure the contact email used for VAPID push notification delivery. This email is sent to push services and is not shown to users.</span>
+                        <span data-i18n="settings.tns_desc">Adds a SkyTonight sub-tab with the supernovae and novae that have just been found, and where they are tonight. The list comes from the Transient Name Server (TNS), where astronomers report them. It stays off until you type a name below.</span>
                     </div>
                     <div class="row g-3 mt-1 mb-2">
                         <div class="col-md-6">
-                            <label for="app-setting-vapid-email" class="form-label" data-i18n="settings.app_settings_vapid_email_label">VAPID contact email</label>
-                            <input type="email" id="app-setting-vapid-email" class="form-control" data-i18n-placeholder="settings.app_settings_vapid_email_placeholder" placeholder="admin@your-domain.com">
+                            <label class="form-label" for="app-setting-tns-name" data-i18n="settings.tns_name_label">Who runs this instance</label>
+                            <input type="text" class="form-control" id="app-setting-tns-name" autocomplete="off" aria-describedby="app-setting-tns-help app-setting-tns-sent" data-i18n-placeholder="settings.tns_name_placeholder" placeholder="Your name, or your club's">
+                            <div class="form-text d-none" id="app-setting-tns-status" role="status"></div>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-text mt-0" id="app-setting-tns-help" data-i18n="settings.tns_name_why">Why a name: the TNS asks every program that downloads its list to say who is behind it, so that it can tell installations apart and reach someone if one misbehaves. That is why "MyAstroBoard" is refused: it would not say who you are.</div>
+                            <div class="form-text" id="app-setting-tns-sent" data-i18n="settings.tns_name_sent">What is sent: this name and the IP address of this server, to the TNS (Weizmann Institute of Science, Israel), every few hours. Nothing about your members or your locations. Leave it empty to turn the list off.</div>
                         </div>
                     </div>
                     <div class="button-group mt-2">
-                        <button type="button" id="save-app-settings-notifications" class="btn btn-primary">
+                        <button type="button" id="save-app-settings-transients" class="btn btn-primary">
                             <i class="bi bi-save icon-inline" aria-hidden="true"></i>
                             <span data-i18n="settings.app_settings_save_btn">Save</span>
                         </button>
-                        <span id="app-settings-notifications-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                        <span id="app-settings-transients-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Identity and sharing Sub-tab: how the instance presents itself, and who sees what -->
+            <div id="sharing-subtab" class="sub-tab-content">
+                <!-- Instance identity: name, logo and description shown before signing in -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-flag text-primary icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.instance_title">Instance identity</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.instance_desc">Optional. The name and logo of your club, association or family, in place of the MyAstroBoard ones. Anyone who can open the sign-in page sees them, without an account: do not write a private address or phone number here.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-instance-name" data-i18n="settings.instance_name_label">Name</label>
+                            <input type="text" class="form-control" id="app-setting-instance-name" placeholder="MyAstroBoard" autocomplete="off" aria-describedby="app-setting-instance-name-help">
+                            <div class="form-text" id="app-setting-instance-name-help" data-i18n="settings.instance_name_help">On the sign-in page, in the header, in the browser tab and for the installed app.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-instance-logo" data-i18n="settings.instance_logo_label">Logo</label>
+                            <div class="instance-logo-field">
+                                <img id="app-setting-instance-logo-preview" class="instance-logo-preview d-none" alt="" data-i18n-title="settings.instance_logo_label">
+                                <input type="file" class="form-control" id="app-setting-instance-logo" accept="image/png,image/jpeg,image/webp" aria-describedby="app-setting-instance-logo-help">
+                                <button type="button" id="btn-remove-instance-logo" class="btn btn-outline-danger d-none">
+                                    <i class="bi bi-trash icon-inline" aria-hidden="true"></i>
+                                    <span data-i18n="settings.instance_logo_remove">Remove</span>
+                                </button>
+                            </div>
+                            <div class="form-text" id="app-setting-instance-logo-help" data-i18n="settings.instance_logo_help">PNG, JPEG or WebP, 8 MB at most. A square picture on a transparent background works best. Applied as soon as it is chosen.</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="app-setting-instance-description" data-i18n="settings.instance_description_label">Short description</label>
+                            <textarea class="form-control" id="app-setting-instance-description" rows="2" aria-describedby="app-setting-instance-description-help"></textarea>
+                            <div class="form-text" id="app-setting-instance-description-help" data-i18n="settings.instance_description_help">On the sign-in page and at the top of the Community tab.</div>
+                        </div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-instance" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-instance-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- What the members share with each other -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-people text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.astrodex_community_title">Astrodex and Community</span>
+                    </h2>
+
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.astrodex_info_1">
+                            The Astrodex is shared by default between all users. Thats mean every body can fill the Astrodex, but only the owner of the picture can edit or delete it.
+                        </span><br>
+                        <span data-i18n="settings.astrodex_info_2">
+                            If needed, you can set up a private Astrodex for each user.
+                        </span>
+                    </div>
+
+                    <div class="bg-features p-3 rounded">
+                        <div id="feature-objects-wrapper" class="form-check form-switch">
+                            <input type="checkbox" id="astrodex-private" class="form-check-input" switch>
+                            <label class="form-check-label" for="astrodex-private"> <span data-i18n="settings.astrodex_private">Private Astrodex</span></label>
+                            <div class="form-text" data-i18n="settings.astrodex_private_info">Enable this option to set up a private Astrodex for each user</div>
+                        </div>
+                        <div id="feature-astrodex-map-private-wrapper" class="form-check form-switch mt-3">
+                            <input type="checkbox" id="astrodex-map-private" class="form-check-input" switch>
+                            <label class="form-check-label" for="astrodex-map-private"> <span data-i18n="settings.astrodex_map_private">Photo map private</span></label>
+                            <div class="form-text" data-i18n="settings.astrodex_map_private_info">When on (the default for new installs), each user's Photo Map shows only their own photos. When off, it shows everyone the exact GPS locations of every user's photos.</div>
+                        </div>
+                        <div id="feature-community-wrapper" class="form-check form-switch mt-3">
+                            <input type="checkbox" id="community-enabled" class="form-check-input" switch>
+                            <label class="form-check-label" for="community-enabled"> <span data-i18n="settings.community_enabled">Community tab</span></label>
+                            <div class="form-text" data-i18n="settings.community_enabled_info">The member directory, profiles and activity feed. Turning it on shares nothing by itself: each member chooses whether to join and what to show.</div>
+                        </div>
+                    </div>
+
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-astrodex" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Public pages: whether members may open a page readable without an account -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-globe2 text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.public_pages_title">Public pages</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.public_pages_desc">Lets each member open a page that anyone can read without an account: the pictures they choose, their figures, their equipment, tonight's conditions. Each member decides for their own page, and every page starts closed. Only turn this on if the instance is reached over HTTPS.</span>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="app-setting-public-pages" role="switch">
+                        <label class="form-check-label" for="app-setting-public-pages" data-i18n="settings.public_pages_enable">Let members open a public page</label>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-public" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-public-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
                     </div>
                 </div>
 
@@ -2393,7 +2547,10 @@
                     </button>
                     <div id="picture-metadata-result" class="d-none mt-3" role="status" aria-live="polite"></div>
                 </div>
+            </div>
 
+            <!-- Network Sub-tab: how the instance is reached, and the services it sends to -->
+            <div id="network-subtab" class="sub-tab-content">
                 <!-- Reverse Proxy -->
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
@@ -2446,6 +2603,30 @@
                             <span data-i18n="settings.app_settings_save_btn">Save</span>
                         </button>
                         <span id="app-settings-proxy-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- Notifications (VAPID contact email) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-bell text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.app_settings_notifications_title">Notifications</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.app_settings_notifications_desc">Configure the contact email used for VAPID push notification delivery. This email is sent to push services and is not shown to users.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <label for="app-setting-vapid-email" class="form-label" data-i18n="settings.app_settings_vapid_email_label">VAPID contact email</label>
+                            <input type="email" id="app-setting-vapid-email" class="form-control" data-i18n-placeholder="settings.app_settings_vapid_email_placeholder" placeholder="admin@your-domain.com">
+                        </div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-notifications" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-notifications-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
                     </div>
                 </div>
 
@@ -2510,23 +2691,6 @@
                             </button>
                         </div>
                     </form>
-                    </div>
-                </div>
-
-                <!-- Actions -->
-                <div class="shadow p-2 mb-3 rounded bg-sub-container">
-                    <h2>
-                        <i class="bi bi-play-circle text-success icon-inline" aria-hidden="true"></i> <span data-i18n="settings.save_actions">Actions</span>
-                    </h2>
-
-                    <div class="alert alert-info" role="alert" data-i18n="settings.save_actions_info">
-                        When new SkyTonight settings are saved, a manual run may be required to see changes on dashboard, or wait for the next scheduled run.
-                    </div>
-
-                    <div>
-                        <button type="button" id="run-now" class="btn btn-primary mb-2">
-                            <i class="bi bi-play-circle icon-inline" aria-hidden="true"></i> <span data-i18n="scheduler.run_now">Run SkyTonight Now</span>
-                        </button>
                     </div>
                 </div>
             </div>
@@ -3623,6 +3787,7 @@
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://www.mediawiki.org/wiki/REST_API" target="_blank" rel="noopener noreferrer">Wikipedia REST API <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- object descriptions</span></li>
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://www.swpc.noaa.gov" target="_blank" rel="noopener noreferrer">NOAA SWPC <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- aurora &amp; geomagnetic forecast</span></li>
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://ssd-api.jpl.nasa.gov" target="_blank" rel="noopener noreferrer">JPL Small-Body Database <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- comet lookup data</span></li>
+                                    <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://www.wis-tns.org" target="_blank" rel="noopener noreferrer">Transient Name Server <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- new supernovae and novae</span></li>
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://svs.gsfc.nasa.gov/4720/" target="_blank" rel="noopener noreferrer">NASA's Scientific Visualization Studio <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- Moon texture (CGI Moon Kit)</span></li>
                                     <li class="mb-1 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://mymemory.translated.net" target="_blank" rel="noopener noreferrer">MyMemory Translation API <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- on-demand translation</span></li>
                                     <li class="mb-0 d-flex align-items-baseline gap-1"><a class="fw-semibold text-decoration-none" href="https://github.com/mawinkler/uptonight" target="_blank" rel="noopener noreferrer">uptonight <i class="bi bi-box-arrow-up-right icon-xs" aria-hidden="true"></i></a><span class="text-muted">- original source of bundled catalogue data</span></li>
@@ -4035,6 +4200,25 @@
         </div>
     </div>
 
+    <!-- Object information - filled by object_info.js. Its own modal, not a shared one: it opens over
+         modals that list targets, and they come back when it closes -->
+    <div class="modal fade" id="object-info-modal" tabindex="-1" aria-labelledby="object-info-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="object-info-modal-title"></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" data-i18n-aria-label="common.close" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="bg-sub-container rounded p-3" id="object-info-modal-body"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-dark" data-bs-dismiss="modal" data-i18n="common.close">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Equipment combination picker (Add to Plan My Night) - list built by skytonight.js -->
     <div class="modal fade" id="plan-combination-picker-modal" tabindex="-1"
          aria-labelledby="plan-combination-picker-modal-title" aria-hidden="true">
@@ -4126,6 +4310,7 @@
     <script src="{{ base }}/static/js/skytonight_scheduler.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/moon.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/moon_advice.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/transients.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/exports.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/planets.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/sun.js?v={{ version }}"></script>
@@ -4138,6 +4323,7 @@
     <script src="{{ base }}/static/js/spaceflight.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/weather.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/weather_astro.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/week_outlook.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/weather_alerts.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/object_info.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/visibility_calendar.js?v={{ version }}"></script>
@@ -4156,6 +4342,7 @@
     <script src="{{ base }}/static/js/progress.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/year_review.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/profile.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/public_page.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/myastrodisplay.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/community.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/config.js?v={{ version }}"></script>

@@ -2,19 +2,22 @@
 Planetary Events Service for MyAstroBoard
 
 Calculates and provides information about planetary events:
-- Planetary Conjunctions - when two planets appear very close in the sky
+- Conjunctions - two planets, a planet and a bright star, or the Moon and one of them close together in
+  the sky, and lunar occultations - the Moon passing in front of one (astroweather.close_approaches)
 - Planetary Oppositions - best visibility of outer planets (180° from Sun)
 - Planetary Elongations - maximum angular distance from the Sun
 - Retrograde Motion - apparent backward motion of planets
 
-Uses Astropy and Skyfield for accurate astronomical calculations.
+Conjunctions, oppositions and elongations are searched to the minute with Astronomy Engine, retrograde
+motion day by day with Astropy.
 All calculations account for observer location and timezone.
 """
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import astronomy
 import numpy as np
 from astropy import units as u
 from astropy.coordinates import (
@@ -24,10 +27,14 @@ from astropy.coordinates import (
 )
 from astropy.time import Time
 
+from astroweather import close_approaches
 from utils import parse_iso_to_utc
 from utils.logging_config import get_logger
 
 logger = get_logger(__name__)
+
+# A planet stays within 10 deg of opposition for less than this on each side.
+_OPPOSITION_REACH_DAYS = 20.0
 
 # Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune
 PLANETS = {
@@ -78,15 +85,18 @@ class PlanetaryEventsService:
         start_date = Time(now_utc)
         end_date = Time(now_utc + timedelta(days=days_ahead))
 
+        now = astronomy.Time.Make(
+            now_utc.year, now_utc.month, now_utc.day, now_utc.hour, now_utc.minute, now_utc.second
+        )
+
         # Pre-compute all planet + sun positions in 8 vectorized calls.
         # This replaces ~21,000 individual Astropy calls with 8 array calls.
         self._prefetch_coords(start_date, days_ahead)
 
         try:
-            events.extend(self._find_conjunctions(start_date, end_date))
-            events.extend(self._find_moon_conjunctions(start_date, days_ahead))
+            events.extend(self._find_close_approaches(now, days_ahead))
             events.extend(self._find_oppositions(start_date, end_date))
-            events.extend(self._find_elongations(start_date, end_date))
+            events.extend(self._find_elongations(now, days_ahead))
             events.extend(self._find_retrograde_periods(start_date, end_date))
         except Exception as e:
             logger.error(f"Error calculating planetary events: {e}")
@@ -110,31 +120,6 @@ class PlanetaryEventsService:
             self._coords[body] = get_body(body, t_arr, self.location)
 
     @staticmethod
-    def _parabolic_min(values: np.ndarray, idx: int, t_arr: Any, step_days: float) -> tuple[Any, float]:
-        """Refine a sampled minimum with a parabolic fit on its two neighbours.
-
-        Returns ``(refined_time, refined_value)``. Because the closest approach
-        rarely coincides with a sample, fitting a parabola to the minimum and its
-        neighbours recovers a sub-sample estimate of both the time and the
-        separation without any extra ephemeris calls. Falls back to the sampled
-        point on an array edge or a non-convex (degenerate) fit.
-        """
-        n = len(values)
-        if idx <= 0 or idx >= n - 1:
-            return t_arr[idx], float(values[idx])
-        y0 = float(values[idx - 1])
-        y1 = float(values[idx])
-        y2 = float(values[idx + 1])
-        denom = y0 - 2.0 * y1 + y2
-        if denom <= 0.0:
-            return t_arr[idx], y1
-        delta = 0.5 * (y0 - y2) / denom
-        delta = max(-1.0, min(1.0, delta))
-        refined_value = y1 + 0.5 * (y2 - y0) * delta + 0.5 * denom * (delta**2)
-        refined_time = t_arr[idx] + delta * step_days * u.day
-        return refined_time, float(refined_value)
-
-    @staticmethod
     def _find_runs(boolean_arr: np.ndarray):
         """Return (start, end) index pairs for all contiguous True runs (end is exclusive)."""
         padded = np.concatenate([[False], boolean_arr, [False]])
@@ -143,99 +128,83 @@ class PlanetaryEventsService:
         ends = np.where(transitions == -1)[0]
         return list(zip(starts, ends, strict=False))
 
-    def _find_conjunctions(self, start_date: Time, end_date: Time) -> list[dict[str, Any]]:
-        """Find conjunctions using pre-computed vectorized positions."""
-        coords = getattr(self, '_coords', None)
-        t_arr = getattr(self, '_t_arr', None)
-        if coords is None or t_arr is None:
-            return []
+    def _find_close_approaches(self, start: astronomy.Time, days_ahead: int) -> list[dict[str, Any]]:
+        """Conjunctions of the Moon, the planets and bright stars, and lunar occultations."""
+        observer = astronomy.Observer(self.latitude, self.longitude, self.elevation)
+        return [
+            self._occultation_event(approach) if approach['occultation'] else self._conjunction_event(approach)
+            for approach in close_approaches.find_approaches(observer, start, float(days_ahead))
+        ]
 
-        events = []
-        planet_list = list(PLANETS.keys())
-        n = len(t_arr)
+    def _conjunction_event(self, approach: dict[str, Any]) -> dict[str, Any]:
+        """Two objects close together: the closest moment, and when to look at them from here."""
+        first, second = approach['a'].name, approach['b'].name
+        gap = approach['separation_deg']
+        view = approach['view']
+        with_moon = first == 'Moon'
+        remarkable = close_approaches.is_remarkable(approach)
+        importance = 'low'
+        if remarkable:
+            importance = 'high'
+        elif view and approach['a'].naked_eye and approach['b'].naked_eye:
+            importance = 'medium' if view['separation_deg'] < (3.0 if with_moon else 2.0) else 'low'
+        last = view['time'] if view and view['time'].ut > approach['to'].ut else approach['to']
+        return {
+            'event_type': 'Moon Conjunction' if with_moon else 'Planetary Conjunction',
+            'title': f'{first} - {second} Conjunction',
+            'description': (
+                f'The Moon passes within {gap:.2f}° of {second}'
+                if with_moon
+                else f'{first} and {second} are {gap:.2f}° apart at their closest'
+            ),
+            'peak_time': self._local_iso(approach['time']),
+            'start_time': self._local_iso(approach['from']),
+            'end_time': self._local_iso(last),
+            'min_separation_degrees': gap,
+            'visibility': view is not None,
+            'importance': importance,
+            'remarkable': remarkable,
+            'best_time': self._local_iso(view['time']) if view else None,
+            'best_separation_degrees': round(view['separation_deg'], 3) if view else None,
+            'best_altitude_degrees': round(view['altitude_deg'], 1) if view else None,
+            'raw_data': {'planet1': first, 'planet2': second, 'separation_degrees': gap},
+        }
 
-        for i, planet1 in enumerate(planet_list):
-            for planet2 in planet_list[i + 1 :]:
-                try:
-                    seps = np.asarray(coords[planet1].separation(coords[planet2]).degree)
-                    for s, e in self._find_runs(seps < 5.0):
-                        min_idx = int(s) + int(np.argmin(seps[s:e]))
-                        peak_time, min_sep = self._parabolic_min(seps, min_idx, t_arr, self._step_days)
-                        visible = self._is_event_visible(planet1, planet2, peak_time)
-                        events.append(
-                            {
-                                'event_type': 'Planetary Conjunction',
-                                'title': f'{planet1} - {planet2} Conjunction',
-                                'description': f'{planet1} and {planet2} appear very close in the sky',
-                                'peak_time': self._to_local_iso(peak_time),
-                                'start_time': self._to_local_iso(t_arr[s]),
-                                'end_time': self._to_local_iso(t_arr[min(e, n - 1)]),
-                                'min_separation_degrees': min_sep,
-                                'visibility': visible,
-                                'importance': self._rate_importance(planet1, planet2, min_sep) if visible else 'low',
-                                'raw_data': {
-                                    'planet1': planet1,
-                                    'planet2': planet2,
-                                    'separation_degrees': min_sep,
-                                },
-                            }
-                        )
-                except Exception as ex:
-                    logger.debug(f"Error finding conjunction {planet1}-{planet2}: {ex}")
-
-        return events
-
-    def _find_moon_conjunctions(self, start_date: Time, days_ahead: int) -> list[dict[str, Any]]:
-        """Find Moon-planet conjunctions using 2-hour sampling (Moon moves ~13°/day).
-
-        The Moon covers ~1.1° per 2-hour step, well under the 3° appulse threshold,
-        so a close approach is no longer skipped between samples; a parabolic fit
-        then refines the sampled minimum to a sub-step estimate.
-        """
-        step_days = 1.0 / 12.0  # 2-hour steps
-        n = int(days_ahead / step_days) + 1
-        t_arr = start_date + np.arange(n) * step_days * u.day
-
-        try:
-            moon_coords = get_body('moon', t_arr, self.location)
-        except Exception as e:
-            logger.warning(f"Failed to fetch moon positions: {e}")
-            return []
-
-        events = []
-        threshold_deg = 3.0
-
-        for planet in PLANETS.keys():
-            try:
-                planet_coords = get_body(planet, t_arr, self.location)
-                seps = np.asarray(moon_coords.separation(planet_coords).degree)
-                for s, e in self._find_runs(seps < threshold_deg):
-                    min_idx = int(s) + int(np.argmin(seps[s:e]))
-                    peak_time, min_sep = self._parabolic_min(seps, min_idx, t_arr, step_days)
-                    visible = self._is_event_visible('moon', planet, peak_time)
-                    events.append(
-                        {
-                            'event_type': 'Moon Conjunction',
-                            'title': f'Moon - {planet} Conjunction',
-                            'description': (f'The Moon passes within {min_sep:.1f}° of {planet}'),
-                            'peak_time': self._to_local_iso(peak_time),
-                            # astropy Time accessors and arithmetic are untyped (inferred as Masked | ndarray | None)
-                            'start_time': self._to_local_iso(t_arr[s]),  # pyright: ignore[reportArgumentType]
-                            'end_time': self._to_local_iso(t_arr[min(e, n - 1)]),  # pyright: ignore[reportArgumentType]
-                            'min_separation_degrees': min_sep,
-                            'visibility': visible,
-                            'importance': 'high' if visible else 'low',
-                            'raw_data': {
-                                'planet1': 'Moon',
-                                'planet2': planet,
-                                'separation_degrees': min_sep,
-                            },
-                        }
-                    )
-            except Exception as ex:
-                logger.debug(f"Error finding Moon-{planet} conjunction: {ex}")
-
-        return events
+    def _occultation_event(self, approach: dict[str, Any]) -> dict[str, Any]:
+        """The Moon hiding a planet or a star: dated by the first contact that can be seen from here."""
+        name = approach['b'].name
+        hidden = approach['occultation']
+        contacts = {
+            key: {
+                'time': self._local_iso(hidden[key]['time']),
+                'altitude_degrees': round(hidden[key]['altitude_deg'], 1),
+                'visible': hidden[key]['visible'],
+                'limb': hidden[key]['limb'],
+            }
+            for key in ('disappearance', 'reappearance')
+        }
+        first_seen = 'disappearance' if contacts['disappearance']['visible'] else 'reappearance'
+        remarkable = close_approaches.is_remarkable(approach)
+        return {
+            'event_type': 'Lunar Occultation',
+            'title': f'Lunar Occultation: {name}',
+            'description': f'The Moon passes in front of {name}',
+            'peak_time': contacts[first_seen]['time'],
+            'start_time': contacts['disappearance']['time'],
+            'end_time': contacts['reappearance']['time'],
+            'min_separation_degrees': approach['separation_deg'],
+            'visibility': True,
+            'importance': 'high' if remarkable else 'medium',
+            'remarkable': remarkable,
+            'contacts': contacts,
+            'grazing': hidden['grazing'],
+            'raw_data': {
+                'planet1': 'Moon',
+                'planet2': name,
+                'separation_degrees': approach['separation_deg'],
+                'grazing': hidden['grazing'],
+            },
+        }
 
     def _find_oppositions(self, start_date: Time, end_date: Time) -> list[dict[str, Any]]:
         """Find oppositions using pre-computed vectorized positions."""
@@ -253,15 +222,21 @@ class PlanetaryEventsService:
                 seps = np.asarray(coords[planet].separation(coords['sun']).degree)
                 in_opposition = (seps >= 170) & (seps <= 190)
                 for s, e in self._find_runs(in_opposition):
-                    window = seps[s:e]
-                    peak_idx = s + int(np.argmin(np.abs(window - 180.0)))
-                    peak_time = t_arr[peak_idx]
+                    # Searched from before the window: today it may already be behind us
+                    first_day = t_arr[s].to_datetime()
+                    opposition = astronomy.SearchRelativeLongitude(
+                        getattr(astronomy.Body, planet),
+                        0.0,
+                        astronomy.Time.Make(first_day.year, first_day.month, first_day.day, 0, 0, 0).AddDays(
+                            -_OPPOSITION_REACH_DAYS
+                        ),
+                    )
                     events.append(
                         {
                             'event_type': 'Planetary Opposition',
                             'title': f'{planet} at Opposition',
                             'description': f'{planet} is at opposition (best visibility). Optimal for observation.',
-                            'peak_time': self._to_local_iso(peak_time),
+                            'peak_time': self._local_iso(opposition),
                             'start_time': self._to_local_iso(t_arr[s]),
                             'end_time': self._to_local_iso(t_arr[min(e, n - 1)]),
                             'elongation_degrees': 180.0,
@@ -270,7 +245,7 @@ class PlanetaryEventsService:
                             'raw_data': {
                                 'planet': planet,
                                 'elongation': 180.0,
-                                'best_viewing_time': self._to_local_iso(peak_time),
+                                'best_viewing_time': self._local_iso(opposition),
                             },
                         }
                     )
@@ -279,44 +254,34 @@ class PlanetaryEventsService:
 
         return events
 
-    def _find_elongations(self, start_date: Time, end_date: Time) -> list[dict[str, Any]]:
-        """Find maximum elongations using pre-computed vectorized positions."""
-        coords = getattr(self, '_coords', None)
-        t_arr = getattr(self, '_t_arr', None)
-        if coords is None or t_arr is None:
-            return []
-
+    def _find_elongations(self, start: astronomy.Time, days_ahead: int) -> list[dict[str, Any]]:
+        """Find the maximum elongations of Mercury and Venus."""
         events = []
-        inner_planets = ['Mercury', 'Venus']
-
-        for planet in inner_planets:
+        for planet in ('Mercury', 'Venus'):
             try:
-                elong = np.asarray(coords[planet].separation(coords['sun']).degree)
-                min_elong = PLANETS[planet]['min_elong']
-                # Local maxima: higher than both neighbours, and above visibility threshold
-                peak_mask = (elong[1:-1] > elong[:-2]) & (elong[1:-1] > elong[2:]) & (elong[1:-1] >= min_elong)
-                for raw_idx in np.where(peak_mask)[0]:
-                    peak_idx = int(raw_idx) + 1  # offset from slicing
-                    max_elong_val = float(elong[peak_idx])
-                    peak_time = t_arr[peak_idx]
-                    events.append(
-                        {
-                            'event_type': 'Planetary Elongation',
-                            'title': f'{planet} at Maximum Elongation',
-                            'description': (
-                                f'{planet} reaches maximum elongation ({max_elong_val:.1f}°). Best viewing time.'
-                            ),
-                            'peak_time': self._to_local_iso(peak_time),
-                            'elongation_degrees': max_elong_val,
-                            'visibility': True,
-                            'importance': 'medium',
-                            'raw_data': {
-                                'planet': planet,
-                                'elongation': max_elong_val,
-                                'occurs_at': self._to_local_iso(peak_time),
-                            },
-                        }
-                    )
+                found = astronomy.SearchMaxElongation(getattr(astronomy.Body, planet), start)
+                while found is not None and found.time.ut <= start.ut + days_ahead:
+                    if found.elongation >= PLANETS[planet]['min_elong']:
+                        peak_time = self._local_iso(found.time)
+                        events.append(
+                            {
+                                'event_type': 'Planetary Elongation',
+                                'title': f'{planet} at Maximum Elongation',
+                                'description': (
+                                    f'{planet} reaches maximum elongation ({found.elongation:.1f}°). Best viewing time.'
+                                ),
+                                'peak_time': peak_time,
+                                'elongation_degrees': found.elongation,
+                                'visibility': True,
+                                'importance': 'medium',
+                                'raw_data': {
+                                    'planet': planet,
+                                    'elongation': found.elongation,
+                                    'occurs_at': peak_time,
+                                },
+                            }
+                        )
+                    found = astronomy.SearchMaxElongation(getattr(astronomy.Body, planet), found.time.AddDays(1.0))
             except Exception as ex:
                 logger.debug(f"Error finding elongation for {planet}: {ex}")
 
@@ -402,46 +367,6 @@ class PlanetaryEventsService:
             logger.debug(f"Error calculating elongation for {planet}: {e}")
             return 0.0
 
-    def _is_event_visible(self, planet1: str, planet2: str, time: Time) -> bool:
-        """Check if a conjunction is visible from the location."""
-        try:
-            p1 = get_body(planet1, time, self.location)
-            p2 = get_body(planet2, time, self.location)
-
-            if p1 is None or p2 is None:
-                return False
-
-            altaz_p1 = p1.transform_to(AltAz(obstime=time, location=self.location))
-            altaz_p2 = p2.transform_to(AltAz(obstime=time, location=self.location))
-
-            if altaz_p1 is None or altaz_p2 is None:
-                return False
-
-            # Both planets must be above horizon for conjunction to be visible
-            # astropy SkyCoord attributes are untyped (inferred as SkyCoord | Any | None)
-            alt1_val = altaz_p1.alt.degree  # pyright: ignore[reportOptionalMemberAccess]
-            alt2_val = altaz_p2.alt.degree  # pyright: ignore[reportOptionalMemberAccess]
-
-            if isinstance(alt1_val, np.ndarray):
-                alt1 = float(np.real(alt1_val.flat[0]))
-            elif isinstance(alt1_val, complex):
-                alt1 = float(np.real(alt1_val))
-            else:
-                # astropy SkyCoord attributes are untyped (inferred as SkyCoord | Any | None)
-                alt1 = float(np.real(alt1_val))  # pyright: ignore[reportArgumentType, reportCallIssue]
-
-            if isinstance(alt2_val, np.ndarray):
-                alt2 = float(np.real(alt2_val.flat[0]))
-            elif isinstance(alt2_val, complex):
-                alt2 = float(np.real(alt2_val))
-            else:
-                # astropy SkyCoord attributes are untyped (inferred as SkyCoord | Any | None)
-                alt2 = float(np.real(alt2_val))  # pyright: ignore[reportArgumentType, reportCallIssue]
-
-            return alt1 > 5 and alt2 > 5
-        except Exception:
-            return False
-
     def _is_planet_visible(self, planet: str, time: Time) -> bool:
         """Check if a planet is visible from the location."""
         try:
@@ -481,21 +406,11 @@ class PlanetaryEventsService:
         except Exception:
             return False
 
+    def _local_iso(self, time: astronomy.Time) -> str:
+        """An Astronomy Engine time as an ISO string in the location's timezone, to the second."""
+        return time.Utc().replace(microsecond=0, tzinfo=UTC).astimezone(self.timezone).isoformat()
+
     def _to_local_iso(self, time: Time) -> str:
         """Convert Astropy Time to configured local timezone ISO string with offset."""
         dt = time.to_datetime(timezone=self.timezone)
         return dt.isoformat() if isinstance(dt, datetime) else str(dt)
-
-    def _rate_importance(self, planet1: str, planet2: str, separation: float) -> str:
-        """Rate the importance of a conjunction based on brightness and separation."""
-        # Major planets: Jupiter and Saturn
-        major_planets = {'Jupiter', 'Saturn'}
-        is_major = (planet1 in major_planets) or (planet2 in major_planets)
-
-        # Closer conjunctions are more impressive
-        if separation < 0.5:
-            return 'high' if is_major else 'medium'
-        elif separation < 2:
-            return 'medium'
-        else:
-            return 'low'

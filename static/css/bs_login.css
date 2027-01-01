@@ -79,6 +79,19 @@
     margin: 0;
 }
 
+/* On its own line, as large as the logo of the application */
+.login-header .instance-logo {
+    display: block;
+    height: 3em;
+    max-width: 100%;
+    margin: 0 auto 0.25em;
+}
+
+.login-header .instance-description {
+    margin-bottom: 0.75rem;
+    font-size: 1rem;
+}
+
 /* Form styling */
 .login-form .form-floating {
     margin-bottom: 1.5rem;

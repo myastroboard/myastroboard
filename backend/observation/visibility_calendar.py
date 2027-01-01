@@ -37,7 +37,7 @@ from zoneinfo import ZoneInfo
 import astropy.units as u
 import numpy as np
 
-from astroweather.moon_planner import night_body_altitude_grid
+from astroweather.moon_planner import between_sunset_and_sunrise, night_body_altitude_grid
 from observation import object_info
 from skytonight import skytonight_targets
 from skytonight.skytonight_calculator import _horizon_floor_array
@@ -184,6 +184,7 @@ def build_night_context(
         'lat_deg': lat_deg,
         'lst_hours': np.asarray(times.sidereal_time('apparent', longitude=lon_deg * u.deg).hour),
         'dark': sun_alt < _ASTRO_NIGHT_SUN_ALT,
+        'night': between_sunset_and_sunrise(sun_alt),
         'moonless': moon_alt < 0.0,
         'times_local': [dt.astimezone(tz) for dt in times.to_datetime(timezone=UTC)],
         'step_hours': _STEP_MINUTES / 60.0,
@@ -221,6 +222,7 @@ def sample_target_in_context(
     lst_hours = context['lst_hours']
     lat_deg = context['lat_deg']
     dark = context['dark']
+    night = context['night']
     step_hours = context['step_hours']
 
     target_alt, target_az = _target_altaz(ra_deg, dec_deg, lat_deg, lst_hours)
@@ -232,15 +234,17 @@ def sample_target_in_context(
     observable_hours = float(np.sum(dark & above) * step_hours)
     moonless_observable_hours = float(np.sum(dark & above & context['moonless']) * step_hours)
 
-    # Peak altitude over the whole night window (independent of Moon / twilight) so the figure is
+    # Peak altitude between sunset and sunrise (independent of Moon / twilight) so the figure is
     # still meaningful in a bright month when the target gets no dark time at all.
-    max_altitude = float(np.max(target_alt)) if target_alt.size else None
+    max_altitude = float(np.max(target_alt[night]))
 
     ha_hours = ((lst_hours - ra_deg / 15.0 + 12.0) % 24.0) - 12.0
     transit_local_time: str | None = None
     crossings = np.where((ha_hours[:-1] < 0.0) & (ha_hours[1:] >= 0.0))[0]
     times_local = context['times_local']
     for index in crossings:
+        if not (night[int(index)] or night[int(index) + 1]):
+            continue
         transit_local_time = times_local[int(index) + 1].strftime('%H:%M')
         if dark[int(index)] or dark[int(index) + 1]:
             break
@@ -250,7 +254,7 @@ def sample_target_in_context(
         'dark_hours': round(dark_hours, 2),
         'observable_hours': round(observable_hours, 2),
         'moonless_observable_hours': round(moonless_observable_hours, 2),
-        'max_altitude': round(max_altitude, 1) if max_altitude is not None else None,
+        'max_altitude': round(max_altitude, 1),
         'transit_local_time': transit_local_time,
         'moon_illumination_pct': round(context['moon_illumination_pct'], 1),
     }

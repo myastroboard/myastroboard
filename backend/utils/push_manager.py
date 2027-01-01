@@ -99,7 +99,7 @@ def load_or_generate_vapid_keys() -> dict[str, Any]:
             _VAPID_CONTACT_WARNING_EMITTED = True
             logger.warning(
                 "VAPID contact email is not configured. Push notifications may be rejected by push services. "
-                "Set it in App settings -> Configuration -> Notifications."
+                "Set it in App settings -> Network -> Notifications."
             )
     _ = _VAPID_CONTACT_WARNING_EMITTED
 

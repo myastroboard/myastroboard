@@ -1,4 +1,4 @@
-// Admin app settings: VAPID contact email, privacy, log levels, reverse-proxy flags, container restart
+// Admin app settings: VAPID contact email, instance identity, public pages, privacy, log levels, reverse-proxy flags, container restart
 
 // The proxy this page came through, as the server sees it ({ address, listed }), address null without one
 let _proxySeen = null;
@@ -27,6 +27,9 @@ async function loadAppSettings() {
             privacyTextEl.value = settings.privacy_notice_text || '';
             if (settings.privacy_notice_text_max_length) privacyTextEl.maxLength = settings.privacy_notice_text_max_length;
         }
+        _fillInstanceIdentity(settings);
+        _fillPublicPages(settings);
+        _fillTransients(settings);
     } catch (err) {
         console.error('Failed to load app settings:', err);
     }
@@ -45,6 +48,152 @@ async function saveAppSettingsPrivacy() {
         { search_engine_indexing: indexing, privacy_notice_url: privacyUrl, privacy_notice_text: privacyText },
         'privacy',
     );
+}
+
+// Instance identity: name, description and logo (utils/instance_identity.py)
+
+const INSTANCE_LOGO_MAX_BYTES = 8 * 1024 * 1024;
+
+function _fillInstanceIdentity(settings) {
+    const nameEl = document.getElementById('app-setting-instance-name');
+    const descriptionEl = document.getElementById('app-setting-instance-description');
+    if (nameEl) {
+        nameEl.value = settings.instance_name || '';
+        if (settings.instance_name_max_length) nameEl.maxLength = settings.instance_name_max_length;
+    }
+    if (descriptionEl) {
+        descriptionEl.value = settings.instance_description || '';
+        if (settings.instance_description_max_length) descriptionEl.maxLength = settings.instance_description_max_length;
+    }
+    _showInstanceLogo(settings.instance_logo_path);
+}
+
+function _showInstanceLogo(logoPath) {
+    const preview = document.getElementById('app-setting-instance-logo-preview');
+    if (preview) {
+        if (logoPath) preview.src = appUrl(logoPath);
+        else preview.removeAttribute('src');
+        preview.classList.toggle('d-none', !logoPath);
+    }
+    document.getElementById('btn-remove-instance-logo')?.classList.toggle('d-none', !logoPath);
+}
+
+async function saveAppSettingsInstance() {
+    await _saveAppSettings(
+        {
+            instance_name: document.getElementById('app-setting-instance-name')?.value || '',
+            instance_description: document.getElementById('app-setting-instance-description')?.value || '',
+        },
+        'instance',
+    );
+}
+
+/**
+ * Show the saved identity in the page without loading it again. Only the server writes these
+ * parts (the brand, the icons, the manifest), so they are taken from a fresh copy of the page.
+ */
+async function _refreshInstanceIdentity() {
+    try {
+        const response = await fetch(appUrl('/'), { cache: 'no-store' });
+        if (!response.ok || response.redirected) throw new Error(`HTTP ${response.status}`);
+        const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+
+        document.querySelectorAll('[data-instance-part]').forEach((part) => {
+            const source = fresh.querySelector(`[data-instance-part="${part.dataset.instancePart}"]`);
+            if (source) part.replaceChildren(...source.childNodes);
+        });
+        const icons = 'head link[rel="icon"], head link[rel="apple-touch-icon"]';
+        const oldIcons = [...document.querySelectorAll(icons)];
+        oldIcons[0]?.before(...fresh.querySelectorAll(icons));
+        oldIcons.forEach((link) => link.remove());
+        ['instance-name', 'apple-mobile-web-app-title'].forEach((name) => {
+            const source = fresh.querySelector(`meta[name="${name}"]`);
+            if (source) document.querySelector(`meta[name="${name}"]`)?.setAttribute('content', source.content);
+        });
+        // The address keeps its language, the version after the "?" is the new one
+        const manifest = document.getElementById('pwa-manifest');
+        const manifestVersion = fresh.getElementById('pwa-manifest')?.getAttribute('href').split('?')[1];
+        if (manifest && manifestVersion) {
+            manifest.setAttribute('href', `${manifest.getAttribute('href').split('?')[0]}?${manifestVersion}`);
+        }
+        i18n.refreshInstanceName();
+        window.languageSelector?.updatePageTranslations(); // the texts of the page itself, its title included
+        showMessage('success', i18n.t('settings.instance_saved'));
+    } catch (error) {
+        console.warn('The identity of the instance is saved, but this page could not show it:', error);
+        showMessage('success', i18n.t('settings.instance_reload'));
+    }
+}
+
+/** Send or remove the logo. */
+async function _changeInstanceLogo(options) {
+    const input = document.getElementById('app-setting-instance-logo');
+    if (input) input.disabled = true;
+    try {
+        const result = await fetchJSON('/api/admin/instance/logo', options);
+        _showInstanceLogo(result.logo_path);
+        await _refreshInstanceIdentity();
+    } catch (err) {
+        console.error('Failed to change the logo of the instance:', err);
+        const errorKey = err.data?.error_key;
+        showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'settings.instance_logo_failed'));
+    } finally {
+        if (input) {
+            input.value = '';
+            input.disabled = false;
+        }
+    }
+}
+
+async function uploadInstanceLogo(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > INSTANCE_LOGO_MAX_BYTES) {
+        event.target.value = '';
+        showMessage('error', i18n.t('settings.instance_logo_too_large'));
+        return;
+    }
+    const body = new FormData();
+    body.append('file', file);
+    await _changeInstanceLogo({ method: 'POST', body });
+}
+
+// Public pages: the switch for the whole instance (blueprints/public_page.py)
+
+function _fillPublicPages(settings) {
+    const pagesEl = document.getElementById('app-setting-public-pages');
+    if (pagesEl) pagesEl.checked = !!settings.public_pages_enabled;
+}
+
+async function saveAppSettingsPublic() {
+    await _saveAppSettings(
+        { public_pages_enabled: document.getElementById('app-setting-public-pages')?.checked ?? false },
+        'public',
+    );
+}
+
+// New supernovae and novae: the name the Transient Name Server asks for (skytonight/tns_client.py)
+
+function _fillTransients(settings) {
+    const nameEl = document.getElementById('app-setting-tns-name');
+    if (nameEl) {
+        nameEl.value = settings.tns_contact_name || '';
+        if (settings.tns_contact_name_max_length) nameEl.maxLength = settings.tns_contact_name_max_length;
+    }
+    const statusEl = document.getElementById('app-setting-tns-status');
+    if (!statusEl) return;
+    const list = settings.transients || {};
+    const lines = [];
+    if (list.through) lines.push(i18n.t('transients.through', { date: _transientDay(list.through) }));
+    if (list.failure) lines.push(i18n.t(`settings.tns_failure_${list.failure}`));
+    else if (list.state === 'pending') lines.push(i18n.t('transients.pending'));
+    statusEl.textContent = lines.join(' ');
+    statusEl.classList.toggle('text-warning', Boolean(list.failure));
+    statusEl.classList.toggle('d-none', lines.length === 0);
+}
+
+async function saveAppSettingsTransients() {
+    await _saveAppSettings({ tns_contact_name: document.getElementById('app-setting-tns-name')?.value || '' }, 'transients');
 }
 
 // Log levels and retention (Parameters -> Logs). A LOG_LEVEL / CONSOLE_LOG_LEVEL environment
@@ -151,6 +300,9 @@ async function _saveAppSettings(partial, section) {
 
         const feedbackIds = {
             notifications: 'app-settings-notifications-feedback',
+            instance: 'app-settings-instance-feedback',
+            public: 'app-settings-public-feedback',
+            transients: 'app-settings-transients-feedback',
             privacy: 'app-settings-privacy-feedback',
             proxy: 'app-settings-proxy-feedback',
             logs: 'app-settings-logs-feedback',
@@ -161,7 +313,11 @@ async function _saveAppSettings(partial, section) {
             _refreshVapidWarning();
         }
 
-        if (section === 'proxy') loadAppSettings(); // show the addresses as the server keeps them
+        // Show the addresses, and the names, as the server keeps them
+        if (['proxy', 'instance', 'transients'].includes(section)) loadAppSettings();
+        // The SkyTonight sub-tab and the N12 notification follow without loading the page again
+        if (section === 'transients') setTransientsEnabled(Boolean(partial.tns_contact_name.trim()));
+        if (section === 'instance') await _refreshInstanceIdentity();
 
         if (result.requires_restart) {
             showRestartBanner();
@@ -175,6 +331,16 @@ async function _saveAppSettings(partial, section) {
                 : 'settings.app_settings_external_base_url_invalid'));
             // A refused HTTPS-only cookie switch: show the setting as it really is (still off)
             if (errorKey === 'settings.app_settings_session_secure_needs_https') loadAppSettings();
+        } else if (err.status === 400 && section === 'instance') {
+            const errorKey = err.data?.error_key;
+            showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'settings.instance_name_invalid'));
+        } else if (section === 'transients') {
+            const errorKey = err.data?.error_key;
+            showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'common.error'));
+        } else if (section === 'public') {
+            const errorKey = err.data?.error_key;
+            showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'common.error'));
+            loadAppSettings();
         } else if (err.status === 400 && section === 'privacy') {
             const errorKey = err.data?.error_key;
             showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'settings.privacy_notice_url_invalid'));
@@ -182,7 +348,7 @@ async function _saveAppSettings(partial, section) {
     }
 }
 
-// Location data in older pictures: count first, ask, then clean (App settings -> Configuration)
+// Location data in older pictures: count first, ask, then clean (App settings -> Identity & sharing)
 // Shows where the cleanup stands: a spinner while it runs, then the outcome in an alert.
 function _showPictureMetadataStatus(variant, text, busy = false) {
     const result = document.getElementById('picture-metadata-result');
@@ -272,6 +438,20 @@ async function restartApp() {
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('save-app-settings-notifications')
         ?.addEventListener('click', saveAppSettingsNotifications);
+
+    document.getElementById('save-app-settings-instance')
+        ?.addEventListener('click', saveAppSettingsInstance);
+
+    document.getElementById('app-setting-instance-logo')
+        ?.addEventListener('change', uploadInstanceLogo);
+
+    document.getElementById('btn-remove-instance-logo')
+        ?.addEventListener('click', () => _changeInstanceLogo({ method: 'DELETE' }));
+
+    document.getElementById('save-app-settings-public')
+        ?.addEventListener('click', saveAppSettingsPublic);
+    document.getElementById('save-app-settings-transients')
+        ?.addEventListener('click', saveAppSettingsTransients);
 
     document.getElementById('save-app-settings-privacy')
         ?.addEventListener('click', saveAppSettingsPrivacy);

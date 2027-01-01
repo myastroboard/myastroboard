@@ -416,6 +416,17 @@ def test_create_enhanced_duplicate_copies_metadata_and_stamps(temp_data_dir):
     assert os.path.isfile(os.path.join(astrodex.ASTRODEX_IMAGES_DIR, dup["filename"]))
 
 
+@pytest.mark.parametrize("excluded", [True, False])
+def test_what_is_made_from_a_picture_kept_off_the_public_page_is_kept_off_it_too(temp_data_dir, excluded):
+    item, source = _seed_item_with_picture()
+    astrodex.update_picture(_UID, item["id"], source["id"], {"public_excluded": excluded})
+
+    integration.create_enhanced_duplicate(_claims_for(item, source), b"enhanced-jpeg", {})
+
+    duplicate = astrodex.get_astrodex_item(_UID, item["id"])["pictures"][1]
+    assert duplicate.get("public_excluded", False) is excluded
+
+
 def test_create_enhanced_duplicate_copy_rating(temp_data_dir, monkeypatch):
     monkeypatch.setattr(integration, "get_integration_config", lambda config=None: _cfg(copy_rating=True))
     item, source = _seed_item_with_picture()

@@ -1133,6 +1133,7 @@ def attach_astrodex_picture_to_entry(session_id: str, entry_id: str) -> Response
             'combination_id': entry.get('combination_id') or session.get('combination_id'),
             'combination_used_components': entry.get('combination_used_components'),
             'rating': payload.get('rating') if 'rating' in payload else entry.get('rating'),
+            astrodex.PUBLIC_EXCLUDED_FIELD: payload.get(astrodex.PUBLIC_EXCLUDED_FIELD),
         }
 
         rating_error = record_fields.coerce_rating(picture_data)

@@ -183,8 +183,8 @@ Full rationale and examples: [CONTRIBUTING.md#inline-style-attribute](../../CONT
 #### Modals (MANDATORY)
 
 All Bootstrap modal show/hide goes through the helpers in `static/js/utils.js`:
-`openModal(elementOrId, { backdrop, keyboard, focus, onShown, onHidden, history })`
-and `closeModal(elementOrId?)` (one id, or every shown modal when called bare).
+`openModal(elementOrId, { backdrop, keyboard, focus, onShown, onHidden, history, returnToPrevious })`
+and `closeModal(elementOrId?)` (one id, or every modal when called bare).
 
 - **NEVER** call `new bootstrap.Modal(...)` / `bootstrap.Modal.getOrCreateInstance(...)` /
   `instance.show()` / `instance.hide()` directly. `openModal` closes whatever is already on
@@ -197,6 +197,10 @@ and `closeModal(elementOrId?)` (one id, or every shown modal when called bare).
   wizard).
 - **NEVER** remove `.modal-backdrop` nodes or `body.modal-open` by hand. `forceCleanupModals()`
   (called from `switchMainTab`/`switchSubTab`) is the only safety net and it does this correctly.
+- **A detail or a form that can be opened from another modal passes `returnToPrevious: true`**: closing it
+  (cross, Escape, Back, or `closeModal(id)` after a save) brings the other modal back as it was left. Without it, the
+  modal replaces everything on screen. The two must be different elements: a detail with its own
+  entry point gets its own modal (`#object-info-modal`), never a shared shell that may be the one underneath.
 - Content goes into the modal **before** `openModal`; use `onShown` for work that needs a
   laid-out container (Leaflet/Chart.js sizing) and `onHidden` for teardown.
 - Dedicated modals live in `templates/index.html`; reuse a generic shell
@@ -370,6 +374,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - `GET /api/skytonight/data/dso`
   - `GET /api/skytonight/data/bodies`
   - `GET /api/skytonight/data/comets`
+  - `GET /api/skytonight/data/transients`, `GET /api/skytonight/transients/highlights`
   - `GET /api/skytonight/alttime/<id>`
   - `GET /api/skytonight/skymap`
   - `GET /api/skytonight/log` (`@admin_required`)
@@ -409,6 +414,7 @@ SkyTonight, push, MQTT). Several requests run at once in the same process, so:
   - **Deep Sky Objects**: Filterable/sortable table with AstroScore, magnitude, altitude, FOV score, add to Astrodex / Plan My Night
   - **Bodies**: Solar-system bodies table
   - **Comets**: Comets table
+  - **Supernovae and novae**: new objects from the Transient Name Server (hidden until the admin types a contact name)
   - **Beginner**: Beginner Catalog (hidden when the user turns it off)
   - **Plan My Night**: the user's night timeline (sub-tab id `plan-my-night`, built after Comets by `skytonight.js`; moved from Astrodex in v1.10)
 - **Astrodex sub-tabs**: Astrodex, Observation Log (the "Log" step of Plan -> Observe -> Log -> Astrodex), Projects (multi-night imaging projects), Your Sky, Progress (hidden when the user turns achievements off), Wishlist, Photo Map, Catalogue Collection
@@ -482,7 +488,7 @@ Key environment variables (set in docker-compose.yml or .env):
 
 `SECRET_KEY`, `TRUST_PROXY_HEADERS`, `SESSION_COOKIE_SECURE` and `VAPID_CONTACT_EMAIL` are no longer
 read: the secret key is generated once and stored in the database, the others are set in App settings
--> Configuration (`utils/app_settings.py` logs a warning when they are still in the environment).
+-> Network (`utils/app_settings.py` logs a warning when they are still in the environment).
 
 ## Common Tasks
 
@@ -1266,12 +1272,11 @@ Every step below is mandatory - missing any one of them causes a partial or brok
 
 1. Add the language code to the `choices` list in `scripts/translate_i18n_values.py`
 2. Run the translation script: `python scripts/translate_i18n_values.py --lang XX`; review output carefully
-3. Add the language to `_TRANSLATION_FILENAMES` in `backend/utils/i18n_utils.py`
-4. **Add the language code to the `allowed` set in `backend/app.py` -> `web_manifest_localized()`** - omitting this returns 404 for the manifest and breaks the PWA service worker install
-5. Add `'/manifest.XX.webmanifest'` and `'/static/i18n/XX.json'` to `APP_SHELL_URLS` in `static/sw.js`
-6. Add a `<option value="XX">` to the language selectors in `templates/index.html` (footer) and `templates/login.html`
-7. Add the language code to the `supported` array in the inline `<script>` block in `templates/index.html` (controls PWA manifest URL switching)
-8. Create the translated webmanifest: copy `static/manifest.webmanifest` to `static/manifest.XX.webmanifest` and translate the required keys (`description`, `lang`, `screenshots[].label`, `shortcuts[].name/short_name/description`)
+3. Add the language to `_TRANSLATION_FILENAMES` in `backend/utils/i18n_utils.py`: `/manifest.XX.webmanifest` is then served too, and its file (step 7) must exist, or the PWA service worker install breaks
+4. Add `'/manifest.XX.webmanifest'` and `'/static/i18n/XX.json'` to `APP_SHELL_URLS` in `static/sw.js`
+5. Add a `<option value="XX">` to the language selectors in `templates/index.html` (footer) and `templates/login.html`
+6. Add the language code to the `supported` array in the inline `<script>` block in `templates/index.html` (controls PWA manifest URL switching)
+7. Create the translated webmanifest: copy `static/manifest.webmanifest` to `static/manifest.XX.webmanifest` and translate the required keys (`description`, `lang`, `screenshots[].label`, `shortcuts[].name/short_name/description`)
 
 ### Translation Quality Assurance
 
@@ -1336,6 +1341,8 @@ The background cache is **selective-refresh**: the scheduler polls every 5 min b
 | `planets_tonight`     | `CACHE_TTL_PLANETS_TONIGHT`     | 1 hour   |
 | `weather_forecast`    | `WEATHER_CACHE_TTL`             | 1 hour   |
 | `astro_weather`       | `CACHE_TTL_ASTRO_WEATHER`       | 30 min   |
+| `week_outlook`        | `CACHE_TTL_WEEK_OUTLOOK`        | 3 hours  |
+| `transients`          | `CACHE_TTL_TRANSIENTS`          | 3 hours  |
 
 ### Computation Optimisations (do not regress)
 

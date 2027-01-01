@@ -1,5 +1,7 @@
 """Unit tests for backend i18n utilities (i18n_utils.py)."""
 
+import re
+from pathlib import Path
 from unittest.mock import mock_open, patch
 
 import pytest
@@ -195,3 +197,27 @@ def test_init_i18n_for_request_returns_manager():
     with patch("utils.i18n_utils._load_translation_file", return_value={}):
         result = init_i18n_for_request("en")
     assert isinstance(result, I18nManager)
+
+
+@pytest.mark.parametrize(
+    'text, key',
+    [
+        ('Canes Venatici', 'canes_venatici'),
+        ('Bo\u00f6tes', 'bootes'),
+        ('Lenticular (S0) Galaxy', 'lenticular_s0_galaxy'),
+        (' *Ass ', 'ass'),
+        ('<script>', 'script'),
+        ('', ''),
+    ],
+)
+def test_text_key(text, key):
+    """The same keys as strToTranslateKey() in the browser."""
+    assert module.text_key(text) == key
+
+
+def test_language_names_are_those_of_the_language_selector():
+    """The public pages offer the languages under the names, and in the order, of the application."""
+    template = Path(__file__).parents[2] / 'templates' / 'index.html'
+    selector = template.read_text(encoding='utf-8').split('id="language-select-footer"')[1].split('</select>')[0]
+    assert dict(re.findall(r'<option value="(..)">([^<]+)</option>', selector)) == module.LANGUAGE_NAMES
+    assert set(module.LANGUAGE_NAMES) == set(module.SUPPORTED_LANGUAGES)

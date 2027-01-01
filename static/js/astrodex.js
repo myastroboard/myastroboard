@@ -68,7 +68,7 @@ function mapCatalogueObjectType(rawType) {
     if (t.includes('globular')) return 'Globular Cluster';
     if (t.includes('galaxy')) return 'Galaxy';
     if (t.includes('planetary nebula')) return 'Planetary Nebula';
-    if (t.includes('nebula') || t.includes('supernova') || t.includes('remnant')) return 'Nebula';
+    if (t.includes('nebula') || t.includes('remnant')) return 'Nebula'; // a supernova itself is a star: Other
     if (t.includes('ionized region') || t.includes('molecular cloud')) return 'Nebula';
     if (t.includes('star cluster') || t.includes('cluster')) return 'Star Cluster';
     if (t.includes('planet')) return 'Planet';
@@ -493,6 +493,7 @@ async function loadAstrodex() {
         astrodexData.items = response.items || [];
         astrodexData.stats = response.stats || {};
         astrodexData.privateMode = response.private_mode !== false;
+        astrodexData.publicGalleryOpen = response.public_gallery_open === true;
         astrodexData.currentUserId = response.current_user_id || null;
 
         // Load equipment data for Astrodex integration
@@ -1622,6 +1623,7 @@ function renderPicturesGrid(item) {
                 <div class="card h-100">
                     <div class="astrodex-card-image-no-hover rounded">
                         <img src="${escapedImageUrl}" class="card-img-top" alt="Photo" >
+                        ${picture.public_excluded && astrodexData.publicGalleryOpen ? `<div class="public-excluded-badge" title="${i18n.t('public_page.is_excluded')}"><i class="bi bi-eye-slash" aria-hidden="true"></i><span class="visually-hidden">${i18n.t('public_page.is_excluded')}</span></div>` : ''}
                         ${picture.is_main ? `<div class="main-badge"><i class="bi bi-star-fill text-warning icon-inline" aria-hidden="true"></i> ${i18n.t('astrodex.main_picture')}</div>` : ''}
                     </div>
                     <div class="card-body">
@@ -1636,6 +1638,7 @@ function renderPicturesGrid(item) {
                         ${picture.observation_session ? `<button class="btn btn-outline-secondary" data-action="view-observation-session" data-session-id="${escapeHtml(picture.observation_session.session_id)}" title="${i18n.t('astrodex.observation_log_picture_tooltip', { date: escapeHtml(picture.observation_session.session_date || '') })}"><i class="bi bi-journal-text" aria-hidden="true"></i></button>` : ''}
                         ${!picture.is_main ? `<button class="btn btn-outline-secondary" data-action="set-main-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.set_as_main')}"><i class="bi bi-star text-warning" aria-hidden="true"></i></button>` : ''}
                         ${_myAstroShineEnabled ? `<button class="btn btn-outline-secondary" data-action="send-to-myastroshine" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.send_to_myastroshine')}"><i class="bi bi-stars text-info" aria-hidden="true"></i></button>` : ''}
+                        ${astrodexData.publicGalleryOpen ? `<button class="btn btn-outline-secondary" data-action="toggle-public-picture" data-excluded="${picture.public_excluded ? 'true' : 'false'}" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t(picture.public_excluded ? 'public_page.include' : 'public_page.exclude')}" aria-label="${i18n.t(picture.public_excluded ? 'public_page.include' : 'public_page.exclude')}"><i class="bi ${picture.public_excluded ? 'bi-eye-slash' : 'bi-globe2 text-success'}" aria-hidden="true"></i></button>` : ''}
                         <button class="btn btn-outline-secondary" data-action="share-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('share.open')}" aria-label="${i18n.t('share.open')}"><i class="bi bi-share" aria-hidden="true"></i></button>
                         <button class="btn btn-outline-secondary" data-action="edit-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.edit')}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
                         <button class="btn btn-danger" data-action="delete-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.delete')}"><i class="bi bi-trash" aria-hidden="true"></i></button>
@@ -2026,6 +2029,7 @@ async function showAddPictureModal(itemId) {
 
     openModal('#modal_lg_close', {
         backdrop: 'static',
+        returnToPrevious: true, // the item sheet
         // Leaflet must measure a fully laid-out, visible container - initializing
         // while the modal is still mid fade-in gives it the wrong size and only the
         // top-left tile renders. Wait for shown.bs.modal.
@@ -2033,6 +2037,7 @@ async function showAddPictureModal(itemId) {
     });
 
     document.getElementById('picture-rating-container')?.appendChild(_buildRatingWidget('picture', null));
+    _addPublicExclusionField('#add-picture-form', 'picture');
     _wirePictureEquipmentSection('picture', null, null);
     _wireCaptureTriadInputs('picture');
 
@@ -2097,7 +2102,8 @@ async function uploadPicture(itemId) {
             rating: _getRatingWidgetValue('picture'),
             notes: document.getElementById('picture-notes').value,
             ..._collectPictureEquipmentFields('picture'),
-            ..._collectPictureLocationFields('picture')
+            ..._collectPictureLocationFields('picture'),
+            ...collectPublicExclusion('picture')
         };
 
         const response = await fetchJSON(`/api/astrodex/items/${itemId}/pictures`, {
@@ -2139,6 +2145,56 @@ async function setMainPicture(itemId, pictureId) {
         console.error('Error setting main picture:', error);
         showMessage('error', i18n.t('astrodex.failed_to_update_main_photo'));
     }
+}
+
+/**
+ * "Keep off my public page", for the forms that add or change a picture. Null for a member without an
+ * open page that shows pictures: there is nothing to keep it off.
+ */
+function buildPublicExclusionField(prefix, excluded = false) {
+    if (!astrodexData.publicGalleryOpen) return null;
+    const field = document.createElement('div');
+    field.className = 'col-12';
+    const check = document.createElement('div');
+    check.className = 'form-check';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'form-check-input';
+    box.id = `${prefix}-public-excluded`;
+    box.checked = excluded;
+    const label = document.createElement('label');
+    label.className = 'form-check-label';
+    label.setAttribute('for', box.id);
+    label.textContent = i18n.t('public_page.exclude_label');
+    const help = document.createElement('div');
+    help.className = 'form-text';
+    help.id = `${box.id}-help`;
+    help.textContent = i18n.t('public_page.exclude_help');
+    box.setAttribute('aria-describedby', help.id);
+    check.append(box, label, help);
+    field.appendChild(check);
+    return field;
+}
+
+/** The same, at the end of a form of this page. */
+function _addPublicExclusionField(form, prefix, excluded) {
+    const field = buildPublicExclusionField(prefix, excluded);
+    if (field) document.querySelector(`${form} .form-actions`)?.before(field);
+}
+
+function collectPublicExclusion(prefix) {
+    const box = document.getElementById(`${prefix}-public-excluded`);
+    return box ? { public_excluded: box.checked } : {};
+}
+
+/** Keep a picture off the member's public page, or show it again (public_page.js). */
+async function togglePublicPicture(itemId, pictureId, excluded) {
+    if (!(await setPictureExcluded(itemId, pictureId, excluded))) return;
+    await loadAstrodex();
+    // The sheet stays open and is drawn again: its buttons tell what is on the page
+    await showAstrodexItemDetail(itemId);
+    const buttons = document.querySelectorAll('#modal_xl_close [data-action="toggle-public-picture"]');
+    [...buttons].find((button) => button.dataset.pictureId === pictureId)?.focus();
 }
 
 async function sendPictureToMyAstroShine(itemId, pictureId) {
@@ -2377,6 +2433,7 @@ async function showEditPictureModal(itemId, pictureId) {
 
     openModal('#modal_lg_close', {
         backdrop: 'static',
+        returnToPrevious: true, // the item sheet
         // See showAddPictureModal - Leaflet must measure a laid-out container.
         onShown: () => _updatePictureLocationMap('edit-picture'),
     });
@@ -2384,6 +2441,7 @@ async function showEditPictureModal(itemId, pictureId) {
     document.getElementById('edit-picture-rating-container')?.appendChild(
         _buildRatingWidget('edit-picture', picture.rating)
     );
+    _addPublicExclusionField('#edit-picture-form', 'edit-picture', picture.public_excluded === true);
     _wirePictureEquipmentSection('edit-picture', picture.combination_id || null, picture.combination_used_components);
     _wireCaptureTriadInputs('edit-picture');
 
@@ -2407,7 +2465,8 @@ async function updatePicture(itemId, pictureId) {
             rating: _getRatingWidgetValue('edit-picture'),
             notes: document.getElementById('edit-picture-notes').value,
             ..._collectPictureEquipmentFields('edit-picture', existingPicture?.combination_id),
-            ..._collectPictureLocationFields('edit-picture')
+            ..._collectPictureLocationFields('edit-picture'),
+            ...collectPublicExclusion('edit-picture')
         };
 
         await fetchJSON(`/api/astrodex/items/${itemId}/pictures/${pictureId}`, {
@@ -2995,6 +3054,12 @@ async function initializeAstrodexEventListeners() {
                     e.preventDefault();
                     if (isAllowedAstrodex) {
                         sendPictureToMyAstroShine(itemId, pictureId);
+                    }
+                    break;
+                case 'toggle-public-picture':
+                    e.preventDefault();
+                    if (isAllowedAstrodex) {
+                        togglePublicPicture(itemId, pictureId, button.getAttribute('data-excluded') !== 'true');
                     }
                     break;
                 case 'share-picture':

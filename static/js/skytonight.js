@@ -1293,13 +1293,15 @@ function _buildSkyTonightSectionButtons() {
         { key: 'beginner', icon: 'bi-book text-primary', labelKey: 'beginner_catalog_tab_label' },
         { key: 'bodies', icon: 'bi-globe2 text-warning', labelKey: 'bodies' },
         { key: 'comets', icon: 'bi-comet text-warning', labelKey: 'comets' },
+        { key: 'transients', icon: 'bi-stars text-danger', label: () => i18n.t('transients.title') },
         // After the last section that can fill a plan
         { key: 'plan', icon: 'bi-moon-stars-fill text-info', label: () => i18n.t('navbar.plan_my_night') },
         { key: 'debug', icon: 'bi-question-circle text-info', labelKey: 'target_debug' },
-    ].filter(sec => sec.key !== 'beginner' || currentUserPreferences?.beginner_catalog_enabled !== false);
+    ].filter(sec => sec.key !== 'beginner' || currentUserPreferences?.beginner_catalog_enabled !== false)
+        .filter(sec => sec.key !== 'transients' || transientsEnabled());
 
-    // If the currently-active section was just hidden (preference toggled off), fall back to 'report'.
-    if (_skytCurrentSection === 'beginner' && !sections.some(sec => sec.key === 'beginner')) {
+    // If the currently-active section was just hidden (turned off), fall back to 'report'.
+    if (['beginner', 'transients'].includes(_skytCurrentSection) && !sections.some(sec => sec.key === _skytCurrentSection)) {
         _skytCurrentSection = 'report';
     }
 
@@ -1393,6 +1395,11 @@ async function _showSkyTonightSectionData(sectionKey) {
 
     if (sectionKey === 'beginner') {
         await _showBeginnerCatalogSection(dataDiv);
+        return;
+    }
+
+    if (sectionKey === 'transients') {
+        await showTransientsSection(dataDiv);
         return;
     }
 

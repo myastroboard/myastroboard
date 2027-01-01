@@ -32,6 +32,7 @@ _ENDPOINT_MAX_BYTES: dict[str, int | None] = {
     'astrodex.upload_astrodex_image': FILE_MAX_BYTES,
     'observation_sessions.upload_observation_session_attachment': FILE_MAX_BYTES,
     'community.upload_own_avatar': FILE_MAX_BYTES,
+    'instance.upload_instance_logo': FILE_MAX_BYTES,
     'connectors_myastroshine.integration_enhanced_api': FILE_MAX_BYTES,
     'observation_sessions.preview_fits_import': FITS_IMPORT_MAX_BYTES,
     'observation_sessions.apply_fits_import': FITS_IMPORT_MAX_BYTES,

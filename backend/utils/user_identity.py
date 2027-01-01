@@ -12,6 +12,10 @@ was already shown to others; everything else on the profile (bio, badges, figure
 pictures, equipment, activity) is visible to the other members only once the user joins
 the Community and only for the blocks they turn on.
 
+``profile.public_page`` holds the choices of the member's public page, readable without an
+account (``community/public_page.py``). It has its own texts and its own blocks: nothing written
+for the members of the instance is reused there, and everything is off until the member turns it on.
+
 This module imports no feature package, so any module can use it.
 """
 
@@ -44,6 +48,14 @@ AVATAR_EXTENSIONS = frozenset({'png', 'jpg', 'jpeg', 'webp', 'gif'})
 # The profile blocks a member can show to the others, once they join the Community.
 COMMUNITY_BLOCKS: tuple[str, ...] = ('badges', 'stats', 'pictures', 'equipment', 'activity')
 
+# The blocks of the public page. Only the gallery is on once the page is open: a member who opens it is
+# told how many pictures it shows, and can keep some off it.
+PUBLIC_PAGE_BLOCKS: tuple[str, ...] = ('gallery', 'stats', 'badges', 'equipment', 'conditions')
+PUBLIC_TITLE_MAX_LENGTH = 60
+PUBLIC_ABOUT_MAX_LENGTH = 600
+PUBLIC_SLUG_MIN_LENGTH = 3
+PUBLIC_SLUG_MAX_LENGTH = 40
+
 DEFAULT_PROFILE: dict[str, Any] = {
     'display_name': None,
     'bio': '',
@@ -57,10 +69,27 @@ DEFAULT_PROFILE: dict[str, Any] = {
         'show_equipment': False,
         'show_activity': True,
     },
+    'public_page': {
+        'enabled': False,
+        # Last part of its address (/u/<slug>), chosen by the member and never a login name
+        'slug': '',
+        'title': '',
+        'about': '',
+        'indexable': False,
+        # The site whose evening conditions are shown, without ever naming it
+        'location_id': '',
+        'show_gallery': True,
+        'show_stats': False,
+        'show_badges': False,
+        'show_equipment': False,
+        'show_conditions': False,
+    },
 }
 
 _AVATAR_FILENAME = re.compile(r'^[A-Za-z0-9-]+_avatar_[0-9a-f]{16}\.webp$')
 _WHITESPACE = re.compile(r'\s+')
+_PUBLIC_SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
+_LOCATION_ID = re.compile(r'[A-Za-z0-9_-]{1,80}')
 # Characters that take no room on screen, or are blank, without being spaces: joiners, direction
 # marks, fillers, variation selectors, tags (Unicode "default ignorable", and the empty Braille cell).
 _UNSEEN = re.compile(
@@ -159,7 +188,7 @@ def sanitize_profile(raw: Any) -> dict[str, Any]:
             profile['display_name'] = None
     bio = raw.get('bio')
     if isinstance(bio, str):
-        profile['bio'] = _clean_bio(bio)[:BIO_MAX_LENGTH]
+        profile['bio'] = clean_multiline_text(bio)[:BIO_MAX_LENGTH]
     avatar = raw.get('avatar')
     if isinstance(avatar, dict) and _AVATAR_FILENAME.match(str(avatar.get('filename') or '')):
         profile['avatar'] = {'filename': avatar['filename'], 'updated_at': str(avatar.get('updated_at') or '')}
@@ -168,10 +197,75 @@ def sanitize_profile(raw: Any) -> dict[str, Any]:
         for key in profile['community']:
             if isinstance(community.get(key), bool):
                 profile['community'][key] = community[key]
+    public_page = raw.get('public_page')
+    if isinstance(public_page, dict):
+        for key in public_page:
+            if key not in profile['public_page']:
+                continue
+            try:
+                profile['public_page'][key] = _public_page_value(key, public_page[key])
+            except ProfileError:
+                continue
+        if not profile['public_page']['slug']:
+            profile['public_page']['enabled'] = False
     return profile
 
 
-def normalize_display_name(value: Any) -> str | None:
+def is_public_slug(value: Any) -> bool:
+    """Whether ``value`` can be the address of a public page: lower-case letters, digits, dashes."""
+    return (
+        isinstance(value, str)
+        and PUBLIC_SLUG_MIN_LENGTH <= len(value) <= PUBLIC_SLUG_MAX_LENGTH
+        and _PUBLIC_SLUG.fullmatch(value) is not None
+    )
+
+
+def _public_page_value(key: str, value: Any) -> Any:
+    """One public page setting as it is stored. Raises ``ProfileError`` for a value that is not valid."""
+    if isinstance(DEFAULT_PROFILE['public_page'][key], bool):
+        if not isinstance(value, bool):
+            raise ProfileError(f'{key} must be true or false', 'profile.error_invalid')
+        return value
+    if value is None:
+        value = ''
+    if not isinstance(value, str):
+        raise ProfileError(f'{key} must be text', 'profile.error_invalid')
+    if key == 'slug':
+        slug = value.strip().lower()
+        if slug and not is_public_slug(slug):
+            raise ProfileError('Not a usable page address', 'public_page.error_slug_invalid')
+        return slug
+    if key == 'location_id':
+        if value and not _LOCATION_ID.fullmatch(value):
+            raise ProfileError('Unknown location', 'profile.error_invalid')
+        return value
+    text = clean_multiline_text(value)
+    if key == 'title':
+        text = _WHITESPACE.sub(' ', text)
+    if len(text) > (PUBLIC_TITLE_MAX_LENGTH if key == 'title' else PUBLIC_ABOUT_MAX_LENGTH):
+        raise ProfileError(f'{key} is too long', 'public_page.error_text_length')
+    return text
+
+
+def apply_public_page_update(profile: dict[str, Any], updates: Any) -> dict[str, Any]:
+    """A copy of ``profile`` with the changes to its public page applied. Raises ``ProfileError``.
+
+    Whether the address is free, and is not a login name, is checked by the caller, which knows
+    the other accounts (``UserManager.update_public_page``).
+    """
+    if not isinstance(updates, dict):
+        raise ProfileError('Public page payload must be an object', 'profile.error_invalid')
+    result = sanitize_profile(profile)
+    page = result['public_page']
+    for key, value in updates.items():
+        if key in page:
+            page[key] = _public_page_value(key, value)
+    if page['enabled'] and not page['slug']:
+        raise ProfileError('An open page needs an address', 'public_page.error_slug_required')
+    return result
+
+
+def normalize_display_name(value: Any, max_length: int = DISPLAY_NAME_MAX_LENGTH) -> str | None:
     """Trimmed display name with inner whitespace collapsed; None when empty.
 
     Raises ``ProfileError`` for a name that is too long or carries control characters.
@@ -183,7 +277,7 @@ def normalize_display_name(value: Any) -> str | None:
     text = _WHITESPACE.sub(' ', unicodedata.normalize('NFC', value)).strip()
     if not text:
         return None
-    if len(text) > DISPLAY_NAME_MAX_LENGTH:
+    if len(text) > max_length:
         raise ProfileError('Display name is too long', 'profile.error_display_name_length')
     if any(unicodedata.category(char) in ('Cc', 'Cf', 'Co', 'Cs') for char in text):
         raise ProfileError('Display name contains invalid characters', 'profile.error_display_name_invalid')
@@ -203,8 +297,14 @@ def name_key(name: Any) -> str:
     return _WHITESPACE.sub(' ', text).strip()
 
 
-def _clean_bio(value: str) -> str:
-    """Bio text: line breaks kept (at most two in a row), other control characters removed."""
+def reads_like(slug: str, name: str) -> bool:
+    """Whether the address ``slug`` spells ``name``, whatever its case, accents and separators."""
+    plain = unicodedata.normalize('NFKD', name_key(name))
+    return re.sub(r'[^a-z0-9]', '', plain) == slug.replace('-', '')
+
+
+def clean_multiline_text(value: str) -> str:
+    """Free text: line breaks kept (at most two in a row), other control characters removed."""
     text = unicodedata.normalize('NFC', value).replace('\r\n', '\n').replace('\r', '\n')
     text = ''.join(char for char in text if char == '\n' or unicodedata.category(char) not in ('Cc', 'Cf', 'Co', 'Cs'))
     text = re.sub(r'\n{3,}', '\n\n', text)
@@ -229,7 +329,7 @@ def apply_profile_update(profile: dict[str, Any], updates: Any) -> dict[str, Any
             bio = ''
         if not isinstance(bio, str):
             raise ProfileError('Bio must be text', 'profile.error_invalid')
-        cleaned = _clean_bio(bio)
+        cleaned = clean_multiline_text(bio)
         if len(cleaned) > BIO_MAX_LENGTH:
             raise ProfileError('Bio is too long', 'profile.error_bio_length')
         result['bio'] = cleaned
@@ -306,8 +406,17 @@ def shows_block(user: Any, block: str) -> bool:
     return bool(community.get('listed')) and bool(community.get(f'show_{block}'))
 
 
+def public_page_path(user: Any) -> str | None:
+    """Address of the page this member opened to the public, None while it is closed.
+
+    Under the root of the app. The admin switch for the whole instance is not looked at here.
+    """
+    page = _profile_of(user)['public_page']
+    return f'/u/{page["slug"]}' if page['enabled'] else None
+
+
 def community_enabled(config: Any) -> bool:
-    """The admin switch for the whole Community tab (App settings -> Configuration)."""
+    """The admin switch for the whole Community tab (App settings -> Identity & sharing)."""
     block = config.get('community') if isinstance(config, dict) else None
     return not isinstance(block, dict) or block.get('enabled') is not False
 

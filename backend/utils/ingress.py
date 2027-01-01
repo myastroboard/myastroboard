@@ -21,7 +21,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from flask import Flask, has_request_context, request
-from flask.sessions import SecureCookieSessionInterface
+from flask.sessions import SecureCookieSessionInterface, SessionMixin
 
 from utils import app_settings, request_origin, security_settings
 from utils.logging_config import get_logger
@@ -258,6 +258,17 @@ class IngressAwareSessionInterface(SecureCookieSessionInterface):
         if secure and has_request_context():
             return browser_keeps_secure_cookies()
         return secure
+
+    def should_set_cookie(self, app: Flask, session: SessionMixin) -> bool:
+        """Never with a picture or another file: the next answer carries the change instead.
+
+        A reverse proxy told to cache "assets" goes by the end of the address, ignores what the answer
+        says about caching, and keeps all of it: the next visitor would receive the cookie, and be
+        signed in as somebody else.
+        """
+        if has_request_context() and '.' in request.path.rsplit('/', 1)[-1]:
+            return False
+        return super().should_set_cookie(app, session)
 
     def get_cookie_name(self, app: Flask) -> str:
         if request.script_root:

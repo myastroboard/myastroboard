@@ -494,7 +494,7 @@ function _getObservationTimezone() {
 }
 
 // Helper function to format ISO date to local time string
-// Uses the configured observation timezone (Parameters → Configuration) so times are
+// Uses the configured observation timezone (App settings -> Locations) so times are
 // always shown in the observer's location regardless of the browser's own timezone.
 // Example output: "9:30 PM (6/30)" in US locale, "21:30 (30/06)" in many European locales
 function formatTimeThenDate(isoString, locale = navigator.language) {
@@ -793,9 +793,10 @@ function ensureVendorScriptLoaded(isLoaded, scriptUrl, cssUrl, state, libraryNam
 // `.modal-backdrop`. Several features also share the generic #modal_lg_close /
 // #modal_xl_close / #modal_full_close shells and open one straight after another.
 // Every modal show/hide goes through these helpers so exactly one modal is ever on
-// screen, each instance is disposed on hide (no orphaned focus-traps piling up on a
-// shared shell), and the hardware Back button closes the modal instead of switching
-// tabs underneath it.
+// screen (one opened over another can bring it back when it closes: `returnToPrevious`),
+// each instance is disposed on hide (no orphaned focus-traps piling up on a shared
+// shell), and the hardware Back button closes the modal instead of switching tabs
+// underneath it.
 
 /**
  * Resolve a modal argument (element, id, or "#id") to its `.modal` element.
@@ -878,7 +879,8 @@ function closeModalAndWait(elementOrId) {
 }
 
 /**
- * Hide a modal (or every shown modal when called with no argument).
+ * Hide a modal, which brings back the one it was opened over (see `returnToPrevious`).
+ * Called with no argument, hides every modal, the ones waiting underneath included.
  * @param {HTMLElement|string} [elementOrId]
  */
 function closeModal(elementOrId) {
@@ -887,7 +889,64 @@ function closeModal(elementOrId) {
         if (el) _hideModalInstance(el);
         return;
     }
+    _dropWaitingModals();
     document.querySelectorAll('.modal.show').forEach(_hideModalInstance);
+}
+
+// --- A modal opened over another one ----------------------------------------------
+// Bootstrap 5.3 cannot show two modals at once, so the one underneath is hidden while it
+// waits: its content stays in the page, its `onHidden` only runs once it is closed for
+// good, and it comes back where the reader left it. Oldest first.
+const _waitingModals = [];
+const _modalOptions = new WeakMap(); // element -> the options it was opened with
+
+/** The modal on screen, or still opening (Bootstrap adds `.show` after the backdrop fade). */
+function _modalOnScreen() {
+    return document.querySelector('.modal.show, .modal[data-mab-settled="false"]');
+}
+
+/** Put the modal on screen in the waiting list, with its place and the element in use. */
+function _keepModalWaiting(el) {
+    const scrolled = [el, el.querySelector('.modal-body')].filter(Boolean);
+    _waitingModals.push({
+        el,
+        options: _modalOptions.get(el) || {},
+        scroll: scrolled.map(node => [node, node.scrollTop]),
+        focused: el.contains(document.activeElement) ? document.activeElement : null,
+    });
+    el.dataset.mabWaiting = 'true';
+}
+
+/** Close for good the waiting modals above *keep* levels (all of them by default). */
+function _dropWaitingModals(keep = 0) {
+    _waitingModals.splice(keep).forEach(({ el, options }) => {
+        delete el.dataset.mabWaiting;
+        _runOnHidden(options);
+    });
+}
+
+function _runOnHidden(options) {
+    if (typeof options.onHidden !== 'function') return;
+    try { options.onHidden(); } catch (err) { console.error('openModal onHidden failed', err); }
+}
+
+/** Show again the modal the one just closed was opened over, unless another took its place. */
+function _returnToWaitingModal() {
+    if (!_waitingModals.length || _modalOnScreen()) return;
+    const { el, options, scroll, focused } = _waitingModals.pop();
+    delete el.dataset.mabWaiting;
+    // `onShown` already ran: the content is the one that was left
+    _presentModal(el, options, () => focused?.focus({ preventScroll: true }));
+    // Bootstrap scrolls to the top when it displays the modal, just before adding `.show`
+    const restoreScroll = () => {
+        if (!('mabSettled' in el.dataset)) return; // closed meanwhile
+        if (!el.classList.contains('show')) {
+            requestAnimationFrame(restoreScroll);
+            return;
+        }
+        scroll.forEach(([node, top]) => { node.scrollTop = top; });
+    };
+    requestAnimationFrame(restoreScroll);
 }
 
 /**
@@ -905,6 +964,10 @@ function closeModal(elementOrId) {
  * @param {boolean} [options.history=true] - push a history entry so Back closes the modal
  * @param {boolean} [options.persistent=false] - only closeModal() on this modal closes it: a
  *   tab change (forceCleanupModals) or the Back button leave it on screen
+ * @param {boolean} [options.returnToPrevious=false] - for a detail or a form that can be opened
+ *   from another modal: closing it, whatever the way, brings that other modal back as it was
+ *   left. Without it, the modal replaces everything on screen. The two need different elements:
+ *   filling a shared shell that is on screen overwrites the content to come back to.
  * @returns {Promise<object|null>} the bootstrap.Modal instance (null when the element is missing)
  *
  * Re-opening a modal that is ALREADY on screen (common for the shared #modal_lg_close /
@@ -920,20 +983,14 @@ async function openModal(elementOrId, options = {}) {
         return null;
     }
 
-    const {
-        backdrop = true,
-        keyboard = true,
-        focus = true,
-        onShown = null,
-        onHidden = null,
-        history: useHistory = true,
-        persistent = false,
-    } = options;
-
-    el.dataset.mabNoHistory = String(useHistory === false);
-    el.dataset.mabPersistent = String(persistent === true);
+    const { backdrop = true, keyboard = true, onShown = null, onHidden = null, returnToPrevious = false } = options;
 
     if (el.classList.contains('show')) {
+        _setModalFlags(el, options);
+        if (!returnToPrevious && _waitingModals.length) {
+            _dropWaitingModals();
+            _reconcileModalHistory();
+        }
         // Same modal reopened with refreshed content - don't flicker it closed/open.
         // Bootstrap can't reconfigure a live modal, so backdrop/keyboard/onHidden from
         // this call don't take effect; surface that instead of failing silently.
@@ -952,10 +1009,32 @@ async function openModal(elementOrId, options = {}) {
     }
 
     const onScreen = document.querySelector('.modal.show');
-    if (onScreen && onScreen !== el) {
-        await closeModalAndWait(onScreen);
+    if (returnToPrevious) {
+        if (onScreen) _keepModalWaiting(onScreen);
+    } else {
+        _dropWaitingModals();
     }
+    if (onScreen) await closeModalAndWait(onScreen);
 
+    return _presentModal(el, options, onShown);
+}
+
+function _setModalFlags(el, { history: useHistory = true, persistent = false }) {
+    el.dataset.mabNoHistory = String(useHistory === false);
+    el.dataset.mabPersistent = String(persistent === true);
+}
+
+/**
+ * Create the Bootstrap instance of a modal and show it: nothing else may be on screen.
+ * @param {HTMLElement} el
+ * @param {object} options - as given to openModal()
+ * @param {(() => void)|null} onShown
+ * @returns {object} the bootstrap.Modal instance
+ */
+function _presentModal(el, options, onShown) {
+    const { backdrop = true, keyboard = true, focus = true } = options;
+    _modalOptions.set(el, options);
+    _setModalFlags(el, options);
     bootstrap.Modal.getInstance(el)?.dispose();
     el.classList.remove('modal-static', 'modal-static-noscroll');
     _bindStaticBounce(el);
@@ -971,10 +1050,11 @@ async function openModal(elementOrId, options = {}) {
     el.addEventListener('hidden.bs.modal', function _cleanup() {
         el.removeEventListener('hidden.bs.modal', _cleanup);
         delete el.dataset.mabSettled;
-        if (typeof onHidden === 'function') {
-            try { onHidden(); } catch (err) { console.error('openModal onHidden failed', err); }
-        }
+        // Opened over by another modal: not closed, it waits for its turn
+        const waiting = el.dataset.mabWaiting === 'true';
+        if (!waiting) _runOnHidden(options);
         bootstrap.Modal.getInstance(el)?.dispose();
+        if (!waiting) _returnToWaitingModal();
     });
 
     instance.show();
@@ -982,39 +1062,41 @@ async function openModal(elementOrId, options = {}) {
 }
 
 // --- Back button / swipe-back closes an open modal --------------------------------
-// The first modal to open pushes ONE same-URL history entry (same URL => no
-// `hashchange`, so no tab switch); a second modal opened straight after the first
-// reuses it. `popstate` with a modal open closes every open modal instead of
-// navigating. A user-driven close (X / footer button / backdrop), once nothing is
-// left on screen, pops that synthetic entry so history stays balanced. The Guided
-// Setup Wizard opts out via data-mab-no-history / { history: false }.
-let _modalHistoryEntryActive = false;
-let _suppressNextPopstate = false;
+// Each open modal has ONE same-URL history entry (same URL => no `hashchange`, so no
+// tab switch), numbered by its level: 1, then 2 for a modal opened over the first. A
+// modal that replaces another one reuses its entry. Back steps to the entry below, so
+// `popstate` closes the modals above that level instead of navigating. A user-driven
+// close (X / footer button / backdrop) steps back over the entries no longer needed, so
+// history stays balanced. The level is read from the entry itself: a tab navigation
+// pushes one without a level. The Guided Setup Wizard opts out via data-mab-no-history /
+// { history: false }.
+let _modalHistoryStepPending = false; // history.go() is asynchronous
+
+function _modalHistoryLevel() {
+    return Number(window.history.state?.mabModal) || 0;
+}
 
 function _modalUsesHistory(target) {
     return target instanceof HTMLElement && target.dataset.mabNoHistory !== 'true';
 }
 
-// After a modal closes: if our synthetic entry is still "ours" (not already
-// consumed by the Back button or dropped by a tab navigation) and nothing is left
-// on screen, pop it so history stays balanced. The setTimeout lets a modal-to-modal
-// swap start showing the next modal first so we can detect it and keep the entry.
-// Bootstrap only adds `.modal.show` after the backdrop's fade-in (~150ms), long
-// after this 0ms callback runs, so `.modal.show` alone would miss an in-flight
-// swap - openModal() marks the incoming modal `data-mab-settled="false"`
-// synchronously (before its show transition), which is visible here.
-function _reconcileModalHistoryEntry() {
+/** Level of the modal on screen: 1, plus the modals waiting under it. 0 without a modal. */
+function _modalLevel(onScreen = _modalOnScreen()) {
+    return onScreen ? _waitingModals.length + 1 : 0;
+}
+
+// After a modal closes: step back over the entries of the levels that are gone. Only
+// ours are counted, so this never leaves the app. The setTimeout lets a modal-to-modal
+// swap, or the return to a waiting modal, start showing the next one first: openModal()
+// marks it `data-mab-settled="false"` synchronously, before its show transition.
+function _reconcileModalHistory() {
     window.setTimeout(() => {
-        if (!_modalHistoryEntryActive) return;
-        if (document.querySelector('.modal.show')) return;
-        if (document.querySelector('.modal[data-mab-settled="false"]')) return;
-        _modalHistoryEntryActive = false;
-        // Only step back if we are actually sitting on our own synthetic entry -
-        // otherwise a stray history.back() could leave the app.
-        if (window.history.state && window.history.state.mabModal) {
-            _suppressNextPopstate = true;
-            window.history.back();
-        }
+        const onScreen = _modalOnScreen();
+        if (_modalHistoryStepPending || (onScreen && !_modalUsesHistory(onScreen))) return;
+        const surplus = _modalHistoryLevel() - _modalLevel(onScreen);
+        if (surplus <= 0) return;
+        _modalHistoryStepPending = true;
+        window.history.go(-surplus);
     }, 0);
 }
 
@@ -1030,14 +1112,18 @@ function _dismissableShownModals() {
  * startup tab is applied right after the wizard opens on a first visit.
  */
 function forceCleanupModals() {
+    _dropWaitingModals();
+    // The caller is about to push its own history entry - abandon our synthetic one
+    // in place (it carries the current URL, so it stays transparent to Back/Forward).
+    if (_modalHistoryLevel()) {
+        const { mabModal, ...state } = window.history.state;
+        window.history.replaceState(state, '');
+    }
     const openModals = _dismissableShownModals();
     const persistentOnScreen = document.querySelector(
         '.modal[data-mab-persistent="true"].show, .modal[data-mab-persistent="true"][data-mab-settled="false"]'
     );
     if (!openModals.length && (persistentOnScreen || !document.querySelector('.modal-backdrop'))) return;
-    // The caller is about to push its own history entry - abandon our synthetic one
-    // in place (it carries the current URL, so it stays transparent to Back/Forward).
-    _modalHistoryEntryActive = false;
     openModals.forEach(_hideModalInstance);
     window.setTimeout(() => {
         // Something still on screen, or still opening, owns the backdrop
@@ -1065,26 +1151,27 @@ function _initModalHistory() {
 
     document.addEventListener('show.bs.modal', event => {
         if (!_modalUsesHistory(event.target)) return;
-        if (_modalHistoryEntryActive) return; // reuse the one entry for a modal-to-modal swap
-        _modalHistoryEntryActive = true;
-        window.history.pushState({ ...window.history.state, mabModal: true }, '');
+        const level = _modalLevel(event.target);
+        if (_modalHistoryLevel() >= level) return; // a swap, or the return to a waiting modal
+        window.history.pushState({ ...window.history.state, mabModal: level }, '');
     });
 
     document.addEventListener('hidden.bs.modal', event => {
         if (!_modalUsesHistory(event.target)) return;
-        _reconcileModalHistoryEntry();
+        _reconcileModalHistory();
     });
 
     window.addEventListener('popstate', () => {
-        if (_suppressNextPopstate) {
-            _suppressNextPopstate = false;
+        if (_modalHistoryStepPending) {
+            _modalHistoryStepPending = false;
             return;
         }
         const shown = _dismissableShownModals();
-        if (!shown.length) return;
-        // The browser already stepped past our synthetic entry - close every modal
-        // instead of letting the navigation through.
-        _modalHistoryEntryActive = false;
+        const level = _modalHistoryLevel();
+        if (!shown.length || level >= _modalLevel(shown[0])) return;
+        // The browser already stepped past the entry of the modal on screen: close it, and
+        // every level above the entry reached, instead of letting the navigation through.
+        _dropWaitingModals(level);
         shown.forEach(_hideModalInstance);
     });
 }

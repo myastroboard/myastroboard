@@ -369,6 +369,53 @@ class TestPlanetaryEventLocalization:
         assert title is not None
         assert desc is not None
 
+    @pytest.mark.parametrize('degrees, text', [(0.0931, '0.09'), (0.97, '0.97'), (1.234, '1.2'), (2.96, '3.0')])
+    def test_the_gap_of_a_conjunction_keeps_its_meaning(self, aggregator, degrees, text):
+        """Two decimals under one degree: 0.09 and 0.14 deg are not the same sight."""
+        for event_type, pair in (
+            ('Planetary Conjunction', ('Venus', 'Jupiter')),
+            ('Moon Conjunction', ('Moon', 'Venus')),
+        ):
+            raw = {'planet1': pair[0], 'planet2': pair[1], 'separation_degrees': degrees}
+            _title, description = aggregator._localize_planetary_text({'event_type': event_type, 'raw_data': raw})
+            assert f' {text}°' in description
+
+    def test_localize_occultation(self, aggregator, aggregator_french):
+        """A planet is translated, a star keeps its name; a graze is told."""
+        saturn = {'event_type': 'Lunar Occultation', 'raw_data': {'planet1': 'Moon', 'planet2': 'Saturn'}}
+        title, description = aggregator_french._localize_planetary_text(saturn)
+        assert 'Saturne' in title and 'Saturne' in description
+
+        raw = {'planet1': 'Moon', 'planet2': 'Alcyone', 'grazing': True}
+        title, grazing = aggregator._localize_planetary_text({'event_type': 'Lunar Occultation', 'raw_data': raw})
+        _title, plain = aggregator._localize_planetary_text(
+            {'event_type': 'Lunar Occultation', 'raw_data': raw | {'grazing': False}}
+        )
+        assert 'Alcyone' in title and grazing.startswith(plain) and len(grazing) > len(plain)
+        assert aggregator._raw_planet_fields(saturn) == ('Saturn', None)
+        assert aggregator._infer_icon_class('Lunar Occultation') == 'bi bi-moon-fill'
+
+    def test_an_event_that_is_over_leaves_the_list(self, aggregator):
+        """The cache is renewed once a day: last evening's occultation is not announced this morning."""
+        now = aggregator.local_now
+
+        def occultation(star, hours):
+            start, end = now + timedelta(hours=hours), now + timedelta(hours=hours + 1)
+            return {
+                'event_type': 'Lunar Occultation',
+                'title': star,
+                'peak_time': start.isoformat(),
+                'start_time': start.isoformat(),
+                'end_time': end.isoformat(),
+                'visibility': True,
+                'importance': 'medium',
+                'raw_data': {'planet1': 'Moon', 'planet2': star},
+            }
+
+        cache = {'events': [occultation('Spica', -3), occultation('Antares', -0.5), occultation('Regulus', 3)]}
+        listed = aggregator._extract_planetary_events(cache)
+        assert [event.raw_data['raw_data']['planet2'] for event in listed] == ['Antares', 'Regulus']
+
     def test_localize_unknown_planetary_event(self, aggregator):
         """Test localizing unknown planetary event type."""
         event_data = {
@@ -1009,6 +1056,25 @@ class TestExtractMoonPhaseEvents:
         events = aggregator._extract_moon_phase_events(data)
         assert len(events) == 1
         assert "new_moon" in events[0].id
+
+    def test_exact_new_moon_is_one_event_at_its_own_time(self, aggregator):
+        """Three nights under 2% are one New Moon, dated to the minute."""
+        peak = (aggregator.local_now + timedelta(days=3)).replace(hour=21, minute=24, second=0, microsecond=0)
+        nights = [
+            {
+                "date": (aggregator.local_now + timedelta(days=days)).date().isoformat(),
+                "moon": {"illumination_percent": 1},
+            }
+            for days in (2, 3, 4)
+        ]
+        later = peak + timedelta(days=29)
+        past = peak - timedelta(days=29)
+        times = [moment.isoformat(timespec="minutes") for moment in (past, peak, later)] + ["not-a-date", None]
+        events = aggregator._extract_moon_phase_events({"next_7_nights": nights, "new_moons": times})
+        assert [(event.title, event.peak_time, event.days_until_event) for event in events] == [
+            ("New Moon", peak.isoformat(timespec="minutes"), 3)
+        ]
+        assert aggregator._extract_moon_phase_events({"next_7_nights": nights, "new_moons": []}) == []
 
     def test_next_7_nights_mid_illumination_skipped(self, aggregator):
         """Mid-range illumination (not full/new) is ignored."""

@@ -9,7 +9,9 @@ MyAstroBoard stores its runtime configuration in its database (`data/myastroboar
 | Sub-tab | Content |
 |---------|---------|
 | **Locations** | Location presets: coordinates, timezone, sky quality, horizon profile, user attribution (see [LOCATIONS.md](LOCATIONS.md)) |
-| **Configuration** | Astrodex privacy, SkyTonight constraints, push notification contact email, privacy & search engines, reverse proxy and external base URL, [MQTT connections](#mqtt-connections), *Run SkyTonight now* |
+| **SkyTonight** | Observability constraints, *Run SkyTonight now*, supernovae and novae (see [SKYTONIGHT.md](SKYTONIGHT.md)) |
+| **Identity & sharing** | [Instance identity](#instance-identity), Astrodex and Community sharing, public pages, privacy & search engines |
+| **Network** | Reverse proxy and external base URL, contact email of the push notifications, [MQTT connections](#mqtt-connections) |
 | **Connectors** | External tool connectors (AllSky, etc.) |
 | **Logs** | Live log viewer, the last SkyTonight calculation log, log levels and retention, log export |
 | **Users** | User management, trusted networks and two-factor authentication policy (admin only) |
@@ -131,21 +133,53 @@ Stored separately (database setting `app_settings`, see [AUTHENTICATION.md](AUTH
 |---------|---------|-------------|
 | `vapid_contact_email` | `""` | Contact email for Web Push VAPID tokens (required for iOS push) |
 | `trust_proxy_headers` | `false` | Enable `X-Forwarded-For` / `X-Forwarded-Proto` forwarding (reverse proxy deployments) |
-| `proxy_addresses` | `[]` | Up to 20 IP addresses or CIDR networks the proxy headers are trusted from; empty = any address. Set in *App settings -> Configuration -> Reverse proxy* ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)) |
+| `proxy_addresses` | `[]` | Up to 20 IP addresses or CIDR networks the proxy headers are trusted from; empty = any address. Set in *App settings -> Network -> Reverse proxy* ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)) |
 | `session_cookie_secure` | `false` | Require HTTPS for session cookie |
-| `external_base_url` | `""` | `http(s)://` address other software reaches this instance at: Astrodex stream URLs and the MyAstroShine return address (whose own `callback_url_override` still wins). Empty = the address of the current request. Required under the Home Assistant sidebar panel (ingress), whose URL needs an HA login. Set in *App settings -> Configuration -> Reverse proxy* |
-| `search_engine_indexing` | `false` | Allow search engines to crawl and index the login page. Off by default for privacy: `/robots.txt` returns `Disallow: /` and the login page is served with `noindex, nofollow`. When enabled, `/robots.txt` allows `/login` and the login page adds Open Graph/JSON-LD metadata pointing to myastroboard.org |
-| `privacy_notice_url` | `""` | Address of the operator's privacy notice (`http(s)://`). When set, the "Privacy notice" links of the login page, the footer and *My settings -> Security* point to it, and `/privacy` redirects there. Set in *App settings -> Configuration -> Privacy & search engines* ([PRIVACY.md](PRIVACY.md#publishing-your-privacy-notice)) |
+| `external_base_url` | `""` | `http(s)://` address other software reaches this instance at: Astrodex stream URLs and the MyAstroShine return address (whose own `callback_url_override` still wins). Empty = the address of the current request. Required under the Home Assistant sidebar panel (ingress), whose URL needs an HA login. Set in *App settings -> Network -> Reverse proxy* |
+| `search_engine_indexing` | `false` | Allow search engines to crawl and index the login page. Off by default for privacy: `/robots.txt` returns `Disallow: /` and the login page is served with `noindex, nofollow`. When enabled, `/robots.txt` allows `/login` (and the [public pages](PUBLIC_PAGE.md), each listed only if its owner wants it) and the login page adds Open Graph/JSON-LD metadata pointing to myastroboard.org |
+| `public_pages_enabled` | `false` | Let each member open a page that anyone can read without an account. Refused while an administrator has the default password. See [PUBLIC_PAGE.md](PUBLIC_PAGE.md#for-the-admin) |
+| `instance_name` | `""` | Name of this instance (40 characters at most), in place of MyAstroBoard. See [Instance identity](#instance-identity) |
+| `instance_description` | `""` | Short description (280 characters at most) shown on the sign-in page and at the top of the Community tab |
+| `instance_logo` | `""` | Version of the uploaded logo, written by the upload itself |
+| `tns_contact_name` | `""` | Who runs this instance (80 characters at most), as the Transient Name Server asks to be told. Empty = no list of new supernovae and novae. A name that contains "MyAstroBoard" or a word beginning with "myastro" is refused. Set in *App settings -> SkyTonight -> Supernovae and novae* ([SKYTONIGHT.md](SKYTONIGHT.md#new-supernovae-and-novae)) |
+| `privacy_notice_url` | `""` | Address of the operator's privacy notice (`http(s)://`). When set, the "Privacy notice" links of the login page, the footer and *My settings -> Security* point to it, and `/privacy` redirects there. Set in *App settings -> Identity & sharing -> Privacy & search engines* ([PRIVACY.md](PRIVACY.md#publishing-your-privacy-notice)) |
 | `privacy_notice_text` | `""` | The notice itself (20,000 characters at most), shown as written at the public `/privacy` page when no address is set |
 | `log_retention_days` | `90` | Days a line stays in `myastroboard.log` and its rotated backups (0-3650). Log lines hold usernames and IP addresses, so older lines are removed once a day per process, and right away when the value is lowered. `0` disables it: only the size-based rotation (10 MB x 6 files) applies. Set in *App settings -> Logs* |
 | `log_level` | `"INFO"` | Level written to `myastroboard.log` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). Applies without a restart. The `LOG_LEVEL` environment variable, when set, overrides it. Set in *App settings -> Logs* |
 | `console_log_level` | `"WARNING"` | Level of the container output (`docker logs`, the Log tab of the Home Assistant app). The `CONSOLE_LOG_LEVEL` environment variable, when set, overrides it. Set in *App settings -> Logs* |
 
+### Instance identity
+
+**Sub-tab**: App settings -> Identity & sharing
+
+An instance shared by a club, an association or a family can carry its own **name**, **logo** and
+**short description**. All three are optional; an instance that sets nothing looks as it always did.
+
+| Where | Name | Logo | Description |
+|---|---|---|---|
+| Sign-in page | Yes | Yes | Yes |
+| Header and browser tab | Yes | Yes | |
+| Installed app ([MOBILE.md](MOBILE.md#name-and-icon-of-the-app)) | Yes | Yes | |
+| Push notifications | | Yes | |
+| Top of the Community tab | Yes | | Yes |
+
+- **All of it is public**: anyone who can open the sign-in page sees it, without an account. Do not
+  write a private address or a phone number there.
+- **Logo**: PNG, JPEG or WebP, 8 MB at most, applied as soon as it is chosen. It is re-encoded as PNG in
+  a few fixed sizes, so its metadata (the position of a photo) is not kept and the file sent is never
+  served. SVG is not accepted: it can carry a script. A square picture on a transparent background works
+  best; a wide one is never cut nor stretched.
+- **When it shows**: at once in the page where it is saved. A page already open elsewhere shows it when it is
+  loaded again, and an installed app when its system updates it ([MOBILE.md](MOBILE.md#name-and-icon-of-the-app)).
+- **What stays**: the footer, the *About* page and "Powered by MyAstroBoard" on the sign-in page keep
+  naming the application.
+- The name, the description and the logo are part of the [backup](#backup-and-restore).
+
 ---
 
 ## MQTT connections
 
-**Sub-tab**: App settings -> Configuration
+**Sub-tab**: App settings -> Network
 
 The MQTT brokers the MQTT connectors talk to, stored under `mqtt_connections`; each connector
 picks one by id (`connectors.mqtt.mqtt_connection_id`). The password is kept in the connector
@@ -209,7 +243,7 @@ layout as 1.6 backups:
 | File / folder | Content |
 |---------------|---------|
 | `config.json` | All site configuration |
-| `app_settings.json` | App settings (App settings -> Configuration) |
+| `app_settings.json` | Settings of the App settings tab kept outside `config.json` (identity, privacy, network, logs) |
 | `users.json` | All user accounts (with password hashes) |
 | `astrodex/` | All Astrodex collections (one JSON per user + `images/` subdirectory) |
 | `equipments/` | All equipment profiles (one JSON per user per equipment type) |
@@ -218,6 +252,7 @@ layout as 1.6 backups:
 | `imaging_projects/` | All imaging projects (one JSON per user) |
 | `fits_import/` | Names matched during FITS imports (one JSON per user) |
 | `myastrodisplay/` | MyAstroDisplay screens (one JSON per user) |
+| `instance/` | Logo of the instance (its name and description are in `app_settings.json`) |
 
 The archive is named `myastroboard_backup_<timestamp>.zip`. One backup or restore runs at a time: a
 request made meanwhile is answered `409`. A picture deleted while the archive is prepared is left out
@@ -244,10 +279,14 @@ another one. Set them by hand after a restore on a different machine. See also [
 - **Screens**: on the instance that made the backup, a MyAstroDisplay screen disconnected since then
   stays disconnected. On a new host, the screens of the backup work again.
 
+- **Public pages are off** after a restore: the backup knows nothing of a page closed or a picture
+  excluded since it was made, and would put it back on the Internet. The choices of the members are kept:
+  check the pages, then let members open them again in *App settings -> Identity & sharing*.
+
 A backup brings accounts back as they were. When something deserves a look, the page lists it instead
 of reloading by itself: accounts that had been deleted, accounts whose role, password, two-factor
 authentication or choice of networks is an earlier one, screens left out, pictures whose metadata could
-not be removed, and *Trust proxy headers* if the backup had it on. If a password was changed because
+not be removed, *Trust proxy headers* if the backup had it on, and public pages if they were on. If a password was changed because
 someone else knew it, change it again.
 
 > **After a restore**: the application picks the restored data up on its next request. When the archive holds the accounts, everyone signs in again, except the administrator restoring it if their account is in the archive; notifications resume in each browser at its next visit. A page reload is required to reflect restored user accounts.

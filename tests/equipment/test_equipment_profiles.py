@@ -328,6 +328,22 @@ def test_fov_calculation():
     assert fov.sampling_classification in ['Undersampled', 'Optimal', 'Oversampled']
 
 
+@pytest.mark.parametrize(
+    'focal, sensor, expected',
+    [
+        (24.0, 36.0, 73.74),  # wide lens, full frame: "57.3 x 36 / 24" would say 86
+        (50.0, 36.0, 39.60),
+        (100.0, 100.0, 53.13),
+        (1000.0, 20.0, 1.1459),  # a telescope: both formulas agree
+    ],
+)
+def test_field_of_view_is_exact_for_wide_lenses(focal, sensor, expected):
+    """The field of a flat sensor is 2 atan(sensor / 2 focal), the angle lens makers publish."""
+    fov = equipment_profiles.calculate_fov(focal, sensor, sensor, 4.0)
+    assert fov.horizontal_fov_deg == pytest.approx(expected, abs=5e-3)
+    assert fov.vertical_fov_deg == fov.horizontal_fov_deg
+
+
 def test_fov_sampling_classification():
     """Test FOV sampling classification"""
     # Undersampled case (large image scale - pixels too big for seeing)
@@ -2340,7 +2356,7 @@ class TestAnalyzeCombination:
     def test_analyze_optimal_sampling_medium_fov(self, temp_data_dir, test_user_id):
         """OPTIMAL classification + medium FOV → no recommendations."""
         # pixel_scale = 206.265 * 3.0 / 800 = 0.774 arcsec/px → OPTIMAL (0.667-1.0)
-        # FOV diagonal = 57.3 * sqrt(10²+7²) / 800 = 0.874° → between 0.5 and 2.0
+        # FOV diagonal of a 10 x 7 mm sensor behind 800 mm = 0.874° → between 0.5 and 2.0
         scope = self._make_telescope(test_user_id, focal_length=800)
         cam = self._make_camera(test_user_id, pixel_size_um=3.0, sensor_w=10, sensor_h=7)
         combo = equipment_profiles.create_combination(
@@ -2359,7 +2375,7 @@ class TestAnalyzeCombination:
     def test_analyze_oversampled_compact_fov(self, temp_data_dir, test_user_id):
         """OVERSAMPLED + compact FOV ≤ 0.5°."""
         # pixel_scale = 206.265 * 3.0 / 2000 = 0.309 arcsec/px → OVERSAMPLED (<0.667)
-        # FOV diagonal = 57.3 * sqrt(3²+2²) / 2000 = 0.103° → ≤ 0.5°
+        # FOV diagonal of a 3 x 2 mm sensor behind 2000 mm = 0.103° → ≤ 0.5°
         scope = self._make_telescope(test_user_id, focal_length=2000)
         cam = self._make_camera(test_user_id, pixel_size_um=3.0, sensor_w=3, sensor_h=2)
         combo = equipment_profiles.create_combination(
