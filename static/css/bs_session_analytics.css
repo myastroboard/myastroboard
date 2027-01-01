@@ -261,14 +261,18 @@ html[data-theme="red"] {
     font-size: 0.78rem;
 }
 
+/* Same surface as the Moon advice shown above it in Plan My Night */
 .imaging-projects-tonight {
-    border: 1px solid var(--bs-success-border-subtle);
-    border-radius: 0.5rem;
+    border: 1px solid var(--surface-border-strong);
+    border-left: 4px solid var(--bs-success);
+    border-radius: var(--border-radius);
     padding: 0.5rem 0.75rem;
+    background: var(--surface-elevated);
+    color: var(--text-color);
 }
 
 .imaging-projects-tonight-row + .imaging-projects-tonight-row {
-    border-top: 1px solid var(--bs-border-color);
+    border-top: 1px solid var(--surface-border-strong);
     margin-top: 0.4rem;
     padding-top: 0.4rem;
 }

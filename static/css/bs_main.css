@@ -1264,6 +1264,17 @@ button:focus-visible,
     color: var(--text-color);
 }
 
+/* Bootstrap's yellow cannot be read on the light panels: amber text on an opaque surface.
+   Hover and active keep the yellow fill with black text. */
+.btn-outline-warning {
+    --bs-btn-color: var(--quality-fair-text);
+    --bs-btn-bg: var(--surface-card);
+    --bs-btn-border-color: var(--quality-fair-text);
+    --bs-btn-disabled-color: var(--quality-fair-text);
+    --bs-btn-disabled-bg: var(--surface-card);
+    --bs-btn-disabled-border-color: var(--quality-fair-text);
+}
+
 .form-control,
 .form-select,
 .form-check-input,

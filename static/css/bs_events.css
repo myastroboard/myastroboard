@@ -29,6 +29,20 @@
     animation: eventBannerFadeIn 0.3s ease;
 }
 
+/* The cards that take turns share one grid cell, which is as tall as the tallest of them.
+   A hidden card has no animation, so the fade-in plays again when its turn comes. */
+.event-banner-slides {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+.event-banner-slides > .event-banner {
+    grid-area: 1 / 1;
+}
+.event-banner-slides > .event-banner:not(.is-active) {
+    visibility: hidden;
+    animation: none;
+}
+
 /* Colored left accent strip by importance */
 .event-banner::before {
     content: '';

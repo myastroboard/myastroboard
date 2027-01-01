@@ -270,11 +270,20 @@ function startEventsRotary(container, events) {
 
     let currentIndex = 0;
     DOMUtils.clear(container);
-    container.appendChild(createEventAlertCard(events[currentIndex]));
+    const cards = events.map(createEventAlertCard);
 
     if (events.length === 1) {
+        container.appendChild(cards[0]);
         return;
     }
+
+    // Every card stays in the page, one over the other, and only one is visible: the banner
+    // keeps the height of the tallest, so the page below does not move at each turn.
+    const slides = document.createElement('div');
+    slides.className = 'event-banner-slides';
+    slides.append(...cards);
+    cards[currentIndex].classList.add('is-active');
+    container.appendChild(slides);
 
     // Build dots navigation. Each dot is a button with a generous padded hit area
     // (the visible dot itself stays small) so it's actually tappable on mobile.
@@ -303,9 +312,7 @@ function startEventsRotary(container, events) {
     container.appendChild(dotsNav);
 
     function showEvent(idx) {
-        const existing = container.querySelector('.event-banner');
-        if (existing) existing.remove();
-        container.insertBefore(createEventAlertCard(events[idx]), dotsNav);
+        cards.forEach((card, i) => card.classList.toggle('is-active', i === idx));
         dotsNav.querySelectorAll('.event-banner-dot').forEach((dot, i) => {
             dot.classList.toggle('active', i === idx);
         });

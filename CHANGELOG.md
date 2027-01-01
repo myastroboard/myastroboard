@@ -35,6 +35,9 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Calendar: oppositions and greatest elongations are dated to their exact moment; an opposition used to read "today" for
   ten days. A conjunction only counts as visible when both objects are up in a dark sky, no longer in daylight.
 - Calendar: a New Moon is listed once, at its exact time, and no longer on two or three nights in a row.
+- Events banner: it keeps the same height from one event to the next, so the page below no longer moves up and down.
+- Plan My Night: the projects up tonight and the equipment buttons are readable in the light theme, the yellow one of a
+  previous plan above all, and so is the yellow "Wishlist" button everywhere.
 - Dark hours: the best imaging window, the Moon planner and the visibility calendars now count the whole night. They
   stopped at 18:00 and 06:00, which cut long winter nights short ([SKYTONIGHT.md](docs/SKYTONIGHT.md)).
 - Reverse proxy: **turn off *Cache Assets* in NGINX Proxy Manager**, which the documentation advised until now. It gives
