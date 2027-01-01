@@ -1163,7 +1163,7 @@ function _buildWizardNotifRow(id, prefs) {
         kpWrap.appendChild(kpLabel);
         kpWrap.appendChild(kpSelect);
         rowWrap.appendChild(kpWrap);
-    } else {
+    } else if (id !== 'N10') { // N10 is sent when the forecast names a best night: no lead time
         const leadWrap = document.createElement('div');
         leadWrap.className = 'd-flex align-items-center gap-2 ms-auto';
         const leadLabel = document.createElement('label');
@@ -1177,9 +1177,11 @@ function _buildWizardNotifRow(id, prefs) {
         // N9's lead is day-granularity (stored as day-equivalent minutes), unlike every
         // other trigger's minute-granularity lead - see the equivalent select in the
         // Settings UI (templates/index.html #notif-lead-N9).
-        const defaultLead = id === 'N9' ? 2880 : 15;
+        const defaultLead = { N9: 2880, N11: 720 }[id] ?? 15;
         if (id === 'N9') {
             fillNotifLeadDaysSelect(leadSelect);
+        } else if (id === 'N11') {
+            fillNotifLeadHoursSelect(leadSelect);
         } else {
             [5, 10, 15, 20, 30, 45, 60].forEach((min) => {
                 const opt = document.createElement('option');

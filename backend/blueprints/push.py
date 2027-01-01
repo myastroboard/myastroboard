@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify, request
 
 from utils import account_sessions
 from utils.auth import get_current_user, login_required, user_manager
+from utils.instance_identity import notification_icon
 from utils.logging_config import get_logger
 from utils.push_subscriptions import MAX_SUBSCRIPTIONS, parse_subscription, push_service
 
@@ -186,7 +187,7 @@ def push_delete_all_subscriptions():
 @push_bp.route('/api/push/test/<trigger_id>', methods=['POST'])
 @login_required
 def push_test_trigger(trigger_id: str):
-    """Fire a realistic test push for a specific trigger (N1-N9), bypassing condition checks."""
+    """Fire a realistic test push for a specific trigger (N1-N11), bypassing condition checks."""
     _TRIGGER_PAYLOADS = {
         'N1': ('push_n1_title', 'push_n1_body', {'minutes': 14}, '/#skytonight/plan-my-night', 'normal'),
         'N2': ('push_n2_title', 'push_n2_body', {'name': 'M42', 'minutes': 4}, '/#skytonight/plan-my-night', 'normal'),
@@ -209,6 +210,20 @@ def push_test_trigger(trigger_id: str):
             '/#forecast-astro/calendar',
             'normal',
         ),
+        'N10': (
+            'push_n10_title',
+            'push_n10_body',
+            {'score': '8.2', 'hours': '6.5'},
+            '/#forecast-astro/astro-weather',
+            'normal',
+        ),
+        'N11': (
+            'push_n11_title',
+            'push_n11_body',
+            {'time': '21:40', 'hours': 5, 'altitude': 24},
+            '/#forecast-astro/calendar',
+            'normal',
+        ),
     }
     try:
         current_user = get_current_user()
@@ -228,10 +243,16 @@ def push_test_trigger(trigger_id: str):
             return get_translated_message(f'settings.{key}', language=lang, **params)
 
         title_key, body_key, body_params, url, urgency = _TRIGGER_PAYLOADS[trigger_id]
+        if trigger_id == 'N10':
+            body_params['night'] = get_translated_message('week_outlook.night_names.tomorrow', language=lang)
+        if trigger_id == 'N11':
+            body_params['title'] = get_translated_message(
+                'events_api.planetary.occultation_title', language=lang, planet='Regulus'
+            )
         payload = {
             'title': t(title_key),
             'body': t(body_key, **body_params),
-            'icon': '/static/ico/android/launchericon-192x192.png',
+            'icon': notification_icon(),
             'badge': '/static/ico/android/launchericon-72x72.png',
             'tag': f'{trigger_id}-test',
             'data': {'url': url},
@@ -281,7 +302,7 @@ def push_test():
         payload = {
             'title': 'MyAstroBoard test',
             'body': 'Push notifications are working!',
-            'icon': '/static/ico/android/launchericon-192x192.png',
+            'icon': notification_icon(),
             'badge': '/static/ico/android/launchericon-72x72.png',
             'tag': 'push-test',
             'data': {'url': '/#my-settings/notifications'},

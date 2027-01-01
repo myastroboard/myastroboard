@@ -8,7 +8,7 @@ The **Astrophotography** tab is the central planning dashboard. It consolidates 
 
 | Sub-tab | Content |
 |---------|---------|
-| **Astro weather** | Summary conditions card + best imaging window |
+| **Astro weather** | Summary conditions card, [the week ahead](#week-outlook-weatherweek_outlookpy) and best imaging window |
 | **Window** | Detailed best-window breakdown (3 modes) |
 | **Moon** | Lunar phase, position, the Moon tonight (terminator formations, libration, Lunar X and V), 7-night planner, monthly phase calendar |
 | **Planets** | Each planet tonight (best time, height, rise / transit / set, magnitude, phase, apparent diameter, Saturn's rings) and Jupiter's moons with their transits, shadows and eclipses |
@@ -88,6 +88,66 @@ three under `modes`:
 With no window, `start` and `end` are `"Not found"`, `moon_condition` is `"unfavorable"` and
 `score` is 0. While a slot is not computed yet the mode answers `{"status": "pending", ...}` (202
 for a single mode).
+
+---
+
+## Week outlook (`weather/week_outlook.py`)
+
+**The Week Ahead** answers "which night do I keep free this week?": seven nights side by side on the
+Astro weather sub-tab, each with its score, a verdict, its dark hours without the Moon, the wind and
+the risk of dew. A sentence above them names the best one. Select a night to open its hours one by
+one and its best deep-sky targets.
+
+### How a night is scored
+
+- A night runs from dusk to dawn, never by calendar day: its darkness is the time the Sun spends
+  below -18°, found to the minute. Where the night never gets that dark (high latitudes in summer)
+  the nautical or civil twilight is used instead and the night says so; without even that, it is
+  shown as having no dark night.
+- The score is the mean, over the dark hours, of the hourly
+  [observation score](WEATHER.md#the-observation-score-single-source-of-truth): the same 0-10 scale
+  as tonight's. The score does not count the Moon, which matters or not depending on the target and
+  the filter: the hours of darkness without it are shown next to the score.
+- Nothing is filled in. A night the forecast covers for less than three quarters of its dark hours
+  is shown without a score.
+- The first three nights are a **forecast**, the others a **trend**: they are drawn lighter, and no
+  sentence or notification promises them.
+
+### The verdict
+
+| Verdict | When |
+|---|---|
+| Rain or snow | at least a third of the dark hours with 0.1 mm or more |
+| Overcast / Partly cloudy | clear sky under 25 % / under 60 % on average |
+| Clear, but bright Moon | a good score, the Moon at least half lit and up for most of the night |
+| Clear | a good score (6 or more) |
+| Clear, but windy / hazy / unsteady air | clear enough, but the score stays under 6: the weakest of tracking stability, transparency and seeing is named |
+
+### The best night
+
+The best night has a good score (6 or more), no rain in its verdict, and at least three hours of
+darkness left (or half of its own darkness when it is shorter). Nights within one point of the
+highest score are equal as far as a forecast can tell: the one with the most hours without the Moon
+wins. When no night is good, none is named.
+
+The same night is announced by the [N10 notification](NOTIFICATIONS.md#trigger-ids) (off by default)
+and published to Home Assistant as `best_night` ([HOME_ASSISTANT.md](HOME_ASSISTANT.md)).
+
+### The targets of a future night
+
+Opening a night computes its eight best deep-sky targets (`skytonight/night_targets.py`) with the
+same constraints, horizon and AstroScore as [SkyTonight](SKYTONIGHT.md), for the darkness of that
+night. It runs on request, for that night only, and is remembered until the dataset, the constraints
+or the location change. SkyTonight itself still only computes tonight.
+
+### API endpoints
+
+- `GET /api/week-outlook`: `nights` (seven at most, each with its `hours`), `best_date`, `timezone`,
+  `generated_at`; `{"status": "pending"}` (202) until the first computation.
+- `GET /api/week-outlook/<night>/targets`: the best targets of the night that begins on the evening
+  of `<night>` (`YYYY-MM-DD`, a night of the outlook).
+
+**Cache TTL**: 3 hours (`CACHE_TTL_WEEK_OUTLOOK`), one Open-Meteo request per location.
 
 ---
 
@@ -195,8 +255,8 @@ is the Full Moon nearest the September equinox (it can fall in early October, an
 Moon is then the Corn Moon), and the Hunter's Moon is the one after it. The names come from the
 northern-hemisphere tradition and are shown as they are everywhere.
 
-In the upcoming events, a Full Moon uses its exact instant and its name ("Beaver Supermoon"); a
-supermoon is HIGH importance, any other Full Moon MEDIUM. In the phase calendar a supermoon cell
+In the upcoming events, a New Moon and a Full Moon use their exact instant, and a Full Moon its name
+("Beaver Supermoon"); a supermoon is HIGH importance, any other New or Full Moon MEDIUM. In the phase calendar a supermoon cell
 glows brighter, and the tooltip gives the distance and apparent size.
 
 ### Lunar eclipse (`astroweather/moon_eclipse.py`)
@@ -252,6 +312,23 @@ orientation of each planet is the IAU 2009 model with the coefficients of NAIF's
 ring tilt within 0.02°. Rise, transit and set match Horizons at Greenwich within its one-minute step once
 Horizons' horizon dip is applied (Horizons measures them against the ellipsoid horizon, which a 67 m site
 sees about 0.24° lower: rises a minute or two earlier, sets a minute or two later than the flat horizon).
+
+### The planetary score (`astroweather/planetary_score.py`)
+
+How much fine detail the night allows on each planet, out of 10. The Moon and light pollution hardly
+matter on a planet: steady air does, so the score looks only at the forecast seeing and at the
+height of the planet.
+
+| Step | Rule |
+|------|------|
+| Seeing overhead | The [7Timer](WEATHER.md) class of the nearest forecast point (one every 3 hours), at the middle of its range in arcseconds |
+| Towards the planet | Multiplied by the airmass to the power 0.6 (Kolmogorov turbulence), airmass from Kasten & Young (1989): at 30° high the blur is 1.5 times that overhead |
+| Score | Logarithmic from 0 (3") to 10 (0.6"): halving the blur always gains the same |
+| Moment | The best quarter of an hour left in the part of the night the planet spends above 10°, one with a clear sky first. When every hour is covered (7Timer cloud class 7 or more), the card says so |
+
+The card shows the score, its moment, the planet's height and the seeing behind it. **It is an
+indication**: 7Timer is a coarse model, which knows nothing of the local relief, of a warm roof or of a
+telescope still cooling down. There is no score when the forecast is missing or does not reach the night.
 
 ### Jupiter's moons (`astroweather/jupiter_moons.py`)
 
@@ -433,13 +510,48 @@ Covers the seven planets other than Earth (Mercury, Venus, Mars, Jupiter, Saturn
 | Event type | Description | Which planets |
 |------------|-------------|---------------|
 | **Opposition** | Planet is 180° from the Sun - closest approach, highest altitude at midnight | Outer planets only (Mars and beyond) |
-| **Conjunction** | Two planets, or the Moon and a planet, appear close together | All |
-| **Greatest elongation** | Maximum angular distance from the Sun - best for inner planets | Mercury (18°), Venus (46°) |
+| **Conjunction** | Two planets, a planet and a bright star, or the Moon and one of them, appear close together | All |
+| **Lunar occultation** | The Moon passes in front of a planet or a bright star | All |
+| **Greatest elongation** | Maximum angular distance from the Sun - best for inner planets | Mercury (18° to 28°), Venus (45° to 47°) |
 | **Retrograde begin/end** | Apparent backward motion against the stars | All seven |
 
-Events are computed over a **365-day rolling window** from today using `astropy` body positions.
+Events are computed over a **365-day rolling window** from today. Oppositions and elongations are
+dated to their exact moment (Astronomy Engine), retrograde periods to the day (`astropy`).
 
 **API**: `GET /api/events/planetary`
+
+#### Conjunctions and occultations (`astroweather/close_approaches.py`)
+
+Seen from the active location: the Moon is close enough for two towns to see it in front of different stars.
+
+| Pair | Listed when closer than |
+|------|-------------------------|
+| Two planets | 5° |
+| A planet and Aldebaran, Regulus, Spica or Antares | 1.5°, if it can be seen |
+| The Moon and a planet | 3° |
+| The Moon and one of those four stars | 1°, if it can be seen |
+| The Moon in front of a planet, or of one of the 20 stars of magnitude 3.0 or brighter it can reach | If the disappearance or the reappearance can be seen |
+
+- **When to look.** A pair is often closest in daylight or below the horizon. The Calendar therefore
+  gives the best moment of the night around it, with both objects at least 5° high and the Sun below
+  -6°, and the gap and the altitude at that moment.
+- **Occultations** give both contacts in local time, the altitude, and the edge of the Moon where each
+  happens: a star vanishing behind the dark edge is a much easier sight than one at the bright edge. A
+  contact that cannot be seen is marked. When the star only grazes the Moon, within 20" of its edge, the
+  event says it may just miss it.
+- **Remarkable** events are those worth going out for with the naked eye: two bright planets, a bright
+  planet and a first-magnitude star, or the Moon and a bright planet less than 1° apart when they can
+  be seen, and a bright planet or first-magnitude star hidden by the Moon. They are listed with high
+  importance and announced by the [N11 notification](NOTIFICATIONS.md#trigger-ids).
+
+The stars come from SIMBAD (CDS, Strasbourg), with their IAU names, in
+`backend/catalogues/occultation_stars.json`. The file holds their position and proper motion, which the
+calculation applies, so it does not go out of date; `scripts/build_occultation_stars.py` writes it.
+
+**Checked against JPL DE421** over 2027 and 2028, from Paris, Cape Town and Reykjavik: separations within
+11", the 42 contacts of a star with the edge of the Moon within 14 seconds. The relief of that edge, left
+out, moves a contact by a few seconds more. The times of a planet are those of its centre: Jupiter takes
+about a minute and a half to disappear.
 
 ### Special phenomena
 
@@ -508,10 +620,12 @@ Radiant altitude is computed using `astropy` AltAz transforms at 02:00 local of 
 
 ## Push notification triggers
 
-Three astrophotography events feed the push notification system (see [NOTIFICATIONS.md](NOTIFICATIONS.md)):
+These astrophotography events feed the push notification system (see [NOTIFICATIONS.md](NOTIFICATIONS.md)):
 
 | Trigger | Event | Default lead |
 |---------|-------|-------------|
 | N4 | Lunar eclipse totality begins | 30 min |
 | N5 | Solar eclipse maximum | 30 min |
 | N6 | Astronomical darkness begins | 20 min |
+| N10 | Best night of the week (off by default) | days ahead |
+| N11 | Remarkable sky event: close conjunction, planet or bright star hidden by the Moon, Lunar X (off by default) | 12 hours |

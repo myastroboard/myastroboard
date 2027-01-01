@@ -9,35 +9,32 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="MyAstroBoard">
+    <meta name="apple-mobile-web-app-title" content="{{ instance.name }}">
     <meta name="app-version" content="{{ version }}">
     <meta name="description" content="MyAstroBoard - Astronomy observation planning dashboard with weather forecasts, SkyTonight targets, lunar and solar events, ISS passes, and equipment management.">
     <meta name="robots" content="noindex, nofollow">
+    <meta name="instance-name" content="{{ instance.name }}">
     <meta name="app-base" content="{{ base }}">
     {% if demo_mode %}<meta name="demo-mode" content="1">{% endif %}
     <script src="{{ base }}/static/js/theme.js?v={{ version }}"></script>
-    <title data-i18n="common.title_html">MyAstroBoard - Astronomy Observation Planning Dashboard</title>
-    <link rel="icon" type="image/svg+xml" href="{{ base }}/static/favicon.svg">
-    <link rel="icon" type="image/x-icon" href="{{ base }}/static/favicon.ico">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ base }}/static/ico/ios/32.png?v={{ version }}">
-    <link rel="icon" type="image/png" sizes="16x16" href="{{ base }}/static/ico/ios/16.png?v={{ version }}">
+    <title data-i18n="common.title_html">{{ instance.name }} - Astronomy Observation Planning Dashboard</title>
+    {% include "_head_icons.html" %}
     <script>
       localStorage.setItem('myastroboard_app_version', '{{ version }}');
     </script>
     {# No PWA under a sub-path (HA ingress): the manifest and service worker are root-scoped #}
     {% if not base %}
-    <link rel="manifest" href="/static/manifest.webmanifest?v={{ version }}" id="pwa-manifest">
+    <link rel="manifest" href="/manifest.webmanifest?v={{ version }}{{ instance.version }}" id="pwa-manifest">
     <script>
       (function() {
         var lang = localStorage.getItem('myastroboard_language') || '';
         var supported = ['fr', 'es', 'de', 'it', 'pt', 'ca'];
         if (supported.indexOf(lang) !== -1) {
-          document.getElementById('pwa-manifest').href = '/manifest.' + lang + '.webmanifest?v={{ version }}';
+          document.getElementById('pwa-manifest').href = '/manifest.' + lang + '.webmanifest?v={{ version }}{{ instance.version }}';
         }
       })();
     </script>
     {% endif %}
-    <link rel="apple-touch-icon" sizes="180x180" href="{{ base }}/static/ico/ios/180.png?v={{ version }}">
     <link href="{{ base }}/static/vendor/bootstrap/css/bootstrap.min.css?v={{ version }}" rel="stylesheet">
     <!-- Bootstrap Icons loaded asynchronously - icons use font-display:swap so no FOUT on layout -->
     <link href="{{ base }}/static/vendor/bootstrap-icons/font/bootstrap-icons.min.css?v={{ version }}" rel="stylesheet" media="print" onload="this.media='all'">
@@ -101,7 +98,7 @@
 
     <div class="hero text-center mb-2 pb-1">
         <h1 class="display-5 fw-bold">
-            <img src="{{ base }}/static/img/favicon-animated.svg" alt="MyAstroBoard Logo" width="40" height="40"> MyAstroBoard
+            {% with logo_size=40, logo_class="" %}{% include "_instance_brand.html" %}{% endwith %}
         </h1>
         <!--<p class="lead mb-2" data-i18n="common.slogan">
             Astronomy Observation Planning Dashboard
@@ -369,6 +366,16 @@
                     </h2>
                     <p class="text-muted small mb-2" data-i18n="astro_weather.night_score_description">Hourly astrophotography score from sunset to sunrise.</p>
                     <div class="night-score-timeline-scroll"><div id="night-timeline-display"></div></div>
+                </div>
+
+                <!-- Week outlook: the next seven nights (week_outlook.js) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container" id="week-outlook-main">
+                    <h2>
+                        <i class="bi bi-calendar-week icon-inline text-info" aria-hidden="true"></i>
+                        <span data-i18n="week_outlook.title">The Week Ahead</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="week_outlook.description">Seven nights, each scored over its dark hours on the same scale as tonight. The first three are a forecast, the others a trend.</p>
+                    <div id="week-outlook-display"></div>
                 </div>
 
                 <!-- Horizon Graph -->
@@ -1166,6 +1173,13 @@
                 </ul>
             </div>
 
+            {% if instance.description %}
+            <!-- Whose instance this is: written by the administrator, escaped by Jinja -->
+            <div class="community-instance shadow p-2 mb-3 rounded bg-sub-container">
+                <div class="community-instance-name">{{ instance.name }}</div>
+                <p class="instance-description">{{ instance.description }}</p>
+            </div>
+            {% endif %}
             <div id="community-activity-subtab" class="sub-tab-content active">
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
@@ -1421,7 +1435,7 @@
                 </ul>
             </div>
 
-            <!-- Profile Sub-tab: display name, avatar, Community choices (profile.js) -->
+            <!-- Profile Sub-tab: display name, avatar, Community choices (profile.js), public page (public_page.js) -->
             <div id="profile-subtab" class="sub-tab-content">
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
@@ -1431,6 +1445,7 @@
                         How the other members of this instance see you. Until you join the Community, they only see your display name and picture, where your name already appears (shared pictures and equipment).
                     </div>
                     <div id="profile-editor"></div>
+                    <div id="public-page-editor"></div>
                 </div>
             </div>
 
@@ -1876,6 +1891,38 @@
                                     <label class="form-label mb-0 text-muted small" data-i18n="settings.notifications_lead_label">Notify before</label>
                                     <select class="form-select form-select-sm notif-lead-select w-auto" id="notif-lead-N9" data-trigger="N9">
                                         <!-- Options built by fillNotifLeadDaysSelect() (notifications.js), translated -->
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- N10 - Best night of the week ahead -->
+                        <div class="col-12">
+                            <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N10" data-trigger="N10" role="switch">
+                                    <label class="form-check-label" for="notif-trigger-N10">
+                                        <i class="bi bi-calendar-week text-info icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.notifications_n10">Best night of the week</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- N11 - Remarkable sky event (close conjunction, occultation, Lunar X) -->
+                        <div class="col-12">
+                            <div class="bg-features rounded p-2 d-flex flex-wrap align-items-center gap-3">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input notif-trigger-toggle" type="checkbox" id="notif-trigger-N11" data-trigger="N11" role="switch">
+                                    <label class="form-check-label" for="notif-trigger-N11">
+                                        <i class="bi bi-binoculars text-info icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.notifications_n11">Remarkable sky event (close conjunction, occultation, Lunar X)</span>
+                                    </label>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 ms-auto">
+                                    <label class="form-label mb-0 text-muted small" for="notif-lead-N11" data-i18n="settings.notifications_lead_label">Notify before</label>
+                                    <select class="form-select form-select-sm notif-lead-select w-auto" id="notif-lead-N11" data-trigger="N11">
+                                        <!-- Options built by fillNotifLeadHoursSelect() (notifications.js) -->
                                     </select>
                                 </div>
                             </div>
@@ -2332,6 +2379,75 @@
                             <span data-i18n="settings.app_settings_save_btn">Save</span>
                         </button>
                         <span id="app-settings-notifications-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- Instance identity: name, logo and description shown before signing in -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-flag text-primary icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.instance_title">Instance identity</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.instance_desc">Optional. The name and logo of your club, association or family, in place of the MyAstroBoard ones. Anyone who can open the sign-in page sees them, without an account: do not write a private address or phone number here.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-instance-name" data-i18n="settings.instance_name_label">Name</label>
+                            <input type="text" class="form-control" id="app-setting-instance-name" placeholder="MyAstroBoard" autocomplete="off" aria-describedby="app-setting-instance-name-help">
+                            <div class="form-text" id="app-setting-instance-name-help" data-i18n="settings.instance_name_help">On the sign-in page, in the header, in the browser tab and for the installed app.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-instance-logo" data-i18n="settings.instance_logo_label">Logo</label>
+                            <div class="instance-logo-field">
+                                <img id="app-setting-instance-logo-preview" class="instance-logo-preview d-none" alt="" data-i18n-title="settings.instance_logo_label">
+                                <input type="file" class="form-control" id="app-setting-instance-logo" accept="image/png,image/jpeg,image/webp" aria-describedby="app-setting-instance-logo-help">
+                                <button type="button" id="btn-remove-instance-logo" class="btn btn-outline-danger d-none">
+                                    <i class="bi bi-trash icon-inline" aria-hidden="true"></i>
+                                    <span data-i18n="settings.instance_logo_remove">Remove</span>
+                                </button>
+                            </div>
+                            <div class="form-text" id="app-setting-instance-logo-help" data-i18n="settings.instance_logo_help">PNG, JPEG or WebP, 8 MB at most. A square picture on a transparent background works best. Applied as soon as it is chosen.</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="app-setting-instance-description" data-i18n="settings.instance_description_label">Short description</label>
+                            <textarea class="form-control" id="app-setting-instance-description" rows="2" aria-describedby="app-setting-instance-description-help"></textarea>
+                            <div class="form-text" id="app-setting-instance-description-help" data-i18n="settings.instance_description_help">On the sign-in page and at the top of the Community tab.</div>
+                        </div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-instance" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-instance-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- Public pages: whether members may open a page readable without an account -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-globe2 text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.public_pages_title">Public pages</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.public_pages_desc">Lets each member open a page that anyone can read without an account: the pictures they choose, their figures, their equipment, tonight's conditions. Each member decides for their own page, and every page starts closed. Only turn this on if the instance is reached over HTTPS.</span>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="app-setting-public-pages" role="switch">
+                        <label class="form-check-label" for="app-setting-public-pages" data-i18n="settings.public_pages_enable">Let members open a public page</label>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="app-setting-public-allsky" role="switch" aria-describedby="app-setting-public-allsky-help">
+                        <label class="form-check-label" for="app-setting-public-allsky" data-i18n="settings.public_pages_allsky">Let these pages show the live AllSky picture</label>
+                        <div class="form-text" id="app-setting-public-allsky-help" data-i18n="settings.public_pages_allsky_help">Anyone then sees the picture as the camera writes it: check that no coordinates or place name are printed on it. The stars alone are enough to work out where the camera is.</div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-public" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-public-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
                     </div>
                 </div>
 
@@ -4138,6 +4254,7 @@
     <script src="{{ base }}/static/js/spaceflight.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/weather.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/weather_astro.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/week_outlook.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/weather_alerts.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/object_info.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/visibility_calendar.js?v={{ version }}"></script>
@@ -4156,6 +4273,7 @@
     <script src="{{ base }}/static/js/progress.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/year_review.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/profile.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/public_page.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/myastrodisplay.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/community.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/config.js?v={{ version }}"></script>

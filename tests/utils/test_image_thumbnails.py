@@ -191,3 +191,14 @@ def test_a_picture_too_costly_to_decode_has_no_preview_and_keeps_its_file(tmp_pa
     before = stored.read_bytes()
     assert image_thumbnails.thumbnail_bytes(str(stored)) is None
     assert stored.read_bytes() == before
+
+
+def test_a_ready_preview_is_given_without_making_one(tmp_path, monkeypatch):
+    """Who asks first may be limited in number; who asks next costs nothing."""
+    path = _write(tmp_path / 'a.png', Image.new('RGB', (900, 600)), 'PNG')
+    assert image_thumbnails.ready_thumbnail(path, 400) is None
+    made = image_thumbnails.thumbnail_bytes(path, 400)
+    monkeypatch.setattr(image_thumbnails, '_render', lambda *_args: pytest.fail('made again'))
+    assert image_thumbnails.ready_thumbnail(path, 400) == made
+    assert image_thumbnails.ready_thumbnail(path, 1080) is None
+    assert image_thumbnails.ready_thumbnail(str(tmp_path / 'missing.png'), 400) is None

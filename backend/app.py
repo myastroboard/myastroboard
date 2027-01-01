@@ -4,6 +4,7 @@ Provides astronomy planning and configuration management
 """
 
 import atexit
+import json
 import os
 import sys
 from types import FrameType
@@ -76,7 +77,14 @@ from space import (
     css_passes,  # noqa: F401
     iss_passes,  # noqa: F401
 )
-from utils import account_sessions, demo_mode, request_limits, request_origin, response_headers
+from utils import (
+    account_sessions,
+    demo_mode,
+    instance_identity,
+    request_limits,
+    request_origin,
+    response_headers,
+)
 
 # Authentication
 # user_manager is unused directly by this module but kept as a test-patching seam,
@@ -181,12 +189,15 @@ from blueprints.connectors_myastroshine import connectors_myastroshine_bp
 from blueprints.equipment import equipment_bp
 from blueprints.exports import exports_bp
 from blueprints.imaging_projects import imaging_projects_bp
+from blueprints.instance import instance_bp
 from blueprints.locations import locations_bp
 from blueprints.misc import misc_bp
 from blueprints.mqtt_connections import mqtt_connections_bp
 from blueprints.observation_sessions import observation_sessions_bp
 from blueprints.plan_my_night import plan_my_night_bp
 from blueprints.progress import progress_bp
+from blueprints.public_page import public_page_bp
+from blueprints.public_page_settings import public_page_settings_bp
 from blueprints.push import push_bp
 from blueprints.session_analytics import session_analytics_bp
 
@@ -209,6 +220,7 @@ app.register_blueprint(mqtt_connections_bp)
 app.register_blueprint(astrodex_stream_bp)
 app.register_blueprint(admin_bp)
 app.register_blueprint(misc_bp)
+app.register_blueprint(instance_bp)
 app.register_blueprint(weather_bp)
 app.register_blueprint(tracking_bp)
 app.register_blueprint(astronomy_bp)
@@ -220,6 +232,8 @@ app.register_blueprint(session_analytics_bp)
 app.register_blueprint(imaging_projects_bp)
 app.register_blueprint(progress_bp)
 app.register_blueprint(community_bp)
+app.register_blueprint(public_page_bp)
+app.register_blueprint(public_page_settings_bp)
 app.register_blueprint(exports_bp)
 
 
@@ -279,6 +293,9 @@ def sync_log_levels():
 @app.before_request
 def log_session_restoration():
     """Log when a user session is restored from cookie"""
+    # The public pages are the same for everybody: they never look at the session
+    if request.blueprint == public_page_bp.name:
+        return
     # Only log for non-static routes and when session exists
     if request.endpoint and not request.endpoint.startswith('static'):
         if 'username' in session and not hasattr(g, 'session_logged'):
@@ -311,11 +328,18 @@ def inject_base_path() -> dict[str, Any]:
     except Exception as error:  # a settings read error must never break a page
         logger.warning(f'Could not read the privacy notice setting: {error}')
         privacy_link = None
+    try:
+        identity = instance_identity.get_identity()
+    except Exception as error:
+        logger.warning(f'Could not read the identity of the instance: {error}')
+        identity = instance_identity.InstanceIdentity()
     return {
         'base': request.script_root,
         'demo_mode': demo_mode.is_demo_mode(),
         # The operator's privacy notice (GDPR Art. 13), linked from the login page and the footer
         'privacy_notice_link': privacy_link,
+        # Name, logo and description of the instance (the MyAstroBoard ones unless the admin set them)
+        'instance': identity,
     }
 
 
@@ -424,12 +448,23 @@ def privacy_notice_page():
     )
 
 
+def _manifest_response(filename: str) -> Response:
+    """A PWA manifest of the static folder, under the name and logo of the instance when it has its own."""
+    identity = instance_identity.get_identity()
+    if identity.is_custom:
+        with open(os.path.join(STATIC_DIR, filename), encoding='utf-8') as handle:
+            manifest = instance_identity.personalize_manifest(json.load(handle), identity)
+        response = Response(json.dumps(manifest), mimetype='application/manifest+json')
+    else:
+        response = send_from_directory(STATIC_DIR, filename, mimetype='application/manifest+json')
+    response.headers['Cache-Control'] = 'no-cache, must-revalidate'
+    return response
+
+
 @app.route('/manifest.webmanifest')
 def web_manifest():
     """Serve PWA web manifest (English / default)"""
-    response = send_from_directory(STATIC_DIR, 'manifest.webmanifest', mimetype='application/manifest+json')
-    response.headers['Cache-Control'] = 'no-cache, must-revalidate'
-    return response
+    return _manifest_response('manifest.webmanifest')
 
 
 @app.route('/manifest.<lang>.webmanifest')
@@ -438,9 +473,7 @@ def web_manifest_localized(lang: str):
     allowed = {'fr', 'es', 'de', 'it', 'pt', 'ca'}
     if lang not in allowed:
         return '', 404
-    response = send_from_directory(STATIC_DIR, f'manifest.{lang}.webmanifest', mimetype='application/manifest+json')
-    response.headers['Cache-Control'] = 'no-cache, must-revalidate'
-    return response
+    return _manifest_response(f'manifest.{lang}.webmanifest')
 
 
 @app.route('/sw.js')
@@ -474,6 +507,7 @@ _ROBOTS_TXT_INDEXABLE = (
     "Disallow: /manifest.ca.webmanifest\n"
 )
 _ROBOTS_TXT_PRIVATE = "User-agent: *\nDisallow: /\n"
+_ROBOTS_TXT_PUBLIC_PAGES = "Allow: /u/\nAllow: /static/css/public_page.css\nAllow: /static/vendor/bootstrap-icons/\n"
 
 
 @app.route('/robots.txt')
@@ -481,9 +515,15 @@ def robots_txt():
     """Serve robots.txt - only allows crawling /login when an admin has
     opted in via App settings -> Configuration -> Privacy & search engines (search_engine_indexing).
     Private (Disallow: /) by default so self-hosted instances are not
-    crawlable out of the box."""
+    crawlable out of the box.
+
+    Public pages (/u/) may be read once the admin allows them, otherwise a link to one shows
+    without its preview: what is indexed is decided by each page (noindex unless its owner and
+    the admin both want it)."""
     indexable = bool(_app_settings.get_app_settings().get('search_engine_indexing', False))
     content = _ROBOTS_TXT_INDEXABLE if indexable else _ROBOTS_TXT_PRIVATE
+    if _app_settings.public_pages_enabled():
+        content = content.replace('User-agent: *\n', f'User-agent: *\n{_ROBOTS_TXT_PUBLIC_PAGES}', 1)
     response = Response(content, mimetype='text/plain')
     response.headers['Cache-Control'] = 'public, max-age=3600, must-revalidate'
     return response

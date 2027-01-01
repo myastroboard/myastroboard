@@ -522,6 +522,7 @@ function switchSubTab(parentTab, subtabName, options = {}) {
             break; // Weather Forecast tab
         case 'astro-weather':
             loadAstroWeather();
+            loadWeekOutlook();
             break; // Astro Forecast tab
         case 'window':
             loadBestDarkWindow();

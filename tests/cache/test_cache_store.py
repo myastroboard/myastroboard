@@ -68,6 +68,7 @@ class TestLocationScopedRegistry:
             'planets_tonight',
             'weather_forecast',
             'astro_weather',
+            'week_outlook',
         ):
             assert name in cache_store.LOCATION_SCOPED_CACHE_TTLS
 

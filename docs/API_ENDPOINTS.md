@@ -23,6 +23,18 @@ A request larger than its route accepts is answered `413`
 - `GET /sw.js`
 - `GET /offline.html`
 - `GET /robots.txt`
+
+### Public pages (see docs/PUBLIC_PAGE.md)
+
+Readable without an account (v1.11). They read no session and set no cookie. Every one answers the same
+404 for a page that does not exist, that its owner closed or that the administrator does not allow, and
+429 past the [limits](PUBLIC_PAGE.md#limits). HTML and pictures only: there is no public JSON.
+
+- `GET /u/<slug>` - The public page of a member. `?lang=` chooses the language
+- `GET /u/<slug>/sky` - Tonight's sky in a small page made for an `<iframe>` of another site; `?theme=light` or `?theme=dark`, `?lang=`
+- `GET /u/<slug>/photos/<public_id>/<size>` - A picture of the gallery as WebP, `size` `small` (400 px) or `large` (1080 px)
+- `GET /u/<slug>/allsky` - The live AllSky picture as WebP, a minute old at most
+- `GET /instance/<variant>.png` - A picture of the instance's logo, public (the sign-in page shows it): `logo`, `icon-32`, `icon-192`, `icon-512`, `icon-apple` or `icon-maskable`; 404 without a logo ([CONFIGURATION.md](CONFIGURATION.md#instance-identity))
 - `GET /privacy` - The operator's privacy notice, public (readable before signing in): a redirect to the address set by the admin, else the text they wrote; 404 when neither is set
 
 ## Authentication
@@ -65,6 +77,8 @@ A request larger than its route accepts is answered `413`
 
 - `GET /api/admin/app-settings`
 - `POST /api/admin/app-settings`
+- `POST /api/admin/instance/logo` - Replace the logo of the instance (multipart `file`: PNG, JPEG or WebP, 8 MB at most). Returns `logo_path`
+- `DELETE /api/admin/instance/logo` - Go back to the MyAstroBoard logo
 - `POST /api/admin/privacy/strip-picture-metadata` - Remove the GPS position and camera details still in pictures stored before 1.6.4 (Astrodex, session attachments); body `{"dry_run": true}` only counts. Returns `scanned`, `cleaned`, `unchanged`, `failed`
 - `POST /api/admin/restart`
 
@@ -89,7 +103,7 @@ A request larger than its route accepts is answered `413`
 ## Backup & Restore
 
 - `GET /api/backup/download` (admin) - Download a ZIP archive (config.json, app_settings.json, users.json, astrodex/, equipments/, observation_sessions/, wishlist/, myastrodisplay/, imaging_projects/, fits_import/), built from the database; `409` while another backup or restore is running
-- `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`); a failure changes nothing; `409` while another backup or restore is running. Returns `restored`, `skipped`, `accounts` (`username` and `changes`: `returned`, `role`, `password`, `two_factor`, `networks`), `screens_left_out`, `pictures_not_cleaned`, `proxy_trust_left_out`
+- `POST /api/backup/restore` (admin) - Restore from a previously created backup ZIP (`multipart/form-data`, field `file`); a failure changes nothing; `409` while another backup or restore is running. Returns `restored`, `skipped`, `accounts` (`username` and `changes`: `returned`, `role`, `password`, `two_factor`, `networks`), `screens_left_out`, `pictures_not_cleaned`, `proxy_trust_left_out`, `public_pages_closed`
 - `POST /api/admin/database/integrity-check` (admin) - Run SQLite's integrity and foreign key checks (`{ok, problems}`)
 - `GET /api/admin/migration-backups` (admin) - What the 1.7 upgrade left in `data/backups/` (archive, reports, files set aside, size)
 - `GET /api/admin/migration-backups/report` (admin) - Download the newest import report
@@ -157,12 +171,14 @@ A request larger than its route accepts is answered `413`
 - `GET /api/weather/astro-current`
 - `GET /api/weather/alerts`
 - `GET /api/seeing-forecast`
+- `GET /api/week-outlook` - The next seven nights of the active location, each scored over its dark hours (v1.11): `timezone`, `generated_at`, `best_date` (null when no night is good) and `nights` (`date` of the evening, `darkness`, `start`, `end`, `dark_hours`, `moonless_hours`, `moon_illumination_percent`, `available`, `score`, `verdict`, `good`, `confidence` `forecast` / `trend`, weather figures, `hours`). `{"status": "pending"}` (202) until computed. See [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#week-outlook-weatherweek_outlookpy).
+- `GET /api/week-outlook/<night>/targets` - The best deep-sky targets of the night that begins on the evening of `<night>` (`YYYY-MM-DD`; 400 outside the nights of the outlook), computed on request for the active location.
 - `GET /api/moon/report`
 - `GET /api/moon/dark-window`
-- `GET /api/moon/next-7-nights` - Moon planner for the next 7 nights (`next_7_nights`), plus `full_moons`: the next two Full Moons with their details (see [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#full-moons-astroweatherfull_moonspy)).
+- `GET /api/moon/next-7-nights` - Moon planner for the next 7 nights (`next_7_nights`), plus `full_moons`: the next two Full Moons with their details (see [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#full-moons-astroweatherfull_moonspy)), and `new_moons`: the local times of the New Moons of the next 35 days.
 - `GET /api/moon/phase-calendar` - Full calendar month of Moon phases (illumination, waxing/waning, near-new-moon flag) plus the month's principal phase timestamps, for the active location. Params: `year`, `month` (1-12); both are clamped to the allowed 2-month window (current month and the next one), and missing or malformed values fall back to the current month. Response includes `is_current_month`, `can_go_prev`, `can_go_next`, `today`, `days`, `principal_phases`. A Full Moon entry carries `full_moon` (distance, `supermoon` / `micromoon` / `blue_moon`, `folk_name`; see [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#full-moons-astroweatherfull_moonspy)).
 - `GET /api/moon/tonight` - The Moon tonight for the active location: `time` (UTC instant described), `moon_up`, `colongitude_deg`, `subsolar_lat_deg`, `libration_lon_deg`, `libration_lat_deg`, `terminator` (`morning` / `evening`), `features` (name, type, lat, lon, `diameter_km`, `sun_altitude_deg`, `sunrise`), `lunar_x` (next appearances: `start`, `end`, `visible`, `best_time`, `best_moon_altitude_deg`), `timezone`, `location`. See [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#the-moon-tonight-astroweathermoon_physicalpy).
-- `GET /api/planets/tonight` - The planets tonight for the active location: `time`, `night` (`start`, `end`, or `null` under the midnight sun), `planets` (per planet: `id`, `magnitude`, `illuminated_percent`, `diameter_arcsec`, `distance_au`, `elongation_deg`, `elongation_side`, `rise`, `transit`, `set`, `best_time`, `max_altitude_deg`, `visible`, `visible_from`, `visible_to`; Saturn adds `ring_tilt_deg` and `ring_face`), `jupiter` (`moons_time`, `moons` with `x` / `y` in Jupiter radii and `in_front`, `events` with `moon`, `type`, `start`, `end`, `jupiter_altitude_start_deg`, `jupiter_altitude_end_deg`, `visible`), `timezone`, `location`. Times are UTC. See [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#planets). Also returns `moon_diameter_arcsec`, and per planet `rotation_period_h` and `sub_earth_lat_deg`.
+- `GET /api/planets/tonight` - The planets tonight for the active location: `time`, `night` (`start`, `end`, or `null` under the midnight sun), `planets` (per planet: `id`, `magnitude`, `illuminated_percent`, `diameter_arcsec`, `distance_au`, `elongation_deg`, `elongation_side`, `rise`, `transit`, `set`, `best_time`, `max_altitude_deg`, `visible`, `visible_from`, `visible_to`; Saturn adds `ring_tilt_deg` and `ring_face`), `jupiter` (`moons_time`, `moons` with `x` / `y` in Jupiter radii and `in_front`, `events` with `moon`, `type`, `start`, `end`, `jupiter_altitude_start_deg`, `jupiter_altitude_end_deg`, `visible`), `timezone`, `location`. Times are UTC. See [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#planets). Also returns `moon_diameter_arcsec`, and per planet `rotation_period_h`, `sub_earth_lat_deg` and `planetary_score` (`score` out of 10, `time`, `altitude_deg`, `seeing_arcsec`, `cloudy`; `null` for a planet too low or without a seeing forecast for the night).
 - `GET /api/planets/imaging` - Planetary imaging with one of the user's active equipment combinations. Params: `combination_id` (default: the first usable one; 404 when the user has no usable combination with that id), `barlow` (one of 1, 1.5, 2, 2.5, 3, 4, 5; 400 otherwise). Response: `combinations` (`id`, `name` of the usable ones), `combination_id`, `barlow`, `barlow_choices`, `plan` (`null` without a usable combination: `focal_length_mm`, `aperture_mm`, `focal_ratio`, `pixel_size_um`, `image_scale_arcsec_per_px`, `resolution_arcsec`, `sampling` with `wavelength_nm` / `focal_ratio` / `barlow`, `planets` with `id` / `visible` / `diameter_arcsec` / `disc_px` / `extent_px` / `rotation_limit_s` (`null` when not limiting) / `roi_px`, `moon` with `diameter_arcmin` / `disc_px` / `fov_h_arcmin` / `fov_v_arcmin` / `columns` / `rows`). See [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#planetary-imaging-equipmentplanetary_imagingpy).
 - `GET /api/aurora/predictions`
 - `GET /api/iss/passes` - Returns ISS passes, solar transits, and lunar transits; all times in configured local TZ. Response includes `passes`, `solar_transits`, `lunar_transits`, `next_visible_passage`, `next_solar_transit`, `next_lunar_transit`, `total_passes`, `total_solar_transits`, `total_lunar_transits`.
@@ -175,7 +191,7 @@ A request larger than its route accepts is answered `413`
 - `GET /api/sun/next-eclipse`
 - `GET /api/moon/next-eclipse`
 - `GET /api/events/upcoming`
-- `GET /api/events/planetary`
+- `GET /api/events/planetary` - Oppositions, conjunctions, lunar occultations, elongations and retrograde periods of the year ahead for the active location. Conjunctions add `remarkable`, `best_time`, `best_separation_degrees` and `best_altitude_degrees` (`null` when the pair cannot be seen from there); a `Lunar Occultation` has `contacts` (`disappearance` / `reappearance`, each with `time`, `altitude_degrees`, `visible`, `limb`: `dark` or `lit`), `grazing` and `remarkable`, its `peak_time` being the first visible contact. See [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#conjunctions-and-occultations-astroweatherclose_approachespy).
 - `GET /api/events/phenomena`
 - `GET /api/events/solarsystem`
 - `GET /api/astro/sidereal-time`
@@ -237,6 +253,7 @@ Brokers shared by the MQTT connectors (App settings -> Configuration). All admin
 - `PUT /api/astrodex/items/<item_id>/pictures/<picture_id>`
 - `DELETE /api/astrodex/items/<item_id>/pictures/<picture_id>`
 - `POST /api/astrodex/items/<item_id>/pictures/<picture_id>/main`
+- `PUT /api/astrodex/items/<item_id>/pictures/<picture_id>/public` - Show one of the caller's pictures on their [public page](PUBLIC_PAGE.md), or withdraw it: `{"public": true}`. 403 to show one while the administrator has public pages off
 - `POST /api/astrodex/upload` - Multipart `file` (PNG, JPEG, WebP, GIF); returns its stored `filename`. `400` not a picture, `413` over 100 MB or [too many pixels](ASTRODEX.md#picture-size-limits), with a translated `error_key`
 - `GET /api/astrodex/images/<filename>` (`?size=thumb` / `?size=medium`: a WebP preview, at most 400 / 1080 px; any other value serves the original)
 - `GET /api/astrodex/check/<item_name>`
@@ -381,7 +398,9 @@ the profile blocks they show.
 - `POST /api/profile/avatar` - Multipart `file` (PNG, JPEG, WebP, GIF; 8 MB max): cropped to a 256 px square WebP, metadata removed; replaces the previous picture
 - `DELETE /api/profile/avatar` - Remove the picture; the generated initials picture takes its place
 - `GET /api/users/<user_id>/avatar` - A member's picture, or a generated initials SVG; long-cached when called with the `v` parameter from `avatar_url`
-- `DELETE /api/users/<user_id>/profile` (admin) - Moderation: clear a member's display name, bio and picture
+- `GET /api/profile/public-page` - The settings of the caller's [public page](PUBLIC_PAGE.md) (not read-only accounts), with what the editor needs: the sites and pictures to choose from, the full address and what is wrong with it (`address_notice`: `none`, `local`, `http` or null)
+- `PUT /api/profile/public-page` - Partial update of `enabled`, `slug`, `title`, `about`, `indexable`, `location_id`, `show_gallery`, `show_stats`, `show_badges`, `show_equipment`, `show_conditions`, `show_allsky`; 400 with an `error_key` for an invalid value or an address that cannot be used, 403 to open a page while the administrator has them off
+- `DELETE /api/users/<user_id>/profile` (admin) - Moderation: clear a member's display name, bio and picture, and close their public page with its address and texts
 - `GET /api/community/members` - Members who joined, in alphabetical order (identity, bio, membership date - no figures), and whether the caller joined
 - `GET /api/community/members/<user_id>` - One member's profile with only the blocks they show (`stats`, `badges`, `pictures`, `equipment`, `activity`); 404 for a member who did not join, except for the caller's own preview
 - `GET /api/community/activity` - The activity feed (one entry per member and day, newest first) and the shared "together" totals; cached for one minute. Admins also get `account_count`

@@ -42,6 +42,15 @@ _DEFAULTS: dict[str, Any] = {
     # /privacy. Linked from the login page, the footer and My settings -> Security when set.
     "privacy_notice_url": "",
     "privacy_notice_text": "",
+    # Whose instance this is, shown to anybody who reaches it (utils/instance_identity.py). The logo is
+    # the version of the stored picture, set by its own upload route.
+    "instance_name": "",
+    "instance_description": "",
+    "instance_logo": "",
+    # Whether members may open a page readable without an account (/u/...), and whether that page may
+    # show the live AllSky picture, from which the position of the site can be worked out
+    "public_pages_enabled": False,
+    "public_pages_allsky": False,
 }
 
 # What stands in front of this host. Never part of a backup, and left as it is by a restore: trusting
@@ -214,6 +223,17 @@ def privacy_notice_link(base: str = '') -> str | None:
     if notice['text']:
         return f'{base}/privacy'
     return None
+
+
+def public_pages_enabled() -> bool:
+    """Whether the admin lets members open a public page (only a stored ``true`` counts)."""
+    return get_app_settings().get('public_pages_enabled') is True
+
+
+def public_allsky_allowed() -> bool:
+    """Whether a public page may show the live picture of the AllSky camera."""
+    settings = get_app_settings()
+    return settings.get('public_pages_enabled') is True and settings.get('public_pages_allsky') is True
 
 
 def reload_app_settings() -> dict[str, Any]:

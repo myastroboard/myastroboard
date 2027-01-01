@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    {# The same answer for a page that does not exist and for one that is not shown: it must not tell which #}
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{ t('public_page.missing_title') }}</title>
+    <link href="{{ base }}/static/css/public_page.css?v={{ version }}" rel="stylesheet">
+</head>
+<body>
+    <main class="pp-main pp-missing">
+        <h1>{{ t('public_page.missing_title') }}</h1>
+        <p>{{ t('public_page.missing_text') }}</p>
+    </main>
+</body>
+</html>

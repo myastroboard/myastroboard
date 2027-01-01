@@ -493,6 +493,7 @@ async function loadAstrodex() {
         astrodexData.items = response.items || [];
         astrodexData.stats = response.stats || {};
         astrodexData.privateMode = response.private_mode !== false;
+        astrodexData.publicGalleryOpen = response.public_gallery_open === true;
         astrodexData.currentUserId = response.current_user_id || null;
 
         // Load equipment data for Astrodex integration
@@ -1622,6 +1623,7 @@ function renderPicturesGrid(item) {
                 <div class="card h-100">
                     <div class="astrodex-card-image-no-hover rounded">
                         <img src="${escapedImageUrl}" class="card-img-top" alt="Photo" >
+                        ${picture.public_id && astrodexData.publicGalleryOpen ? `<div class="public-badge" title="${i18n.t('public_page.is_public')}"><i class="bi bi-globe2" aria-hidden="true"></i><span class="visually-hidden">${i18n.t('public_page.is_public')}</span></div>` : ''}
                         ${picture.is_main ? `<div class="main-badge"><i class="bi bi-star-fill text-warning icon-inline" aria-hidden="true"></i> ${i18n.t('astrodex.main_picture')}</div>` : ''}
                     </div>
                     <div class="card-body">
@@ -1636,6 +1638,7 @@ function renderPicturesGrid(item) {
                         ${picture.observation_session ? `<button class="btn btn-outline-secondary" data-action="view-observation-session" data-session-id="${escapeHtml(picture.observation_session.session_id)}" title="${i18n.t('astrodex.observation_log_picture_tooltip', { date: escapeHtml(picture.observation_session.session_date || '') })}"><i class="bi bi-journal-text" aria-hidden="true"></i></button>` : ''}
                         ${!picture.is_main ? `<button class="btn btn-outline-secondary" data-action="set-main-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.set_as_main')}"><i class="bi bi-star text-warning" aria-hidden="true"></i></button>` : ''}
                         ${_myAstroShineEnabled ? `<button class="btn btn-outline-secondary" data-action="send-to-myastroshine" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.send_to_myastroshine')}"><i class="bi bi-stars text-info" aria-hidden="true"></i></button>` : ''}
+                        ${astrodexData.publicGalleryOpen ? `<button class="btn btn-outline-secondary" data-action="toggle-public-picture" data-public="${picture.public_id ? 'true' : 'false'}" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t(picture.public_id ? 'public_page.make_private' : 'public_page.make_public')}" aria-label="${i18n.t(picture.public_id ? 'public_page.make_private' : 'public_page.make_public')}"><i class="bi bi-globe2${picture.public_id ? ' text-success' : ''}" aria-hidden="true"></i></button>` : ''}
                         <button class="btn btn-outline-secondary" data-action="share-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('share.open')}" aria-label="${i18n.t('share.open')}"><i class="bi bi-share" aria-hidden="true"></i></button>
                         <button class="btn btn-outline-secondary" data-action="edit-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.edit')}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
                         <button class="btn btn-danger" data-action="delete-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.delete')}"><i class="bi bi-trash" aria-hidden="true"></i></button>
@@ -2139,6 +2142,16 @@ async function setMainPicture(itemId, pictureId) {
         console.error('Error setting main picture:', error);
         showMessage('error', i18n.t('astrodex.failed_to_update_main_photo'));
     }
+}
+
+/** Show a picture on the member's public page, or withdraw it (public_page.js). */
+async function togglePublicPicture(itemId, pictureId, isPublic) {
+    if (!(await setPicturePublic(itemId, pictureId, isPublic))) return;
+    await loadAstrodex();
+    // The sheet stays open and is drawn again: its globes tell what is public
+    await showAstrodexItemDetail(itemId);
+    const buttons = document.querySelectorAll('#modal_xl_close [data-action="toggle-public-picture"]');
+    [...buttons].find((button) => button.dataset.pictureId === pictureId)?.focus();
 }
 
 async function sendPictureToMyAstroShine(itemId, pictureId) {
@@ -2995,6 +3008,12 @@ async function initializeAstrodexEventListeners() {
                     e.preventDefault();
                     if (isAllowedAstrodex) {
                         sendPictureToMyAstroShine(itemId, pictureId);
+                    }
+                    break;
+                case 'toggle-public-picture':
+                    e.preventDefault();
+                    if (isAllowedAstrodex) {
+                        togglePublicPicture(itemId, pictureId, button.getAttribute('data-public') !== 'true');
                     }
                     break;
                 case 'share-picture':

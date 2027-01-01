@@ -44,6 +44,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Share Cards](SHARE_CARDS.md) - ready-to-post images of a picture, a session, tonight's sky or an event
 - [My Progress](MY_PROGRESS.md) - year in review, badges, seasonal challenges, Messier marathon
 - [Profiles and Community](COMMUNITY.md) - display name and picture, member directory, activity feed, shared totals
+- [Public page](PUBLIC_PAGE.md) - a page anyone can read without an account: your best pictures, tonight's sky
 
 ### Equipment
 
@@ -68,7 +69,7 @@ The pages are grouped by who reads them: **using** MyAstroBoard, **running** an 
 - [Locations](LOCATIONS.md) - up to five location presets, attribution, per-user active location
 - [Users and authentication](AUTHENTICATION.md) - roles, sessions, trusted networks, two-factor authentication
 - [Connectors](CONNECTORS.md) - AllSky, MQTT, MyAstroShine, Astrodex Stream and MyAstroDisplay setup
-- [Notifications](NOTIFICATIONS.md) - browser and Web Push notifications (triggers N1-N9, VAPID, iOS)
+- [Notifications](NOTIFICATIONS.md) - browser and Web Push notifications (triggers N1-N10, VAPID, iOS)
 - [Database](DATABASE.md) - SQLite storage, upgrade from 1.6, recovery command line
 - [Privacy & GDPR](PRIVACY.md) - personal data inventory, third parties, retention, user rights
 - [Demo Mode](DEMO_MODE.md) - a public, read-only demo instance

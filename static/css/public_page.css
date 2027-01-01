@@ -1,0 +1,455 @@
+/* Public pages (/u/...): templates/public_page.html, public_sky.html, public_page_missing.html.
+   On their own on purpose: no Bootstrap, no other style sheet of the app, no script. The theme
+   follows the device of the visitor; the widget can also be told which one to use. */
+
+:root {
+    --pp-bg: #f4f6fa;
+    --pp-surface: #ffffff;
+    --pp-border: #d5dce6;
+    --pp-text: #1f2937;
+    --pp-muted: #4b5563;
+    --pp-accent: #0e6a86;
+    --pp-good: #047857;
+    --pp-fair: #b45309;
+    --pp-poor: #b91c1c;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root:not(.pp-light) {
+        --pp-bg: #0b1220;
+        --pp-surface: #131d30;
+        --pp-border: #26344d;
+        --pp-text: #e6ebf3;
+        --pp-muted: #a9b5c8;
+        --pp-accent: #67c6e3;
+        --pp-good: #34d399;
+        --pp-fair: #fbbf24;
+        --pp-poor: #f87171;
+    }
+}
+
+:root.pp-dark {
+    --pp-bg: #0b1220;
+    --pp-surface: #131d30;
+    --pp-border: #26344d;
+    --pp-text: #e6ebf3;
+    --pp-muted: #a9b5c8;
+    --pp-accent: #67c6e3;
+    --pp-good: #34d399;
+    --pp-fair: #fbbf24;
+    --pp-poor: #f87171;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--pp-bg);
+    color: var(--pp-text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.5;
+}
+
+a {
+    color: var(--pp-accent);
+}
+
+a:focus-visible {
+    outline: 3px solid var(--pp-accent);
+    outline-offset: 2px;
+}
+
+h1,
+h2,
+p,
+ul,
+dl,
+dd,
+figure {
+    margin: 0;
+}
+
+ul {
+    padding: 0;
+    list-style: none;
+}
+
+/* ── Header and footer ─────────────────────────────────────────────────── */
+
+.pp-header {
+    padding: 2.5rem 1rem 2rem;
+    background: linear-gradient(160deg, #0b1220, #173a5e);
+    color: #ffffff;
+    text-align: center;
+}
+
+.pp-header h1 {
+    margin-top: 0.75rem;
+    font-size: clamp(1.75rem, 5vw, 2.75rem);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.pp-instance {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: center;
+    color: #d3deec;
+}
+
+.pp-instance span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.pp-instance-logo {
+    max-width: 8rem;
+    object-fit: contain;
+}
+
+.pp-about {
+    max-width: 42rem;
+    margin: 1rem auto 0;
+    color: #e6ebf3;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.pp-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.5rem;
+    justify-content: center;
+    padding: 2rem 1rem;
+    font-size: 0.875rem;
+}
+
+/* ── Sections ──────────────────────────────────────────────────────────── */
+
+.pp-main {
+    max-width: 72rem;
+    margin: 0 auto;
+    padding: 1.5rem 1rem 0;
+}
+
+.pp-section {
+    margin-bottom: 1.5rem;
+    padding: 1.25rem;
+    border: 1px solid var(--pp-border);
+    border-radius: 0.75rem;
+    background: var(--pp-surface);
+}
+
+.pp-section h2 {
+    margin-bottom: 1rem;
+    font-size: 1.25rem;
+}
+
+.pp-section h2 .bi {
+    color: var(--pp-accent);
+}
+
+.pp-muted {
+    color: var(--pp-muted);
+}
+
+.pp-empty {
+    padding: 3rem 1rem;
+    color: var(--pp-muted);
+    text-align: center;
+}
+
+.pp-missing {
+    padding-top: 20vh;
+    text-align: center;
+}
+
+/* ── Tonight ───────────────────────────────────────────────────────────── */
+
+.pp-tonight-content {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    align-items: center;
+}
+
+.pp-conditions {
+    display: flex;
+    flex: 1 1 16rem;
+    gap: 1rem;
+    align-items: center;
+}
+
+.pp-score {
+    display: flex;
+    flex: none;
+    gap: 0.25rem;
+    align-items: baseline;
+    padding: 0.5rem 1rem;
+    border: 2px solid currentcolor;
+    border-radius: 0.75rem;
+}
+
+.pp-score strong {
+    font-size: 2.25rem;
+    line-height: 1;
+}
+
+.pp-score-good {
+    color: var(--pp-good);
+}
+
+.pp-score-fair {
+    color: var(--pp-fair);
+}
+
+.pp-score-poor {
+    color: var(--pp-poor);
+}
+
+.pp-score-none {
+    color: var(--pp-muted);
+}
+
+.pp-verdict {
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+.pp-moon {
+    color: var(--pp-muted);
+}
+
+.pp-allsky {
+    flex: 1 1 16rem;
+    max-width: 26rem;
+}
+
+.pp-allsky img {
+    display: block;
+    width: 100%;
+    height: auto;
+    min-height: 3rem;
+    border-radius: 0.5rem;
+}
+
+.pp-allsky figcaption {
+    margin-top: 0.25rem;
+    color: var(--pp-muted);
+    font-size: 0.875rem;
+}
+
+/* ── Figures ───────────────────────────────────────────────────────────── */
+
+.pp-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 1rem;
+}
+
+.pp-stats div {
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+.pp-stats dt {
+    color: var(--pp-muted);
+    font-size: 0.875rem;
+}
+
+.pp-stats dd {
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.pp-catalogues {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    gap: 0.5rem 2rem;
+    margin-top: 1.25rem;
+}
+
+.pp-catalogues li {
+    display: grid;
+    grid-template-columns: 1fr 5rem auto;
+    gap: 0.75rem;
+    align-items: center;
+}
+
+.pp-catalogues progress {
+    width: 100%;
+    height: 0.5rem;
+    accent-color: var(--pp-accent);
+}
+
+/* ── Gallery ───────────────────────────────────────────────────────────── */
+
+.pp-gallery {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(46%, 15rem), 1fr));
+    gap: 0.75rem;
+}
+
+.pp-gallery a {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border-radius: 0.5rem;
+    background: #0b1220;
+    color: #ffffff;
+}
+
+.pp-gallery img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+}
+
+.pp-caption {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 1.5rem 0.75rem 0.5rem;
+    background: linear-gradient(transparent, rgb(0 0 0 / 75%));
+    font-size: 0.9375rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+/* A picture opens when the address of the page names it, so the Back button closes it */
+.pp-viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgb(3 7 15 / 95%);
+    color: #ffffff;
+}
+
+.pp-viewer:target {
+    display: flex;
+}
+
+html:has(.pp-viewer:target) {
+    overflow: hidden;
+}
+
+.pp-viewer figure {
+    display: flex;
+    flex-direction: column;
+    max-width: 100%;
+    max-height: 100%;
+}
+
+.pp-viewer img {
+    min-height: 0;
+    max-width: 100%;
+    max-height: calc(100vh - 7rem);
+    margin: 0 auto;
+    object-fit: contain;
+}
+
+.pp-viewer figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    justify-content: center;
+    padding-top: 0.75rem;
+}
+
+.pp-viewer-close,
+.pp-viewer-step {
+    position: absolute;
+    display: grid;
+    width: 2.75rem;
+    height: 2.75rem;
+    place-items: center;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 60%);
+    color: #ffffff;
+    font-size: 1.25rem;
+    text-decoration: none;
+}
+
+.pp-viewer-close {
+    top: 0.75rem;
+    right: 0.75rem;
+}
+
+.pp-viewer-previous {
+    top: 50%;
+    left: 0.75rem;
+}
+
+.pp-viewer-next {
+    top: 50%;
+    right: 0.75rem;
+}
+
+/* ── Badges and equipment ──────────────────────────────────────────────── */
+
+.pp-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.pp-badges li {
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--pp-border);
+    border-radius: 999px;
+}
+
+.pp-badges .bi {
+    color: var(--pp-accent);
+}
+
+.pp-equipment {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 1rem;
+}
+
+.pp-equipment li {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.pp-equipment span {
+    color: var(--pp-muted);
+}
+
+/* ── Widget for other web sites ────────────────────────────────────────── */
+
+.pp-widget {
+    background: var(--pp-surface);
+}
+
+.pp-widget main {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.875rem;
+}
+
+.pp-widget h1 {
+    font-size: 1rem;
+}
+
+.pp-widget .pp-conditions {
+    flex: none;
+}
+
+.pp-widget-source {
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+}

@@ -841,6 +841,16 @@ function displayUsers(users) {
             displayName.textContent = user.display_name;
             usernameCell.appendChild(displayName);
         }
+        // What this account shows to anybody, for the admin to have a look
+        if (user.public_page_path) {
+            const publicPage = document.createElement('a');
+            publicPage.className = 'small fw-normal d-block';
+            publicPage.href = appUrl(user.public_page_path);
+            publicPage.target = '_blank';
+            publicPage.rel = 'noopener';
+            DOMUtils.append(publicPage, DOMUtils.createIcon('bi bi-globe2 icon-inline'), i18n.t('users.public_page'));
+            usernameCell.appendChild(publicPage);
+        }
 
         const roleCell = document.createElement('td');
         roleCell.textContent = user.role;

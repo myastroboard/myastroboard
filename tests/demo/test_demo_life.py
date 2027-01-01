@@ -403,7 +403,9 @@ def test_a_check_expands_constellations_stored_as_abbreviations(demo_env):
     user = _demo_user()
     item = astrodex.load_user_astrodex(user.user_id, user.username)['items'][0]
     astrodex.update_astrodex_item(user.user_id, item['id'], {'constellation': 'Ori'})
-    session = observation_sessions.create_session(user.user_id, user.username, {'date': '2026-11-01'})
+    # Recent, as the same check deletes the nights older than DEMO_HISTORY_DAYS
+    recent = (date.today() - timedelta(days=5)).isoformat()
+    session = observation_sessions.create_session(user.user_id, user.username, {'date': recent})
     data = observation_sessions.load_user_sessions(user.user_id, user.username)
     stored = next(s for s in data['sessions'] if s['id'] == session['id'])
     stored['entries'] = [{'id': 'e1', 'name': 'NGC 891', 'constellation': 'And'}]

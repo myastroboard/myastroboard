@@ -1005,6 +1005,7 @@ class TestLunarXEvents:
         assert event['importance'] == 'medium'
         assert '21°' in event['description']
         assert event['raw_data'] == {'event': 'lunar_x', 'visible': True, 'best_moon_altitude_deg': 21.4}
+        assert event['remarkable'] is True
 
     def test_hidden_appearance_is_kept_and_marked(self):
         """An X the location cannot see is still listed, low priority, peaking at its start."""

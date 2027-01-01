@@ -10,6 +10,7 @@ The archive keeps the pre-1.7 layout (see ``db/json_layout.py``), so a backup ta
     wishlist/<user_id>_wishlist.json
     imaging_projects/<user_id>_projects.json
     fits_import/<user_id>_mappings.json
+    instance/...                                (the logo of the instance)
 
 Deliberately absent, as before: plans (ephemeral), the security settings, the connector
 secrets, the secret key and the VAPID keys (host-specific or secret), and the settings that say
@@ -17,8 +18,9 @@ what stands in front of the host (``app_settings.HOST_SETTINGS``).
 
 A restore puts the data back, not what was withdrawn since: sessions stay ended, credentials an old
 archive keeps in its configuration go to the secrets store, a disconnected screen stays
-disconnected, and the accounts whose access changes are listed for the administrator. When it
-fails, the database and the files are what they were (``utils/backup_files.py`` for the files).
+disconnected, public pages are off until the administrator turns them on again (one may have been
+closed, or a picture withdrawn), and the accounts whose access changes are listed. When it fails,
+the database and the files are what they were (``utils/backup_files.py`` for the files).
 
 Feature modules are imported lazily, inside the functions (utils must stay importable
 without them).
@@ -67,6 +69,7 @@ _DOCUMENT_FOLDER_KINDS = {
     'myastrodisplay': ('myastrodisplay',),
     'imaging_projects': ('imaging_projects',),
     'fits_import': ('fits_mappings',),
+    'instance': (),  # the logo only: its name is a setting
 }
 # The records are parsed in memory. Far more than an instance holds; the pictures are not counted.
 MAX_RECORDS_BYTES = 256 * 1024 * 1024
@@ -83,10 +86,12 @@ def exclusive() -> Iterator[bool]:
 def _binary_dirs() -> dict[str, str]:
     """Archive folder -> directory of the binary files shipped in the backup."""
     from observation import astrodex, observation_sessions
+    from utils import instance_identity
 
     return {
         'astrodex/images': astrodex.ASTRODEX_IMAGES_DIR,
         'observation_sessions/attachments': observation_sessions.attachments_dir(),
+        'instance': instance_identity.INSTANCE_DIR,
     }
 
 
@@ -162,6 +167,8 @@ class RestoreReport:
     pictures_not_cleaned: int = 0
     # The backup trusted the headers of a reverse proxy, this host does not: it still does not
     proxy_trust_left_out: bool = False
+    # Members could open a page to the public: they no longer can until the administrator says so
+    public_pages_closed: bool = False
     # Why nothing was restored (shown to the admin)
     error: str | None = None
 
@@ -287,6 +294,19 @@ def _restored_setting(key: str, value: dict[str, Any]) -> dict[str, Any]:
     return value
 
 
+def _close_public_pages() -> bool:
+    """Turn public pages off; True when they were on. Runs in the transaction of the restore.
+
+    A backup knows nothing of a page closed or a picture withdrawn since: with the switch left on, both
+    would be on the Internet again at once. The choices of the members are kept.
+    """
+    settings = settings_store.get_setting('app_settings')
+    if not isinstance(settings, dict) or settings.get('public_pages_enabled') is not True:
+        return False
+    settings_store.put_setting('app_settings', {**settings, 'public_pages_enabled': False})
+    return True
+
+
 def _two_factor(account: dict[str, Any]) -> str | None:
     return account.get('totp_secret') if account.get('totp_enabled') else None
 
@@ -375,6 +395,7 @@ def apply_restore(archive: zipfile.ZipFile, plan: RestorePlan) -> RestoreReport:
                         report.screens_left_out += left_out
                     documents.put_document(user_id, kind, data, doc_key)
                     report.restored += 1
+            report.public_pages_closed = _close_public_pages()
             files.publish()
         files.remove_others()
 

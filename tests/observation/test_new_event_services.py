@@ -36,13 +36,13 @@ class TestPlanetaryEventsService:
         service = PlanetaryEventsService(latitude=48.0, longitude=2.0)
         captured = {}
 
-        def fake_find_conjunctions(self, start_date, end_date):
+        def fake_find_oppositions(self, start_date, end_date):
             captured["start_date"] = start_date
             captured["end_date"] = end_date
             return []
 
-        monkeypatch.setattr(PlanetaryEventsService, "_find_conjunctions", fake_find_conjunctions)
-        monkeypatch.setattr(PlanetaryEventsService, "_find_oppositions", lambda self, s, e: [])
+        monkeypatch.setattr(PlanetaryEventsService, "_find_close_approaches", lambda self, s, d: [])
+        monkeypatch.setattr(PlanetaryEventsService, "_find_oppositions", fake_find_oppositions)
         monkeypatch.setattr(PlanetaryEventsService, "_find_elongations", lambda self, s, e: [])
         monkeypatch.setattr(PlanetaryEventsService, "_find_retrograde_periods", lambda self, s, e: [])
 

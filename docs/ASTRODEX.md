@@ -63,6 +63,8 @@ The object editor allows updating:
   [Picture size limits](#picture-size-limits).
 - Reorder pictures; set one as the main (cover) picture.
 - Delete individual pictures.
+- Show a picture on your [public page](PUBLIC_PAGE.md), once you opened one: the globe button. A picture
+  is never public before you say so.
 - Pages that show many pictures at once (the Astrodex grid, the Community feed, montages) ask for a
   WebP preview (`?size=thumb`, 400 px, or `?size=medium`, 1080 px on the long side); the original file
   is served otherwise, at full resolution.

@@ -637,6 +637,7 @@ class SpecialPhenomenaService:
                     'end_time': self._to_local_iso(end),
                     'visibility': visible,
                     'importance': 'medium' if visible else 'low',
+                    'remarkable': visible,
                     'score': 6.0 if visible else 2.0,
                     'raw_data': {
                         'event': 'lunar_x',

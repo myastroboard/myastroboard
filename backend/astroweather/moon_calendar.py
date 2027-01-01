@@ -107,24 +107,33 @@ def phase_at(instant: datetime.datetime) -> dict[str, Any]:
     }
 
 
-def full_moon_dates(start: datetime.date, end: datetime.date, timezone: str) -> list[datetime.date]:
-    """Local dates of every Full Moon between ``start`` and ``end`` (both included).
+def _phase_instants(phase: str, start: datetime.date, end: datetime.date, timezone: str) -> list[datetime.datetime]:
+    """Local time of every ``phase`` (a value of ``_QUARTER_TYPES``) whose local date is in the range.
 
-    Same engine as the phase calendar (Astronomy Engine ``SearchMoonQuarter``); the instant
-    of each Full Moon is converted to ``timezone`` before taking its date.
+    Same engine as the phase calendar (Astronomy Engine ``SearchMoonQuarter``).
     """
     tz = ZoneInfo(timezone)
     search_from = datetime.datetime.combine(start, datetime.time(0, 0), tzinfo=tz) - datetime.timedelta(days=1)
     quarter = SearchMoonQuarter(_astro_time(search_from.astimezone(datetime.UTC)))
-    dates: list[datetime.date] = []
+    instants: list[datetime.datetime] = []
     while True:
-        local_date = quarter.time.Utc().replace(tzinfo=datetime.UTC).astimezone(tz).date()
-        if local_date > end:
+        local = quarter.time.Utc().replace(tzinfo=datetime.UTC).astimezone(tz)
+        if local.date() > end:
             break
-        if quarter.quarter == 2 and local_date >= start:
-            dates.append(local_date)
+        if _QUARTER_TYPES[quarter.quarter] == phase and local.date() >= start:
+            instants.append(local)
         quarter = NextMoonQuarter(quarter)
-    return dates
+    return instants
+
+
+def full_moon_dates(start: datetime.date, end: datetime.date, timezone: str) -> list[datetime.date]:
+    """Local dates of every Full Moon between ``start`` and ``end`` (both included)."""
+    return [instant.date() for instant in _phase_instants("full", start, end, timezone)]
+
+
+def new_moon_times(start: datetime.date, end: datetime.date, timezone: str) -> list[str]:
+    """Local time (ISO, to the minute) of every New Moon between ``start`` and ``end`` (both included)."""
+    return [instant.isoformat(timespec="minutes") for instant in _phase_instants("new", start, end, timezone)]
 
 
 def build_phase_calendar(year: int, month: int, timezone: str) -> dict[str, Any]:

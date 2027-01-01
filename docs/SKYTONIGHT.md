@@ -176,7 +176,7 @@ first, then a SIMBAD fallback for Astrodex items outside the dataset).
 
 - **24 sample nights**: the 1st and 15th of each month across the requested year. Two samples per
   month keep a single unlucky Moon phase from dominating the monthly figure.
-- Per sample night, the Sun and Moon altitude grid (18:00 -> 06:00 local, 10-minute steps) is built
+- Per sample night, the Sun and Moon altitude grid (noon to noon local, 10-minute steps) is built
   once via the shared `astroweather.moon_planner.night_body_altitude_grid` helper (one Astropy AltAz
   transform per body).
 - The **target's own altitude/azimuth is analytic**, from the hour angle

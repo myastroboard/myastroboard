@@ -90,6 +90,7 @@ CACHE_TTL_SPACEFLIGHT_EVENTS = 7200  # 2 hours - free tier budget; events timeli
 
 # Weather API configuration
 WEATHER_CACHE_TTL = 3600  # seconds (1 hour)
+CACHE_TTL_WEEK_OUTLOOK = 10800  # 3 hours - seven nights ahead; one Open-Meteo request per location and refresh
 CACHE_TTL_ASTRO_WEATHER = 1800  # 30 min - jet-stream-aware astro analysis; matches Open-Meteo hourly resolution
 
 # Version update check configuration

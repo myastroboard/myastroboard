@@ -10,7 +10,7 @@ from sqlalchemy import delete
 
 from db import documents, engine, schema, settings_store, users_store
 from tests.utils.test_backup_files import clean_picture, picture_with_position
-from utils import backup_archive, backup_files, mqtt_connections
+from utils import app_settings, backup_archive, backup_files, instance_identity, mqtt_connections
 
 ALICE = '11111111-1111-4111-8111-111111111111'
 BOB = '22222222-2222-4222-8222-222222222222'
@@ -36,8 +36,13 @@ def media_dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(astrodex, 'ASTRODEX_DIR', str(tmp_path / 'astrodex'))
     monkeypatch.setattr(astrodex, 'ASTRODEX_IMAGES_DIR', str(images))
     monkeypatch.setattr(observation_sessions, 'OBSERVATION_SESSIONS_DIR', str(tmp_path / 'observation_sessions'))
+    monkeypatch.setattr(instance_identity, 'INSTANCE_DIR', str(tmp_path / 'instance'))
     images.mkdir(parents=True)
-    return {'images': images, 'attachments': tmp_path / 'observation_sessions' / 'attachments'}
+    return {
+        'images': images,
+        'attachments': tmp_path / 'observation_sessions' / 'attachments',
+        'instance': tmp_path / 'instance',
+    }
 
 
 @pytest.fixture
@@ -133,6 +138,27 @@ def test_round_trip_restores_everything_and_drops_newer_data(populated):
     # Not in the archive, so untouched by the restore
     assert settings_store.get_setting('connectors_secrets') == {'mqtt': {'password': 'secret'}}
     assert documents.get_document(ALICE, 'plan', 'default') == {'user_id': ALICE, 'plan': None}
+
+
+def test_the_identity_of_the_instance_survives_a_round_trip(populated):
+    """Its name and description are settings, its logo files: the three come back together."""
+    settings_store.put_setting('app_settings', {'instance_name': 'Club Orion', 'instance_description': 'Hello'})
+    instance_identity.set_logo(clean_picture())
+    before = instance_identity.get_identity()
+    assert before.logo
+    blob = _backup_bytes()
+
+    settings_store.put_setting('app_settings', {})
+    app_settings.reload_app_settings()
+    instance_identity.set_logo(clean_picture((200, 0, 0)))
+    report = _restore(blob)
+    app_settings.reload_app_settings()
+
+    assert report.skipped == []
+    assert instance_identity.get_identity() == before
+    assert sorted(os.listdir(populated['instance'])) == sorted(
+        f'{before.logo}_{variant}.png' for variant in instance_identity.LOGO_VARIANTS
+    )
 
 
 def test_restores_a_1_6_archive(populated):
@@ -426,6 +452,31 @@ def test_the_trust_in_a_proxy_is_not_in_a_backup(populated):
     )
     with zipfile.ZipFile(io.BytesIO(_backup_bytes())) as archive:
         assert json.loads(archive.read('app_settings.json')) == {'log_retention_days': 30}
+
+
+@pytest.mark.parametrize('open_in_backup, open_here', [(True, True), (True, False), (False, True)])
+def test_a_restore_never_leaves_public_pages_on(populated, open_in_backup, open_here):
+    """A page closed, or a picture withdrawn, after the backup would be back on the Internet at once."""
+    page = {'public_page': {'enabled': True, 'slug': 'my-page'}}
+    users_store.upsert_users([{**_user(BOB, 'bob'), 'profile': page}])
+    settings_store.put_setting('app_settings', {'log_retention_days': 30, 'public_pages_enabled': open_in_backup})
+    blob = _backup_bytes()
+    users_store.upsert_users([{**_user(BOB, 'bob'), 'profile': {'public_page': {'enabled': False, 'slug': ''}}}])
+    settings_store.put_setting('app_settings', {'log_retention_days': 30, 'public_pages_enabled': open_here})
+
+    report = _restore(blob)
+
+    assert settings_store.get_setting('app_settings') == {'log_retention_days': 30, 'public_pages_enabled': False}
+    assert report.public_pages_closed is open_in_backup
+    # What the member chose is theirs: it applies again when the administrator says so
+    assert users_store.get_all_users()[BOB]['profile'] == page
+
+
+def test_an_archive_without_app_settings_closes_public_pages_too(populated):
+    settings_store.put_setting('app_settings', {'public_pages_enabled': True})
+    report = _restore(_archive({f'astrodex/{ALICE}_astrodex.json': {'username': 'alice', 'items': []}}))
+    assert settings_store.get_setting('app_settings') == {'public_pages_enabled': False}
+    assert report.public_pages_closed is True
 
 
 def test_accounts_that_get_an_access_back_are_reported(populated):

@@ -19,10 +19,14 @@ def reset_scheduler_state():
 
     push_scheduler._last_sent.clear()
     push_scheduler._n2_notified.clear()
+    push_scheduler._n10_announced.clear()
+    push_scheduler._n11_announced.clear()
     push_scheduler._any_active_night = False
     yield
     push_scheduler._last_sent.clear()
     push_scheduler._n2_notified.clear()
+    push_scheduler._n10_announced.clear()
+    push_scheduler._n11_announced.clear()
     push_scheduler._any_active_night = False
 
 
@@ -894,6 +898,319 @@ def test_n9_body_counts_days_beyond_tomorrow(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# N10 - Best night of the week ahead (off by default)
+# ---------------------------------------------------------------------------
+
+# A Monday noon at the observing site
+_N10_MONDAY = datetime(2027, 1, 4, 11, 0, tzinfo=UTC)
+
+
+def _week(*nights, timezone_name='Europe/Paris'):
+    """A stored week outlook of (evening date, score, moonless hours) nights."""
+    return {
+        'timezone': timezone_name,
+        'generated_at': '2027-01-04T06:00:00+00:00',
+        'nights': [
+            {
+                'date': day,
+                'start': f'{day}T19:00:00+01:00',
+                'end': f'{day}T23:59:00+01:00',
+                'dark_hours': 5.0,
+                'moonless_hours': moonless,
+                'available': True,
+                'score': score,
+                'verdict': 'clear' if score >= 6 else 'cloudy',
+            }
+            for day, score, moonless in nights
+        ],
+    }
+
+
+@pytest.fixture
+def n10(monkeypatch):
+    """Run the N10 check at a chosen moment; returns what was sent so far."""
+    from utils import push_scheduler
+
+    sent = []
+
+    def send(user, trigger_key, title, body, url, **_kwargs):
+        sent.append((trigger_key, title, body, url))
+        return True
+
+    monkeypatch.setattr(push_scheduler, '_send', send)
+
+    def check(stored, now=_N10_MONDAY, loc=None, user=None):
+        clock = MagicMock(wraps=datetime)
+        clock.now.side_effect = lambda tz=None: now.astimezone(tz)
+        monkeypatch.setattr(push_scheduler, 'datetime', clock)
+        push_scheduler._check_n10_best_night(user or _make_user(triggers={'N10': {'enabled': True}}), stored, loc)
+        return sent
+
+    return check
+
+
+_GOOD_THURSDAY = (
+    ('2027-01-04', 3.0, 2.0),
+    ('2027-01-05', 6.2, 1.0),
+    ('2027-01-06', 4.0, 5.0),
+    ('2027-01-07', 8.2, 6.5),
+)
+
+
+def test_n10_is_off_until_the_user_turns_it_on(n10):
+    """Unlike the other triggers, a missing preference means no notification."""
+    assert n10(_week(*_GOOD_THURSDAY), user=_make_user()) == []
+    assert n10(_week(*_GOOD_THURSDAY), user=_make_user(triggers={'N10': {'enabled': False}})) == []
+
+
+def test_n10_names_the_best_night_and_says_when_it_is_a_trend(n10):
+    """The fourth night of the week is a trend: the message does not promise it."""
+    sent = n10(_week(*_GOOD_THURSDAY))
+    assert sent == [
+        (
+            'N10',
+            'Best night of the week',
+            'Thursday night: the best conditions in sight, score 8.2/10, 6.5 h of darkness without the Moon. '
+            'Still a trend, check again closer to the date',
+            '/#forecast-astro/astro-weather',
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ('day', 'name'), [('2027-01-04', 'Tonight'), ('2027-01-05', 'Tomorrow night'), ('2027-01-06', 'Wednesday night')]
+)
+def test_n10_night_names(n10, day, name):
+    """Within three days it is a forecast, and the two nearest nights are not called by their weekday."""
+    days = ('2027-01-04', '2027-01-05', '2027-01-06')
+    body = n10(_week(*((d, 7.0 if d == day else 2.0, 4.0) for d in days)))[0][2]
+    assert body == f'{name}: the best conditions in sight, score 7.0/10, 4.0 h of darkness without the Moon'
+
+
+def test_n10_speaks_the_language_of_the_user(n10):
+    """Night name and sentence are both translated."""
+    user = _make_user(triggers={'N10': {'enabled': True}})
+    user.preferences['language'] = 'fr'
+    assert n10(_week(*_GOOD_THURSDAY), user=user)[0][2].startswith('Jeudi soir : les meilleures conditions en vue')
+
+
+@pytest.mark.parametrize('hour', [0, 3, 7, 20, 22])
+def test_n10_waits_for_the_day_at_the_observing_site(n10, hour):
+    """It is planning news: nothing between 21:00 and 9:00, local time (UTC+1 here)."""
+    assert n10(_week(*_GOOD_THURSDAY), now=_N10_MONDAY.replace(hour=hour)) == []
+
+
+def test_n10_uses_the_clock_of_the_site_not_of_the_server(n10):
+    """11:00 UTC is the middle of the night in Hawaii."""
+    assert n10(_week(*_GOOD_THURSDAY, timezone_name='Pacific/Honolulu')) == []
+
+
+def test_n10_says_nothing_without_a_good_night_or_an_outlook(n10):
+    """The best of seven bad nights is not announced."""
+    assert n10(_week(('2027-01-04', 5.9, 8.0), ('2027-01-05', 3.0, 8.0))) == []
+    assert n10(None) == []
+
+
+def test_n10_announced_night_stands_while_it_is_good(n10):
+    """A newer forecast that prefers another night is not news as long as the first one holds."""
+    n10(_week(*_GOOD_THURSDAY))
+    better_friday = (*_GOOD_THURSDAY[:3], ('2027-01-07', 6.5, 6.5), ('2027-01-08', 9.5, 6.5))
+    assert len(n10(_week(*better_friday), now=_N10_MONDAY + timedelta(days=1))) == 1
+
+
+def test_n10_announces_another_night_when_the_first_one_turns_bad(n10):
+    """The user kept Thursday free: a forecast that gives it up is worth a second message."""
+    n10(_week(*_GOOD_THURSDAY))
+    friday = (*_GOOD_THURSDAY[:3], ('2027-01-07', 2.0, 6.5), ('2027-01-08', 7.5, 6.5))
+    sent = n10(_week(*friday), now=_N10_MONDAY + timedelta(days=1))
+    assert len(sent) == 2 and sent[1][2].startswith('Friday night')
+
+
+def test_n10_at_most_one_message_a_day(n10):
+    """A forecast that changes its mind twice a day does not send two messages."""
+    from utils import push_scheduler
+
+    push_scheduler._mark_notified('u1', 'N10@site')
+    assert n10(_week(*_GOOD_THURSDAY), loc={'id': 'site'}) == []
+
+
+def test_n10_not_delivered_is_tried_again(monkeypatch):
+    """No device received the message: the night is not remembered as announced."""
+    from utils import push_scheduler
+
+    monkeypatch.setattr(push_scheduler, '_send', lambda *_a, **_kw: False)
+    clock = MagicMock(wraps=datetime)
+    clock.now.side_effect = lambda tz=None: _N10_MONDAY.astimezone(tz)
+    monkeypatch.setattr(push_scheduler, 'datetime', clock)
+    push_scheduler._check_n10_best_night(_make_user(triggers={'N10': {'enabled': True}}), _week(*_GOOD_THURSDAY))
+    assert push_scheduler._n10_announced == {}
+
+
+def test_n10_each_site_has_its_own_best_night(n10):
+    """Two watched locations: one message each, with the name of the place."""
+    n10(_week(*_GOOD_THURSDAY), loc={'id': 'a', 'name': 'Alps', 'multi': True})
+    sent = n10(_week(('2027-01-04', 7.0, 4.0)), loc={'id': 'b', 'name': 'Coast', 'multi': True})
+    assert [row[0] for row in sent] == ['N10@a', 'N10@b']
+    assert 'Thursday night' in sent[0][2] and 'Alps' in sent[0][2]
+    assert 'Tonight' in sent[1][2] and 'Coast' in sent[1][2]
+
+
+# ---------------------------------------------------------------------------
+# N11 - Remarkable sky event (off by default)
+# ---------------------------------------------------------------------------
+
+_N11_NOON = datetime(2027, 11, 24, 11, 0, tzinfo=UTC)
+
+
+def _conjunction(**changes):
+    """Venus and Mars, closest at night below the horizon, seen that evening at 17:20 in Paris."""
+    return {
+        'event_type': 'Planetary Conjunction',
+        'title': 'Venus - Mars Conjunction',
+        'peak_time': '2027-11-25T01:41:00+01:00',
+        'remarkable': True,
+        'best_time': '2027-11-24T17:20:00+01:00',
+        'best_altitude_degrees': 7.6,
+        'raw_data': {'planet1': 'Venus', 'planet2': 'Mars'},
+    } | changes
+
+
+def _regulus(**changes):
+    """Regulus hidden below the horizon and back at 20:10 in Paris."""
+    return {
+        'event_type': 'Lunar Occultation',
+        'title': 'Lunar Occultation: Regulus',
+        'peak_time': '2027-11-24T20:10:00+01:00',
+        'remarkable': True,
+        'contacts': {
+            'disappearance': {'time': '2027-11-24T19:15:00+01:00', 'altitude_degrees': 1.0, 'visible': False},
+            'reappearance': {'time': '2027-11-24T20:10:00+01:00', 'altitude_degrees': 9.4, 'visible': True},
+        },
+        'raw_data': {'planet1': 'Moon', 'planet2': 'Regulus'},
+    } | changes
+
+
+@pytest.fixture
+def n11(monkeypatch):
+    """Run the N11 check at a chosen moment; returns what was sent so far."""
+    from utils import push_scheduler
+
+    sent = []
+
+    def send(user, trigger_key, title, body, url, **_kwargs):
+        sent.append((trigger_key, title, body, url))
+        return True
+
+    monkeypatch.setattr(push_scheduler, '_send', send)
+
+    def check(*events, now=_N11_NOON, loc=None, trigger=None, language='en', tz_name='Europe/Paris'):
+        clock = MagicMock(wraps=datetime)
+        clock.now.side_effect = lambda tz=None: now.astimezone(tz)
+        monkeypatch.setattr(push_scheduler, 'datetime', clock)
+        user = _make_user(triggers={'N11': {'enabled': True} if trigger is None else trigger})
+        user.preferences['language'] = language
+        push_scheduler._check_n11_remarkable(user, [{'events': list(events)}, None], tz_name, loc)
+        return sent
+
+    return check
+
+
+def test_n11_is_off_until_the_user_turns_it_on(n11):
+    """A missing preference means no notification."""
+    assert n11(_conjunction(), trigger={}) == []
+    assert n11(_conjunction(), trigger={'enabled': False}) == []
+
+
+def test_n11_says_when_to_look_and_how_high(n11):
+    """The evening when the pair is seen, not the closest moment, below the horizon."""
+    sent = n11(_conjunction())
+    assert sent == [
+        (
+            'N11',
+            'Remarkable sky event',
+            'Venus - Mars Conjunction at 17:20 (in 5 h), 8° high',
+            '/#forecast-astro/calendar',
+        )
+    ]
+
+
+def test_n11_an_occultation_gives_the_contact_that_is_seen(n11):
+    assert ' 20:10' in n11(_regulus())[0][2] and ' 9° high' in n11(_regulus())[0][2]
+
+
+def test_n11_speaks_the_language_of_the_user(n11):
+    """The title comes from the keys: the cache is written in English."""
+    body = n11(_conjunction(), language='fr')[0][2]
+    assert 'Vénus' in body and 'Conjunction' not in body and '{' not in body
+
+
+def test_n11_close_to_the_moment_counts_in_minutes(n11):
+    assert '20 min' in n11(_conjunction(), now=datetime(2027, 11, 24, 16, 0, tzinfo=UTC))[0][2]
+
+
+def test_n11_lunar_x(n11):
+    event = {
+        'event_type': 'Lunar X',
+        'title': 'Lunar X and V',
+        'peak_time': '2027-11-24T19:00:00+01:00',
+        'remarkable': True,
+        'raw_data': {'event': 'lunar_x', 'best_moon_altitude_deg': 31.4},
+    }
+    assert '31° high' in n11(event)[0][2]
+
+
+def test_n11_each_event_is_sent_once(n11):
+    """Also when a new calculation moves its moment, past midnight UTC included."""
+    late = _conjunction(best_time='2027-11-25T00:59:30+01:00')
+    n11(late, trigger={'enabled': True, 'lead_minutes': 1440})
+    moved = _conjunction(best_time='2027-11-25T01:00:30+01:00')
+    assert len(n11(moved, trigger={'enabled': True, 'lead_minutes': 1440})) == 1
+    # The same pair a year later is another event
+    again = _conjunction(best_time='2028-11-24T17:20:00+01:00')
+    assert len(n11(again, now=datetime(2028, 11, 24, 11, 0, tzinfo=UTC))) == 2
+
+
+def test_n11_two_events_go_out_one_after_the_other(n11):
+    assert len(n11(_conjunction(), _regulus())) == 1
+    assert [body.split(' at ')[0] for _key, _title, body, _url in n11(_conjunction(), _regulus())] == [
+        'Venus - Mars Conjunction',
+        'Lunar Occultation: Regulus',
+    ]
+
+
+@pytest.mark.parametrize(
+    'event',
+    [
+        _conjunction(remarkable=False),
+        _conjunction(event_type='Planetary Opposition'),
+        _conjunction(best_time='2027-11-24T11:59:00+01:00'),
+        _conjunction(best_time='2027-11-25T17:20:00+01:00'),
+        _conjunction(best_altitude_degrees=None),
+        _conjunction(best_time='soon'),
+    ],
+    ids=['ordinary', 'other kind', 'past', 'beyond the lead time', 'no altitude', 'unreadable time'],
+)
+def test_n11_says_nothing(n11, event):
+    assert n11(event) == []
+
+
+def test_n11_not_delivered_is_tried_again(monkeypatch, n11):
+    """No device received the message: the event is not remembered as announced."""
+    from utils import push_scheduler
+
+    monkeypatch.setattr(push_scheduler, '_send', lambda *_a, **_kw: False)
+    n11(_conjunction())
+    assert push_scheduler._n11_announced == {('u1', 'N11'): {}}
+
+
+def test_n11_each_site_is_told_with_its_name(n11):
+    n11(_conjunction(), loc={'id': 'a', 'name': 'Alps', 'multi': True})
+    sent = n11(_conjunction(), loc={'id': 'b', 'name': 'Coast', 'multi': True}, tz_name=None)
+    assert [row[0] for row in sent] == ['N11@a', 'N11@b']
+    assert 'Alps' in sent[0][2] and 'Coast' in sent[1][2] and '16:20' in sent[1][2]
+
+
+# ---------------------------------------------------------------------------
 # _send - delivery and dead-subscription cleanup
 # ---------------------------------------------------------------------------
 
@@ -912,7 +1229,7 @@ def test_send_delivers_to_all_subscriptions_and_marks_notified(monkeypatch):
             {'endpoint': 'https://push.example.com/2', 'keys': {}},
         ]
     )
-    push_scheduler._send(user, 'N7', 'Aurora Alert', 'Kp 6.5', '/aurora')
+    assert push_scheduler._send(user, 'N7', 'Aurora Alert', 'Kp 6.5', '/aurora') is True
 
     assert sorted(delivered) == ['https://push.example.com/1', 'https://push.example.com/2']
     assert push_scheduler._was_recently_notified('u1', 'N7', 60)
@@ -924,7 +1241,7 @@ def test_send_skips_user_with_no_subscriptions(monkeypatch):
     delivered = []
     monkeypatch.setattr(push_manager, 'send_push', lambda *a: delivered.append(1) or True)
 
-    push_scheduler._send(_make_user(subscriptions=[]), 'N7', 'Title', 'Body', '/url')
+    assert push_scheduler._send(_make_user(subscriptions=[]), 'N7', 'Title', 'Body', '/url') is False
 
     assert not delivered
 
@@ -2354,8 +2671,9 @@ def test_push_scheduler_reuses_cached_location_payload_for_same_location(monkeyp
     with patch.dict("sys.modules", {"utils.repo_config": fake_repo_config, "utils.auth": fake_auth}):
         push_scheduler._poll()
 
-    # 7 per-location cache names should be loaded once for the shared location id.
-    assert len(load_calls) == 7
+    # Two users watch the same location: each of its caches is read once for both.
+    assert len(load_calls) == len(set(load_calls))
+    assert {"aurora:L1", "solar_system_events:L1", "week_outlook:L1"} <= set(load_calls)
 
 
 # ---------------------------------------------------------------------------

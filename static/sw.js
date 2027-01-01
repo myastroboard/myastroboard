@@ -225,6 +225,11 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
+    // Public pages are always read from the server: once closed, a page must not remain here.
+    if (url.pathname.startsWith('/u/')) {
+        return;
+    }
+
     if (request.mode === 'navigate') {
         event.respondWith(
             fetchWithTimeout(request, 8000)

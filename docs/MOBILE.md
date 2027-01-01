@@ -34,6 +34,13 @@ never a Safari tab.
 **Desktop (Chrome, Edge)**: the install icon in the address bar, or the **Install** button in the
 footer.
 
+### Name and icon of the app
+
+The app is installed under the name and logo the administrator gave to the instance
+([CONFIGURATION.md](CONFIGURATION.md#instance-identity)), or as MyAstroBoard. An app installed before a
+change keeps its old name and icon until the browser updates it by itself; to see the change at once, and
+on iPhone and iPad in any case, remove the app and install it again.
+
 ## Offline
 
 The installed app keeps its shell (pages, styles, translations, icons) on the device. When the

@@ -1327,6 +1327,41 @@ def _cleanup_calculation_memory(
 # ---------------------------------------------------------------------------
 
 
+def location_sqm(location: dict[str, Any]) -> float | None:
+    """Sky brightness of a location preset for the light-pollution weighting.
+
+    A measured SQM wins; otherwise the midpoint of the Bortle class. None (no weighting) when
+    neither is set or the value is malformed.
+    """
+    try:
+        if location.get('sqm') is not None:
+            return float(location['sqm'])
+        if location.get('bortle') is not None:
+            from weather.sky_quality import bortle_to_sqm
+
+            return bortle_to_sqm(int(location['bortle']))
+    except TypeError, ValueError:
+        pass  # malformed config value - no weighting
+    return None
+
+
+def observing_settings(
+    config: dict[str, Any] | None, location: dict[str, Any]
+) -> tuple[dict[str, Any], list[str] | None]:
+    """``(constraints, preferred_name_order)`` of a calculation for this location preset.
+
+    The custom horizon belongs to the preset (v1.2); it is added to the constraints, where the
+    observability helpers read it. The name order is the one the admin chose, None for the default.
+    """
+    skytonight_cfg = config.get('skytonight', {}) if isinstance(config, dict) else {}
+    constraints: dict[str, Any] = dict(skytonight_cfg.get('constraints', {}))
+    constraints['horizon_profile'] = location.get('horizon_profile') or []
+    name_order = skytonight_cfg.get('preferred_name_order')
+    if not isinstance(name_order, list) or not name_order:
+        return constraints, None
+    return constraints, [str(name) for name in name_order if name]
+
+
 def run_calculations(
     config: dict[str, Any] | None = None,
     location: dict[str, Any] | None = None,
@@ -1373,37 +1408,8 @@ def run_calculations(
     timezone_name = str(location.get('timezone') or 'UTC')
     location_name = str(location.get('name') or 'default-location')
 
-    # Derive effective SQM for light-pollution weighting.
-    # User-measured SQM takes priority; otherwise derive from Bortle midpoint.
-    # If neither is configured, sqm stays None and LP weighting is disabled.
-    _sqm_for_run: float | None = None
-    _raw_sqm = location.get('sqm')
-    _raw_bortle = location.get('bortle')
-    if _raw_sqm is not None:
-        try:
-            _sqm_for_run = float(_raw_sqm)
-        except TypeError, ValueError:
-            pass  # malformed config value - _sqm_for_run stays None
-    elif _raw_bortle is not None:
-        try:
-            from weather.sky_quality import bortle_to_sqm as _bortle_to_sqm
-
-            _sqm_for_run = _bortle_to_sqm(int(_raw_bortle))
-        except TypeError, ValueError:
-            pass  # malformed config value - _sqm_for_run stays None
-
-    skytonight_cfg = config.get('skytonight', {}) if isinstance(config, dict) else {}
-    constraints: dict[str, Any] = dict(skytonight_cfg.get('constraints', {}))
-    # horizon_profile lives on the location preset since v1.2 - inject it into
-    # the constraints dict so the internal observability helpers stay unchanged.
-    constraints['horizon_profile'] = location.get('horizon_profile') or []
-
-    # User-configured catalogue name order: applied at result time to override the
-    # dataset's build-time preferred_name so the display matches user preference.
-    _raw_name_order = skytonight_cfg.get('preferred_name_order')
-    preferred_name_order: list[str] | None = (
-        [str(x) for x in _raw_name_order if x] if isinstance(_raw_name_order, list) and _raw_name_order else None
-    )
+    _sqm_for_run = location_sqm(location)
+    constraints, preferred_name_order = observing_settings(config, location)
 
     logger.info(f'SkyTonight calculations starting for location: {location_name}')
     _set_progress('night_window')
@@ -1959,13 +1965,7 @@ def compute_target_debug(
     elevation = float(location_cfg.get('elevation') or 0.0)
     timezone_name = str(location_cfg.get('timezone') or 'UTC')
 
-    skytonight_cfg = config.get('skytonight', {}) if isinstance(config, dict) else {}
-    constraints: dict[str, Any] = dict(skytonight_cfg.get('constraints', {}))
-    constraints['horizon_profile'] = location_cfg.get('horizon_profile') or []
-    _raw_name_order = skytonight_cfg.get('preferred_name_order')
-    preferred_name_order: list[str] | None = (
-        [str(x) for x in _raw_name_order if x] if isinstance(_raw_name_order, list) and _raw_name_order else None
-    )
+    constraints, preferred_name_order = observing_settings(config, location_cfg)
 
     # --- Look up target by name ---
     dataset = load_targets_dataset()

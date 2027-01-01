@@ -286,6 +286,30 @@ class TestBoardDevice:
 # ---------------------------------------------------------------------------
 
 
+def _week_outlook(*nights):
+    """A stored week outlook of (evening date, score) nights."""
+    return {
+        "timezone": "Europe/Paris",
+        "generated_at": "2026-09-17T12:00:00+00:00",
+        "nights": [
+            {
+                "date": day,
+                "darkness": "astronomical",
+                "start": f"{day}T21:40:00+02:00",
+                "end": f"{day}T23:59:00+02:00",
+                "dark_hours": 2.3,
+                "moonless_hours": 5.5,
+                "moon_illumination_percent": 33.0,
+                "available": True,
+                "score": score,
+                "verdict": "clear" if score >= 6 else "cloudy",
+                "hours": [{"time": f"{day}T22:00:00+02:00"}],
+            }
+            for day, score in nights
+        ],
+    }
+
+
 def _plant_sky(caches, monkeypatch):
     from skytonight import skytonight_calculator, skytonight_storage
 
@@ -446,6 +470,33 @@ class TestLocationDevice:
         _plant_sky(caches, monkeypatch)
         s = mp.build_location_device(_connector(["sky_conditions"]), {}, LOCATION, NOW).state
         assert s["next_full_moon_attributes"] == {}
+
+    def test_best_night_names_the_night_and_lists_the_week(self, caches, no_skytonight):
+        """best_night is a date, its score apart, and the attributes carry every night with its codes."""
+        caches[("week_outlook", "loc-1")] = _week_outlook(
+            ("2026-09-17", 4.1), ("2026-09-18", 8.24), ("2026-09-19", 6.0)
+        )
+        device = mp.build_location_device(_connector(["sky_conditions"]), {}, LOCATION, NOW)
+        s = device.state
+        assert device.discovery["cmps"]["best_night"]["dev_cla"] == "date"
+        assert s["best_night"] == "2026-09-18" and s["best_night_score"] == 8.2
+        attributes = s["best_night_attributes"]
+        assert attributes["date"] == "2026-09-18" and attributes["confidence"] == "forecast"
+        assert attributes["verdict"] == "clear" and attributes["moonless_hours"] == 5.5
+        assert [night["score"] for night in attributes["nights"]] == [4.1, 8.2, 6.0]
+        assert "hours" not in attributes["nights"][0]
+
+    def test_best_night_is_unknown_when_no_night_is_good(self, caches, no_skytonight):
+        """A week of bad nights has no best one; the nights stay readable in the attributes."""
+        caches[("week_outlook", "loc-1")] = _week_outlook(("2026-09-17", 2.0), ("2026-09-18", 3.0))
+        s = mp.build_location_device(_connector(["sky_conditions"]), {}, LOCATION, NOW).state
+        assert s["best_night"] is None and s["best_night_score"] is None
+        assert list(s["best_night_attributes"]) == ["nights"] and len(s["best_night_attributes"]["nights"]) == 2
+
+    def test_best_night_empty_without_outlook(self, caches, no_skytonight):
+        """Nothing computed yet: the entities are there, without a value."""
+        s = mp.build_location_device(_connector(["sky_conditions"]), {}, LOCATION, NOW).state
+        assert s["best_night"] is None and s["best_night_score"] is None and s["best_night_attributes"] == {}
 
     def test_sky_conditions_with_empty_caches_is_all_null_but_complete(self, caches, no_skytonight):
         device = mp.build_location_device(_connector(["sky_conditions"]), {}, LOCATION, NOW)

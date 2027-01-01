@@ -1,9 +1,14 @@
 """
 Tests for planetary_events.py (PlanetaryEventsService).
-Covers pure-logic rating, constants, and vectorized find_runs helper.
+Covers the events built from the close approaches, oppositions, elongations, retrograde motion and helpers.
 """
 
+from datetime import datetime, timedelta
+from unittest.mock import patch
+
+import astronomy
 import numpy as np
+import pytest
 
 from observation.planetary_events import PLANETS, PlanetaryEventsService
 
@@ -69,68 +74,6 @@ class TestFindRuns:
         assert len(runs) == 1
 
 
-class TestParabolicMin:
-    """Tests for the static _parabolic_min helper."""
-
-    def _t_arr(self, n):
-        from astropy import units as u
-        from astropy.time import Time
-
-        return Time("2026-01-01") + np.arange(n) * 1.0 * u.day
-
-    def test_idx_at_left_edge_returns_sampled_point(self):
-        values = np.array([5.0, 3.0, 4.0])
-        t_arr = self._t_arr(3)
-        refined_time, refined_value = PlanetaryEventsService._parabolic_min(values, 0, t_arr, 1.0)
-        assert refined_time == t_arr[0]
-        assert refined_value == 5.0
-
-    def test_idx_at_right_edge_returns_sampled_point(self):
-        values = np.array([5.0, 3.0, 4.0])
-        t_arr = self._t_arr(3)
-        refined_time, refined_value = PlanetaryEventsService._parabolic_min(values, 2, t_arr, 1.0)
-        assert refined_time == t_arr[2]
-        assert refined_value == 4.0
-
-    def test_degenerate_fit_returns_sampled_point(self):
-        """A non-convex (denom <= 0) fit falls back to the sampled minimum, not a bogus refinement."""
-        values = np.array([1.0, 5.0, 1.0])  # local maximum shape → denom = 1 - 10 + 1 = -8 <= 0
-        t_arr = self._t_arr(3)
-        refined_time, refined_value = PlanetaryEventsService._parabolic_min(values, 1, t_arr, 1.0)
-        assert refined_time == t_arr[1]
-        assert refined_value == 5.0
-
-    def test_convex_fit_refines_between_samples(self):
-        values = np.array([5.0, 1.0, 4.0])
-        t_arr = self._t_arr(3)
-        refined_time, refined_value = PlanetaryEventsService._parabolic_min(values, 1, t_arr, 1.0)
-        assert refined_value < 1.0
-        assert refined_time != t_arr[1]
-
-
-class TestRateImportance:
-    """Tests for _rate_importance."""
-
-    def setup_method(self):
-        self.svc = PlanetaryEventsService(45.0, -73.5)
-
-    def test_close_major_planet_conjunction_is_high(self):
-        result = self.svc._rate_importance("Jupiter", "Saturn", 0.3)
-        assert result == "high"
-
-    def test_moderate_separation_is_medium(self):
-        result = self.svc._rate_importance("Mercury", "Venus", 1.0)
-        assert result == "medium"
-
-    def test_wide_separation_is_low(self):
-        result = self.svc._rate_importance("Mercury", "Mars", 3.0)
-        assert result == "low"
-
-    def test_close_minor_planets_is_medium(self):
-        result = self.svc._rate_importance("Mercury", "Mars", 0.3)
-        assert result == "medium"
-
-
 class TestToLocalIso:
     """Tests for _to_local_iso formatting."""
 
@@ -171,34 +114,8 @@ class TestPrefetchCoords:
             assert planet in svc._coords
 
 
-class TestFindConjunctionsAndOppositions:
-    """Tests for _find_conjunctions and _find_oppositions with real data."""
-
-    def test_find_conjunctions_returns_list(self):
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-
-        from astropy.time import Time
-
-        svc = PlanetaryEventsService(45.0, -73.5)
-        now = Time(datetime(2026, 1, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
-        end = Time(datetime(2026, 12, 31, 0, 0, tzinfo=ZoneInfo("UTC")))
-        svc._prefetch_coords(now, 365)
-        events = svc._find_conjunctions(now, end)
-        assert isinstance(events, list)
-
-    def test_find_conjunctions_returns_empty_without_prefetch(self):
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-
-        from astropy.time import Time
-
-        svc = PlanetaryEventsService(45.0, -73.5)
-        now = Time(datetime(2026, 1, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
-        end = Time(datetime(2026, 6, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
-        # No _prefetch_coords call → _coords and _t_arr are None
-        events = svc._find_conjunctions(now, end)
-        assert events == []
+class TestOppositionsAndRetrograde:
+    """Tests for _find_oppositions and the retrograde periods with real data."""
 
     def test_find_oppositions_returns_empty_without_prefetch(self):
         from datetime import datetime
@@ -210,18 +127,6 @@ class TestFindConjunctionsAndOppositions:
         now = Time(datetime(2026, 1, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
         end = Time(datetime(2026, 6, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
         events = svc._find_oppositions(now, end)
-        assert events == []
-
-    def test_find_elongations_returns_empty_without_prefetch(self):
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
-
-        from astropy.time import Time
-
-        svc = PlanetaryEventsService(45.0, -73.5)
-        now = Time(datetime(2026, 1, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
-        end = Time(datetime(2026, 6, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
-        events = svc._find_elongations(now, end)
         assert events == []
 
     def test_find_retrograde_returns_empty_without_prefetch(self):
@@ -269,47 +174,8 @@ class TestFindConjunctionsAndOppositions:
         assert isinstance(events, list)
 
 
-class TestFindMoonConjunctionsExceptionHandlers:
-    """Cover the two exception-handling branches in _find_moon_conjunctions:
-    a failed Moon position fetch (returns [] immediately), and a failed
-    per-planet position fetch (swallowed, skips that planet only)."""
-
-    def test_returns_empty_on_moon_fetch_failure(self):
-        from datetime import datetime
-        from unittest.mock import patch
-        from zoneinfo import ZoneInfo
-
-        from astropy.time import Time
-
-        svc = PlanetaryEventsService(45.0, -73.5)
-        now = Time(datetime(2026, 1, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
-        with patch("observation.planetary_events.get_body", side_effect=Exception("moon fetch fail")):
-            events = svc._find_moon_conjunctions(now, 10)
-        assert events == []
-
-    def test_swallows_per_planet_fetch_failure(self):
-        from datetime import datetime
-        from unittest.mock import patch
-        from zoneinfo import ZoneInfo
-
-        from astropy.coordinates import get_body as real_get_body
-        from astropy.time import Time
-
-        svc = PlanetaryEventsService(45.0, -73.5)
-        now = Time(datetime(2026, 1, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
-
-        def get_body_side(name, *args, **kwargs):
-            if name == 'moon':
-                return real_get_body(name, *args, **kwargs)
-            raise Exception("planet fetch fail")
-
-        with patch("observation.planetary_events.get_body", side_effect=get_body_side):
-            events = svc._find_moon_conjunctions(now, 10)
-        assert events == []
-
-
 class TestPlanetaryHelperMethods:
-    """Tests for _angular_separation, _get_elongation, _is_event_visible, _is_planet_visible."""
+    """Tests for _angular_separation, _get_elongation, _is_planet_visible."""
 
     def setup_method(self):
         self.svc = PlanetaryEventsService(45.0, -73.5, timezone="America/Montreal")
@@ -341,25 +207,6 @@ class TestPlanetaryHelperMethods:
             result = self.svc._get_elongation("Jupiter", self.t)
         assert result == 0.0
 
-    # --- _is_event_visible ---
-    def test_is_event_visible_returns_bool(self):
-        result = self.svc._is_event_visible("Jupiter", "Saturn", self.t)
-        assert isinstance(result, bool)
-
-    def test_is_event_visible_returns_false_on_exception(self):
-        from unittest.mock import patch
-
-        with patch("observation.planetary_events.get_body", side_effect=Exception("fail")):
-            result = self.svc._is_event_visible("Jupiter", "Saturn", self.t)
-        assert result is False
-
-    def test_is_event_visible_returns_false_when_planet_is_none(self):
-        from unittest.mock import patch
-
-        with patch("observation.planetary_events.get_body", return_value=None):
-            result = self.svc._is_event_visible("Jupiter", "Saturn", self.t)
-        assert result is False
-
     # --- _is_planet_visible ---
     def test_is_planet_visible_returns_bool(self):
         result = self.svc._is_planet_visible("Jupiter", self.t)
@@ -387,34 +234,14 @@ class TestGetPlanetaryEventsExceptionPath:
         svc = PlanetaryEventsService(45.0, -73.5)
         from unittest.mock import patch
 
-        with patch.object(svc, "_find_conjunctions", side_effect=Exception("boom")):
+        with patch.object(svc, "_find_close_approaches", side_effect=Exception("boom")):
             result = svc.get_planetary_events(days_ahead=30)
         assert result == []
 
-    def test_find_conjunctions_exception_in_loop_swallowed(self):
-        """Exception inside conjunction iteration is caught per-planet-pair."""
-        from datetime import datetime
-        from unittest.mock import MagicMock
-        from zoneinfo import ZoneInfo
-
-        from astropy.time import Time
-
-        svc = PlanetaryEventsService(45.0, -73.5)
-        now = Time(datetime(2026, 1, 1, 0, 0, tzinfo=ZoneInfo("UTC")))
-        end = Time(datetime(2026, 12, 31, 0, 0, tzinfo=ZoneInfo("UTC")))
-        svc._prefetch_coords(now, 365)
-        # Replace all coords with mocks that raise on separation
-        for body in svc._coords:
-            mock = MagicMock()
-            mock.separation.side_effect = Exception("sep fail")
-            svc._coords[body] = mock
-        events = svc._find_conjunctions(now, end)
-        assert isinstance(events, list)
-
 
 class TestPlanetaryFindMethodExceptionHandlers:
-    """Cover per-planet exception handlers in _find_oppositions,
-    _find_elongations, and _find_retrograde_periods."""
+    """Cover per-planet exception handlers in _find_oppositions
+    and _find_retrograde_periods."""
 
     def _make_svc_with_bad_coords(self):
         from datetime import datetime
@@ -438,11 +265,6 @@ class TestPlanetaryFindMethodExceptionHandlers:
     def test_find_oppositions_exception_per_planet_swallowed(self):
         svc, now, end = self._make_svc_with_bad_coords()
         result = svc._find_oppositions(now, end)
-        assert isinstance(result, list)
-
-    def test_find_elongations_exception_per_planet_swallowed(self):
-        svc, now, end = self._make_svc_with_bad_coords()
-        result = svc._find_elongations(now, end)
         assert isinstance(result, list)
 
     def test_find_retrograde_exception_per_planet_swallowed(self):
@@ -527,80 +349,6 @@ class TestPlanetaryHelperArrayBranches:
         with patch("observation.planetary_events.get_body", return_value=fake_body):
             result = self.svc._get_elongation("Jupiter", self.t)
         assert isinstance(result, float)
-
-    def test_is_event_visible_altaz_none_returns_false(self):
-        """p1.transform_to() returns None."""
-        from unittest.mock import MagicMock, patch
-
-        fake_body = MagicMock()
-        fake_body.transform_to.return_value = None
-        with patch("observation.planetary_events.get_body", return_value=fake_body):
-            result = self.svc._is_event_visible("Jupiter", "Saturn", self.t)
-        assert result is False
-
-    def test_is_event_visible_alt1_ndarray(self):
-        """alt1_val is ndarray."""
-        from unittest.mock import MagicMock, patch
-
-        fake_altaz = MagicMock()
-        fake_altaz.alt.degree = np.array([30.0])
-        fake_body = MagicMock()
-        fake_body.transform_to.return_value = fake_altaz
-        with patch("observation.planetary_events.get_body", return_value=fake_body):
-            result = self.svc._is_event_visible("Jupiter", "Saturn", self.t)
-        assert isinstance(result, bool)
-
-    def test_is_event_visible_alt1_complex(self):
-        """alt1_val is complex."""
-        from unittest.mock import MagicMock, patch
-
-        fake_altaz = MagicMock()
-        fake_altaz.alt.degree = complex(30.0, 0.0)
-        fake_body = MagicMock()
-        fake_body.transform_to.return_value = fake_altaz
-        with patch("observation.planetary_events.get_body", return_value=fake_body):
-            result = self.svc._is_event_visible("Jupiter", "Saturn", self.t)
-        assert isinstance(result, bool)
-
-    def test_is_event_visible_alt2_ndarray(self):
-        """alt2_val is ndarray."""
-        from unittest.mock import MagicMock, patch
-
-        fake_altaz1 = MagicMock()
-        fake_altaz1.alt.degree = 30.0
-        fake_altaz2 = MagicMock()
-        fake_altaz2.alt.degree = np.array([25.0])
-        calls = [0]
-
-        def transform_side_effect(frame):
-            calls[0] += 1
-            return fake_altaz1 if calls[0] == 1 else fake_altaz2
-
-        fake_body = MagicMock()
-        fake_body.transform_to.side_effect = transform_side_effect
-        with patch("observation.planetary_events.get_body", return_value=fake_body):
-            result = self.svc._is_event_visible("Jupiter", "Saturn", self.t)
-        assert isinstance(result, bool)
-
-    def test_is_event_visible_alt2_complex(self):
-        """alt2_val is complex."""
-        from unittest.mock import MagicMock, patch
-
-        fake_altaz1 = MagicMock()
-        fake_altaz1.alt.degree = 30.0
-        fake_altaz2 = MagicMock()
-        fake_altaz2.alt.degree = complex(25.0, 0.0)
-        calls = [0]
-
-        def transform_side_effect(frame):
-            calls[0] += 1
-            return fake_altaz1 if calls[0] == 1 else fake_altaz2
-
-        fake_body = MagicMock()
-        fake_body.transform_to.side_effect = transform_side_effect
-        with patch("observation.planetary_events.get_body", return_value=fake_body):
-            result = self.svc._is_event_visible("Jupiter", "Saturn", self.t)
-        assert isinstance(result, bool)
 
     def test_is_planet_visible_altaz_none_returns_false(self):
         """altaz is None."""
@@ -709,3 +457,134 @@ class TestPlanetaryHelperArrayBranches:
         with patch("observation.planetary_events.get_body", side_effect=get_body_side):
             result = self.svc._is_planet_visible("Jupiter", self.t)
         assert isinstance(result, bool)
+
+
+@pytest.fixture(scope='module')
+def paris_2027():
+    """A year of conjunctions and occultations seen from Paris."""
+    service = PlanetaryEventsService(48.85, 2.35, 50, 'Europe/Paris')
+    return service._find_close_approaches(astronomy.Time.Make(2027, 1, 1, 12, 0, 0), 365)
+
+
+def _event(events, title, month):
+    found = [event for event in events if event['title'] == title and event['peak_time'][5:7] == month]
+    assert len(found) == 1, [event['peak_time'] for event in found]
+    return found[0]
+
+
+class TestCloseApproachEvents:
+    def test_a_conjunction_gives_its_closest_moment_and_when_to_look(self, paris_2027):
+        """Venus and Mars are closest after midnight, below the horizon: seen at dusk, the evening before."""
+        event = _event(paris_2027, 'Venus - Mars Conjunction', '11')
+        assert event['event_type'] == 'Planetary Conjunction'
+        assert event['peak_time'][:16] in ('2027-11-25T01:40', '2027-11-25T01:41', '2027-11-25T01:42')
+        assert event['min_separation_degrees'] == pytest.approx(0.310, abs=0.004)
+        assert event['best_time'].startswith('2027-11-24T17:')
+        assert event['best_separation_degrees'] == pytest.approx(0.35, abs=0.02)
+        assert event['best_altitude_degrees'] >= 5.0
+        assert (event['visibility'], event['remarkable'], event['importance']) == (True, True, 'high')
+        assert event['raw_data']['planet1'] == 'Venus' and event['raw_data']['planet2'] == 'Mars'
+
+    def test_a_conjunction_in_the_glare_of_the_sun_is_not_visible(self, paris_2027):
+        """Venus and Jupiter at 0.5 deg in August 2027, but 4 deg from the Sun."""
+        event = _event(paris_2027, 'Venus - Jupiter Conjunction', '08')
+        assert event['min_separation_degrees'] == pytest.approx(0.494, abs=0.004)
+        assert (event['visibility'], event['remarkable'], event['importance']) == (False, False, 'low')
+        assert event['best_time'] is None and event['best_altitude_degrees'] is None
+
+    def test_a_wide_pass_of_the_moon_is_no_occasion(self, paris_2027):
+        event = _event(paris_2027, 'Moon - Jupiter Conjunction', '01')
+        assert event['event_type'] == 'Moon Conjunction'
+        assert (event['visibility'], event['remarkable'], event['importance']) == (True, False, 'medium')
+        assert event['start_time'] < event['peak_time'] < event['end_time']
+
+    def test_an_occultation_is_dated_by_its_first_visible_contact(self, paris_2027):
+        """Alcyone on 24 August: both contacts are seen, behind the lit edge first as the Moon wanes."""
+        event = _event(paris_2027, 'Lunar Occultation: Alcyone', '08')
+        contacts = event['contacts']
+        assert event['event_type'] == 'Lunar Occultation'
+        assert event['peak_time'] == event['start_time'] == contacts['disappearance']['time']
+        assert event['end_time'] == contacts['reappearance']['time']
+        assert event['peak_time'].startswith('2027-08-25T00:53') and event['peak_time'].endswith('+02:00')
+        assert (contacts['disappearance']['limb'], contacts['reappearance']['limb']) == ('lit', 'dark')
+        assert contacts['disappearance']['visible'] and contacts['reappearance']['visible']
+        # A third-magnitude star is for a telescope: worth a line, not a notification
+        assert (event['remarkable'], event['importance'], event['grazing']) == (False, 'medium', False)
+
+    def test_an_occultation_seen_only_at_its_end_is_dated_by_its_end(self, paris_2027):
+        """Nunki, 24 May: hidden below the horizon, back 7 deg high."""
+        event = _event(paris_2027, 'Lunar Occultation: Nunki', '05')
+        assert not event['contacts']['disappearance']['visible']
+        assert event['peak_time'] == event['contacts']['reappearance']['time'] == event['end_time']
+
+    def test_an_occulted_pair_is_not_listed_twice(self, paris_2027):
+        moon = [event for event in paris_2027 if event['raw_data']['planet1'] == 'Moon']
+        days = [(event['raw_data']['planet2'], event['peak_time'][:10]) for event in moon]
+        assert len(days) == len(set(days))
+
+    def test_the_end_reaches_the_best_time(self, paris_2027):
+        """An evening that comes after the pair has left its limit still counts."""
+        for event in paris_2027:
+            if event.get('best_time'):
+                assert datetime.fromisoformat(event['best_time']) <= datetime.fromisoformat(event['end_time'])
+
+
+class TestExactDates:
+    """Oppositions and elongations against the published dates of 2027."""
+
+    @staticmethod
+    def _service_on(day):
+        from astropy.time import Time
+
+        service = PlanetaryEventsService(45.0, 5.0)
+        start = Time(day)
+        service._prefetch_coords(start, 365)
+        return service._find_oppositions(start, start)
+
+    def test_oppositions_fall_at_their_exact_time(self):
+        found = {event['raw_data']['planet']: event['peak_time'][:13] for event in self._service_on('2027-01-01')}
+        assert found == {
+            'Mars': '2027-02-19T15',
+            'Jupiter': '2027-02-11T00',
+            'Saturn': '2027-10-18T00',
+            'Uranus': '2027-11-30T09',
+            'Neptune': '2027-09-28T14',
+        }
+
+    def test_an_opposition_already_past_keeps_its_date(self):
+        """Five days later Jupiter is still listed, with the day it happened and not today's."""
+        jupiter = [event for event in self._service_on('2027-02-16') if event['raw_data']['planet'] == 'Jupiter']
+        assert [event['peak_time'][:10] for event in jupiter] == ['2027-02-11']
+
+    def test_elongations_fall_at_their_exact_time(self):
+        events = PlanetaryEventsService(45.0, 5.0)._find_elongations(astronomy.Time.Make(2027, 1, 1, 0, 0, 0), 90)
+        found = [
+            (event['raw_data']['planet'], event['peak_time'][:10], round(event['elongation_degrees'], 1))
+            for event in events
+        ]
+        assert found == [
+            ('Mercury', '2027-02-03', 18.3),
+            ('Mercury', '2027-03-17', 27.6),
+            ('Venus', '2027-01-03', 47.0),
+        ]
+
+    def test_a_planet_that_fails_does_not_hide_the_other(self):
+        search = astronomy.SearchMaxElongation
+
+        def failing(body, start):
+            if body == astronomy.Body.Mercury:
+                raise ValueError('no convergence')
+            return search(body, start)
+
+        with patch('observation.planetary_events.astronomy.SearchMaxElongation', failing):
+            events = PlanetaryEventsService(45.0, 5.0)._find_elongations(astronomy.Time.Make(2027, 1, 1, 0, 0, 0), 30)
+        assert [event['raw_data']['planet'] for event in events] == ['Venus']
+
+    def test_the_whole_list_is_sorted_and_not_over(self):
+        events = PlanetaryEventsService(48.85, 2.35, 50, 'Europe/Paris').get_planetary_events(days_ahead=60)
+        moments = [datetime.fromisoformat(event.get('peak_time') or event['start_time']) for event in events]
+        assert events and moments == sorted(moments)
+        now = datetime.now(moments[0].tzinfo) - timedelta(minutes=5)
+        for event in events:
+            if event.get('end_time'):
+                assert datetime.fromisoformat(event['end_time']) > now

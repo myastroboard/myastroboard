@@ -68,6 +68,7 @@ ALERT_MINUTES: dict[str, int] = {
     'css_lunar_transit': 10,
     'solar_eclipse': 15,
     'lunar_eclipse': 15,
+    'lunar_occultation': 15,
 }
 
 # Translated strings the firmware shows, so it ships no translations: label -> i18n key

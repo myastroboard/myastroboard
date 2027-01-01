@@ -99,6 +99,18 @@ class TestDocuments:
         assert documents.delete_document('u-1', 'plan', 'combo-1') is True
         assert documents.get_document('u-1', 'plan', 'combo-1') is None
 
+    def test_the_revision_of_a_kind_moves_with_its_documents_only(self):
+        """What is kept in memory for a kind is read again after any change to it, and no more often."""
+        users_store.upsert_users([_user()])
+        before = documents.kind_revision('astrodex')
+        documents.put_document('u-1', 'plan', {'plan': 1})
+        assert documents.kind_revision('astrodex') == before
+        documents.put_document('u-1', 'astrodex', {'items': []})
+        written = documents.kind_revision('astrodex')
+        assert written != before
+        documents.delete_document('u-1', 'astrodex')
+        assert documents.kind_revision('astrodex') not in (before, written)
+
     def test_plain_documents_and_missing_ones(self):
         """A kind with no collection tables is stored whole; deleting what is not there reports False."""
         users_store.upsert_users([_user()])

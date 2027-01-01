@@ -14,9 +14,13 @@ const NOTIF_TRIGGERS = Object.freeze({
     N7: 'N7', // Aurora: Kp index ≥ threshold
     N8: 'N8', // CSS solar or lunar transit
     N9: 'N9', // Heads-up ahead of a meteor shower / comet visibility window's peak
+    N10: 'N10', // Best night of the week ahead (off by default)
+    N11: 'N11', // Remarkable sky event: close conjunction, occultation, Lunar X (off by default)
 });
 
-const NOTIF_ICON = appUrl('/static/ico/android/launchericon-192x192.png');
+// The logo of the instance when it has one (templates/_head_icons.html)
+const NOTIF_ICON = document.querySelector('link[rel="icon"][sizes="192x192"]')?.href
+    || appUrl('/static/ico/android/launchericon-192x192.png');
 const NOTIF_BADGE     = appUrl('/static/ico/android/launchericon-72x72.png');
 
 const _NOTIF_DEFAULTS = Object.freeze({
@@ -33,11 +37,30 @@ const _NOTIF_DEFAULTS = Object.freeze({
         N6: Object.freeze({ enabled: true, lead_minutes: 20 }),
         N7: Object.freeze({ enabled: true, kp_threshold: 6  }),
         N9: Object.freeze({ enabled: true, lead_minutes: 2880 }), // 2 days, stored as day-equivalent minutes
+        N10: Object.freeze({ enabled: false }), // planning news, not an event about to happen: opt-in
+        N11: Object.freeze({ enabled: false, lead_minutes: 720 }), // 12 h: what is best seen before dawn is announced the evening before
     }),
 });
 
 // N9's lead choices, in days (stored as day-equivalent minutes); shared with the setup wizard.
 const NOTIF_N9_LEAD_DAYS = Object.freeze([1, 2, 3, 5, 7]);
+
+// N11's lead choices, in hours (stored in minutes); shared with the setup wizard.
+const NOTIF_N11_LEAD_HOURS = Object.freeze([1, 3, 6, 12, 24]);
+
+/** Fill an N11 lead <select> with its hour choices, keeping its current value. */
+function fillNotifLeadHoursSelect(select) {
+    if (!select) return;
+    const current = select.value;
+    DOMUtils.clear(select);
+    NOTIF_N11_LEAD_HOURS.forEach((hours) => {
+        const opt = document.createElement('option');
+        opt.value = String(hours * 60);
+        opt.textContent = `${hours} h`;
+        select.appendChild(opt);
+    });
+    if (current) select.value = current;
+}
 
 /** Translated "1 day" / "N days" label of an N9 lead time. */
 function notifLeadDaysLabel(days) {
@@ -178,7 +201,7 @@ class NotificationManager {
      * True when this device has an active Web Push subscription.
      *
      * With push active, the server-side scheduler (utils/push_scheduler.py)
-     * delivers every N1-N9 alert on its own. Firing a local Notification from
+     * delivers every N1-N11 alert on its own. Firing a local Notification from
      * the in-app poller as well double-notifies - once here, once from the
      * service-worker `push` handler, each with its own wording. `notify()` and
      * the poller therefore bail out when this is true; the in-app path stays as
@@ -219,7 +242,7 @@ class NotificationManager {
     /**
      * Show a native browser notification for the given trigger.
      *
-     * @param {string} triggerId  - one of NOTIF_TRIGGERS (N1-N9)
+     * @param {string} triggerId  - one of NOTIF_TRIGGERS (N1-N11)
      * @param {string} title
      * @param {string} body
      * @param {object} [options]
@@ -543,9 +566,10 @@ async function _runNotificationChecks() {
         } catch (_) {}
     }
 
-    // N4 + N5 + N9 - Eclipses & solar-system event windows (events_alerts.js also polls every
+    // N4 + N5 + N9 + N11 - Eclipses, solar-system event windows, remarkable events (events_alerts.js also polls every
     // 10 min, but only when the calendar tab is open)
-    if (enabled?.N4?.enabled !== false || enabled?.N5?.enabled !== false || enabled?.N9?.enabled !== false) {
+    if (enabled?.N4?.enabled !== false || enabled?.N5?.enabled !== false || enabled?.N9?.enabled !== false
+        || notificationManager.isTriggerEnabled('N11')) {
         try {
             const lang = (typeof i18n !== 'undefined') ? i18n.getCurrentLanguage() : 'en';
             const data = await fetch(`/api/events/upcoming?lang=${encodeURIComponent(lang)}`, { credentials: 'same-origin' })
@@ -553,7 +577,17 @@ async function _runNotificationChecks() {
             if (data) {
                 if (typeof _checkEclipseNotifications === 'function') _checkEclipseNotifications(data);
                 if (typeof _checkSolsysWindowNotifications === 'function') _checkSolsysWindowNotifications(data);
+                if (typeof _checkRemarkableNotifications === 'function') _checkRemarkableNotifications(data);
             }
+        } catch (_) {}
+    }
+
+    // N10 - Best night of the week (off by default)
+    if (notificationManager.isTriggerEnabled('N10')) {
+        try {
+            const data = await fetch('/api/week-outlook', { credentials: 'same-origin' })
+                .then(r => r.ok ? r.json() : null);
+            if (data && typeof _checkWeekOutlookN10 === 'function') _checkWeekOutlookN10(data);
         } catch (_) {}
     }
 }
@@ -884,6 +918,7 @@ function initNotificationSettingsUI() {
     _refreshVapidWarning();
     // Labels first: _loadPrefsIntoUI() then selects the saved value among these options.
     fillNotifLeadDaysSelect(document.getElementById('notif-lead-N9'));
+    fillNotifLeadHoursSelect(document.getElementById('notif-lead-N11'));
     _loadPrefsIntoUI();
     _loadSubscriptionList();
 

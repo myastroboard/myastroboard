@@ -658,3 +658,16 @@ def test_a_failed_test_does_not_block_the_next_one(client_push_user, monkeypatch
     assert client.post('/api/push/test').status_code == 500
     monkeypatch.setattr(push_manager, 'send_push', lambda *_args, **_options: True)
     assert client.post('/api/push/test').status_code == 200
+
+
+def test_every_trigger_has_a_test_push_without_a_missing_text(client_push_user, monkeypatch):
+    """Each trigger offered in the settings can be tried, with its title and body filled in."""
+    client, _user = client_push_user
+    _subscribe(client, _SAMPLE_SUB['endpoint'])
+    monkeypatch.setattr(push_manager, 'send_push', lambda *_args, **_options: True)
+    for trigger_id in auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']:
+        answer = client.post(f'/api/push/test/{trigger_id}')
+        sent = answer.get_json()
+        assert answer.status_code == 200, trigger_id
+        for text in (sent['title'], sent['body']):
+            assert text and '{' not in text and 'settings.' not in text and 'week_outlook.' not in text, text

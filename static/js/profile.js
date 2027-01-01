@@ -12,7 +12,7 @@
 
 /* global DOMUtils, i18n, fetchJSON, fetchWithRetry, appUrl, buildUserAvatar, updateCurrentIdentity,
    localizeApiError, setAlertMessage, switchMainTab, switchSubTab, openCommunityProfile,
-   refreshCommunityAvailability */
+   refreshCommunityAvailability, loadPublicPageSettings */
 
 const PROFILE_BLOCKS = ['stats', 'badges', 'pictures', 'equipment', 'activity'];
 
@@ -356,6 +356,7 @@ function buildProfileEditor(container, data, options = {}) {
 async function loadProfileSettings() {
     const container = document.getElementById('profile-editor');
     if (!container) return;
+    if (typeof loadPublicPageSettings === 'function') loadPublicPageSettings();
     if (!profileState.listenersBound) {
         profileState.listenersBound = true;
         window.addEventListener('i18nLanguageChanged', () => {

@@ -8,11 +8,30 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Features
 
-- None.
+- Instance identity: give your instance its own name, logo and short description, shown on the sign-in page, in the
+  header and for the installed app (App settings -> Configuration, [CONFIGURATION.md](docs/CONFIGURATION.md#instance-identity)).
+- The week ahead: the next seven nights scored and compared, with the hours and the best targets of each, an optional
+  "best night of the week" notification and a `best_night` Home Assistant sensor
+  (Astrophotography -> Astro weather, [ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#week-outlook-weatherweek_outlookpy)).
+- Public page: each member can open a page anyone can read without an account, with the pictures and blocks they choose,
+  and a "tonight's sky" frame for other web sites. Off until the administrator, then the member, turn it on
+  (App settings -> Configuration, My settings -> Profile, [PUBLIC_PAGE.md](docs/PUBLIC_PAGE.md)).
+- Planets: a score for each planet tonight, from the forecast seeing and its height, with the best moment to look
+  (Astrophotography -> Planets, [ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#the-planetary-score-astroweatherplanetary_scorepy)).
+- Calendar: planets and bright stars hidden by the Moon, and close pairs with a bright star, with the local time and the
+  altitude to look at, and an optional notification for the remarkable ones. Adds the event type "Lunar Occultation" for the
+  Lovelace card and MyAstroDisplay ([ASTROPHOTOGRAPHY.md](docs/ASTROPHOTOGRAPHY.md#conjunctions-and-occultations-astroweatherclose_approachespy)).
 
 ### Fixes
 
-- None.
+- Calendar: oppositions and greatest elongations are dated to their exact moment; an opposition used to read "today" for
+  ten days. A conjunction only counts as visible when both objects are up in a dark sky, no longer in daylight.
+- Calendar: a New Moon is listed once, at its exact time, and no longer on two or three nights in a row.
+- Dark hours: the best imaging window, the Moon planner and the visibility calendars now count the whole night. They
+  stopped at 18:00 and 06:00, which cut long winter nights short ([SKYTONIGHT.md](docs/SKYTONIGHT.md)).
+- Reverse proxy: **turn off *Cache Assets* in NGINX Proxy Manager**, which the documentation advised until now. It gives
+  members' pictures to people who are not signed in. A picture no longer carries a session cookie it could keep either
+  ([6.REVERSE_PROXY.md](docs/6.REVERSE_PROXY.md#leave-the-cache-of-the-proxy-off)).
 
 ### Breaking changes
 

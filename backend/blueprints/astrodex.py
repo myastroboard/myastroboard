@@ -13,7 +13,8 @@ from equipment import equipment_profiles
 from observation import astrodex, beginner_catalog, catalogue_collection, record_fields, wishlist
 from skytonight import skytonight_targets
 from skytonight.skytonight_storage import get_dso_results_file, has_dso_results
-from utils import load_json_file, uploads
+from utils import app_settings as _app_settings
+from utils import load_json_file, uploads, user_identity
 from utils import normalize_catalogue_key as _normalize_catalogue_key_for_difficulty
 from utils.auth import get_current_user, login_required, user_manager, user_required
 from utils.constellation_names import full_constellation_name
@@ -169,6 +170,12 @@ def _enrich_astrodex_items_with_difficulty(items: list[Any], location_id: str | 
     return items
 
 
+def _public_gallery_open(user: User, private_mode: bool) -> bool:
+    """Whether the caller has a public page that shows pictures (docs/PUBLIC_PAGE.md)."""
+    page = user_identity.sanitize_profile(user.profile)['public_page']
+    return not private_mode and _app_settings.public_pages_enabled() and page['enabled'] and page['show_gallery']
+
+
 @astrodex_bp.route('/api/astrodex', methods=['GET'])
 @login_required
 def get_astrodex():
@@ -204,6 +211,8 @@ def get_astrodex():
                 'updated_at': astrodex_data.get('updated_at'),
                 'private_mode': astrodex_data.get('private_mode', private_mode),
                 'current_user_id': user_id,
+                # Whether a picture marked as public shows somewhere, so whether to offer it
+                'public_gallery_open': _public_gallery_open(user, private_mode),
             }
         )
     except Exception as e:
@@ -642,6 +651,30 @@ def set_main_picture_api(item_id: str, picture_id: str):
             return jsonify({'error': 'Picture not found'}), 404
     except Exception as e:
         logger.error(f"Error setting main picture: {e}")
+        return jsonify({'error': 'Internal server error'}), 500
+
+
+@astrodex_bp.route('/api/astrodex/items/<item_id>/pictures/<picture_id>/public', methods=['PUT'])
+@user_required
+def set_picture_public_api(item_id: str, picture_id: str):
+    """Show a picture on the caller's public page (``{"public": true}``) or withdraw it."""
+    try:
+        user = get_current_user()
+        if not user:  # pragma: no cover
+            return jsonify({'error': 'User not authenticated'}), 401
+        payload = request.get_json(silent=True)
+        public = payload.get('public') if isinstance(payload, dict) else None
+        if not isinstance(public, bool):
+            return jsonify({'error': 'public must be true or false'}), 400
+        # Withdrawing always works, whatever the admin decided meanwhile
+        if public and not _app_settings.public_pages_enabled():
+            return jsonify({'error': 'Public pages are turned off', 'error_key': 'public_page.error_disabled'}), 403
+        picture = astrodex.set_picture_public(user.user_id, item_id, picture_id, public)
+        if picture is None:
+            return jsonify({'error': 'Picture not found'}), 404
+        return jsonify({'status': 'success', 'public': astrodex.PUBLIC_ID_FIELD in picture})
+    except Exception as e:
+        logger.error(f"Error changing the visibility of a picture: {e}")
         return jsonify({'error': 'Internal server error'}), 500
 
 

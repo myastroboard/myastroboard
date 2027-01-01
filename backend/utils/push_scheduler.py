@@ -2,7 +2,7 @@
 Server-side push notification scheduler.
 
 Runs every POLL_INTERVAL_SECONDS in a background thread.
-Evaluates N1-N9 trigger conditions using cached data, then sends Web Push
+Evaluates N1-N11 trigger conditions using cached data, then sends Web Push
 to subscribed users whose notifications are enabled and cooldown has elapsed.
 
 Cooldown is tracked in-memory (resets on server restart, acceptable for a
@@ -18,9 +18,11 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from utils.instance_identity import notification_icon
 from utils.logging_config import get_logger
 from utils.push_manager import DeliveryRound
 
@@ -40,6 +42,12 @@ _lock = threading.Lock()
 
 # {user_id: set_of_entry_ids} - prevents re-sending N2 for the same plan entry
 _n2_notified: dict[str, set[Any]] = {}
+
+# {(user_id, location key of N10): date of the night announced} - one message per night chosen
+_n10_announced: dict[tuple[str, str], str] = {}
+
+# {(user_id, location key of N11): {event: its moment}} - one message per event
+_n11_announced: dict[tuple[str, str], dict[str, datetime]] = {}
 
 # True when any user has an active or near (≤30 min) observation session
 _any_active_night: bool = False
@@ -73,8 +81,8 @@ def _mark_notified(user_id: str, trigger_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int = 0, urgency: str = 'normal') -> None:
-    """Send push to all subscriptions of a user and mark as notified.
+def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int = 0, urgency: str = 'normal') -> bool:
+    """Send push to all subscriptions of a user and mark as notified. True when a device received it.
 
     ttl:     seconds the push service keeps the message if the device is offline.
              Set to the trigger's lead time so offline devices still receive the
@@ -84,9 +92,9 @@ def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int 
              immediate delivery matters and 'normal' might miss the event.
     """
     if not user.push_subscriptions:
-        return
+        return False
 
-    icon = '/static/ico/android/launchericon-192x192.png'
+    icon = notification_icon()
     badge = '/static/ico/android/launchericon-72x72.png'
     payload = {
         'title': title,
@@ -112,6 +120,7 @@ def _send(user: Any, trigger_id: str, title: str, body: str, url: str, ttl: int 
     # service answers again, or the user re-subscribed (page-load auto-resubscription).
     if delivered > 0:
         _mark_notified(user.user_id, trigger_id)
+    return delivered > 0
 
 
 def _cleanup_dead_subscriptions(user: Any, endpoints: list[Any]) -> None:
@@ -356,8 +365,6 @@ def _check_n6_darkness(user: Any, cache_data: dict[str, Any] | None, loc: dict[s
         if 0 < ms_until <= lead_s and not _was_recently_notified(user.user_id, trigger_key, 8 * 60 * 60):
             minutes = round(ms_until / 60)
             try:
-                from zoneinfo import ZoneInfo
-
                 tz_name = cache_data.get('location', {}).get('timezone', 'UTC')
                 dusk_local_time = dusk.astimezone(ZoneInfo(tz_name)).strftime('%H:%M')
             except Exception:
@@ -599,8 +606,6 @@ def _n9_days_until(peak: datetime, now: datetime, tz_name: str | None) -> int:
     tz: Any = UTC
     if tz_name:
         try:
-            from zoneinfo import ZoneInfo
-
             tz = ZoneInfo(tz_name)
         except Exception:
             logger.debug(f"N9: unknown timezone {tz_name!r}, falling back to UTC")
@@ -678,6 +683,175 @@ def _check_n9_solsys_window(user: Any, cache_data: dict[str, Any] | None, loc: d
             ttl=int(ms_until),
         )
         break  # one solar-system-window push per poll cycle
+
+
+# Hours of the observing site between which N10 may be sent: planning news, never worth waking someone
+_N10_FIRST_HOUR = 9
+_N10_LAST_HOUR = 21
+_WEEKDAYS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
+
+
+def _n10_night_name(night: date, today: date, language: str) -> str:
+    """Name of a night of the week ahead in the user's language: tonight, tomorrow night, Thursday night."""
+    from utils.i18n_utils import get_translated_message
+
+    days = (night - today).days
+    key = {0: 'tonight', 1: 'tomorrow'}.get(days, _WEEKDAYS[night.weekday()])
+    return get_translated_message(f'week_outlook.night_names.{key}', language=language)
+
+
+def _check_n10_best_night(user: Any, cache_data: dict[str, Any] | None, loc: dict[str, Any] | None = None) -> None:
+    """N10 - the best night of the week ahead, off until the user turns it on.
+
+    The forecast is renewed every few hours and the best night moves with it. An announced night
+    therefore stands until it is over or no longer good: only then is another one announced.
+    """
+    if not _get_notif_prefs(user).get('N10', {}).get('enabled', False):
+        logger.debug(f"N10 skip {user.username}: trigger disabled")
+        return
+
+    from weather.week_outlook import current_outlook  # lazy: pandas, only needed once the trigger is on
+
+    now = datetime.now(UTC)
+    outlook = current_outlook(cache_data, now)
+    if not outlook:
+        logger.debug(f"N10 skip {user.username}: no week_outlook cache")
+        return
+    local_now = now.astimezone(ZoneInfo(outlook['timezone']))
+    if not _N10_FIRST_HOUR <= local_now.hour < _N10_LAST_HOUR:
+        return
+
+    loc = loc or {}
+    trigger_key = _loc_trigger_key('N10', loc.get('id'))
+    nights = {night['date']: night for night in outlook['nights']}
+    announced = nights.get(_n10_announced.get((user.user_id, trigger_key), ''))
+    if announced and announced['good']:
+        logger.debug(f"N10 skip {user.username}: the night of {announced['date']} is already announced")
+        return
+    best = nights.get(outlook['best_date'] or '')
+    if not best or _was_recently_notified(user.user_id, trigger_key, 20 * 60 * 60):
+        logger.debug(f"N10 skip {user.username}: no good night ahead, or cooldown active")
+        return
+
+    language = user.preferences.get('language', 'en')
+    body = _t(
+        user,
+        'push_n10_body' if best['confidence'] == 'forecast' else 'push_n10_body_trend',
+        night=_n10_night_name(date.fromisoformat(best['date']), local_now.date(), language),
+        score=f"{best['score']:.1f}",
+        hours=f"{best['moonless_hours']:.1f}",
+    )
+    sent = _send(
+        user,
+        trigger_key,
+        _t(user, 'push_n10_title'),
+        _with_location(user, body, loc.get('name'), loc.get('multi')),
+        '/#forecast-astro/astro-weather',
+        ttl=12 * 60 * 60,
+    )
+    if sent:
+        _n10_announced[(user.user_id, trigger_key)] = best['date']
+
+
+_N11_DEFAULT_LEAD_MINUTES = 720
+# Event type -> key of its title and the placeholders of that title, by field of the raw data
+_N11_TITLES: dict[str, tuple[str, dict[str, str]]] = {
+    'Moon Conjunction': ('events_api.planetary.moon_conjunction_title', {'planet': 'planet2'}),
+    'Planetary Conjunction': (
+        'events_api.planetary.conjunction_title',
+        {'planet1': 'planet1', 'planet2': 'planet2'},
+    ),
+    'Lunar Occultation': ('events_api.planetary.occultation_title', {'planet': 'planet2'}),
+    'Lunar X': ('events_api.special_phenomena.lunar_x_title', {}),
+}
+
+
+def _n11_event_title(user: Any, event: dict[str, Any]) -> str:
+    """Title of the event in the user's language: the caches are written in English."""
+    from utils.i18n_utils import get_translated_message
+
+    language = user.preferences.get('language', 'en')
+    title_key, fields = _N11_TITLES[event['event_type']]
+    raw = event.get('raw_data') or {}
+    names = {}
+    for placeholder, field in fields.items():
+        name = str(raw.get(field) or '')
+        key = f'planets.{name.lower()}'
+        translated = get_translated_message(key, language=language)
+        names[placeholder] = name if translated == key else translated  # a star keeps its own name
+    return get_translated_message(title_key, language=language, **names)
+
+
+def _n11_moment(event: dict[str, Any]) -> tuple[datetime, float] | None:
+    """When to look at a remarkable event and how high it then stands; None when that is not known."""
+    raw = event.get('raw_data') or {}
+    when, height = event.get('best_time') or event.get('peak_time'), event.get('best_altitude_degrees')
+    for contact in (event.get('contacts') or {}).values():
+        if contact.get('time') == when:
+            height = contact.get('altitude_degrees')
+    if height is None:
+        height = raw.get('best_moon_altitude_deg')
+    try:
+        return datetime.fromisoformat(str(when)).astimezone(UTC), float(str(height))
+    except ValueError:
+        return None
+
+
+def _check_n11_remarkable(
+    user: Any, caches: list[dict[str, Any] | None], tz_name: str | None, loc: dict[str, Any] | None = None
+) -> None:
+    """N11 - a remarkable event the location can see: a close conjunction, a planet or a bright star
+    hidden by the Moon, the Lunar X and V. Off until the user turns it on; each event is sent once.
+
+    ``caches`` are the planetary_events and special_phenomena ones, whose events say ``remarkable``.
+    """
+    trigger = _get_notif_prefs(user).get('N11', {})
+    if not trigger.get('enabled', False):
+        logger.debug(f"N11 skip {user.username}: trigger disabled")
+        return
+
+    loc = loc or {}
+    now = datetime.now(UTC)
+    lead_s = trigger.get('lead_minutes', _N11_DEFAULT_LEAD_MINUTES) * 60
+    trigger_key = _loc_trigger_key('N11', loc.get('id'))
+    announced = _n11_announced.setdefault((user.user_id, trigger_key), {})
+    timezone = ZoneInfo(tz_name) if tz_name else UTC
+
+    for event in [event for cache in caches for event in (cache or {}).get('events') or []]:
+        if event.get('remarkable') is not True or event.get('event_type') not in _N11_TITLES:
+            continue
+        moment = _n11_moment(event)
+        if moment is None:
+            continue
+        when, height = moment
+        seconds = (when - now).total_seconds()
+        title = _n11_event_title(user, event)
+        event_id = f'{event["event_type"]} {event.get("title")}'
+        known = announced.get(event_id)
+        # A new calculation may move the moment by a few minutes: still the same event
+        if not 0 < seconds <= lead_s or (known and abs((when - known).total_seconds()) < 86400):
+            continue
+        minutes = round(seconds / 60)
+        body = _t(
+            user,
+            'push_n11_body' if minutes >= 90 else 'push_n11_body_soon',
+            title=title,
+            time=when.astimezone(timezone).strftime('%H:%M'),
+            hours=round(seconds / 3600),
+            minutes=minutes,
+            altitude=round(height),
+        )
+        sent = _send(
+            user,
+            trigger_key,
+            _t(user, 'push_n11_title'),
+            _with_location(user, body, loc.get('name'), loc.get('multi')),
+            '/#forecast-astro/calendar',
+            ttl=int(seconds),
+        )
+        if sent:
+            announced[event_id] = when
+        break  # one per poll cycle: the next one goes out a few minutes later
 
 
 # ---------------------------------------------------------------------------
@@ -759,6 +933,10 @@ def _poll_user(user: Any, locations: list[Any], caches_for: Callable[[str], dict
         _check_n8_css(user, caches['css_passes'], loc_ctx)
         _check_n4_n5_eclipse(user, caches['solar_eclipse'], caches['lunar_eclipse'], loc_ctx)
         _check_n9_solsys_window(user, caches['solar_system_events'], loc_ctx)
+        _check_n10_best_night(user, caches['week_outlook'], loc_ctx)
+        _check_n11_remarkable(
+            user, [caches['planetary_events'], caches['special_phenomena']], location.get('timezone'), loc_ctx
+        )
 
     return _is_night_near(plan_payload)
 
@@ -766,7 +944,7 @@ def _poll_user(user: Any, locations: list[Any], caches_for: Callable[[str], dict
 def _poll() -> None:
     """Single poll cycle: evaluate all triggers for all users.
 
-    Multi-location (v1.2): location-scoped triggers (N3-N9) run once per
+    Multi-location (v1.2): location-scoped triggers (N3-N11) run once per
     (user, attributed location) pair - minus locations the user muted via
     preferences.notifications.disabled_location_ids. Per-location caches are
     preloaded once per cycle. Plan triggers (N1/N2) stay per-plan (the plan is
@@ -791,6 +969,9 @@ def _poll() -> None:
             'solar_eclipse',
             'lunar_eclipse',
             'solar_system_events',
+            'week_outlook',
+            'planetary_events',
+            'special_phenomena',
         )
         location_caches: dict[str, dict[str, dict[str, Any] | None]] = {}
 

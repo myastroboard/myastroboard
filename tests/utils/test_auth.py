@@ -1047,6 +1047,17 @@ class TestValidateUserPreferences:
             'lead_minutes': 2880,
         }
 
+    def test_default_notifications_keep_the_best_night_alert_off(self):
+        """N10 (best night of the week) is opt-in: an existing account gets no new kind of message."""
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']['N10'] == {'enabled': False}
+
+    def test_default_notifications_keep_the_remarkable_event_alert_off(self):
+        """N11 (close conjunction, occultation, Lunar X) is opt-in too, twelve hours ahead."""
+        assert auth.DEFAULT_USER_PREFERENCES['notifications']['triggers']['N11'] == {
+            'enabled': False,
+            'lead_minutes': 720,
+        }
+
 
 def _saved_view(**overrides):
     """A valid saved DSO filter view, as the SkyTonight filter bar stores it."""

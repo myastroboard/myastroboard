@@ -63,7 +63,7 @@ Kp forecast and a visibility assessment for your latitude.
 
 ### Events Calendar
 
-Upcoming sky events - conjunctions, oppositions, meteor showers, eclipses, ISS transits - with the
+Upcoming sky events - conjunctions, lunar occultations, oppositions, meteor showers, eclipses, ISS transits - with the
 parameters that help you prioritize them. An event can be turned into a share card.
 
 ![Events](img/astrophoto_events.png)

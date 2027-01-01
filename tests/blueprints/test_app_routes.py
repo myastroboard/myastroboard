@@ -1256,7 +1256,7 @@ class TestMoonExtendedEndpoints:
         resp = client_admin.get('/api/planets/tonight')
         assert resp.status_code == 200
         body = resp.get_json()
-        assert body['planets'] == [{'id': 'jupiter'}]
+        assert [planet['id'] for planet in body['planets']] == ['jupiter']
         assert body['location']['name']
         assert 'timezone' in body
         assert len(calls) == 1
@@ -1278,6 +1278,49 @@ class TestMoonExtendedEndpoints:
         client_admin.get('/api/planets/tonight')
         client_admin.get('/api/planets/tonight')
         assert len(calls) == 1
+
+    def test_planets_tonight_scores_each_planet_with_the_seeing_forecast(self, client_admin, monkeypatch):
+        """The score follows the forecast of the moment, not the ephemeris kept for a quarter of an hour."""
+        monkeypatch.setattr(_route_helpers_mod, 'load_config', _v12_config)
+        monkeypatch.setattr(_weather_mod, '_planets_tonight_cache', _weather_mod.LruCache(4))
+        night = datetime.datetime(2027, 1, 23, 22, 0)
+        build = _weather_mod.planets_tonight.build_planets_tonight
+        monkeypatch.setattr(
+            _weather_mod.planets_tonight, 'build_planets_tonight', lambda *args, now=None: build(*args, now=night)
+        )
+        scores = _weather_mod.planetary_score.planetary_scores
+        monkeypatch.setattr(
+            _weather_mod.planetary_score,
+            'planetary_scores',
+            lambda *args: scores(*args, now=night.replace(tzinfo=UTC)),
+        )
+        forecast = {
+            'forecast': [
+                {'time': (night + datetime.timedelta(hours=hours)).isoformat() + '+00:00', 'seeing': 2, 'cloudcover': 1}
+                for hours in range(0, 36, 3)
+            ]
+        }
+        entry: dict = {'data': None, 'timestamp': 0}
+        monkeypatch.setattr(_weather_mod, '_active_location_cache', lambda _name: (None, entry))
+
+        planets = client_admin.get('/api/planets/tonight').get_json()['planets']
+        assert len(planets) == 7 and all(planet['planetary_score'] is None for planet in planets)
+
+        # Stored as the background job stores it
+        from cache import cache_updater
+
+        monkeypatch.setattr(
+            cache_updater.cache_store, 'update_location_cache', lambda _n, _id, data, **_k: entry.update(data=data)
+        )
+        monkeypatch.setattr('astroweather.seeing_forecast_7timer.get_seeing_forecast', lambda **_k: forecast)
+        config = _v12_config()
+        cache_updater.update_seeing_forecast_cache(config, config['locations'][0])
+        planets = client_admin.get('/api/planets/tonight').get_json()['planets']
+        scored = [planet for planet in planets if planet['planetary_score']]
+        assert scored
+        for planet in scored:
+            assert set(planet['planetary_score']) == {'score', 'time', 'altitude_deg', 'seeing_arcsec', 'cloudy'}
+            assert 0.0 <= planet['planetary_score']['score'] <= 10.0
 
     def test_planets_tonight_computation_failure_returns_500(self, client_admin, monkeypatch):
         """An ephemeris error is logged and answered with a 500, never a partial payload."""

@@ -1,4 +1,4 @@
-// Admin app settings: VAPID contact email, privacy, log levels, reverse-proxy flags, container restart
+// Admin app settings: VAPID contact email, instance identity, public pages, privacy, log levels, reverse-proxy flags, container restart
 
 // The proxy this page came through, as the server sees it ({ address, listed }), address null without one
 let _proxySeen = null;
@@ -27,6 +27,8 @@ async function loadAppSettings() {
             privacyTextEl.value = settings.privacy_notice_text || '';
             if (settings.privacy_notice_text_max_length) privacyTextEl.maxLength = settings.privacy_notice_text_max_length;
         }
+        _fillInstanceIdentity(settings);
+        _fillPublicPages(settings);
     } catch (err) {
         console.error('Failed to load app settings:', err);
     }
@@ -44,6 +46,99 @@ async function saveAppSettingsPrivacy() {
     await _saveAppSettings(
         { search_engine_indexing: indexing, privacy_notice_url: privacyUrl, privacy_notice_text: privacyText },
         'privacy',
+    );
+}
+
+// Instance identity: name, description and logo (utils/instance_identity.py)
+
+const INSTANCE_LOGO_MAX_BYTES = 8 * 1024 * 1024;
+
+function _fillInstanceIdentity(settings) {
+    const nameEl = document.getElementById('app-setting-instance-name');
+    const descriptionEl = document.getElementById('app-setting-instance-description');
+    if (nameEl) {
+        nameEl.value = settings.instance_name || '';
+        if (settings.instance_name_max_length) nameEl.maxLength = settings.instance_name_max_length;
+    }
+    if (descriptionEl) {
+        descriptionEl.value = settings.instance_description || '';
+        if (settings.instance_description_max_length) descriptionEl.maxLength = settings.instance_description_max_length;
+    }
+    _showInstanceLogo(settings.instance_logo_path);
+}
+
+function _showInstanceLogo(logoPath) {
+    const preview = document.getElementById('app-setting-instance-logo-preview');
+    if (preview) {
+        if (logoPath) preview.src = appUrl(logoPath);
+        else preview.removeAttribute('src');
+        preview.classList.toggle('d-none', !logoPath);
+    }
+    document.getElementById('btn-remove-instance-logo')?.classList.toggle('d-none', !logoPath);
+}
+
+async function saveAppSettingsInstance() {
+    await _saveAppSettings(
+        {
+            instance_name: document.getElementById('app-setting-instance-name')?.value || '',
+            instance_description: document.getElementById('app-setting-instance-description')?.value || '',
+        },
+        'instance',
+    );
+}
+
+/** Send or remove the logo; the page itself shows the change once it is loaded again. */
+async function _changeInstanceLogo(options) {
+    const input = document.getElementById('app-setting-instance-logo');
+    if (input) input.disabled = true;
+    try {
+        const result = await fetchJSON('/api/admin/instance/logo', options);
+        _showInstanceLogo(result.logo_path);
+        showMessage('success', i18n.t('settings.instance_reload'));
+    } catch (err) {
+        console.error('Failed to change the logo of the instance:', err);
+        const errorKey = err.data?.error_key;
+        showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'settings.instance_logo_failed'));
+    } finally {
+        if (input) {
+            input.value = '';
+            input.disabled = false;
+        }
+    }
+}
+
+async function uploadInstanceLogo(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > INSTANCE_LOGO_MAX_BYTES) {
+        event.target.value = '';
+        showMessage('error', i18n.t('settings.instance_logo_too_large'));
+        return;
+    }
+    const body = new FormData();
+    body.append('file', file);
+    await _changeInstanceLogo({ method: 'POST', body });
+}
+
+// Public pages: the switch for the whole instance (blueprints/public_page.py)
+
+function _fillPublicPages(settings) {
+    const pagesEl = document.getElementById('app-setting-public-pages');
+    const allskyEl = document.getElementById('app-setting-public-allsky');
+    if (pagesEl) pagesEl.checked = !!settings.public_pages_enabled;
+    if (allskyEl) {
+        allskyEl.checked = !!settings.public_pages_allsky;
+        allskyEl.disabled = !settings.public_pages_enabled;
+    }
+}
+
+async function saveAppSettingsPublic() {
+    await _saveAppSettings(
+        {
+            public_pages_enabled: document.getElementById('app-setting-public-pages')?.checked ?? false,
+            public_pages_allsky: document.getElementById('app-setting-public-allsky')?.checked ?? false,
+        },
+        'public',
     );
 }
 
@@ -151,6 +246,8 @@ async function _saveAppSettings(partial, section) {
 
         const feedbackIds = {
             notifications: 'app-settings-notifications-feedback',
+            instance: 'app-settings-instance-feedback',
+            public: 'app-settings-public-feedback',
             privacy: 'app-settings-privacy-feedback',
             proxy: 'app-settings-proxy-feedback',
             logs: 'app-settings-logs-feedback',
@@ -161,7 +258,9 @@ async function _saveAppSettings(partial, section) {
             _refreshVapidWarning();
         }
 
-        if (section === 'proxy') loadAppSettings(); // show the addresses as the server keeps them
+        // Show the addresses, and the name, as the server keeps them
+        if (section === 'proxy' || section === 'instance') loadAppSettings();
+        if (section === 'instance') showMessage('success', i18n.t('settings.instance_reload'));
 
         if (result.requires_restart) {
             showRestartBanner();
@@ -175,6 +274,13 @@ async function _saveAppSettings(partial, section) {
                 : 'settings.app_settings_external_base_url_invalid'));
             // A refused HTTPS-only cookie switch: show the setting as it really is (still off)
             if (errorKey === 'settings.app_settings_session_secure_needs_https') loadAppSettings();
+        } else if (err.status === 400 && section === 'instance') {
+            const errorKey = err.data?.error_key;
+            showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'settings.instance_name_invalid'));
+        } else if (section === 'public') {
+            const errorKey = err.data?.error_key;
+            showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'common.error'));
+            loadAppSettings();
         } else if (err.status === 400 && section === 'privacy') {
             const errorKey = err.data?.error_key;
             showMessage('error', i18n.t(errorKey && i18n.has(errorKey) ? errorKey : 'settings.privacy_notice_url_invalid'));
@@ -272,6 +378,24 @@ async function restartApp() {
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('save-app-settings-notifications')
         ?.addEventListener('click', saveAppSettingsNotifications);
+
+    document.getElementById('save-app-settings-instance')
+        ?.addEventListener('click', saveAppSettingsInstance);
+
+    document.getElementById('app-setting-instance-logo')
+        ?.addEventListener('change', uploadInstanceLogo);
+
+    document.getElementById('btn-remove-instance-logo')
+        ?.addEventListener('click', () => _changeInstanceLogo({ method: 'DELETE' }));
+
+    document.getElementById('save-app-settings-public')
+        ?.addEventListener('click', saveAppSettingsPublic);
+
+    document.getElementById('app-setting-public-pages')
+        ?.addEventListener('change', (event) => {
+            const allskyEl = document.getElementById('app-setting-public-allsky');
+            if (allskyEl) allskyEl.disabled = !event.target.checked;
+        });
 
     document.getElementById('save-app-settings-privacy')
         ?.addEventListener('click', saveAppSettingsPrivacy);

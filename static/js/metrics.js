@@ -206,6 +206,7 @@ const CACHE_JOB_LABELS = {
     planets_tonight:      'Planets Tonight',
     weather_forecast:     'Weather Forecast',
     astro_weather:        'Astro Weather Analysis',
+    week_outlook:         'Week Outlook',
     allsky_health:        'AllSky Health Check',
 };
 

@@ -135,6 +135,20 @@
     background-color: var(--accent-1);
 }
 
+.community-instance {
+    text-align: center;
+}
+
+.community-instance-name {
+    font-size: 1.15rem;
+    font-weight: var(--font-semibold);
+}
+
+.community-instance .instance-description {
+    margin: 0;
+    color: var(--text-muted);
+}
+
 .community-join {
     display: flex;
     flex-wrap: wrap;
@@ -385,4 +399,49 @@
     .community-gallery {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+}
+
+/* ── My public page (public_page.js) ───────────────────────────────────── */
+
+.public-page-prefix {
+    max-width: 60%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* On a phone the address takes its own line, above the part to type */
+@media (max-width: 575.98px) {
+    .public-page-prefix {
+        flex: 1 0 100%;
+        max-width: 100%;
+    }
+}
+
+.public-picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    gap: var(--space-3);
+}
+
+.public-picker-tile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+    cursor: pointer;
+}
+
+.public-picker-tile img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: var(--border-radius);
+    object-fit: cover;
+}
+
+.public-picker-line {
+    display: flex;
+    gap: var(--space-2);
+    align-items: flex-start;
+    overflow-wrap: anywhere;
 }

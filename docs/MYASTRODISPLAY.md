@@ -204,7 +204,7 @@ The figures are the ones of the web interface: the **score** is the observation 
 **Event animations**: when an event comes (ISS or Chinese station pass, transit, eclipse, aurora,
 meteor shower, comet, planet, Moon, equinox...), the screen plays an animation drawn for it, with a
 live countdown, until the event is over or a tap closes it. Passes and transits start 10 minutes
-before, eclipses 15 minutes before. A long press on *Tonight* replays the next event's animation.
+before, eclipses and lunar occultations 15 minutes before. A long press on *Tonight* replays the next event's animation.
 
 | ISS pass | Moon conjunction |
 |---|---|

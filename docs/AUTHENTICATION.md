@@ -297,6 +297,8 @@ Stored in the database (setting `app_settings`) via `backend/utils/app_settings.
 | `trust_proxy_headers` | `false` | Set `true` when behind a reverse proxy sending `X-Forwarded-For` / `X-Forwarded-Proto` headers (see [6.REVERSE_PROXY.md](6.REVERSE_PROXY.md)) |
 | `proxy_addresses` | `[]` | Addresses and networks these headers are trusted from; empty = any ([6.REVERSE_PROXY.md](6.REVERSE_PROXY.md#step-3-trust-the-proxy-only)) |
 | `session_cookie_secure` | `false` | Set `true` to restrict the session cookie to HTTPS connections only (recommended when using HTTPS) |
+| `public_pages_enabled` | `false` | Set `true` to let members open a page readable without an account. See [PUBLIC_PAGE.md](PUBLIC_PAGE.md) |
+| `public_pages_allsky` | `false` | Set `true` to let these pages show the live AllSky picture |
 | `search_engine_indexing` | `false` | Set `true` to let search engines crawl and index the login page. Instances are private by default (`/robots.txt` disallows everything, login page is `noindex, nofollow`) |
 
 These are managed in **App settings -> Configuration** in the admin UI, or via `GET/POST /api/admin/app-settings`.

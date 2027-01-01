@@ -97,6 +97,24 @@ function buildPlanetCard(planet, timezone) {
         windowLine.lastElementChild.classList.add('text-nowrap');
         list.appendChild(windowLine);
     }
+    if (planet.planetary_score) {
+        const score = planet.planetary_score;
+        const scoreLine = buildPlanetLine(
+            i18n.t('planets_tonight.score'),
+            i18n.t('planets_tonight.score_value', {
+                score: Number(score.score).toFixed(1),
+                time: planetsTime(score.time, timezone),
+            }),
+            'bi bi-speedometer2 icon-inline',
+        );
+        if (score.cloudy) {
+            const clouds = document.createElement('div');
+            clouds.className = 'small fw-normal text-muted';
+            DOMUtils.append(clouds, DOMUtils.createIcon('bi bi-clouds icon-inline'), i18n.t('planets_tonight.score_clouds'));
+            scoreLine.lastElementChild.appendChild(clouds);
+        }
+        list.appendChild(scoreLine);
+    }
     list.appendChild(buildPlanetRiseSet(planet, timezone));
     list.appendChild(buildPlanetLine(
         i18n.t('planets_tonight.magnitude'),
@@ -435,6 +453,13 @@ async function loadPlanetsTonight() {
     (data.planets || []).forEach(planet => row.appendChild(buildPlanetCard(planet, timezone)));
     container.appendChild(row);
 
+    if (data.night) {
+        const scored = (data.planets || []).some(planet => planet.planetary_score);
+        const scoreNote = document.createElement('p');
+        scoreNote.className = 'text-muted small mb-1';
+        scoreNote.textContent = i18n.t(scored ? 'planets_tonight.score_note' : 'planets_tonight.score_missing');
+        container.appendChild(scoreNote);
+    }
     const note = document.createElement('p');
     note.className = 'text-muted small mb-0';
     note.textContent = i18n.t('planets_tonight.data_note');

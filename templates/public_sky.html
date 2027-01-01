@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}"{% if theme %} class="pp-{{ theme }}"{% endif %}>
+<head>
+    {# The only page another web site may put in a frame: nothing in it acts on anything #}
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="{{ theme or 'light dark' }}">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{ t('public_page.tonight') }} - {{ title }}</title>
+    <link href="{{ base }}/static/vendor/bootstrap-icons/font/bootstrap-icons.min.css?v={{ version }}" rel="stylesheet">
+    <link href="{{ base }}/static/css/public_page.css?v={{ version }}" rel="stylesheet">
+</head>
+<body class="pp-widget">
+    <main>
+        <h1><i class="bi bi-moon-stars" aria-hidden="true"></i> {{ t('public_page.tonight') }}</h1>
+        {% include "_public_conditions.html" %}
+        <p class="pp-widget-source"><a href="{{ base }}/u/{{ slug }}" target="_blank" rel="noopener noreferrer">{{ title }}</a></p>
+    </main>
+</body>
+</html>

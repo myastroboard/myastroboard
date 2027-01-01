@@ -25,6 +25,7 @@
   - [Exports to other tools](EXPORTS.md)
   - [My Progress](MY_PROGRESS.md)
   - [Profiles and Community](COMMUNITY.md)
+  - [Public Page](PUBLIC_PAGE.md)
 - [Equipment]()
   - [Equipment](EQUIPMENT.md)
   - [Exposure Calculator](EXPOSURE_CALC.md)

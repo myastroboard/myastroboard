@@ -1,0 +1,12 @@
+{# Browser tab and home screen icons: the logo of the instance when it has one #}
+{% if instance.logo %}
+<link rel="icon" type="image/png" sizes="32x32" href="{{ base }}{{ instance.logo_path('icon-32') }}">
+<link rel="icon" type="image/png" sizes="192x192" href="{{ base }}{{ instance.logo_path('icon-192') }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ base }}{{ instance.logo_path('icon-apple') }}">
+{% else %}
+<link rel="icon" type="image/svg+xml" href="{{ base }}/static/favicon.svg">
+<link rel="icon" type="image/x-icon" href="{{ base }}/static/favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="{{ base }}/static/ico/ios/32.png?v={{ version }}">
+<link rel="icon" type="image/png" sizes="16x16" href="{{ base }}/static/ico/ios/16.png?v={{ version }}">
+<link rel="apple-touch-icon" sizes="180x180" href="{{ base }}/static/ico/ios/180.png?v={{ version }}">
+{% endif %}

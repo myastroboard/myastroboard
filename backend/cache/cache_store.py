@@ -59,6 +59,7 @@ from utils.constants import (
     CACHE_TTL_SPACEFLIGHT_LAUNCHES,
     CACHE_TTL_SPECIAL_PHENOMENA,
     CACHE_TTL_SUN_REPORT,
+    CACHE_TTL_WEEK_OUTLOOK,
     DATA_DIR_CACHE,
     WEATHER_CACHE_TTL,
 )
@@ -115,11 +116,12 @@ LOCATION_SCOPED_CACHE_TTLS = {
     "planets_tonight": CACHE_TTL_PLANETS_TONIGHT,
     "weather_forecast": WEATHER_CACHE_TTL,
     "astro_weather": CACHE_TTL_ASTRO_WEATHER,
+    "week_outlook": CACHE_TTL_WEEK_OUTLOOK,
 }
 
 # Names checked by is_astronomical_cache_ready() - the Open-Meteo-backed caches are
-# intentionally excluded (they have a live-fetch fallback path and must not gate readiness).
-_LIVE_FETCH_LOCATION_CACHES = frozenset({"weather_forecast", "astro_weather"})
+# intentionally excluded (an outage of that service must not hold the whole dashboard back).
+_LIVE_FETCH_LOCATION_CACHES = frozenset({"weather_forecast", "astro_weather", "week_outlook"})
 _READINESS_LOCATION_CACHES = tuple(n for n in LOCATION_SCOPED_CACHE_TTLS if n not in _LIVE_FETCH_LOCATION_CACHES)
 
 # name -> {location_id -> {"timestamp": float, "data": Any, "signature": dict (when known)}}

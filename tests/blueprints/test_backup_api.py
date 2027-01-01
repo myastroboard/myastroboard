@@ -7,7 +7,7 @@ import zipfile
 import pytest
 
 from db import settings_store
-from utils import backup_archive
+from utils import app_settings, backup_archive
 
 OLD_CONFIG = {
     'locations': [{'id': 'loc-1', 'name': 'Jardin', 'is_install_default': True}],
@@ -62,6 +62,15 @@ def test_an_ordinary_restore_has_nothing_to_check(client_admin):
     assert answer['status'] == 'success'
     assert (answer['accounts'], answer['screens_left_out']) == ([], 0)
     assert (answer['pictures_not_cleaned'], answer['proxy_trust_left_out']) == (0, False)
+    assert answer['public_pages_closed'] is False
+
+
+def test_public_pages_are_closed_at_once(client_admin):
+    """The pages stop answering with the restore, not at the next start, even without settings in the archive."""
+    app_settings.save_app_settings({**app_settings.get_app_settings(), 'public_pages_enabled': True})
+    answer = _restore(client_admin, {'config.json': OLD_CONFIG}).get_json()
+    assert answer['public_pages_closed'] is True
+    assert app_settings.get_app_settings()['public_pages_enabled'] is False
 
 
 def test_the_answer_says_what_to_check(client_admin, monkeypatch):
@@ -72,6 +81,7 @@ def test_the_answer_says_what_to_check(client_admin, monkeypatch):
         screens_left_out=2,
         pictures_not_cleaned=1,
         proxy_trust_left_out=True,
+        public_pages_closed=True,
     )
     monkeypatch.setattr(backup_archive, 'apply_restore', lambda *_args: report)
     answer = _restore(client_admin, {'app_settings.json': {}})
@@ -83,6 +93,7 @@ def test_the_answer_says_what_to_check(client_admin, monkeypatch):
         'screens_left_out': 2,
         'pictures_not_cleaned': 1,
         'proxy_trust_left_out': True,
+        'public_pages_closed': True,
     }
 
 

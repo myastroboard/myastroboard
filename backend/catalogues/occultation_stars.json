@@ -1,0 +1,207 @@
+{
+ "source": "SIMBAD, CDS, Strasbourg, France (https://simbad.cds.unistra.fr/); names: IAU WGSN",
+ "retrieved": "2027-01-01",
+ "frame": "ICRS, epoch J2000.0",
+ "stars": [
+  {
+   "name": "Aldebaran",
+   "hip": 21421,
+   "magnitude": 0.86,
+   "ra_deg": 68.9801628,
+   "dec_deg": 16.5093024,
+   "pm_ra_mas_yr": 63.45,
+   "pm_dec_mas_yr": -188.94,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Antares",
+   "hip": 80763,
+   "magnitude": 0.91,
+   "ra_deg": 247.3519154,
+   "dec_deg": -26.4320026,
+   "pm_ra_mas_yr": -12.11,
+   "pm_dec_mas_yr": -23.3,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Spica",
+   "hip": 65474,
+   "magnitude": 0.97,
+   "ra_deg": 201.2982474,
+   "dec_deg": -11.1613195,
+   "pm_ra_mas_yr": -42.35,
+   "pm_dec_mas_yr": -30.67,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Regulus",
+   "hip": 49669,
+   "magnitude": 1.4,
+   "ra_deg": 152.0929624,
+   "dec_deg": 11.9672088,
+   "pm_ra_mas_yr": -248.73,
+   "pm_dec_mas_yr": 5.59,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Elnath",
+   "hip": 25428,
+   "magnitude": 1.65,
+   "ra_deg": 81.5729713,
+   "dec_deg": 28.6074517,
+   "pm_ra_mas_yr": 22.76,
+   "pm_dec_mas_yr": -173.58,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Nunki",
+   "hip": 92855,
+   "magnitude": 2.07,
+   "ra_deg": 283.8163604,
+   "dec_deg": -26.2967241,
+   "pm_ra_mas_yr": 15.14,
+   "pm_dec_mas_yr": -53.43,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Dschubba",
+   "hip": 78401,
+   "magnitude": 2.32,
+   "ra_deg": 240.0833553,
+   "dec_deg": -22.6217064,
+   "pm_ra_mas_yr": -10.21,
+   "pm_dec_mas_yr": -35.41,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Acrab",
+   "hip": 78820,
+   "magnitude": 2.62,
+   "ra_deg": 241.3592999,
+   "dec_deg": -19.8054528,
+   "pm_ra_mas_yr": -5.2,
+   "pm_dec_mas_yr": -24.04,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Kaus Media",
+   "hip": 89931,
+   "magnitude": 2.67,
+   "ra_deg": 275.2485121,
+   "dec_deg": -29.8281023,
+   "pm_ra_mas_yr": 33.21,
+   "pm_dec_mas_yr": -27.36,
+   "reference": "2020yCat.1350....0G"
+  },
+  {
+   "name": "Porrima",
+   "hip": 61941,
+   "magnitude": 2.74,
+   "ra_deg": 190.4151176,
+   "dec_deg": -1.449404,
+   "pm_ra_mas_yr": -605.18,
+   "pm_dec_mas_yr": 85.7,
+   "reference": "2020yCat.1350....0G"
+  },
+  {
+   "name": "Zubenelgenubi",
+   "hip": 72622,
+   "magnitude": 2.75,
+   "ra_deg": 222.7196379,
+   "dec_deg": -16.0417765,
+   "pm_ra_mas_yr": -105.68,
+   "pm_dec_mas_yr": -68.4,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Paikauhale",
+   "hip": 81266,
+   "magnitude": 2.81,
+   "ra_deg": 248.9706369,
+   "dec_deg": -28.2160171,
+   "pm_ra_mas_yr": -9.89,
+   "pm_dec_mas_yr": -22.83,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Kaus Borealis",
+   "hip": 90496,
+   "magnitude": 2.81,
+   "ra_deg": 276.9926697,
+   "dec_deg": -25.4216985,
+   "pm_ra_mas_yr": -46.15,
+   "pm_dec_mas_yr": -185.07,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Deneb Algedi",
+   "hip": 107556,
+   "magnitude": 2.83,
+   "ra_deg": 326.7601843,
+   "dec_deg": -16.1272871,
+   "pm_ra_mas_yr": 261.7,
+   "pm_dec_mas_yr": -296.7,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Alcyone",
+   "hip": 17702,
+   "magnitude": 2.87,
+   "ra_deg": 56.8711523,
+   "dec_deg": 24.1051357,
+   "pm_ra_mas_yr": 19.34,
+   "pm_dec_mas_yr": -43.67,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Tejat",
+   "hip": 30343,
+   "magnitude": 2.87,
+   "ra_deg": 95.7401119,
+   "dec_deg": 22.5135827,
+   "pm_ra_mas_yr": 56.39,
+   "pm_dec_mas_yr": -110.03,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Albaldah",
+   "hip": 94141,
+   "magnitude": 2.88,
+   "ra_deg": 287.4409705,
+   "dec_deg": -21.023614,
+   "pm_ra_mas_yr": -1.36,
+   "pm_dec_mas_yr": -36.45,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Alniyat",
+   "hip": 80112,
+   "magnitude": 2.89,
+   "ra_deg": 245.2971488,
+   "dec_deg": -25.5927921,
+   "pm_ra_mas_yr": -10.6,
+   "pm_dec_mas_yr": -16.28,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Fang",
+   "hip": 78265,
+   "magnitude": 2.91,
+   "ra_deg": 239.7129718,
+   "dec_deg": -26.1141079,
+   "pm_ra_mas_yr": -11.42,
+   "pm_dec_mas_yr": -26.83,
+   "reference": "2007A&A...474..653V"
+  },
+  {
+   "name": "Mebsuta",
+   "hip": 32246,
+   "magnitude": 2.98,
+   "ra_deg": 100.9830298,
+   "dec_deg": 25.1311272,
+   "pm_ra_mas_yr": -4.85,
+   "pm_dec_mas_yr": -11.78,
+   "reference": "2020yCat.1350....0G"
+  }
+ ]
+}

@@ -118,6 +118,9 @@ observation_score = blended * dew_factor(dew_risk_score) * precipitation_factor 
   heater band, so it is a penalty, not a veto.
 - `precipitation_factor` (0-1) is a multiplicative veto, not an averaged component.
 
+The [week outlook](ASTROPHOTOGRAPHY.md#week-outlook-weatherweek_outlookpy) averages it over the dark hours of
+each coming night.
+
 The label every screen puts on it is the same: 8 and up excellent, 6 good, 4 fair, 2 poor, below
 that bad. The "best observation periods" are the night hours with a score of 7 or more.
 
@@ -278,3 +281,4 @@ Two "best window" cards are computed from the forecast:
 | `GET` | `/api/weather/astro-current` | Current-hour astrophotography conditions snapshot (served from the `astro_weather` cache when warm) |
 | `GET` | `/api/weather/alerts` | Active weather alerts list |
 | `GET` | `/api/seeing-forecast` | 7Timer seeing and transparency time-series |
+| `GET` | `/api/week-outlook` | The next seven nights, each scored over its dark hours with the same observation score (see [ASTROPHOTOGRAPHY.md](ASTROPHOTOGRAPHY.md#week-outlook-weatherweek_outlookpy)) |

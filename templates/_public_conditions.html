@@ -1,0 +1,10 @@
+{# Tonight in a score, a few words and the Moon. No time, no temperature, no place: see community/public_page.py #}
+<div class="pp-conditions">
+    <p class="pp-score pp-score-{{ conditions.level or 'none' }}">
+        {% if conditions.score is not none %}<strong>{{ conditions.score }}</strong><span>/ 10</span>{% else %}<strong>-</strong>{% endif %}
+    </p>
+    <div>
+        <p class="pp-verdict">{{ conditions.summary }}</p>
+        <p class="pp-moon"><i class="bi bi-moon-fill" aria-hidden="true"></i> {{ conditions.moon }}, {{ t('moon.illumination_prc', illumination=conditions.illumination) }}</p>
+    </div>
+</div>

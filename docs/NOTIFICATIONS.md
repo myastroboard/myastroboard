@@ -10,7 +10,8 @@ Browser and push notification system for time-critical astrophotography events.
    permission.
 2. Turn on the alerts you want, with how long before the event each one fires (and the Kp
    threshold for aurorae). The [triggers](#trigger-ids) cover your Plan My Night session, ISS and
-   CSS transits, eclipses, nightfall, aurorae and multi-day events such as meteor showers.
+   CSS transits, eclipses, nightfall, aurorae and multi-day events such as meteor showers. Two are off until
+   you turn them on: the best night of the week, and remarkable events such as a planet hidden by the Moon.
 3. With several locations, alerts can be muted per location.
 4. **Test** sends a real push through the server.
 
@@ -39,6 +40,8 @@ sidebar panel; see [Where notifications are available](#where-notifications-are-
 | `N7` | Aurora: Kp index ≥ threshold | immediate | `aurora.js` / `utils/push_scheduler.py` |
 | `N8` | CSS (China Space Station) solar or lunar transit | 10 min | `orbital_stations.js` / `utils/push_scheduler.py` |
 | `N9` | Solar-system event peak (meteor shower, comet visibility window) | 2 days | `events_alerts.js` / `utils/push_scheduler.py` |
+| `N10` | Best night of the week ahead (**off by default**) | days ahead, by day | `week_outlook.js` / `utils/push_scheduler.py` |
+| `N11` | Remarkable sky event: close conjunction, planet or bright star hidden by the Moon, Lunar X and V (**off by default**) | 12 hours | `events_alerts.js` / `utils/push_scheduler.py` |
 
 IDs are defined as `NOTIF_TRIGGERS` constants in `static/js/notifications.js` and referenced by string in `utils/push_scheduler.py`. (`N8` mirrors `N3` for the CSS station.)
 
@@ -46,9 +49,19 @@ IDs are defined as `NOTIF_TRIGGERS` constants in `static/js/notifications.js` an
 
 The countdown in the body is a **calendar-day** difference computed in the observing site's timezone (`_n9_days_until`, mirroring `EventsAggregator.days_until_event`), not a rounded duration - a peak 11h away that lands after local midnight reads *tomorrow*, not *in 0 days*. Days 0 and 1 use their own i18n keys (`push_n9_body_today` / `push_n9_body_tomorrow`, and `notifications.n9_body_today` / `_tomorrow` client-side); `push_n9_body` with `{days}` covers 2+, which keeps the plural correct in every language.
 
+`N10` is planning news rather than an event about to happen, which makes it the only trigger without a lead time. Like `N11`, it is **opt-in**. It names the best night of the [week outlook](ASTROPHOTOGRAPHY.md#week-outlook-weatherweek_outlookpy) ("Thursday night: the best conditions in sight, score 8.2/10..."), and says so when that night is still a trend.
+
+- The forecast is renewed every three hours and the best night moves with it. An announced night therefore **stands until it is over or its forecast is no longer good**; only then is another one announced, and never more than once in 20 hours. The rule for a good night is the `good` field `week_outlook.current_outlook()` puts on each night, which the server and the browser both read.
+- It is only sent between 9:00 and 21:00, on the clock of the observing site.
+
+`N11` announces the few events a year worth planning an evening for. It reads the `remarkable` field of the events of the `planetary_events` and `special_phenomena` caches ([which ones are](ASTROPHOTOGRAPHY.md#conjunctions-and-occultations-astroweatherclose_approachespy)), and only those the observing site can see.
+
+- The lead time counts from the **moment to look**: the best view of a pair, the first visible contact of an occultation, the best moment of the Lunar X. The message gives that time and the altitude. The lead is 1 to 24 hours (12 by default, so that an event before dawn is announced the evening before).
+- Each event is announced once, even when a new calculation moves its time by a few minutes.
+
 ### Multi-location behavior
 
-- Location-scoped triggers (N3-N8) are evaluated **once per (user, attributed location)** pair, reading each location's own cache slots. Plan triggers (N1/N2) stay per-plan - a plan is pinned to its own location.
+- Location-scoped triggers (N3-N11) are evaluated **once per (user, attributed location)** pair, reading each location's own cache slots. Plan triggers (N1/N2) stay per-plan - a plan is pinned to its own location.
 - When a user has **more than one** attributed location, the message body carries the location name (i18n key `push_location_suffix`, e.g. *"... at Dark Sky Site"*). Single-location users see messages exactly as before.
 - Per-location mute: `preferences.notifications.disabled_location_ids` (edited in My settings -> Notifications, only visible with >1 attributed location) removes a location from all trigger evaluation for that user.
 - Deduplication keys are per location (`<trigger>@<location_id>`), so the same event at two sites notifies once per site.
@@ -72,7 +85,7 @@ Three layers, each built on the previous one:
   endpoint purged server-side).
 
 ### Phase B - Settings UI
-- My settings -> Notifications sub-tab (N1-N9 toggles, lead times, Kp threshold, test button)
+- My settings -> Notifications sub-tab (N1-N11 toggles, lead times, Kp threshold, test button)
 - Preferences stored server-side on the account under `preferences.notifications`
 
 ### Phase C - Web Push
@@ -197,7 +210,7 @@ the next cycle.
 | `GET`  | `/api/push/subscriptions` | `@login_required` | Lists subscriptions for the current user. Returns `{"subscriptions": [{index, provider, created_at, endpoint_tail}]}`. `provider` is one of `apple`, `google`, `microsoft`, `mozilla`, or `other` for an older subscription to an unknown service. Full endpoints are not exposed - only the last 20 chars as `endpoint_tail`. |
 | `DELETE` | `/api/push/subscriptions` | `@login_required` | Removes **all** server-side subscriptions for the current user. The UI also calls `pushManager.getSubscription().unsubscribe()` to clean the browser side. Returns `{"removed": N}`. |
 | `POST` | `/api/push/test` | `@login_required` | Sends a generic test push to all subscriptions; removes dead endpoints. Returns `{"delivered": N, "total": N, "cleaned": N}`, or `429` while another test of the account is running |
-| `POST` | `/api/push/test/<trigger_id>` | `@login_required` | Fires a realistic test push for a specific trigger (`N1`-`N9`) with hardcoded sample data, bypassing all condition/cooldown checks. Useful for end-to-end validation. Returns `{"trigger", "delivered", "total", "title", "body"}`. Fire all from console: `['N1','N2','N3','N4','N5','N6','N7','N8','N9'].forEach((n,i) => setTimeout(() => fetch('/api/push/test/'+n,{method:'POST'}).then(r=>r.json()).then(d=>console.log(n,d)), i*2000))` |
+| `POST` | `/api/push/test/<trigger_id>` | `@login_required` | Fires a realistic test push for a specific trigger (`N1`-`N11`) with hardcoded sample data, bypassing all condition/cooldown checks. Useful for end-to-end validation. Returns `{"trigger", "delivered", "total", "title", "body"}`. Fire all from console: `['N1','N2','N3','N4','N5','N6','N7','N8','N9','N10','N11'].forEach((n,i) => setTimeout(() => fetch('/api/push/test/'+n,{method:'POST'}).then(r=>r.json()).then(d=>console.log(n,d)), i*2000))` |
 
 ### User model
 
@@ -252,6 +265,9 @@ self.addEventListener('pushsubscriptionchange', event => { ... });
 }
 ```
 
+`icon` is the logo of the instance (`/instance/icon-192.png?v=...`) when it has one
+([CONFIGURATION.md](CONFIGURATION.md#instance-identity)).
+
 ---
 
 ## Settings UI elements
@@ -261,8 +277,8 @@ self.addEventListener('pushsubscriptionchange', event => { ... });
 | `#notif-permission-banner` | `div.alert` | Permission state + push status (two lines when granted) |
 | `#notif-enable-btn` | `button.btn-warning` | Calls `requestPermission()` + `_turnPushOn()`; hidden when denied, and when this account already enabled notifications in this browser |
 | `#notif-master-toggle` | `input[checkbox]` | Master enable/disable |
-| `#notif-trigger-N1` ... `#notif-trigger-N9` | `input[checkbox]` | Per-trigger toggle |
-| `#notif-lead-N1` ... `#notif-lead-N6`, `#notif-lead-N8`, `#notif-lead-N9` | `select` | Lead time (minutes for N1-N6/N8; day-equivalent minutes for N9) |
+| `#notif-trigger-N1` ... `#notif-trigger-N11` | `input[checkbox]` | Per-trigger toggle |
+| `#notif-lead-N1` ... `#notif-lead-N6`, `#notif-lead-N8`, `#notif-lead-N9`, `#notif-lead-N11` | `select` | Lead time (minutes for N1-N6/N8; days for N9 and hours for N11, both stored in minutes) |
 | `#notif-kp-threshold` | `select` | Kp threshold (N7 only) |
 | `#notif-save-btn` | `button.btn-primary` | Async save to server |
 | `#notif-test-btn` | `button.btn-outline-secondary` | Fires a sample notification |
@@ -298,7 +314,9 @@ const prefs = notificationManager.getPrefs();
 //     N1: { enabled: true, lead_minutes: 15 },
 //     ...
 //     N7: { enabled: true, kp_threshold: 6 },
-//     N9: { enabled: true, lead_minutes: 2880 } // day-equivalent minutes (2 days)
+//     N9: { enabled: true, lead_minutes: 2880 }, // day-equivalent minutes (2 days)
+//     N10: { enabled: false },
+//     N11: { enabled: false, lead_minutes: 720 }
 //   }
 // }
 
@@ -340,10 +358,10 @@ subscription - the server-side scheduler owns delivery in that case (see Phase A
 |------|------|
 | `static/js/notifications.js` | `NotificationManager`, settings UI, background poller, Web Push subscription |
 | `backend/utils/push_manager.py` | VAPID key generation/persistence, `send_push()` wrapper around pywebpush |
-| `backend/utils/push_scheduler.py` | Background thread; evaluates N1-N9 server-side every 5 min (every minute while a user's Plan My Night is running or starts within 30 min); sends push |
+| `backend/utils/push_scheduler.py` | Background thread; evaluates N1-N11 server-side every 5 min (every minute while a user's Plan My Night is running or starts within 30 min); sends push |
 | `templates/index.html` | Notifications sub-tab (My settings -> Notifications) |
 | `static/sw.js` | `push`, `notificationclick` + `pushsubscriptionchange` event listeners |
-| `static/i18n/*.json` | `notifications.*` namespace (N1-N9 titles/bodies) + `settings.notifications_*` |
+| `static/i18n/*.json` | `notifications.*` namespace (N1-N9 titles/bodies), `settings.notifications_*`, `settings.push_n*` (server messages, and N10 and N11 in the browser), `week_outlook.night_names.*` |
 | database setting `vapid` | Generated VAPID key pair - **never delete or regenerate** (invalidates all subscriptions) |
 
 ---

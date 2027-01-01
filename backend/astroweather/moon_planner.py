@@ -45,8 +45,14 @@ from astroweather.moon_physical import moon_illumination
 # and deliberately identical to the monthly phase calendar's sample hour
 # (``astroweather.moon_calendar._SAMPLE_HOUR``) so the 7-night forecast, the target
 # visibility calendar and the phase calendar never disagree for the same date. The
-# altitude grid still spans 18:00 -> 06:00; only this illumination readout is pinned.
+# altitude grid spans the whole night; only this illumination readout is pinned.
 _ILLUMINATION_SAMPLE_HOUR = 23
+
+# A night is searched from local noon to local noon: in winter the astronomical night of mid-latitudes
+# lasts longer than 18:00 -> 06:00, and the clock of a wide time zone can be hours off the Sun.
+_GRID_START_HOUR = 12
+# Altitude of the Sun's centre at sunset and sunrise (34' of refraction + 16' of radius, USNO definition)
+SUNSET_SUN_ALT = -0.833
 
 
 def moon_illumination_percent(dt_local: datetime.datetime) -> float:
@@ -68,7 +74,7 @@ def night_body_altitude_grid(
     night_date: datetime.date,
     step_minutes: int = 10,
 ) -> dict[str, Any]:
-    """Vectorized Sun and Moon altitude over one night (18:00 local -> 06:00 next day).
+    """Vectorized Sun and Moon altitude over one night (noon local -> noon next day).
 
     One Astropy ``AltAz`` transform per body over the whole time grid, matching the
     optimisation used by :meth:`MoonPlanner._night_data`. Shared with the target
@@ -93,15 +99,17 @@ def night_body_altitude_grid(
     tz = ZoneInfo(timezone_name)
     location = EarthLocation(lat=latitude * u.deg, lon=longitude * u.deg)
 
-    start = datetime.datetime.combine(night_date, datetime.time(18, 0), tzinfo=tz)
-    end = datetime.datetime.combine(night_date + datetime.timedelta(days=1), datetime.time(6, 0), tzinfo=tz)
+    noon = datetime.time(_GRID_START_HOUR, 0)
+    start = datetime.datetime.combine(night_date, noon, tzinfo=tz)
+    end = datetime.datetime.combine(night_date + datetime.timedelta(days=1), noon, tzinfo=tz)
     illumination_instant = datetime.datetime.combine(night_date, datetime.time(_ILLUMINATION_SAMPLE_HOUR, 0), tzinfo=tz)
     step = datetime.timedelta(minutes=step_minutes)
 
+    # Stepped in UTC: wall-clock steps would repeat or skip an hour on the nights the clocks change
     utc_times = []
-    dt = start
+    dt, end = start.astimezone(datetime.UTC), end.astimezone(datetime.UTC)
     while dt <= end:
-        utc_times.append(dt.astimezone(datetime.UTC))
+        utc_times.append(dt)
         dt += step
 
     t_arr = Time(utc_times)
@@ -116,6 +124,44 @@ def night_body_altitude_grid(
         "moon_alt_deg": moon_alts,
         "moon_illumination_pct": moon_illumination_percent(illumination_instant),
     }
+
+
+def between_sunset_and_sunrise(sun_alts: np.ndarray) -> np.ndarray:
+    """Which samples of a night grid have the Sun down; all of them where it never sets."""
+    down = sun_alts < SUNSET_SUN_ALT
+    return down if down.any() else np.ones_like(down)
+
+
+def longest_run(samples: np.ndarray) -> tuple[int, int] | None:
+    """``(first, last + 1)`` of the longest run of True values, the first one of equals; None without any."""
+    edges = np.diff(np.concatenate(([0], samples.astype(int), [0])))
+    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+    if not len(starts):
+        return None
+    longest = int(np.argmax(ends - starts))
+    return int(starts[longest]), int(ends[longest])
+
+
+def darkness_interval(
+    times: np.ndarray, sun_alts: np.ndarray, sun_limit: float
+) -> tuple[float, float, slice[int, int, None]] | None:
+    """When the Sun is below ``sun_limit`` degrees over a night grid (``times`` in unix seconds).
+
+    Returns ``(start, end, samples)``: the two crossings, interpolated between the samples around
+    them, and the samples in between. None when the Sun never gets that low.
+    """
+    run = longest_run(sun_alts < sun_limit)
+    if run is None:
+        return None
+    first, after = run
+
+    def _crossing(before: int) -> float:
+        low, high = sun_alts[before], sun_alts[before + 1]
+        return float(times[before] + (times[before + 1] - times[before]) * (sun_limit - low) / (high - low))
+
+    start = _crossing(first - 1) if first > 0 else float(times[0])
+    end = _crossing(after - 1) if after < len(times) else float(times[-1])
+    return start, end, slice(first, after)
 
 
 class MoonPlanner:
@@ -169,10 +215,10 @@ class MoonPlanner:
     def _night_data(self, date: datetime.date) -> dict[str, float]:
         """Compute all 3 darkness modes for one night in a single vectorized pass.
 
-        Instead of calling _dark_hours 3 times (3 × 73 individual Astropy calls),
+        Instead of calling _dark_hours 3 times (3 × 145 individual Astropy calls),
         we build an array of all time points and let Astropy transform the whole
         array at once.  That yields 2 vectorized calls (sun + moon) per night
-        instead of 146 individual ones - ~50× fewer coordinate transforms.
+        instead of 290 individual ones - far fewer coordinate transforms.
         """
         step_minutes = 10
         grid = night_body_altitude_grid(
@@ -184,7 +230,7 @@ class MoonPlanner:
         # One representative illumination for the night, sampled at 23:00 local (it drifts
         # only ~0.5%/h, and this matches the monthly phase calendar's sample instant).
         illum_percent = grid["moon_illumination_pct"]
-        moon_max_alt = float(np.max(moon_alts))
+        moon_max_alt = float(np.max(moon_alts[between_sunset_and_sunrise(sun_alts)]))
 
         astro_night = sun_alts < -18
         hours_astronomical = float(np.sum(astro_night) * step_minutes / 60)
