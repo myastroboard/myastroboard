@@ -1,0 +1,50 @@
+        <!-- Community Section: member directory, profiles, activity (community.js) -->
+        <div id="community-tab" class="main-tab-content">
+            <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                <ul class="nav nav-pills sub-tabs" id="community-subtabs">
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn active" href="#" data-subtab="community-activity">
+                            <i class="bi bi-activity text-info icon-inline" aria-hidden="true"></i> <span data-i18n="community.activity_tab">Activity</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="community-members">
+                            <i class="bi bi-people text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="community.members_tab">Members</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <div data-instance-part="description">
+                {% if instance.description %}
+                <!-- Whose instance this is: written by the administrator, escaped by Jinja -->
+                <div class="community-instance shadow p-2 mb-3 rounded bg-sub-container">
+                    <div class="community-instance-name">{{ instance.name }}</div>
+                    <p class="instance-description">{{ instance.description }}</p>
+                </div>
+                {% endif %}
+            </div>
+            <div id="community-activity-subtab" class="sub-tab-content active">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-activity text-info icon-inline" aria-hidden="true"></i> <span data-i18n="community.activity_title">What the members are up to</span>
+                    </h2>
+                    <div id="community-join-banner"></div>
+                    <div id="community-together"></div>
+                    <div id="community-feed"></div>
+                </div>
+            </div>
+
+            <div id="community-members-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-people text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="community.members_title">Members</span>
+                        <span id="community-members-count" class="badge bg-secondary ms-2 align-middle d-none"></span>
+                    </h2>
+                    <div id="community-members-info" class="alert alert-info" role="alert" data-i18n="community.members_info">
+                        The members who joined the Community, in alphabetical order. Open a card to see the profile they chose to share.
+                    </div>
+                    <div id="community-members-content"></div>
+                </div>
+            </div>
+        </div>

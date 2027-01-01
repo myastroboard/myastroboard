@@ -156,7 +156,7 @@ def _render(template: str, status: int = 200, **content: Any) -> Response:
 
 
 def _no_page() -> Response:
-    return _render('public_page_missing.html', 404)
+    return _render('public/page_missing.html', 404)
 
 
 def _no_picture() -> Response:
@@ -360,7 +360,7 @@ def show_page(slug: str):
     # Both the admin and the member must want it
     indexable = page.settings['indexable'] and app_settings.get_app_settings().get('search_engine_indexing') is True
     response = _render(
-        'public_page.html',
+        'public/page.html',
         slug=page.slug,
         title=page.title,
         about=page.settings['about'],
@@ -382,7 +382,7 @@ def show_sky(slug: str):
         return _no_page()
     theme = request.args.get('theme', '')
     return _render(
-        'public_sky.html',
+        'public/sky.html',
         slug=page.slug,
         title=page.title,
         conditions=_conditions_view(evening, I18nManager(_language()).t),

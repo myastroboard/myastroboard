@@ -1,0 +1,174 @@
+            <!-- SkyTonight Sub-tab: what the calculation keeps, and the lists it adds -->
+            <div id="skytonight-settings-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-link text-secondary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.constraints">Constraints</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.skytonight_info">
+                            All parameters of this page are used by SkyTonight internals.
+                        </span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2" id="constraints-fields">
+                        <div id="max-targets-field" class="col-md-3">
+                            <label for="altitude-min" class="form-label" data-i18n="settings.altitude_min">Min Altitude (&deg;):</label>
+                            <input type="number" id="altitude-min" class="form-control" value="30" step="1" min="0" max="90" inputmode="numeric" title="Minimum altitude in degrees above horizon (typical: 30&deg;)" data-i18n-title="settings.altitude_min_title">
+                            <div class="form-text" data-i18n="settings.altitude_min_info">Degrees above horizon</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="altitude-max" class="form-label" data-i18n="settings.altitude_max">Max Altitude (&deg;):</label>
+                            <input type="number" id="altitude-max" class="form-control" value="80" step="1" min="0" max="90" inputmode="numeric" title="Maximum altitude in degrees above horizon (typical: 80&deg;)" data-i18n-title="settings.altitude_max_title">
+                            <div class="form-text" data-i18n="settings.altitude_max_info">Degrees above horizon</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="airmass" class="form-label" data-i18n="settings.airmass_constraint">Airmass Constraint:</label>
+                            <input type="number" id="airmass" class="form-control" value="2" step="0.1" min="1" max="10" inputmode="decimal" title="Maximum airmass (2 = 60&deg; zenith angle, 3 = 70.5&deg;)" data-i18n-title="settings.airmass_constraint_title">
+                            <div class="form-text" data-i18n="settings.airmass_constraint_info">2 = 1/cos(60&deg;)</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="size-min" class="form-label" data-i18n="settings.size_min">Min Size (arcmin):</label>
+                            <input type="number" id="size-min" class="form-control" value="10" step="1" min="0" max="1000" inputmode="numeric">
+                            <div class="form-text" data-i18n="settings.size_min_info">Minimum object size in arc minutes</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="size-max" class="form-label" data-i18n="settings.size_max">Max Size (arcmin):</label>
+                            <input type="number" id="size-max" class="form-control" value="300" step="1" min="0" max="1000" inputmode="numeric">
+                            <div class="form-text" data-i18n="settings.size_max_info">Maximum object size in arc minutes</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="moon-sep" class="form-label" data-i18n="settings.moon_sep">Min Moon Separation (&deg;):</label>
+                            <input type="number" id="moon-sep" class="form-control" value="45" step="1" min="0" max="180" inputmode="numeric">
+                            <div class="form-text" data-i18n="settings.moon_sep_info">Minimum separation from moon in degrees (overridden if 'Use Moon Illumination' is checked)</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label for="time-threshold" class="form-label" data-i18n="settings.time_threshold">Observable Time Threshold:</label>
+                            <input type="number" id="time-threshold" class="form-control" value="0.5" step="0.1" min="0" max="1" inputmode="decimal">
+                            <div class="form-text" data-i18n="settings.time_threshold_info">Fraction of darkness time object must be observable (0.0-1.0, e.g., 0.5 = 50%)</div>
+                        </div>
+                    </div>
+                    <div class="form-check form-switch form-check-inline bg-checkbox col-md-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="moon-illumination" checked switch>
+                            <label class="form-check-label" for="moon-illumination" data-i18n="settings.use_moon_illumination">Use Moon Illumination</label>
+                            <div class="form-text" data-i18n="settings.use_moon_illumination_info">If enabled, minimum moon separation is derived from moon illumination percentage (1% = 1&deg;)</div>
+                        </div>
+
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="north-ccw" checked switch>
+                            <label class="form-check-label" for="north-ccw" data-i18n="settings.north_ccw">North to East CCW</label>
+                            <div class="form-text" data-i18n="settings.north_ccw_info">Set azimuth display: counter-clockwise (north at top, east at left) or clockwise</div>
+                        </div>
+                    </div>
+
+                    <!-- Visual constraint guides -->
+                    <div class="mt-3">
+                        <button class="btn btn-sm btn-outline-secondary" type="button"
+                                data-bs-toggle="collapse" data-bs-target="#constraint-guides"
+                                aria-expanded="false" aria-controls="constraint-guides">
+                            <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
+                            <span data-i18n="settings.show_visual_guides">Visual guides</span>
+                        </button>
+                    </div>
+                    <div class="collapse mt-3" id="constraint-guides">
+                        <div class="row g-2">
+                            <!-- Altitude -->
+                            <div class="col-md-4">
+                                <div class="p-2 rounded h-100 chart-card-bg">
+                                    <div class="small fw-semibold mb-1">
+                                        <i class="bi bi-arrow-up-short text-success icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.guide_altitude_title">Altitude constraints</span>
+                                    </div>
+                                    <canvas id="guide-altitude" class="guide-canvas"></canvas>
+                                    <p class="form-text mt-1 mb-0" data-i18n="settings.guide_altitude_desc">Targets must reach an altitude between min and max during the observable night. The green band is the valid zone.</p>
+                                </div>
+                            </div>
+                            <!-- Airmass -->
+                            <div class="col-md-4">
+                                <div class="p-2 rounded h-100 chart-card-bg">
+                                    <div class="small fw-semibold mb-1">
+                                        <i class="bi bi-layers text-warning icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.guide_airmass_title">Airmass</span>
+                                    </div>
+                                    <canvas id="guide-airmass" class="guide-canvas"></canvas>
+                                    <p class="form-text mt-1 mb-0" data-i18n="settings.guide_airmass_desc">Airmass measures the thickness of atmosphere a light ray crosses. Lower altitude = more atmosphere = worse quality. This constraint overrides min altitude if stricter.</p>
+                                </div>
+                            </div>
+                            <!-- Size -->
+                            <div class="col-md-4">
+                                <div class="p-2 rounded h-100 chart-card-bg">
+                                    <div class="small fw-semibold mb-1">
+                                        <i class="bi bi-arrows-angle-expand text-info icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.guide_size_title">Angular size (arcmin)</span>
+                                    </div>
+                                    <canvas id="guide-size" class="guide-canvas"></canvas>
+                                    <p class="form-text mt-1 mb-0" data-i18n="settings.guide_size_desc">Filters deep-sky objects by apparent size. Use to remove objects too small to resolve or too large for your sensor's field of view.</p>
+                                </div>
+                            </div>
+                            <!-- Moon -->
+                            <div class="col-md-6">
+                                <div class="p-2 rounded h-100 chart-card-bg">
+                                    <div class="small fw-semibold mb-1">
+                                        <i class="bi bi-moon-stars text-warning icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.guide_moon_title">Moon separation</span>
+                                    </div>
+                                    <canvas id="guide-moon" class="guide-canvas tall"></canvas>
+                                    <p class="form-text mt-1 mb-0" data-i18n="settings.guide_moon_desc">Targets within the exclusion zone around the moon are filtered out. With dynamic mode enabled, the minimum gap automatically scales with moon brightness.</p>
+                                </div>
+                            </div>
+                            <!-- Time threshold -->
+                            <div class="col-md-6">
+                                <div class="p-2 rounded h-100 chart-card-bg">
+                                    <div class="small fw-semibold mb-1">
+                                        <i class="bi bi-clock text-primary icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="settings.guide_time_title">Observable time threshold</span>
+                                    </div>
+                                    <canvas id="guide-time" class="guide-canvas tall"></canvas>
+                                    <p class="form-text mt-1 mb-0" data-i18n="settings.guide_time_desc">A target must be above all constraints for at least this fraction of the night. Lower values include objects visible only briefly near dusk or dawn.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info mt-3" role="alert" data-i18n="settings.skytonight_reload_info">
+                        When new SkyTonight settings are saved, a manual run may be required to see changes on dashboard, or wait for the next scheduled run.
+                    </div>
+
+                    <div class="button-group d-flex flex-wrap gap-2">
+                        <button type="button" id="save-advanced" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <button type="button" id="run-now" class="btn btn-outline-primary">
+                            <i class="bi bi-play-circle icon-inline" aria-hidden="true"></i> <span data-i18n="scheduler.run_now">Run SkyTonight Now</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- New supernovae and novae: the contact name the Transient Name Server asks for -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-stars text-danger icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="transients.title">Supernovae and novae</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.tns_desc">Adds a SkyTonight sub-tab with the supernovae and novae that have just been found, and where they are tonight. The list comes from the Transient Name Server (TNS), where astronomers report them. It stays off until you type a name below.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-tns-name" data-i18n="settings.tns_name_label">Who runs this instance</label>
+                            <input type="text" class="form-control" id="app-setting-tns-name" autocomplete="off" aria-describedby="app-setting-tns-help app-setting-tns-sent" data-i18n-placeholder="settings.tns_name_placeholder" placeholder="Your name, or your club's">
+                            <div class="form-text d-none" id="app-setting-tns-status" role="status"></div>
+                        </div>
+                        <div class="col-12">
+                            <div class="form-text mt-0" id="app-setting-tns-help" data-i18n="settings.tns_name_why">Why a name: the TNS asks every program that downloads its list to say who is behind it, so that it can tell installations apart and reach someone if one misbehaves. That is why "MyAstroBoard" is refused: it would not say who you are.</div>
+                            <div class="form-text" id="app-setting-tns-sent" data-i18n="settings.tns_name_sent">What is sent: this name and the IP address of this server, to the TNS (Weizmann Institute of Science, Israel), every few hours. Nothing about your members or your locations. Leave it empty to turn the list off.</div>
+                        </div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-transients" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-transients-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+            </div>

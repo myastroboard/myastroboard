@@ -1,0 +1,145 @@
+            <!-- Network Sub-tab: how the instance is reached, and the services it sends to -->
+            <div id="network-subtab" class="sub-tab-content">
+                <!-- Reverse Proxy -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-hdd-network text-secondary icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.app_settings_proxy_title">Reverse proxy</span>
+                    </h2>
+                    <div class="alert alert-warning" role="alert">
+                        <span data-i18n="settings.app_settings_proxy_desc">Enable these settings only if MyAstroBoard runs behind a reverse proxy (NGINX, Traefik, etc.) with HTTPS. A container restart is required to apply changes. Then give the address of the proxy below, or let only the proxy reach the port of MyAstroBoard.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="app-setting-trust-proxy" role="switch">
+                                <label class="form-check-label" for="app-setting-trust-proxy" data-i18n="settings.app_settings_trust_proxy_label">Trust proxy headers (X-Forwarded-*)</label>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="app-setting-session-secure" role="switch">
+                                <label class="form-check-label" for="app-setting-session-secure" data-i18n="settings.app_settings_session_secure_label">HTTPS-only session cookie (Secure flag)</label>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="app-setting-proxy-addresses" data-i18n="settings.app_settings_proxy_addresses_label">Address of the proxy</label>
+                            <input type="text" class="form-control" id="app-setting-proxy-addresses" placeholder="192.168.1.10" autocomplete="off" spellcheck="false" aria-describedby="app-setting-proxy-addresses-help">
+                            <div class="form-text" id="app-setting-proxy-addresses-help" data-i18n="settings.app_settings_proxy_addresses_help">The headers are then trusted only when they come from this address: an IP address or a network, several separated by commas. Leave empty to trust them from any address.</div>
+                            <div class="form-text" id="app-setting-proxy-seen"></div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label" for="app-setting-external-base-url" data-i18n="settings.app_settings_external_base_url_label">External base URL</label>
+                            <input type="url" class="form-control" id="app-setting-external-base-url" placeholder="https://astro.example.org" autocomplete="off">
+                            <div class="form-text" data-i18n="settings.app_settings_external_base_url_help">Address other software uses to reach MyAstroBoard: the Astrodex stream (Home Assistant camera, Lovelace card) and the MyAstroShine photo return. Leave empty to use the address in your browser. Required when you use MyAstroBoard from the Home Assistant sidebar.</div>
+                        </div>
+                    </div>
+
+                    <div id="restart-required-banner" class="alert alert-warning d-none flex-wrap align-items-center gap-3 mt-2" role="alert">
+                        <div class="d-flex align-items-center gap-3">
+                            <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_restart_required">A container restart is required to apply proxy changes.</span>
+                        </div>
+                        <button type="button" id="btn-restart-app" class="btn btn-sm btn-danger flex-shrink-0 ms-auto">
+                            <i class="bi bi-arrow-clockwise icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.restart_now_btn">Restart container</span>
+                        </button>
+                    </div>
+
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-proxy" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-proxy-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- Notifications (VAPID contact email) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-bell text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.app_settings_notifications_title">Notifications</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert">
+                        <span data-i18n="settings.app_settings_notifications_desc">Configure the contact email used for VAPID push notification delivery. This email is sent to push services and is not shown to users.</span>
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <label for="app-setting-vapid-email" class="form-label" data-i18n="settings.app_settings_vapid_email_label">VAPID contact email</label>
+                            <input type="email" id="app-setting-vapid-email" class="form-control" data-i18n-placeholder="settings.app_settings_vapid_email_placeholder" placeholder="admin@your-domain.com">
+                        </div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-notifications" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-notifications-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- MQTT connections: brokers shared by the MQTT connectors (static/js/mqtt_connections.js) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container" id="mqtt-connections-section">
+                    <h2>
+                        <i class="bi bi-broadcast text-info icon-inline" aria-hidden="true"></i> <span data-i18n="mqtt_connections.title">MQTT connections</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="mqtt_connections.info">
+                        The MQTT brokers MyAstroBoard talks to. Define a broker once here, then pick it in each MQTT connector (App settings -> Connectors).
+                    </div>
+                    <div id="mqtt-connections-list" class="d-flex flex-column gap-2"></div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="mqtt-connection-add" class="btn btn-primary">
+                            <i class="bi bi-plus-circle icon-inline" aria-hidden="true"></i> <span data-i18n="mqtt_connections.add">Add a connection</span>
+                        </button>
+                    </div>
+
+                    <!-- Shown / hidden on this wrapper: .bg-features forces display:block !important -->
+                    <div id="mqtt-connection-form-wrap" style="display:none;">
+                    <form id="mqtt-connection-form" class="bg-features p-3 rounded mt-3" novalidate>
+                        <h3 class="h6 mb-3" id="mqtt-connection-form-title"></h3>
+                        <input type="hidden" id="mqtt-connection-id">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label" for="mqtt-connection-name" data-i18n="mqtt_connections.name_field">Display name</label>
+                                <input type="text" class="form-control" id="mqtt-connection-name" maxlength="64" autocomplete="off">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="mqtt-connection-url" data-i18n="connectors.mqtt_url_field">Broker URL</label>
+                                <div class="input-group">
+                                    <input type="text" class="form-control" id="mqtt-connection-url" placeholder="mqtt://192.168.x.x:1883" autocomplete="off" spellcheck="false">
+                                    <button type="button" class="btn btn-outline-secondary" id="mqtt-connection-test" data-i18n-title="mqtt_connections.test" data-i18n-aria-label="mqtt_connections.test">
+                                        <i class="bi bi-wifi" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                                <div class="form-text" data-i18n="connectors.mqtt_url_help">mqtt://host:1883 for a plain connection, mqtts://host:8883 for TLS.</div>
+                                <div class="form-text" id="mqtt-connection-test-result"></div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="mqtt-connection-username" data-i18n="connectors.mqtt_username_field">Username</label>
+                                <input type="text" class="form-control" id="mqtt-connection-username" autocomplete="off">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label" for="mqtt-connection-password" data-i18n="connectors.mqtt_password_field">Password</label>
+                                <input type="password" class="form-control" id="mqtt-connection-password" autocomplete="new-password">
+                            </div>
+                            <div class="col-12">
+                                <div class="form-check form-switch">
+                                    <input type="checkbox" class="form-check-input" id="mqtt-connection-tls-insecure" switch>
+                                    <label class="form-check-label" for="mqtt-connection-tls-insecure" data-i18n="connectors.mqtt_tls_insecure_field">Accept self-signed broker certificates (mqtts:// only)</label>
+                                </div>
+                                <div class="form-text" data-i18n="mqtt_connections.credentials_help">Leave the username blank for a broker that accepts anonymous connections.</div>
+                            </div>
+                        </div>
+                        <div class="button-group mt-3">
+                            <button type="submit" class="btn btn-primary" id="mqtt-connection-save">
+                                <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="common.save">Save</span>
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="mqtt-connection-cancel">
+                                <span data-i18n="common.cancel">Cancel</span>
+                            </button>
+                        </div>
+                    </form>
+                    </div>
+                </div>
+            </div>

@@ -1,0 +1,34 @@
+            <!-- My Location Sub-tab (per-user location preferences, v1.2) -->
+            <div id="location-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-geo-alt text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="settings.my_location_title">My Locations</span>
+                    </h2>
+
+                    <div class="alert alert-info" role="alert" data-i18n="settings.my_location_info">
+                        These are the observing locations attributed to you. Pick which one is shown by default when you connect, and reorder them for the quick switcher. Location presets themselves are managed by an administrator.
+                    </div>
+
+                    <div id="my-location-message" class="alert" role="alert" style="display: none;"></div>
+
+                    <div class="bg-features p-3 rounded">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label for="pref-default-location" class="form-label" data-i18n="settings.my_location_default">Default location (shown when you connect)</label>
+                                <select id="pref-default-location" class="form-select"></select>
+                            </div>
+                        </div>
+
+                        <h6 data-i18n="settings.my_location_order">Location order</h6>
+                        <div class="form-text mb-2" data-i18n="settings.my_location_order_info">Order used in the quick switcher of the sky widget.</div>
+                        <ul id="my-location-order-list" class="list-group mb-0 max-w-420"></ul>
+                    </div>
+
+                    <div class="button-group mt-2">
+                        <button type="button" class="btn btn-primary" id="save-my-location-btn">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.my_location_save">Save location preferences</span>
+                        </button>
+                    </div>
+                </div>
+            </div>

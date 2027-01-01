@@ -57,7 +57,9 @@ it before adding a module. In short:
   locks, image privacy, user data export.
 - `backend/catalogues/` - static catalogue cross-reference JSON files.
 - `static/js/` (one module per feature, snake_case file names), `static/css/`, `static/i18n/`,
-  `templates/` (`index.html`, `login.html`).
+  `templates/`: `login.html`, the public pages (`public/`), and `index.html`, which includes one fragment per main tab (`tabs/`, with the
+  sub-tabs of My settings and App settings in `tabs/my_settings/` and `tabs/parameters/`) and per modal
+  (`modals/`) - see [CONTRIBUTING.md](../../CONTRIBUTING.md#the-main-page-and-its-fragments).
 - `tests/` mirrors `backend/`; `scripts/` holds the offline builders and i18n tools; `docs/` the
   documentation ([docs/README.md](../../docs/README.md)).
 
@@ -203,7 +205,7 @@ and `closeModal(elementOrId?)` (one id, or every modal when called bare).
   entry point gets its own modal (`#object-info-modal`), never a shared shell that may be the one underneath.
 - Content goes into the modal **before** `openModal`; use `onShown` for work that needs a
   laid-out container (Leaflet/Chart.js sizing) and `onHidden` for teardown.
-- Dedicated modals live in `templates/index.html`; reuse a generic shell
+- Dedicated modals live in `templates/modals/`, one file each, included by `templates/index.html`; reuse a generic shell
   (`#modal_lg_close` / `#modal_xl_close` / `#modal_full_close`) via `createModal(title, content, size)`
   for one-off forms.
 
@@ -528,7 +530,7 @@ async function callNewEndpoint() {
 DEFAULT_CONFIG["section"]["new_parameter"] = default_value
 ```
 
-2. Add form field in `templates/index.html`:
+2. Add form field in the sub-tab it belongs to, under `templates/tabs/parameters/`:
 
 ```html
 <div class="form-group">
@@ -1274,7 +1276,7 @@ Every step below is mandatory - missing any one of them causes a partial or brok
 2. Run the translation script: `python scripts/translate_i18n_values.py --lang XX`; review output carefully
 3. Add the language to `_TRANSLATION_FILENAMES` in `backend/utils/i18n_utils.py`: `/manifest.XX.webmanifest` is then served too, and its file (step 7) must exist, or the PWA service worker install breaks
 4. Add `'/manifest.XX.webmanifest'` and `'/static/i18n/XX.json'` to `APP_SHELL_URLS` in `static/sw.js`
-5. Add a `<option value="XX">` to the language selectors in `templates/index.html` (footer) and `templates/login.html`
+5. Add a `<option value="XX">` to the language selectors in `templates/index.html` (footer), `templates/modals/wizard.html` and `templates/login.html`
 6. Add the language code to the `supported` array in the inline `<script>` block in `templates/index.html` (controls PWA manifest URL switching)
 7. Create the translated webmanifest: copy `static/manifest.webmanifest` to `static/manifest.XX.webmanifest` and translate the required keys (`description`, `lang`, `screenshots[].label`, `shortcuts[].name/short_name/description`)
 

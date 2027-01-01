@@ -1,0 +1,91 @@
+        <!-- Weather forecast Section -->
+        <div id="forecast-weather-tab" class="main-tab-content">
+            <!-- forecast Sub-tabs links -->
+            <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                <ul class="nav nav-pills sub-tabs" id="forecast-weather-subtabs">
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn active" aria-current="page" href="#" data-subtab="weather">
+                            <i class="bi bi-cloud-sun icon-inline" aria-hidden="true"></i> <span data-i18n="navbar.weather">Weather</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="seeing">
+                            <i class="bi bi-wind icon-inline text-info" aria-hidden="true"></i> <span data-i18n="navbar.seeing">Seeing Forecast</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="trend">
+                            <i class="bi bi-graph-up-arrow text-info icon-inline" aria-hidden="true"></i> <span data-i18n="weather.observation_conditions">Observation Conditions</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- Weather Sub-tab -->
+            <div id="weather-subtab" class="sub-tab-content active">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2><i class="bi bi-cloud-sun icon-inline" aria-hidden="true"></i> <span data-i18n="weather.forecast">Weather Forecast</span></h2>
+                    <div id="weather-location" class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-4"></div>
+                    <div id="weather-display" class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 row-cols-xl-4 row-cols-xxl-6">
+                        <div class="col">
+                            <div class="card h-100">
+                                <div class="card-body">
+                                    <h3 class="card-title">
+                                        <i class="bi bi-cloud-sun icon-inline" aria-hidden="true"></i> <span data-i18n="weather.loading_title">Loading weather data...</span>
+                                    </h3>
+                                    <p class="card-text" data-i18n="weather.loading_text">Fetching forecast and astronomical information</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Trend Sub-tab -->
+            <div id="trend-subtab" class="sub-tab-content">
+                <!-- Astronomical Observation Charts -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-stopwatch text-info icon-inline" aria-hidden="true"></i> <span data-i18n="weather.observation_next_hours">Observation Conditions - Coming Night</span>
+                    </h2>
+                    <p class="text-muted small mb-2" data-i18n="weather.observation_next_hours_description">A fast go / no-go scan of the coming night, hour by hour.</p>
+                    <button class="btn btn-sm btn-outline-secondary mb-2" type="button"
+                            data-bs-toggle="collapse" data-bs-target="#observation-next-hours-help"
+                            aria-expanded="false" aria-controls="observation-next-hours-help">
+                        <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
+                        <span data-i18n="weather.observation_next_hours_help_toggle">Learn more</span>
+                    </button>
+                    <div class="collapse mb-2" id="observation-next-hours-help">
+                        <div class="alert alert-info mb-0" role="alert">
+                            <p class="mb-2" data-i18n="weather.observation_next_hours_help_intro">The top chart is the night score - the same 0-10 value (shown here x10) as the navbar badge and the "Score de la Nuit" cards. The two charts below break down why: cloud cover, fog and rain in "Sky", and seeing, transparency and mount stability in "Atmosphere &amp; tracking". Daytime hours are shaded grey.</p>
+                            <p class="mb-2" data-i18n="weather.observation_next_hours_help_fog">On "Sky", higher is better for cloudless sky; fog and precipitation are drawn as bars where higher means more hazard.</p>
+                            <p class="mb-0" data-i18n="weather.observation_next_hours_help_lifted_index">The Lifted Index on "Atmosphere &amp; tracking" is a stability value in &deg;C on its own axis, not a percentage: negative means unstable air with more turbulence and cloud risk, positive means calmer, more stable air. Click a legend badge to hide or isolate a series.</p>
+                        </div>
+                    </div>
+                    <div id="astro-charts-loading" class="alert alert-info" role="alert" data-i18n="weather.loading_astro">
+                        Loading astronomical data...
+                    </div>
+
+                    <div id="astro-charts-container">
+                        <div id="nightScoreChartContainer" class="mb-3"></div>
+                        <div id="skyChartContainer" class="mb-3"></div>
+                        <div id="atmosphereChartContainer" class="mb-3"></div>
+                    </div>
+
+                    <div id="astro-charts-error" class="alert alert-danger" role="alert" style="display: none" data-i18n="weather.loading_astro_failed">
+                        Failed to load astronomical data. Please check your internet connection.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Seeing Forecast Sub-tab -->
+            <div id="seeing-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-wind text-info icon-inline" aria-hidden="true"></i> <span data-i18n="seeing_forecast.title">Seeing Forecast</span>
+                    </h2>
+                    <div id="seeing-forecast-display" class="rounded"></div>
+                </div>
+            </div>
+
+        </div>

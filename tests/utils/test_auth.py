@@ -2514,25 +2514,21 @@ class TestStartupTabs:
 
     def test_every_main_tab_is_offered_in_the_settings_form(self):
         """The startup main tab select lists every main tab the server accepts."""
-        form = re.search(
-            r'<select id="pref-startup-main-tab"[^>]*>(.*?)</select>', self._read('templates', 'index.html'), re.S
-        )
+        template = self._read('templates', 'tabs', 'my_settings', 'customize.html')
+        form = re.search(r'<select id="pref-startup-main-tab"[^>]*>(.*?)</select>', template, re.S)
         assert set(re.findall(r'<option value="([a-z-]+)"', form.group(1))) == auth.ALLOWED_STARTUP_MAIN_TABS
 
     def test_every_startup_subtab_exists(self):
-        """Each offered sub-tab is a button of its main tab: in the template, or one of the
-        SkyTonight sections skytonight.js builds (Plan My Night keeps its own name)."""
-        template = self._read('templates', 'index.html')
+        """Each offered sub-tab is a button of its main tab: in the template of the tab, or one of
+        the SkyTonight sections skytonight.js builds (Plan My Night keeps its own name)."""
         sections = re.search(r'const sections = \[(.*?)\]\.filter', self._read('static', 'js', 'skytonight.js'), re.S)
         built = {
             'plan-my-night' if key == 'plan' else f'skytonight-{key}'
             for key in re.findall(r"key: '([a-z]+)'", sections.group(1))
         }
         for main, subtabs in auth.STARTUP_SUBTABS_BY_MAIN.items():
-            start = template.index(f'<div id="{main}-tab"')
-            following = re.search(r'<div id="[a-z-]+-tab" class="main-tab-content', template[start + 1 :])
-            end = start + 1 + following.start() if following else len(template)
-            in_template = set(re.findall(r'data-subtab="([a-z-]+)"', template[start:end]))
+            template = self._read('templates', 'tabs', f'{main.replace("-", "_")}.html')
+            in_template = set(re.findall(r'data-subtab="([a-z-]+)"', template))
             available = in_template | built if main == 'skytonight' else in_template
             assert set(subtabs) <= available, main
 

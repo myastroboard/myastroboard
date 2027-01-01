@@ -1,0 +1,151 @@
+    <!-- Location edit modal (create + edit share the same form) -->
+    <div class="modal fade" id="location-edit-modal" tabindex="-1" aria-labelledby="location-edit-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="location-edit-modal-title" data-i18n="settings.location_edit_title">Location</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" data-i18n-aria-label="common.close" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <!-- Solid background wrapper (fixes gradient-on-text readability), same treatment as the setup wizard -->
+                    <div class="bg-sub-container rounded p-3">
+                        <div class="row g-3">
+                            <div class="col-12">
+                                <label for="location-name" class="form-label" data-i18n="settings.location_name">Location Name:</label>
+                                <input type="text" id="location-name" class="form-control" placeholder="My Observatory" data-i18n-placeholder="settings.location_name_placeholder">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="latitude-input" class="form-label" data-i18n="settings.latitude">Latitude (DMS or Decimal):</label>
+                                <div class="input-group">
+                                    <input type="text" id="latitude-input" class="form-control" placeholder="48d38m36.16s or 48.6434" data-i18n-placeholder="settings.latitude_placeholder">
+                                    <button class="btn btn-outline-secondary" type="button" id="geolocate-btn" data-i18n-title="settings.geolocation_btn_title" title="Use my location">
+                                        <i class="bi bi-pin-map" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                                <div id="latitude-converted" class="valid-feedback"></div>
+                                <div id="latitude-error" class="invalid-feedback"></div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="longitude-input" class="form-label" data-i18n="settings.longitude">Longitude (DMS or Decimal):</label>
+                                <input type="text" id="longitude-input" class="form-control" placeholder="9d25m48.96s or 9.4303" data-i18n-placeholder="settings.longitude_placeholder">
+                                <div id="longitude-converted" class="valid-feedback"></div>
+                                <div id="longitude-error" class="invalid-feedback"></div>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="elevation" class="form-label" data-i18n="settings.elevation">Elevation (meters):</label>
+                                <input type="number" id="elevation" class="form-control" placeholder="10" step="0.1" inputmode="decimal" data-i18n-placeholder="settings.elevation_placeholder">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="timezone" class="form-label" data-i18n="settings.timezone">Timezone:</label>
+                                <select id="timezone" class="form-select">
+                                    <option value="" data-i18n="settings.timezone_loading">Loading timezones...</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <hr>
+                        <h6>
+                            <i class="bi bi-moon-stars text-info icon-inline" aria-hidden="true"></i> <span data-i18n="settings.sky_quality">Sky Quality (Light Pollution)</span>
+                        </h6>
+                        <div class="form-text mb-2" data-i18n="settings.sky_quality_info">Bortle class describes your site's light pollution level. Find it at lightpollutionmap.info (World Atlas layer).</div>
+                        <div class="row g-3 mb-2">
+                            <div class="col-md-6">
+                                <label for="bortle-class" class="form-label" data-i18n="settings.sky_quality_bortle">Bortle Class:</label>
+                                <select id="bortle-class" class="form-select">
+                                    <option value="" data-i18n="settings.sky_quality_bortle_disabled">Not configured (LP disabled)</option>
+                                    <option value="1" data-i18n="settings.sky_quality_bortle_1">1 - Excellent dark sky</option>
+                                    <option value="2" data-i18n="settings.sky_quality_bortle_2">2 - Dark sky</option>
+                                    <option value="3" data-i18n="settings.sky_quality_bortle_3">3 - Rural</option>
+                                    <option value="4" data-i18n="settings.sky_quality_bortle_4">4 - Rural / suburban</option>
+                                    <option value="5" data-i18n="settings.sky_quality_bortle_5">5 - Suburban</option>
+                                    <option value="6" data-i18n="settings.sky_quality_bortle_6">6 - Bright suburban</option>
+                                    <option value="7" data-i18n="settings.sky_quality_bortle_7">7 - Suburban / urban</option>
+                                    <option value="8" data-i18n="settings.sky_quality_bortle_8">8 - City</option>
+                                    <option value="9" data-i18n="settings.sky_quality_bortle_9">9 - Inner city</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="sqm-value" class="form-label" data-i18n="settings.sky_quality_sqm">SQM (optional):</label>
+                                <div class="input-group">
+                                    <input type="number" id="sqm-value" class="form-control" step="0.1" min="15" max="23" inputmode="decimal" data-i18n-placeholder="settings.sky_quality_sqm_placeholder" placeholder="e.g. 20.8">
+                                    <span class="input-group-text">mag/arcsec²</span>
+                                </div>
+                                <div class="form-text" data-i18n="settings.sky_quality_sqm_info">Enter if you have a real SQM meter reading. Overrides the Bortle midpoint estimate.</div>
+                            </div>
+                        </div>
+                        <div class="form-text text-muted mb-2" data-i18n="settings.sky_quality_disabled_info">Leaving both empty disables light pollution integration.</div>
+
+                        <hr>
+                        <h6>
+                            <i class="bi bi-triangle text-secondary icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.horizon_profile">Custom Horizon Profile</span>
+                        </h6>
+                        <div class="form-text mb-2" data-i18n="settings.horizon_profile_info">Define the minimum observable altitude at each azimuth direction to exclude targets blocked by trees, hills, or buildings. Leave empty to use the flat altitude minimum.</div>
+
+                        <button class="btn btn-sm btn-outline-secondary mb-2" type="button"
+                                data-bs-toggle="collapse" data-bs-target="#horizon-profile-guide"
+                                aria-expanded="false" aria-controls="horizon-profile-guide">
+                            <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
+                            <span data-i18n="settings.horizon_profile_guide_toggle">How does this work?</span>
+                        </button>
+                        <div class="collapse mb-3" id="horizon-profile-guide">
+                            <div class="p-2 rounded chart-card-bg">
+                                <canvas id="guide-horizon-profile" class="guide-canvas tall"></canvas>
+                                <p class="form-text mt-2 mb-2" data-i18n="settings.horizon_profile_guide_desc">Each point sets the minimum altitude the sky is actually open at that azimuth; the app draws a straight line between consecutive points and treats everything below it as blocked. You don't need a point per degree, just enough to trace the outline of what blocks your view, as in the example above: a handful of points for the smooth hill, more around the tree cluster, and one point right before and after each sharp building edge so the cutoff stays clean.</p>
+                                <p class="small fw-semibold mb-1" data-i18n="settings.horizon_profile_how_to_title">How to measure your real horizon:</p>
+                                <ol class="small mb-0 ps-3">
+                                    <li data-i18n="settings.horizon_profile_step1">On site, open a compass app (or use a real compass) and pick the azimuths you want to measure. Every 30-45&deg; is enough for a rough profile; go tighter wherever the skyline changes sharply.</li>
+                                    <li data-i18n="settings.horizon_profile_step2">Face that direction and estimate the angle from the flat horizon to the top of whatever blocks it (tree line, roof, hill). A fist held at arm's length spans about 10&deg;; many compass apps also include a clinometer/level for a precise reading.</li>
+                                    <li data-i18n="settings.horizon_profile_step3">Add a row with that azimuth and altitude. Around sharp edges, like a building corner or a gap between trees, add one point just before and one just after so the line follows the real cutoff instead of cutting the corner.</li>
+                                    <li data-i18n="settings.horizon_profile_step4">Save once you have a handful of points spanning the full circle (0-360&deg;). Leave the table empty to keep using the flat altitude minimum everywhere.</li>
+                                </ol>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive mb-2" id="horizon-profile-table-wrapper" style="display:none">
+                            <table class="table table-sm align-middle" id="horizon-profile-table">
+                                <thead>
+                                    <tr>
+                                        <th data-i18n="settings.horizon_profile_az">Azimuth (°)</th>
+                                        <th data-i18n="settings.horizon_profile_alt">Min Altitude (°)</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="horizon-profile-tbody"></tbody>
+                            </table>
+                        </div>
+                        <div class="d-flex gap-2 mb-3">
+                            <button type="button" class="btn btn-sm btn-primary" id="add-horizon-row-btn">
+                                <i class="bi bi-plus-lg icon-inline" aria-hidden="true"></i>
+                                <span data-i18n="settings.horizon_profile_add">Add Point</span>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-danger" id="clear-horizon-profile-btn">
+                                <i class="bi bi-trash icon-inline" aria-hidden="true"></i>
+                                <span data-i18n="settings.horizon_profile_clear">Clear</span>
+                            </button>
+                        </div>
+
+                        <hr>
+                        <h6>
+                            <i class="bi bi-people text-success icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.location_attribute_title">Attributed users</span>
+                        </h6>
+                        <div class="form-text mb-2" data-i18n="settings.location_attribute_info">Users this location is available to. A user with no attributed location falls back to the install default.</div>
+                        <div id="location-attribution-list" class="d-flex flex-column gap-1 mb-2"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" data-i18n="common.cancel">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="location-modal-save-btn">
+                        <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.location_save">Save location</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>

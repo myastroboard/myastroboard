@@ -1,0 +1,568 @@
+            <!-- Metrics Sub-tab -->
+            <div id="metrics-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-bar-chart-line text-info icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.system_metrics">System Metrics</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="metrics.info_title">
+                        System performance and resource monitoring. Data refreshes automatically every 5 seconds.
+                    </div>
+                    <div id="metrics-load-error" class="alert alert-danger" role="alert" style="display: none;">
+                        <i class="bi bi-exclamation-octagon icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="metrics.load_failed">System metrics could not be collected. The cause is in the application log (App settings -> Logs).</span>
+                    </div>
+                    <div id="metrics-low-memory-warning" class="alert alert-warning" role="alert" style="display: none;">
+                        <i class="bi bi-exclamation-triangle icon-inline" aria-hidden="true"></i>
+                        <span id="metrics-low-memory-text"></span>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-6 col-lg-3">
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <i class="bi bi-cpu text-warning icon-inline" aria-hidden="true"></i>
+                                    <span data-i18n="metrics.cpu_usage">CPU Usage</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="progress progress-lg">
+                                        <div id="cpu-usage-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <small id="cpu-usage-text">-</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <i class="bi bi-memory text-primary icon-inline" aria-hidden="true"></i>
+                                    <span data-i18n="metrics.ram_usage">RAM Usage</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="progress progress-lg">
+                                        <div id="memory-usage-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <small><span id="memory-used">-</span> / <span id="memory-total">-</span></small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <i class="bi bi-arrow-left-right text-info icon-inline" aria-hidden="true"></i>
+                                    <span data-i18n="metrics.swap_usage">Swap Usage</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="progress progress-lg">
+                                        <div id="swap-usage-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <small><span id="swap-used">-</span> / <span id="swap-total">-</span></small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="card h-100">
+                                <div class="card-header">
+                                    <i class="bi bi-hdd text-secondary icon-inline" aria-hidden="true"></i>
+                                    <span data-i18n="metrics.root_filesystem">Root Filesystem</span>
+                                </div>
+                                <div class="card-body">
+                                    <div class="progress progress-lg">
+                                        <div id="disk-usage-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">0%</div>
+                                    </div>
+                                    <div class="mt-2">
+                                        <small><span id="disk-used">-</span> / <span id="disk-total">-</span> (<span id="disk-free">-</span> free)</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Disk Metrics -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3>
+                        <i class="bi bi-hdd text-secondary icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.disk_storage">Disk Storage</span>
+                    </h3>
+                    <!-- Disk Folder Breakdown -->
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="card h-100">
+                                <div class="card-header" data-i18n="metrics.folder_usage">Folder Usage</div>
+                                <div class="card-body">
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">data/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-data-size" class="fw-semibold">-</span>
+                                                <span class="text-muted"> / <span id="folder-data-total">-</span></span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-data-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                        <div class="disk-usage-meta font-monospace">
+                                            <span id="folder-data-percent">0%</span>
+                                            <span data-i18n="metrics.of_root">of root</span>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">data/astrodex/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-astrodex-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-astrodex-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                        <div class="disk-usage-meta font-monospace">
+                                            <span id="folder-astrodex-percent">0%</span>
+                                            <span data-i18n="metrics.of_root">of root</span>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">data/cache/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-cache-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-cache-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">data/equipments/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-equipments-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-equipments-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-0">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">data/projects/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-projects-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-projects-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card h-100">
+                                <div class="card-header" data-i18n="navbar.skytonight">SkyTonight</div>
+                                <div class="card-body">
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">data/skytonight/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-skytonight-size" class="fw-semibold">-</span>
+                                                <span class="text-muted"> / <span id="folder-skytonight-total">-</span></span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-skytonight-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                        <div class="disk-usage-meta font-monospace">
+                                            <span id="folder-skytonight-percent">0%</span>
+                                            <span data-i18n="metrics.of_root">of root</span>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">./calculations/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-skytonight-calculations-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-skytonight-calculations-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">./catalogues/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-skytonight-catalogues-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-skytonight-catalogues-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">./logs/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-skytonight-logs-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-skytonight-logs-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-3">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">./outputs/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-skytonight-outputs-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-skytonight-outputs-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                    <div class="disk-usage-item mb-0">
+                                        <div class="disk-usage-head">
+                                            <div class="disk-usage-path">
+                                                <i class="bi bi-hdd-stack text-muted" aria-hidden="true"></i>
+                                                <span class="font-monospace">./runtime/</span>
+                                            </div>
+                                            <div class="disk-usage-values font-monospace">
+                                                <span id="folder-skytonight-runtime-size" class="fw-semibold">-</span>
+                                            </div>
+                                        </div>
+                                        <div class="progress disk-usage-progress">
+                                            <div id="folder-skytonight-runtime-bar" class="progress-bar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Database -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3>
+                        <i class="bi bi-database text-info icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.database_title">Database</span>
+                    </h3>
+                    <div id="db-journal-warning" class="alert alert-warning d-none" role="alert" data-i18n="metrics.database_journal_warning">
+                        The database cannot use its write-ahead log: the data directory is most likely on a network share (NFS, SMB). It still works, but slower; keep data/ on a local disk.
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="card h-100">
+                                <div class="card-header" data-i18n="metrics.database_status">Status</div>
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.database_schema">Schema version</span>
+                                        <span id="db-schema" class="badge bg-secondary">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.database_size">Size</span>
+                                        <span id="db-size" class="font-monospace small">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.database_journal">Journal mode</span>
+                                        <span id="db-journal" class="badge bg-secondary">-</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card h-100">
+                                <div class="card-header" data-i18n="metrics.database_integrity">Integrity</div>
+                                <div class="card-body">
+                                    <p class="small text-muted mb-2" data-i18n="metrics.database_integrity_help">Checks that the database file is sound and that every record points to existing data.</p>
+                                    <button type="button" id="db-integrity-btn" class="btn btn-sm btn-secondary">
+                                        <i class="bi bi-shield-check icon-inline" aria-hidden="true"></i>
+                                        <span data-i18n="metrics.database_integrity_check">Check integrity</span>
+                                    </button>
+                                    <div id="db-integrity-result" class="small mt-2 d-none"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SkyTonight Scheduler -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3>
+                        <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.skytonight_scheduler">SkyTonight Scheduler</span>
+                    </h3>
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <div class="card h-100">
+                                <div class="card-header" data-i18n="metrics.scheduler_status">Status</div>
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_enabled">Enabled</span>
+                                        <span id="sched-enabled" class="badge bg-secondary">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_running">Running</span>
+                                        <span id="sched-running" class="badge bg-secondary">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_executing">Executing</span>
+                                        <span id="sched-executing" class="badge bg-secondary">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_mode">Mode</span>
+                                        <span id="sched-mode" class="badge bg-info">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_timezone">Timezone</span>
+                                        <span id="sched-timezone" class="font-monospace small">-</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="card h-100">
+                                <div class="card-header" data-i18n="metrics.scheduler_timing">Timing</div>
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_last_run">Last run</span>
+                                        <span id="sched-last-run" class="font-monospace small text-end">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_next_run">Next run</span>
+                                        <span id="sched-next-run" class="font-monospace small text-end">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_reason">Reason</span>
+                                        <span id="sched-reason" class="small text-end text-muted">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_last_duration">Last duration</span>
+                                        <span id="sched-last-duration" class="font-monospace small">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_last_error">Last error</span>
+                                        <span id="sched-last-error" class="small text-end text-danger">-</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="card h-100">
+                                <div class="card-header" data-i18n="metrics.scheduler_last_result">Last Result</div>
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_night_start">Night start</span>
+                                        <span id="sched-night-start" class="font-monospace small text-end">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_night_end">Night end</span>
+                                        <span id="sched-night-end" class="font-monospace small text-end">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_dso_count">Deep sky objects</span>
+                                        <span id="sched-dso-count" class="badge bg-primary">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_bodies_count">Bodies</span>
+                                        <span id="sched-bodies-count" class="badge bg-success">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span data-i18n="metrics.scheduler_comets_count">Comets</span>
+                                        <span id="sched-comets-count" class="badge bg-warning text-dark">-</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cache Jobs Metrics -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3>
+                        <i class="bi bi-database-gear text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="metrics.cache_jobs_title">Cache Jobs</span>
+                    </h3>
+                    <div class="alert alert-secondary py-2 mb-2 small" role="alert" data-i18n="metrics.cache_jobs_info">
+                        Each cache job has its own TTL. The scheduler checks every 25 min but only runs jobs whose TTL has expired.
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0" id="cache-jobs-table">
+                            <thead>
+                                <tr>
+                                    <th scope="col"><span data-i18n="metrics.cache_job_name">Job</span></th>
+                                    <th scope="col"><span data-i18n="metrics.cache_job_ttl">TTL</span></th>
+                                    <th scope="col"><span data-i18n="metrics.cache_job_status">Status</span></th>
+                                    <th scope="col"><span data-i18n="metrics.cache_job_last_run">Last run</span></th>
+                                    <th scope="col"><span data-i18n="metrics.cache_job_duration">Duration</span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="cache-jobs-table-body">
+                                <tr>
+                                    <td colspan="5" class="text-muted" data-i18n="metrics.cache_jobs_loading">Loading cache metrics...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- System Info -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h3>
+                        <i class="bi bi-cloud text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.system_info">System Information</span>
+                    </h3>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="card h-100">
+                                <div class="card-header fw-bold"><i class="bi bi-pc-display-horizontal icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.platform">Platform</span></div>
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center metrics-kv-item">
+                                        <span class="metrics-kv-label"><i class="bi bi-hdd-network icon-inline" aria-hidden="true"></i><span data-i18n="metrics.os">OS:</span></span>
+                                        <span id="platform-system" class="fw-bold metrics-kv-value">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center metrics-kv-item">
+                                        <span class="metrics-kv-label"><i class="bi bi-tag icon-inline" aria-hidden="true"></i><span data-i18n="metrics.release">Release:</span></span>
+                                        <span id="platform-release" class="fw-bold metrics-kv-value">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center metrics-kv-item">
+                                        <span class="metrics-kv-label"><i class="bi bi-cpu icon-inline" aria-hidden="true"></i><span data-i18n="metrics.machine">Machine:</span></span>
+                                        <span id="platform-machine" class="fw-bold metrics-kv-value">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center metrics-kv-item">
+                                        <span class="metrics-kv-label"><i class="bi bi-filetype-py icon-inline" aria-hidden="true"></i><span data-i18n="metrics.python">Python:</span></span>
+                                        <span id="platform-python" class="fw-bold metrics-kv-value">-</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card h-100">
+                                <div class="card-header fw-bold"><i class="bi bi-activity icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.system_status">System Status</span></div>
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-clock-history icon-inline" aria-hidden="true"></i><span data-i18n="metrics.uptime">Uptime:</span></span>
+                                        <span id="system-uptime" class="fw-bold">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-diagram-3 icon-inline" aria-hidden="true"></i><span data-i18n="metrics.processes">Processes:</span></span>
+                                        <span id="process-count" class="fw-bold">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-upload icon-inline" aria-hidden="true"></i><span data-i18n="metrics.network_sent">Network Sent:</span></span>
+                                        <span id="network-sent" class="fw-bold">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-download icon-inline" aria-hidden="true"></i><span data-i18n="metrics.network_received">Network Received:</span></span>
+                                        <span id="network-recv" class="fw-bold">-</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card h-100">
+                                <div class="card-header fw-bold"><i class="bi bi-cpu-fill icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.cpu_info">CPU Info</span></div>
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-grid-3x3-gap icon-inline" aria-hidden="true"></i><span data-i18n="metrics.logical_cores">Logical Cores:</span></span>
+                                        <span id="cpu-logical" class="fw-bold">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-grid-fill icon-inline" aria-hidden="true"></i><span data-i18n="metrics.physical_cores">Physical Cores:</span></span>
+                                        <span id="cpu-physical" class="fw-bold">-</span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-speedometer icon-inline" aria-hidden="true"></i><span data-i18n="metrics.frequency">Frequency:</span></span>
+                                        <span id="cpu-frequency" class="fw-bold">-</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="card h-100">
+                                <div class="card-header fw-bold"><i class="bi bi-box-seam icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.container">Container</span></div>
+                                <ul class="list-group list-group-flush">
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-cloud icon-inline" aria-hidden="true"></i><span data-i18n="metrics.container_vm">Container/VM:</span></span>
+                                        <span class="fw-bold">
+                                            <span id="container-status">-</span>
+                                            <span id="container-badge" class="badge" style="display:none;"></span>
+                                        </span>
+                                    </li>
+                                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                                        <span><i class="bi bi-box icon-inline" aria-hidden="true"></i><span data-i18n="metrics.container_type">Container Type:</span></span>
+                                        <span id="container-type" class="fw-bold" data-i18n="metrics.not_in_container">Not running in container</span>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Process Details -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <div class="processes-panel">
+                        <div class="processes-panel-head">
+                            <div class="processes-panel-title-wrap">
+                                <h3><i class="bi bi-terminal icon-inline" aria-hidden="true"></i> <span data-i18n="metrics.processes_overview">Process Information</span></h3>
+                                <span id="process-count-badge" class="badge rounded-pill bg-secondary">0</span>
+                                <span id="dind-badge" class="badge rounded-pill bg-info" style="display:none;" data-i18n="metrics.docker_in_docker">Docker in Docker</span>
+                            </div>
+                            <div class="form-check form-switch processes-show-all">
+                                <input class="form-check-input" type="checkbox" id="process-show-all" />
+                                <label class="form-check-label" for="process-show-all" data-i18n="metrics.show_all_processes">Show all processes</label>
+                            </div>
+                        </div>
+                        <div class="table-responsive processes-table-wrap">
+                            <table class="table table-sm align-middle mb-0 processes-table" id="processes-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" data-sort-key="name" class="sortable"><span data-i18n="metrics.process_name">Process</span></th>
+                                        <th scope="col" data-sort-key="status" class="sortable"><span data-i18n="metrics.status">Status</span></th>
+                                        <th scope="col" data-sort-key="cpu_percent" class="sortable"><span data-i18n="metrics.cpu">CPU</span></th>
+                                        <th scope="col" data-sort-key="memory_rss" class="sortable"><span data-i18n="metrics.memory">Memory</span></th>
+                                        <th scope="col" data-sort-key="uptime_seconds" class="sortable"><span data-i18n="metrics.uptime">Uptime</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="processes-table-body">
+                                    <tr>
+                                        <td colspan="5" class="text-muted" data-i18n="metrics.no_process_data">No process data available</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>

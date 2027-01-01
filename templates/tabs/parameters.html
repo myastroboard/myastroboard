@@ -1,0 +1,78 @@
+        <!-- Parameters Section -->
+        <div id="parameters-tab" class="main-tab-content">
+            <!-- Parameters Sub-tabs -->
+            <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                <ul class="nav nav-pills sub-tabs" id="forecast-subtabs">
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn active" aria-current="page" href="#" data-subtab="locations">
+                            <i class="bi bi-geo-alt text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="settings.locations">Locations</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="skytonight-settings">
+                            <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.skytonight_tab">SkyTonight</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="sharing">
+                            <i class="bi bi-globe2 text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.sharing_tab">Identity &amp; sharing</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="network">
+                            <i class="bi bi-hdd-network text-secondary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.network_tab">Network</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="connectors">
+                            <i class="bi bi-plug text-info icon-inline" aria-hidden="true"></i> <span data-i18n="settings.connectors">Connectors</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="logs">
+                            <i class="bi bi-journal-text text-info icon-inline" aria-hidden="true"></i> <span data-i18n="settings.logs">Logs</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="users">
+                            <i class="bi bi-people text-success icon-inline" aria-hidden="true"></i> <span data-i18n="settings.users">Users</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="metrics">
+                            <i class="bi bi-graph-up text-secondary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.metrics">Metrics</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="backup-restore">
+                            <i class="bi bi-archive text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.backup_restore">Backup / Restore</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+{% include "tabs/parameters/locations.html" %}
+
+{% include "tabs/parameters/skytonight_settings.html" %}
+
+{% include "tabs/parameters/sharing.html" %}
+
+{% include "tabs/parameters/network.html" %}
+
+            <!-- Restarting overlay (fixed, full-screen) -->
+            <div id="restarting-overlay" class="position-fixed top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center restart-overlay" style="display:none!important;">
+                <div class="spinner-border text-light mb-3 spinner-lg" role="status" aria-hidden="true"></div>
+                <p class="text-light fs-5" data-i18n="settings.restarting_wait">Restarting... please wait</p>
+            </div>
+
+{% include "tabs/parameters/logs.html" %}
+
+{% include "tabs/parameters/users.html" %}
+
+{% include "tabs/parameters/metrics.html" %}
+
+{% include "tabs/parameters/backup_restore.html" %}
+
+{% include "tabs/parameters/connectors.html" %}
+
+        </div>

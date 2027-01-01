@@ -1,0 +1,136 @@
+            <!-- Customize Sub-tab -->
+            <div id="customize-subtab" class="sub-tab-content active">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-palette text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.customize">Customize</span>
+                    </h2>
+
+                    <div class="alert alert-info" role="alert" data-i18n="settings.customize_info">
+                        Personalize your dashboard defaults and display preferences. These settings apply only to your account.
+                    </div>
+
+                    <div id="customize-message" class="alert" role="alert" style="display: none;"></div>
+
+                    <form id="customize-preferences-form" novalidate>
+                        <div class="bg-features p-3 rounded">
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <label for="pref-startup-main-tab" class="form-label" data-i18n="settings.pref_startup_main_tab">Startup main tab</label>
+                                    <select id="pref-startup-main-tab" class="form-select">
+                                        <option value="forecast-astro" data-i18n="navbar.astrophotography">Astrophotography</option>
+                                        <option value="forecast-weather" data-i18n="navbar.weather">Weather</option>
+                                        <option value="skytonight" data-i18n="navbar.skytonight">SkyTonight</option>
+                                        <option value="spaceflight" data-i18n="navbar.spaceflight">Spaceflight</option>
+                                        <option value="astrodex" data-i18n="navbar.astrodex">Astrodex</option>
+                                        <option value="community" data-i18n="navbar.community">Community</option>
+                                        <option value="observatory" data-i18n="navbar.observatory">Observatory</option>
+                                        <option value="equipment" data-i18n="navbar.equipment">Equipment</option>
+                                        <option value="my-settings" data-i18n="navbar.my_settings">My settings</option>
+                                        <option value="parameters" data-i18n="navbar.app_settings">App settings</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <label for="pref-startup-subtab" class="form-label" data-i18n="settings.pref_startup_subtab">Startup sub-tab</label>
+                                    <select id="pref-startup-subtab" class="form-select"></select>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <label for="pref-time-format" class="form-label" data-i18n="settings.pref_time_format">Time format</label>
+                                    <select id="pref-time-format" class="form-select">
+                                        <option value="auto" data-i18n="settings.pref_time_format_auto">Automatic (locale)</option>
+                                        <option value="24h" data-i18n="settings.pref_time_format_24h">24-hour</option>
+                                        <option value="12h" data-i18n="settings.pref_time_format_12h">12-hour</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <label for="pref-density" class="form-label" data-i18n="settings.pref_density">Display density</label>
+                                    <select id="pref-density" class="form-select">
+                                        <option value="comfortable" data-i18n="settings.pref_density_comfortable">Comfortable</option>
+                                        <option value="compact" data-i18n="settings.pref_density_compact">Compact</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-md-4">
+                                    <label for="pref-theme-mode" class="form-label" data-i18n="settings.pref_theme">Theme</label>
+                                    <select id="pref-theme-mode" class="form-select">
+                                        <option value="auto" data-i18n="settings.pref_theme_auto">Auto</option>
+                                        <option value="light" data-i18n="settings.pref_theme_light">Light</option>
+                                        <option value="dark" data-i18n="settings.pref_theme_dark">Dark</option>
+                                        <option value="red" data-i18n="settings.pref_theme_red">Red Light</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="pref-first-day-of-week" class="form-label" data-i18n="settings.pref_first_day_of_week">First day of week</label>
+                                    <select id="pref-first-day-of-week" class="form-select">
+                                        <option value="monday" data-i18n="settings.pref_first_dow_monday">Monday</option>
+                                        <option value="sunday" data-i18n="settings.pref_first_dow_sunday">Sunday</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="pref-experience-level" class="form-label" data-i18n="settings.experience_level">Experience level</label>
+                                    <select id="pref-experience-level" class="form-select">
+                                        <option value="beginner" data-i18n="settings.experience_level_beginner">Beginner</option>
+                                        <option value="intermediate" data-i18n="settings.experience_level_intermediate">Intermediate</option>
+                                        <option value="advanced" data-i18n="settings.experience_level_advanced">Advanced</option>
+                                    </select>
+                                    <div class="form-text" data-i18n="settings.experience_level_info">Controls which SkyTonight targets are highlighted as recommended for you. Beginner shows only easy targets; Advanced shows everything.</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="pref-beginner-catalog-enabled" checked>
+                                        <label class="form-check-label" for="pref-beginner-catalog-enabled" data-i18n="settings.pref_beginner_catalog_enabled">Show Beginner Catalog tab</label>
+                                    </div>
+                                    <div class="form-text" data-i18n="settings.pref_beginner_catalog_enabled_info">Adds a "Beginner" tab to SkyTonight with a curated list of easy targets.</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="pref-recommendations-enabled" checked>
+                                        <label class="form-check-label" for="pref-recommendations-enabled" data-i18n="settings.pref_recommendations_enabled">Show "Tonight for you" panel</label>
+                                    </div>
+                                    <div class="form-text" data-i18n="settings.pref_recommendations_enabled_info">Shows a "Tonight for you" panel of recommended targets at the top of the SkyTonight Deep Sky Objects tab.</div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="pref-achievements-enabled" checked>
+                                        <label class="form-check-label" for="pref-achievements-enabled" data-i18n="settings.pref_achievements_enabled">Show badges and challenges</label>
+                                    </div>
+                                    <div class="form-text" data-i18n="settings.pref_achievements_enabled_info">Adds a "Progress" tab to Astrodex with badges earned from your log, seasonal challenges and the Messier marathon.</div>
+                                </div>
+                                <div class="col-md-4 d-none" id="pref-mqtt-publish-wrapper">
+                                    <div class="form-check form-switch mt-4">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="pref-mqtt-publish-enabled">
+                                        <label class="form-check-label" for="pref-mqtt-publish-enabled" data-i18n="settings.pref_mqtt_publish_enabled">Publish my activity to Home Assistant (MQTT)</label>
+                                    </div>
+                                    <div class="form-text" data-i18n="settings.pref_mqtt_publish_enabled_info">Creates a device for you in Home Assistant with your Astrodex counters, tonight's plan and its equipment, your observation log totals and (if the administrator enabled it) your latest picture. Only your own data, only while this is on.</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="button-group mt-2 d-flex flex-wrap gap-2">
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                                <span data-i18n="settings.save_customize">Save Preferences</span>
+                            </button>
+                            <button type="button" class="btn btn-secondary" id="customize-reset-defaults-btn">
+                                <i class="bi bi-arrow-counterclockwise icon-inline" aria-hidden="true"></i>
+                                <span data-i18n="settings.reset_customize_defaults">Reset Defaults</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="wizard.redo_wizard">Redo Setup Wizard</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="wizard.redo_wizard_info">Run the guided setup wizard again from the beginning.</div>
+                    <div class="button-group">
+                        <button type="button" class="btn btn-outline-secondary" id="customize-redo-wizard-btn">
+                            <i class="bi bi-stars icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="wizard.redo_wizard">Redo Setup Wizard</span>
+                        </button>
+                    </div>
+                </div>
+            </div>

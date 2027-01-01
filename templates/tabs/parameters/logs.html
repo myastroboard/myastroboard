@@ -1,0 +1,127 @@
+            <!-- Logs Sub-tab -->
+            <div id="logs-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-journal-text text-info icon-inline" aria-hidden="true"></i> <span data-i18n="settings.system_logs">System Logs</span>
+                    </h2>
+                    <div class="row row-cols-lg-auto g-3 align-items-center">
+                        <div class="col-12">
+                            <select class="form-select" id="log-level">
+                                <option value="all" data-i18n="settings.log_level_all">All Levels</option>
+                                <option value="INFO" selected>INFO</option>
+                                <option value="WARNING">WARNING</option>
+                                <option value="ERROR">ERROR</option>
+                                <option value="DEBUG">DEBUG</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <select class="form-select" id="log-limit">
+                                <option value="100" data-i18n="settings.log_limit_100">Last 100</option>
+                                <option value="500" selected data-i18n="settings.log_limit_500">Last 500</option>
+                                <option value="1000" data-i18n="settings.log_limit_1000">Last 1000</option>
+                                <option value="5000" data-i18n="settings.log_limit_5000">Last 5000</option>
+                                <option value="0" data-i18n="settings.log_limit_all">All</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <button type="button" id="refresh-logs" class="btn btn-secondary"><i class="bi bi-arrow-clockwise icon-inline" aria-hidden="true"></i> <span data-i18n="settings.refresh_logs">Refresh</span></button>
+                        </div>
+                        <div class="col-12">
+                            <button type="button" id="clear-logs-display" class="btn btn-secondary"><i class="bi bi-trash icon-inline" aria-hidden="true"></i> <span data-i18n="settings.clear_logs">Delete logs (empty log file)</span></button>
+                        </div>
+                    </div>
+                    <div class="mt-2 d-flex gap-2 align-items-center">
+                        <input type="text" id="log-filter" class="form-control form-control-sm font-monospace"
+                               data-i18n-placeholder="settings.log_filter_placeholder"
+                               placeholder="Filter logs..." autocomplete="off" spellcheck="false">
+                        <select id="log-module-filter" class="form-select form-select-sm flex-shrink-0 w-auto min-w-11rem">
+                            <option value="" data-i18n="settings.log_module_all">All modules</option>
+                        </select>
+                    </div>
+                    <div id="logs-line-count" class="text-muted small mt-2" style="display:none"></div>
+                    <div id="logs-display" class="logs-container mt-3 rounded"></div>
+                </div>
+
+                <!-- SkyTonight calculation log (moved here from the SkyTonight sub-tab bar) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-stars text-warning icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.skytonight_log_title">SkyTonight calculation log</span>
+                    </h2>
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                        <span class="text-muted small flex-grow-1" data-i18n="settings.skytonight_log_info">The steps of the last SkyTonight calculation, newest first.</span>
+                        <button type="button" id="refresh-skytonight-log" class="btn btn-secondary btn-sm"><i class="bi bi-arrow-clockwise icon-inline" aria-hidden="true"></i> <span data-i18n="settings.refresh_logs">Refresh</span></button>
+                    </div>
+                    <div id="skytonight-log-data" class="skyt-calc-log"></div>
+                </div>
+
+                <!-- Log levels (app settings; LOG_LEVEL / CONSOLE_LOG_LEVEL env vars override) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-sliders text-info icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.log_level_title">Logging</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="settings.log_level_info">
+                        The log level controls how much detail is recorded. To troubleshoot an issue, set the log file level to DEBUG, reproduce the issue, then export the logs below. Changes apply right away, without a restart.
+                    </div>
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-log-level" data-i18n="settings.log_level_file_label">Log file level</label>
+                            <select class="form-select" id="app-setting-log-level">
+                                <option value="DEBUG">DEBUG</option>
+                                <option value="INFO">INFO</option>
+                                <option value="WARNING">WARNING</option>
+                                <option value="ERROR">ERROR</option>
+                            </select>
+                            <div class="form-text" data-i18n="settings.log_level_file_help">Written to myastroboard.log, shown in the Logs tab and included in the export.</div>
+                            <div id="app-setting-log-level-env" class="form-text text-warning-emphasis fw-semibold" style="display:none;"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-console-log-level" data-i18n="settings.log_level_console_label">Console level</label>
+                            <select class="form-select" id="app-setting-console-log-level">
+                                <option value="DEBUG">DEBUG</option>
+                                <option value="INFO">INFO</option>
+                                <option value="WARNING">WARNING</option>
+                                <option value="ERROR">ERROR</option>
+                            </select>
+                            <div class="form-text" data-i18n="settings.log_level_console_help">The container output: docker logs, or the Log tab of the Home Assistant app.</div>
+                            <div id="app-setting-console-log-level-env" class="form-text text-warning-emphasis fw-semibold" style="display:none;"></div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="app-setting-log-retention" data-i18n="settings.app_settings_log_retention_label">Keep application log lines for (days)</label>
+                            <input class="form-control" type="number" id="app-setting-log-retention" min="0" max="3650" step="1">
+                            <div class="form-text" data-i18n="settings.app_settings_log_retention_help">Logs contain usernames and IP addresses. Older lines are deleted once a day. 0 keeps them until the size limit rotates them out.</div>
+                        </div>
+                    </div>
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-app-settings-logs" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="app-settings-logs-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+
+                <!-- Log export section -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-file-zip text-danger icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.log_export_title">Export Logs</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="settings.log_export_info">
+                        Download a ZIP archive of all log files. Share this archive when reporting an issue to help with diagnostics.
+                    </div>
+
+                    <p class="mb-2 fw-semibold" data-i18n="settings.log_export_includes_label">Included in the archive:</p>
+                    <ul class="list-unstyled ms-2 mb-3">
+                        <li><i class="bi bi-file-earmark-text text-muted icon-inline" aria-hidden="true"></i> <code>data/myastroboard.log</code> <span class="text-muted small" data-i18n="settings.log_export_and_rotated">(+ rotated files if any)</span></li>
+                        <li><i class="bi bi-folder text-muted icon-inline" aria-hidden="true"></i> <code>data/skytonight/logs/</code></li>
+                        <li><i class="bi bi-file-earmark-text text-muted icon-inline" aria-hidden="true"></i> <code>data/skytonight/runtime/scheduler_status.json</code></li>
+                    </ul>
+
+                    <button type="button" id="log-export-btn" class="btn btn-danger">
+                        <i class="bi bi-download icon-inline" aria-hidden="true"></i>
+                        <span data-i18n="settings.log_export_download">Download Log Archive</span>
+                    </button>
+                </div>
+            </div>

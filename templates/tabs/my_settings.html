@@ -1,0 +1,54 @@
+        <!-- My settings Section -->
+        <div id="my-settings-tab" class="main-tab-content">
+            <!-- My settings Sub-tabs -->
+            <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                <ul class="nav nav-pills sub-tabs" id="my-settings-subtabs">
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn active" href="#" data-subtab="customize">
+                            <i class="bi bi-palette text-primary icon-inline" aria-hidden="true"></i> <span data-i18n="settings.customize">Customize</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="profile">
+                            <i class="bi bi-person-badge text-info icon-inline" aria-hidden="true"></i> <span data-i18n="profile.tab">Profile</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="location">
+                            <i class="bi bi-geo-alt text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="settings.my_location">Location</span>
+                        </a>
+                    </li>
+                    {% if not demo_mode %}
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="notifications">
+                            <i class="bi bi-bell text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="settings.notifications">Notifications</span>
+                        </a>
+                    </li>
+                    {% endif %}
+                    <!-- Shown by myastrodisplay.js only while the MyAstroDisplay connector is on -->
+                    <li class="nav-item d-none" id="my-screens-nav-item">
+                        <a class="nav-link sub-tab-btn" href="#" data-subtab="my-screens">
+                            <i class="bi bi-display text-info icon-inline" aria-hidden="true"></i> <span data-i18n="myastrodisplay.tab">My screens</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link sub-tab-btn" aria-current="page" href="#" data-subtab="security">
+                            <i class="bi bi-shield-lock text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="settings.security">Security</span>
+                        </a>
+                    </li>
+                </ul>
+            </div>
+
+{% include "tabs/my_settings/profile.html" %}
+
+{% include "tabs/my_settings/my_screens.html" %}
+
+{% include "tabs/my_settings/location.html" %}
+
+{% include "tabs/my_settings/customize.html" %}
+
+{% include "tabs/my_settings/notifications.html" %}
+
+{% include "tabs/my_settings/security.html" %}
+
+        </div>

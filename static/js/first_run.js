@@ -1192,7 +1192,7 @@ function _buildWizardNotifRow(id, prefs) {
 
         // N9's lead is day-granularity (stored as day-equivalent minutes), unlike every
         // other trigger's minute-granularity lead - see the equivalent select in the
-        // Settings UI (templates/index.html #notif-lead-N9).
+        // Settings UI (templates/tabs/my_settings/notifications.html #notif-lead-N9).
         const defaultLead = { N9: 2880, N11: 720 }[id] ?? 15;
         if (id === 'N9') {
             fillNotifLeadDaysSelect(leadSelect);

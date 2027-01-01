@@ -1,0 +1,31 @@
+            <!-- My screens Sub-tab: MyAstroDisplay desk screens (myastrodisplay.js) -->
+            <div id="my-screens-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-display text-info icon-inline" aria-hidden="true"></i> <span data-i18n="myastrodisplay.title">MyAstroDisplay screens</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="myastrodisplay.info">
+                        Pair a MyAstroDisplay desk screen with your account. Once on Wi-Fi, the screen shows a 6-digit code: type it below. A screen only ever shows your own data, for the location you pick.
+                    </div>
+                    <div id="my-screens-content"></div>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-collection text-info icon-inline" aria-hidden="true"></i> <span data-i18n="myastrodisplay.devices_title">My screens</span>
+                        <span id="my-screens-count" class="badge bg-secondary ms-2 align-middle"></span>
+                    </h2>
+                    <div id="my-screens-devices"></div>
+                </div>
+
+                <!-- Admins only: every screen of the instance, to revoke a lost one -->
+                <div id="my-screens-admin" class="shadow p-2 mb-3 rounded bg-sub-container d-none">
+                    <h2>
+                        <i class="bi bi-people text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="myastrodisplay.all_devices_title">All screens on this instance</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="myastrodisplay.all_devices_info">
+                        As an administrator you can revoke any screen, for example one that was lost.
+                    </div>
+                    <div id="my-screens-admin-list"></div>
+                </div>
+            </div>

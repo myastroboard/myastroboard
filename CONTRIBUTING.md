@@ -333,6 +333,25 @@ modal passes `returnToPrevious: true`, so that closing it shows that modal again
 
 Templates are in `templates/` (Jinja2/Flask) and `static/offline.html`. They are linted with **djlint**.
 
+#### The main page and its fragments
+
+`templates/index.html` holds the head, the navigation, the footer and the scripts, and includes the rest:
+
+| Folder | One file per | Example |
+|--------|--------------|---------|
+| `templates/tabs/` | main tab | `#equipment-tab` -> `tabs/equipment.html` |
+| `templates/tabs/my_settings/`, `templates/tabs/parameters/` | sub-tab of My settings, of App settings | `#backup-restore-subtab` -> `tabs/parameters/backup_restore.html` |
+| `templates/modals/` | modal | `#location-edit-modal` -> `modals/location_edit.html` |
+
+- A fragment is one whole element: it closes every tag it opens, and is named after the id of that element
+  (`tests/test_template_fragments.py` checks it).
+- It keeps the indentation it has in the page, and its `{% include %}` starts at the beginning of the line:
+  the include adds nothing to the HTML that is served.
+- New markup goes in the fragment of its tab or modal, not in `index.html`.
+
+The public pages (`/u/...`) are in `templates/public/`. Outside `tabs/` and `modals/`, a name that starts
+with `_` is a part that several pages include, never a page of its own.
+
 #### Running the linter
 
 `djlint` is included in `requirements-dev.txt` - no separate install needed if you already set up the dev environment.

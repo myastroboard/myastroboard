@@ -1,0 +1,18 @@
+    <!-- Object information - filled by object_info.js. Its own modal, not a shared one: it opens over
+         modals that list targets, and they come back when it closes -->
+    <div class="modal fade" id="object-info-modal" tabindex="-1" aria-labelledby="object-info-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="object-info-modal-title"></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" data-i18n-aria-label="common.close" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="bg-sub-container rounded p-3" id="object-info-modal-body"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-dark" data-bs-dismiss="modal" data-i18n="common.close">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>

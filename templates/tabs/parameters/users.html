@@ -1,0 +1,101 @@
+            <!-- Users Management Sub-tab (Admin only) -->
+            <div id="users-subtab" class="sub-tab-content">
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-people text-success icon-inline" aria-hidden="true"></i> <span data-i18n="users.user_management">User Management</span>
+                    </h2>
+                    <div data-i18n="users.manage_users">Manage users and their access roles.</div>
+
+                    <!-- Create User Form -->
+                    <form id="create-user-form">
+                        <div class="row row-cols-lg-auto g-3 align-items-center">
+                            <div class="col-12">
+                                <label class="visually-hidden" for="new-username" data-i18n="users.username">Username</label>
+                                <input type="text" class="form-control" id="new-username" required autocomplete="off" placeholder="Username" data-i18n-placeholder="users.username">
+                            </div>
+
+                            <div class="col-12">
+                                <label class="visually-hidden" for="new-password" data-i18n="users.password">Password</label>
+                                <input type="password" class="form-control" id="new-password" required minlength="6" autocomplete="off" placeholder="Password" data-i18n-placeholder="users.password">
+                            </div>
+
+                            <div class="col-12">
+                                <label class="visually-hidden" for="new-role" data-i18n="users.role">Role</label>
+                                <select class="form-select" id="new-role" required>
+                                    <option value="read-only" data-i18n="users.role_read_only">Read-Only (Can view data only)</option>
+                                    <option value="user" data-i18n="users.role_user">Regular user (Can interact with Astrodex)</option>
+                                    <option value="admin" data-i18n="users.role_admin">Admin (Full access)</option>
+                                </select>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="visually-hidden" for="new-account-scope" data-i18n="users.account_scope">Scope</label>
+                                <select class="form-select" id="new-account-scope">
+                                    <option value="global" data-i18n="users.account_scope_global">Global (can sign in from anywhere)</option>
+                                    <option value="local" data-i18n="users.account_scope_local">Local (trusted networks only)</option>
+                                </select>
+                            </div>
+
+                            <div class="col-12">
+                                <button type="submit" class="btn btn-primary" data-i18n="users.create_user">Create User</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <!-- Users List -->
+                    <h2>
+                        <i class="bi bi-people-fill text-success icon-inline" aria-hidden="true"></i> <span data-i18n="users.existing_users">Existing Users</span>
+                    </h2>
+                    <div id="security-local-scope-warning" class="alert alert-warning" role="alert" style="display:none;"></div>
+                    <div id="users-list"></div>
+                </div>
+
+                <!-- Instance security: trusted networks + two-factor switch (admin only) -->
+                <div class="shadow p-2 mb-3 rounded bg-sub-container">
+                    <h2>
+                        <i class="bi bi-shield-lock text-danger icon-inline" aria-hidden="true"></i> <span data-i18n="settings.trusted_networks_title">Trusted networks and two-factor authentication</span>
+                    </h2>
+                    <div class="alert alert-info" role="alert" data-i18n="settings.trusted_networks_desc">
+                        A trusted network is one you consider safe to sign in from, typically your home LAN. Accounts limited to trusted networks can only sign in from there, and two-factor authentication is skipped from there. Removing a network, or turning on two-factor authentication, signs out the accounts concerned.
+                    </div>
+
+                    <div id="security-settings-message" class="alert" role="alert" style="display:none;"></div>
+
+                    <div class="row g-2 align-items-center mb-2">
+                        <div class="col-md-5">
+                            <label class="visually-hidden" for="trusted-network-input" data-i18n="settings.trusted_networks_input_label">Trusted network</label>
+                            <input type="text" class="form-control" id="trusted-network-input" autocomplete="off" placeholder="192.168.1.0/24" data-i18n-placeholder="settings.trusted_networks_placeholder">
+                        </div>
+                        <div class="col-md-3">
+                            <button type="button" id="trusted-network-add" class="btn btn-secondary">
+                                <i class="bi bi-plus-lg icon-inline" aria-hidden="true"></i>
+                                <span data-i18n="settings.trusted_networks_add">Add</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="form-text mb-2" data-i18n="settings.trusted_networks_localhost_hint">127.0.0.1 and ::1 are always trusted and never need to be added.</div>
+                    <div id="trusted-networks-list" class="mb-3"></div>
+
+                    <div class="row g-3 mt-1 mb-2">
+                        <div class="col-md-8">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="security-2fa-enabled" role="switch">
+                                <label class="form-check-label" for="security-2fa-enabled" data-i18n="settings.security_2fa_enable_label">Enable two-factor authentication for this instance</label>
+                            </div>
+                            <div id="security-2fa-requires-network" class="alert alert-warning small mt-2 mb-0" role="alert" data-i18n="settings.security_2fa_requires_network" style="display:none;">
+                                Add at least one trusted network before enabling two-factor authentication.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="button-group mt-2">
+                        <button type="button" id="save-security-settings" class="btn btn-primary">
+                            <i class="bi bi-save icon-inline" aria-hidden="true"></i>
+                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                        </button>
+                        <span id="security-settings-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
+                    </div>
+                </div>
+            </div>
