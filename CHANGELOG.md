@@ -34,6 +34,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   far north of it. Their altitude, score and framing are right after the next calculation.
 - Calendar: oppositions and greatest elongations are dated to their exact moment; an opposition used to read "today" for
   ten days. A conjunction only counts as visible when both objects are up in a dark sky, no longer in daylight.
+- Calendar: oppositions, greatest elongations and retrograde motions are worded properly in Spanish, German, Italian and
+  Portuguese.
 - Calendar: a New Moon is listed once, at its exact time, and no longer on two or three nights in a row.
 - Events banner: it keeps the same height from one event to the next, so the page below no longer moves up and down.
 - Plan My Night: the projects up tonight and the equipment buttons are readable in the light theme, the yellow one of a

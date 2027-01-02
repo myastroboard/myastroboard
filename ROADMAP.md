@@ -549,9 +549,9 @@ and can be turned off.
 #### 7-night outlook
 
 - Seven tiles in Astro weather, one per night: overall score, clouds, wind, dew risk, moonless dark
-  hours, seeing when available, and a one-line verdict
-- A night opens its hourly detail and its best targets; nights beyond three days are marked as
-  uncertain
+  hours and a one-line verdict
+- A night opens its hourly detail, seeing included, and its best targets; nights beyond three days
+  are marked as uncertain
 - Optional notification for the best night of the week; published through the MQTT connector
 
 #### Public observatory page (opt-in)
