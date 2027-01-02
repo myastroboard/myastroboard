@@ -391,7 +391,7 @@
 {% include "modals/modal_full_close.html" %}
 
     <script src="{{ base }}/static/vendor/chartjs/chart.umd.min.js?v={{ version }}" defer></script>
-    <!-- Plotly (~4.8MB) is lazy-loaded on demand by skytonight.js only when the sky map is rendered -->
+    <!-- Plotly (~4.8MB) is lazy-loaded on demand by skytonight_sky_map.js only when the sky map is rendered -->
     <!-- QR code generator (~20KB): draws the 2FA enrolment code client-side, see auth.js renderTwoFactorQrCode() -->
     <script src="{{ base }}/static/vendor/qrcode/qrcode.min.js?v={{ version }}" defer></script>
     <script src="{{ base }}/static/vendor/bootstrap/js/bootstrap.bundle.min.js?v={{ version }}"></script>
@@ -447,6 +447,7 @@
     <script src="{{ base }}/static/js/astrodex_map.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/astrodex_collection.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/app_settings.js?v={{ version }}"></script>
+    <script src="{{ base }}/static/js/skytonight_sky_map.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/skytonight.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/logs.js?v={{ version }}"></script>
     <script src="{{ base }}/static/js/metrics.js?v={{ version }}"></script>

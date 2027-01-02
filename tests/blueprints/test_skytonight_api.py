@@ -1261,6 +1261,19 @@ class TestSkymapRoute:
         assert response.status_code == 200
         data = response.get_json()
         assert isinstance(data['targets'], list)
+        assert data['times_utc'] == [], 'a file written before the times were recorded has none'
+        assert data['timezone']
+
+    def test_skymap_returns_the_sample_times(self, client_admin, monkeypatch, tmp_path):
+        """The times recorded by the calculation reach the map."""
+        import json
+
+        times = ['2026-05-28T21:00:00', '2026-05-28T21:30:00']
+        skymap_file = tmp_path / 'skymap.json'
+        skymap_file.write_text(json.dumps({'times_utc': times, 'targets': []}), encoding='utf-8')
+        monkeypatch.setattr(skytonight_api_module, 'get_skymap_file', lambda *_a, **_k: str(skymap_file))
+        response = client_admin.get('/api/skytonight/skymap')
+        assert response.get_json()['times_utc'] == times
 
 
 class TestDataRoutes:
