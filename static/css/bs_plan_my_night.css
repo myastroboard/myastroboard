@@ -165,20 +165,6 @@
     white-space: nowrap;
 }
 
-/* Not selected: Bootstrap's grey and green are too faint on the translucent panel
-   (the "previous plan" yellow is handled for every button in bs_main.css) */
-.plan-combination-badge.btn-outline-secondary {
-    --bs-btn-color: var(--text-color);
-    --bs-btn-bg: var(--surface-card);
-    --bs-btn-border-color: var(--text-grey);
-}
-
-.plan-combination-badge.btn-outline-success {
-    --bs-btn-color: var(--quality-excellent-text);
-    --bs-btn-bg: var(--surface-card);
-    --bs-btn-border-color: var(--quality-excellent-text);
-}
-
 .plan-combination-shared-icon,
 .plan-combination-orphan-icon {
     font-size: 0.6em;

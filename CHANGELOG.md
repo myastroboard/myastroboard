@@ -41,10 +41,14 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Calendar: a New Moon is listed once, at its exact time, and no longer on two or three nights in a row.
 - Translations: buttons and common labels (Save, Delete, Location, Seeing...) read the same on every page, and wrong ones
   are corrected, such as "Ahorrar" for Save in Spanish or "Stornieren" for Cancel in German.
+  Machine-translated astronomy terms are corrected in Spanish, German, Italian and Portuguese, and Spanish and German now
+  always use the formal address ("usted", "Sie").
   Portuguese is now Brazilian everywhere, no longer a mix of two variants ([7.TRANSLATIONS.md](docs/7.TRANSLATIONS.md#shared-texts)).
 - Events banner: it keeps the same height from one event to the next, so the page below no longer moves up and down.
 - Plan My Night: the projects up tonight and the equipment buttons are readable in the light theme, the yellow one of a
   previous plan above all, and so is the yellow "Wishlist" button everywhere.
+- Wishlist: the objects, captured ones included, are readable in every theme, and so are the outlined buttons of every page
+  and the "Add New Object" button of the Astrodex.
 - Dark hours: the best imaging window, the Moon planner and the visibility calendars now count the whole night. They
   stopped at 18:00 and 06:00, which cut long winter nights short ([SKYTONIGHT.md](docs/SKYTONIGHT.md)).
 - Reverse proxy: **turn off *Cache Assets* in NGINX Proxy Manager**, which the documentation advised until now. It gives

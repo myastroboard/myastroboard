@@ -155,14 +155,22 @@ html[data-theme="red"] {
 }
 
 .wishlist-item-row {
-    border: 1px solid var(--bs-border-color);
+    border: 1px solid var(--surface-border-strong);
+    background: var(--surface-elevated);
+    color: var(--text-color);
     border-radius: 0.5rem;
     padding: 0.6rem 0.75rem;
     margin-bottom: 0.5rem;
 }
 
+/* Set back by its colours, not by an opacity that would fade its text and buttons too */
 .wishlist-item-captured {
-    opacity: 0.65;
+    background: var(--surface-card);
+    border-style: dashed;
+}
+
+.wishlist-item-captured .wishlist-item-name {
+    color: var(--text-muted);
 }
 
 .wishlist-item-name {
@@ -171,7 +179,10 @@ html[data-theme="red"] {
 
 .wishlist-item-meta {
     font-size: 0.78rem;
-    opacity: 0.75;
+}
+
+.wishlist-visibility-tonight {
+    color: var(--quality-excellent-text);
 }
 
 .wishlist-priority-high {

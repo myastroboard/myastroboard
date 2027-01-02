@@ -261,7 +261,7 @@ function _wlVisibilityCell(item) {
     const tonight = _wlHours(item.observable_hours_next);
     if (tonight) {
         const line = document.createElement('div');
-        line.className = 'text-success';
+        line.className = 'wishlist-visibility-tonight';
         line.textContent = _wlT('wishlist.visibility_tonight', '{hours} tonight', { hours: tonight });
         cell.appendChild(line);
     } else {

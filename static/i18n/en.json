@@ -2470,7 +2470,7 @@
     "edit_combination": "Edit Combination",
     "none": "None",
     "form_no_filters_created": "No filters available. Please add filters to create combinations.",
-    "form_no_accessories_created": "No accessories available.</b> Please add accessories to create combinations.",
+    "form_no_accessories_created": "No accessories available. Please add accessories to create combinations.",
     "combination_updated": "Combination updated",
     "combination_created": "Combination created",
     "failed_to_save_combination": "Failed to save combination",
