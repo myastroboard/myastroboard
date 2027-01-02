@@ -246,8 +246,8 @@ async function loadWeather() {
             const metricGrid = document.createElement('div');
             metricGrid.className = 'weather-metric-grid';
             metricGrid.appendChild(createForecastMetricCell('bi-thermometer-half', 'text-danger', `${temp}${i18n.t('units.temperature_celsius')}`, i18n.t('weather.temperature')));
-            metricGrid.appendChild(createForecastMetricCell('bi-droplet', 'text-primary', `${humidity}${i18n.t('units.percent')}`, i18n.t('weather.humidity')));
-            metricGrid.appendChild(createForecastMetricCell('bi-droplet-half', 'text-primary', `${dewPoint}${i18n.t('units.temperature_celsius')}`, i18n.t('weather.dew_point')));
+            metricGrid.appendChild(createForecastMetricCell('bi-droplet', 'text-primary', `${humidity}${i18n.t('units.percent')}`, i18n.t('common.labels.humidity')));
+            metricGrid.appendChild(createForecastMetricCell('bi-droplet-half', 'text-primary', `${dewPoint}${i18n.t('units.temperature_celsius')}`, i18n.t('common.labels.dew_point')));
             metricGrid.appendChild(createForecastMetricCell('bi-speedometer2', '', `${pressure} ${i18n.t('units.hpa')}`, i18n.t('weather.pressure')));
             metricGrid.appendChild(createForecastMetricCell('bi-wind', '', `${windSpeed} ${i18n.t('units.wind_speed_kmh')}`, i18n.t('weather.wind')));
             metricGrid.appendChild(createForecastMetricCell('bi-cloud-rain', 'text-primary', `${precipitation} ${i18n.t('units.precipitation_mm')}`, i18n.t('weather.precipitation')));
@@ -716,13 +716,13 @@ async function loadAstronomicalCharts() {
                 isDay,
                 datasets: [
                     {
-                        label: i18n.t('astro_weather.seeing'),
+                        label: i18n.t('common.labels.seeing'),
                         data: rows.map(h => { const n = toFiniteNumber(h.seeing_pickering); return n == null ? null : n * 10; }),
                         borderColor: 'rgb(249, 115, 22)', backgroundColor: 'rgba(249, 115, 22, 0.1)',
                         borderWidth: 2, fill: false, tension: 0.35, order: 1, yAxisID: 'y'
                     },
                     {
-                        label: i18n.t('astro_weather.transparency'),
+                        label: i18n.t('common.labels.transparency'),
                         data: rows.map(h => toFiniteNumber(h.transparency_score)),
                         borderColor: 'rgb(168, 85, 247)', backgroundColor: 'rgba(168, 85, 247, 0.1)',
                         borderWidth: 2, fill: false, tension: 0.35, order: 2, yAxisID: 'y'
@@ -741,8 +741,8 @@ async function loadAstronomicalCharts() {
                     }
                 ],
                 legendItems: [
-                    { label: i18n.t('astro_weather.seeing'), color: '#f97316' },
-                    { label: i18n.t('astro_weather.transparency'), color: '#a855f7' },
+                    { label: i18n.t('common.labels.seeing'), color: '#f97316' },
+                    { label: i18n.t('common.labels.transparency'), color: '#a855f7' },
                     { label: i18n.t('astro_weather.tracking'), color: '#0ea5e9' },
                     { label: i18n.t('weather.chart_lifted_index'), color: '#06b6d4' }
                 ],

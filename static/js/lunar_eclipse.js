@@ -89,7 +89,7 @@ async function loadLunarEclipse() {
             'penumbral': i18n.t('moon.eclipse_type.penumbral')
         };
 
-        const overview = createCardCol('bi bi-bar-chart-line icon-inline', i18n.t('moon.overview'));
+        const overview = createCardCol('bi bi-bar-chart-line icon-inline', i18n.t('common.labels.overview'));
         const overviewList = createList();
         overviewList.appendChild(createListItem(`${i18n.t('moon.type')}`, typeEclipseType[eclipse.type.toLowerCase()] || eclipse.type));
         const visibilityItem = document.createElement('li');
@@ -99,7 +99,7 @@ async function loadLunarEclipse() {
         const visibilityValue = document.createElement('span');
         const visibilityBadgeNode = document.createElement('span');
         visibilityBadgeNode.className = `badge ${eclipse.visible ? 'bg-success' : 'bg-danger'}`;
-        visibilityBadgeNode.textContent = eclipse.visible ? i18n.t('moon.visible') : i18n.t('moon.not_visible');
+        visibilityBadgeNode.textContent = eclipse.visible ? i18n.t('common.labels.visible') : i18n.t('common.labels.not_visible');
         visibilityValue.appendChild(visibilityBadgeNode);
         visibilityItem.appendChild(visibilityLabel);
         visibilityItem.appendChild(visibilityValue);
@@ -126,7 +126,7 @@ async function loadLunarEclipse() {
         timing.card.appendChild(timingList);
         row.appendChild(timing.col);
 
-        const position = createCardCol('bi bi-geo-alt text-danger icon-inline', i18n.t('moon.position_at_peak'));
+        const position = createCardCol('bi bi-geo-alt text-danger icon-inline', i18n.t('common.labels.position_at_peak'));
         const positionList = createList();
         positionList.appendChild(createListItem(`${i18n.t('moon.peak_time')}`, formatTimeThenDateSmartYear(eclipse.peak_time)));
         positionList.appendChild(createListItem(`${i18n.t('moon.altitude')}`, `${eclipse.peak_altitude_deg.toFixed(2)}${i18n.t('units.degrees')}`));
@@ -138,9 +138,9 @@ async function loadLunarEclipse() {
         const classificationKey = `moon.eclipse_classification.${eclipse.score_classification}`;
         const classificationText = i18n.has(classificationKey)
             ? i18n.t(classificationKey)
-            : i18n.t('moon.not_visible');
+            : i18n.t('common.labels.not_visible');
 
-        const score = createCardCol('bi bi-star-fill text-warning icon-inline', i18n.t('moon.astrophoto_score'));
+        const score = createCardCol('bi bi-star-fill text-warning icon-inline', i18n.t('common.labels.astrophotography_score'));
         const scoreBody = document.createElement('div');
         scoreBody.className = 'p-3';
         scoreBody.style.textAlign = 'center';
@@ -153,7 +153,7 @@ async function loadLunarEclipse() {
         scoreBadge.textContent = classificationText;
         const scoreHint = document.createElement('div');
         scoreHint.className = 'small text-muted mt-2';
-        scoreHint.textContent = i18n.t('moon.astrophotography_score_hint');
+        scoreHint.textContent = i18n.t('common.labels.astrophotography_score_hint');
         scoreBody.appendChild(scoreValue);
         scoreBody.appendChild(scoreBadge);
         scoreBody.appendChild(scoreHint);
@@ -203,7 +203,7 @@ function renderLunarEclipseAltitudeChart(altitudeData) {
     cardHeader.className = 'card-header';
     const title = document.createElement('h5');
     title.className = 'mb-0';
-    DOMUtils.append(title, DOMUtils.createIcon('bi bi-graph-up icon-inline'), i18n.t('moon.eclipse_chart_title'));
+    DOMUtils.append(title, DOMUtils.createIcon('bi bi-graph-up icon-inline'), i18n.t('common.labels.altitude_vs_time'));
     cardHeader.appendChild(title);
 
     const cardBody = document.createElement('div');
@@ -229,7 +229,7 @@ function renderLunarEclipseAltitudeChart(altitudeData) {
     textCol.className = 'col-auto';
     const text = document.createElement('span');
     text.className = 'text-muted';
-    text.textContent = i18n.t('moon.eclipse_chart_footer');
+    text.textContent = i18n.t('common.labels.degrees_local_time');
     textCol.appendChild(text);
     footerRow.appendChild(badgeCol);
     footerRow.appendChild(textCol);
@@ -285,7 +285,7 @@ function renderLunarEclipseAltitudeChart(altitudeData) {
                 x: {
                     title: {
                         display: true,
-                        text: i18n.t('common.time_label')
+                        text: i18n.t('common.labels.time')
                     }
                 }
             }

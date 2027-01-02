@@ -312,7 +312,7 @@ function _fiRenderLocationAndPreview(review) {
     const row = _fiEl('div', 'row g-2 align-items-end mb-3');
 
     const selectCol = _fiEl('div', 'col-md-4');
-    const label = _fiEl('label', 'form-label small mb-1', _fiT('observation_log.location', 'Location'));
+    const label = _fiEl('label', 'form-label small mb-1', _fiT('common.labels.location', 'Location'));
     label.htmlFor = 'fits-import-location';
     const select = document.createElement('select');
     select.id = 'fits-import-location';
@@ -441,10 +441,10 @@ function _fiFilterRow(row, index) {
 function _fiComboSelect(group) {
     const select = document.createElement('select');
     select.className = 'form-select form-select-sm fits-import-combo';
-    select.add(new Option(_fiT('fits_import.no_combination', 'No combination'), ''));
+    select.add(new Option(_fiT('common.labels.no_combination', 'No combination'), ''));
     fitsImportState.combinations.forEach(combo => select.add(new Option(combo.name || '?', combo.id)));
     select.value = group.combination_id || '';
-    select.setAttribute('aria-label', _fiT('fits_import.combination', 'Equipment'));
+    select.setAttribute('aria-label', _fiT('common.labels.equipment', 'Equipment'));
     return select;
 }
 
@@ -488,7 +488,7 @@ function _fiRenderPreview(body, preview) {
             targetInput.type = 'text';
             targetInput.className = 'form-control form-control-sm fits-import-target-input';
             targetInput.value = group.target?.name || group.object;
-            targetInput.setAttribute('aria-label', _fiT('fits_import.target', 'Target'));
+            targetInput.setAttribute('aria-label', _fiT('common.labels.target', 'Target'));
             targetCol.appendChild(targetInput);
             const meta = _fiEl('div', 'small text-muted');
             if (group.target) {

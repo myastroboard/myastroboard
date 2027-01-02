@@ -12,7 +12,7 @@ Usage:
 
     # Or use the manager directly
     manager = I18nManager('fr')  # French
-    title = manager.t('astro_weather.section_title')
+    title = manager.t('common.labels.current_conditions')
 """
 
 import json

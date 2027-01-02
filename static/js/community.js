@@ -480,7 +480,7 @@ function _cmRenderProfile(container, profile) {
     }
 
     if (blocks.badges) {
-        const section = _cmSection(container, 'bi-trophy-fill text-warning', _cmT('community.block_badges', 'Badges'));
+        const section = _cmSection(container, 'bi-trophy-fill text-warning', _cmT('common.labels.badges', 'Badges'));
         if (!blocks.badges.length) {
             section.appendChild(_cmEl('div', 'text-muted small', _cmT('community.no_badges', 'No badge yet.')));
         } else {
@@ -512,7 +512,7 @@ function _cmRenderProfile(container, profile) {
     }
 
     if (blocks.equipment) {
-        const section = _cmSection(container, 'bi-binoculars-fill text-primary', _cmT('community.block_equipment', 'Equipment'));
+        const section = _cmSection(container, 'bi-binoculars-fill text-primary', _cmT('common.labels.equipment', 'Equipment'));
         if (!blocks.equipment.length) {
             section.appendChild(_cmEl('div', 'text-muted small', _cmT('community.no_equipment', 'No equipment yet.')));
         } else {

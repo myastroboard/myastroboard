@@ -265,7 +265,7 @@ function renderCurrentAstroConditions(conditions) {
     DOMUtils.clear(container);
     const cards = [
         createAstroConditionCard({
-            title: { iconClass: 'bi bi-eye icon-inline', labelText: i18n.t('astro_weather.seeing') },
+            title: { iconClass: 'bi bi-eye icon-inline', labelText: i18n.t('common.labels.seeing') },
             value: `${conditions.seeing_pickering}/10`,
             badgeClass: `astro-quality-text quality-box ${seeingQuality.class}`,
             badgeText: seeingQuality.text,
@@ -273,7 +273,7 @@ function renderCurrentAstroConditions(conditions) {
             qualityClass: seeingQuality.class
         }),
         createAstroConditionCard({
-            title: { iconClass: 'bi bi-stars text-warning icon-inline', labelText: i18n.t('astro_weather.transparency') },
+            title: { iconClass: 'bi bi-stars text-warning icon-inline', labelText: i18n.t('common.labels.transparency') },
             value: `${conditions.limiting_magnitude}m`,
             badgeClass: `astro-quality-text quality-box ${transparencyQuality.class}`,
             badgeText: transparencyQuality.text,
@@ -435,8 +435,8 @@ function renderNightTimeline(hourlyData, timezone) {
         const iconRow = document.createElement('div');
         iconRow.className = 'night-score-icons';
         [
-            ['bi bi-eye', metricColor((h.seeing_pickering || 0) * 10), i18n.t('astro_weather.seeing')],
-            ['bi bi-stars', metricColor(h.transparency_score || 0), i18n.t('astro_weather.transparency')],
+            ['bi bi-eye', metricColor((h.seeing_pickering || 0) * 10), i18n.t('common.labels.seeing')],
+            ['bi bi-stars', metricColor(h.transparency_score || 0), i18n.t('common.labels.transparency')],
             ['bi bi-clouds', metricColor(h.cloud_discrimination || 0), i18n.t('astro_weather.cloud_layers')],
             ['bi bi-droplet', dewColor(h.dew_risk_score || 0), i18n.t('astro_weather.dew_risk')],
             ['bi bi-crosshair2', metricColor(h.tracking_stability_score || 0), i18n.t('astro_weather.tracking')],
@@ -593,7 +593,7 @@ function renderSeeingTransparencyChart(labels, data) {
     DOMUtils.clear(container);
     container.appendChild(createAstroChartShell('bi bi-eye icon-inline', i18n.t('astro_weather.chart_seeing_title'), 'astro-seeing-chart', [
         { label: i18n.t('astro_weather.seeing_label'), color: '#3b82f6' },
-        { label: i18n.t('astro_weather.transparency_label'), color: '#a855f7' }
+        { label: i18n.t('common.labels.transparency'), color: '#a855f7' }
     ], i18n.t('astro_weather.quality_score_label'), i18n.t('astro_weather.chart_seeing_direction_hint')));
 
     // Render chart
@@ -617,7 +617,7 @@ function renderSeeingTransparencyChart(labels, data) {
                     yAxisID: 'y'
                 },
                 {
-                    label: i18n.t('astro_weather.transparency_label'),
+                    label: i18n.t('common.labels.transparency'),
                     data: transparencyData,
                     borderColor: 'rgb(168, 85, 247)',
                     backgroundColor: 'rgba(168, 85, 247, 0.1)',
@@ -644,7 +644,7 @@ function renderSeeingTransparencyChart(labels, data) {
                     display: true,
                     title: {
                         display: true,
-                        text: i18n.t('common.time_label')
+                        text: i18n.t('common.labels.time')
                     }
                 },
                 y: {
@@ -753,7 +753,7 @@ function renderCloudLayersChart(labels, data) {
                     display: true,
                     title: {
                         display: true,
-                        text: i18n.t('common.time_label')
+                        text: i18n.t('common.labels.time')
                     }
                 },
                 y: {
@@ -853,7 +853,7 @@ function renderDewTrackingChart(labels, data) {
                     display: true,
                     title: {
                         display: true,
-                        text: i18n.t('common.time_label')
+                        text: i18n.t('common.labels.time')
                     }
                 },
                 y: {

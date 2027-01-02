@@ -1229,6 +1229,9 @@ Example structure:
 1. **Define translation keys** in all language files (`en.json`, `fr.json`, `es.json`, `de.json`, `it.json`, `pt.json`, `ca.json`)
 2. **Use descriptive key names** that reflect the content location
 3. **Group related keys** in the same namespace
+   - **A generic button text (Save, Delete, Edit, Cancel...) always uses `common.actions.*`**, and a label several pages
+     show uses `common.labels.*`; never redefine one in a page's namespace. `scripts/validate_i18n.py` enforces it
+     ([docs/7.TRANSLATIONS.md](../../docs/7.TRANSLATIONS.md#shared-texts))
 4. **Include context in comments** if key meaning is ambiguous
 
 #### For HTML Templates

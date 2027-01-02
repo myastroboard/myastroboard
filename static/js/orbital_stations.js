@@ -97,8 +97,8 @@ function _updateStationMapContent(data, marker, pastArr, futureArr, pastColor, f
     if (obs) {
         const altKey = data.station === 'CSS' ? 'css_altitude_deg' : 'iss_altitude_deg';
         const visLabel = obs.is_visible
-            ? `<span style="color:#22c55e">&#9679; ${i18n.t('iss.map_visible')}</span>`
-            : `<span style="color:#6b7280">&#9675; ${i18n.t('iss.map_not_visible')}</span>`;
+            ? `<span style="color:#22c55e">&#9679; ${i18n.t('common.labels.visible')}</span>`
+            : `<span style="color:#6b7280">&#9675; ${i18n.t('common.labels.not_visible')}</span>`;
         popupHtml += `<br>${visLabel}`;
         if ((obs[altKey] || 0) > 0) {
             const azKey = data.station === 'CSS' ? 'css_azimuth_deg' : 'iss_azimuth_deg';
@@ -360,7 +360,7 @@ function _appendCelestrakBanner(container, celestrakStatus, station) {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'btn-close';
-    closeBtn.setAttribute('aria-label', i18n.t('common.close'));
+    closeBtn.setAttribute('aria-label', i18n.t('common.actions.close'));
     closeBtn.addEventListener('click', () => {
         if (blockedAt > 0) localStorage.setItem(dismissedKey, String(blockedAt));
         if (alert.parentNode) alert.parentNode.removeChild(alert);
@@ -478,7 +478,7 @@ function _createPassesTableCard(passes, stationLabel, stationKey) {
     const thead = document.createElement('thead');
     const headRowTop = document.createElement('tr');
     [
-        { text: i18n.t('iss.table_date'), rowSpan: 2 },
+        { text: i18n.t('common.labels.date'), rowSpan: 2 },
         { text: i18n.t('iss.table_visibility'), rowSpan: 2, title: i18n.t('iss.visibility_gauge_hint') },
         { text: i18n.t('iss.table_start'), colSpan: 2, className: 'iss-group-head' },
         { text: i18n.t('iss.table_culmination'), colSpan: 2, className: 'iss-group-head' },
@@ -493,7 +493,7 @@ function _createPassesTableCard(passes, stationLabel, stationKey) {
         headRowTop.appendChild(th);
     });
     const headRowBottom = document.createElement('tr');
-    [i18n.t('iss.table_time'), i18n.t('iss.table_elev'), i18n.t('iss.table_time'), i18n.t('iss.table_elev'), i18n.t('iss.table_time'), i18n.t('iss.table_elev')].forEach(ht => {
+    [i18n.t('common.labels.time'), i18n.t('iss.table_elev'), i18n.t('common.labels.time'), i18n.t('iss.table_elev'), i18n.t('common.labels.time'), i18n.t('iss.table_elev')].forEach(ht => {
         const th = document.createElement('th');
         th.className = 'text-center';
         th.textContent = ht;

@@ -91,7 +91,7 @@ async function loadSolarEclipse() {
             'annular': i18n.t('sun.eclipse_type.annular')
         };
 
-        const overview = createCardCol('bi bi-bar-chart-line icon-inline', i18n.t('sun.overview'));
+        const overview = createCardCol('bi bi-bar-chart-line icon-inline', i18n.t('common.labels.overview'));
         const overviewList = createList();
         overviewList.appendChild(createListItem(`${i18n.t('sun.type')}`, typeEclipseType[eclipse.type.toLowerCase()] || eclipse.type));
         const visibilityItem = document.createElement('li');
@@ -101,7 +101,7 @@ async function loadSolarEclipse() {
         const visibilityValue = document.createElement('span');
         const visibilityBadgeNode = document.createElement('span');
         visibilityBadgeNode.className = `badge ${eclipse.visible ? 'bg-success' : 'bg-danger'}`;
-        visibilityBadgeNode.textContent = eclipse.visible ? i18n.t('sun.visible') : i18n.t('sun.not_visible');
+        visibilityBadgeNode.textContent = eclipse.visible ? i18n.t('common.labels.visible') : i18n.t('common.labels.not_visible');
         visibilityValue.appendChild(visibilityBadgeNode);
         visibilityItem.appendChild(visibilityLabel);
         visibilityItem.appendChild(visibilityValue);
@@ -120,7 +120,7 @@ async function loadSolarEclipse() {
         timing.card.appendChild(timingList);
         row.appendChild(timing.col);
 
-        const position = createCardCol('bi bi-geo-alt text-danger icon-inline', i18n.t('sun.position_at_peak'));
+        const position = createCardCol('bi bi-geo-alt text-danger icon-inline', i18n.t('common.labels.position_at_peak'));
         const positionList = createList();
         positionList.appendChild(createListItem(`${i18n.t('sun.altitude')}`, `${eclipse.peak_altitude_deg.toFixed(2)}${i18n.t('units.degrees')}`));
         positionList.appendChild(createListItem(`${i18n.t('sun.azimuth')}`, `${eclipse.peak_azimuth_deg.toFixed(2)}${i18n.t('units.degrees')}`));
@@ -131,9 +131,9 @@ async function loadSolarEclipse() {
         const classificationKey = `sun.eclipse_classification.${eclipse.score_classification}`;
         const classificationText = i18n.has(classificationKey)
             ? i18n.t(classificationKey)
-            : i18n.t('sun.not_visible');
+            : i18n.t('common.labels.not_visible');
         
-        const score = createCardCol('bi bi-star-fill text-warning icon-inline', i18n.t('sun.astrophoto_score'));
+        const score = createCardCol('bi bi-star-fill text-warning icon-inline', i18n.t('common.labels.astrophotography_score'));
         const scoreBody = document.createElement('div');
         scoreBody.className = 'p-3';
         scoreBody.style.textAlign = 'center';
@@ -146,7 +146,7 @@ async function loadSolarEclipse() {
         scoreBadge.textContent = classificationText;
         const scoreHint = document.createElement('div');
         scoreHint.className = 'small text-muted mt-2';
-        scoreHint.textContent = i18n.t('sun.astrophotography_score_hint');
+        scoreHint.textContent = i18n.t('common.labels.astrophotography_score_hint');
         scoreBody.appendChild(scoreValue);
         scoreBody.appendChild(scoreBadge);
         scoreBody.appendChild(scoreHint);
@@ -196,7 +196,7 @@ function renderSolarEclipseAltitudeChart(altitudeData) {
     cardHeader.className = 'card-header';
     const title = document.createElement('h5');
     title.className = 'mb-0';
-    DOMUtils.append(title, DOMUtils.createIcon('bi bi-graph-up icon-inline'), i18n.t('sun.eclipse_chart_title'));
+    DOMUtils.append(title, DOMUtils.createIcon('bi bi-graph-up icon-inline'), i18n.t('common.labels.altitude_vs_time'));
     cardHeader.appendChild(title);
 
     const cardBody = document.createElement('div');
@@ -222,7 +222,7 @@ function renderSolarEclipseAltitudeChart(altitudeData) {
     textCol.className = 'col-auto';
     const text = document.createElement('span');
     text.className = 'text-muted';
-    text.textContent = i18n.t('sun.eclipse_chart_footer');
+    text.textContent = i18n.t('common.labels.degrees_local_time');
     textCol.appendChild(text);
     footerRow.appendChild(badgeCol);
     footerRow.appendChild(textCol);
@@ -278,7 +278,7 @@ function renderSolarEclipseAltitudeChart(altitudeData) {
                 x: {
                     title: {
                         display: true,
-                        text: i18n.t('common.time_label')
+                        text: i18n.t('common.labels.time')
                     }
                 }
             }

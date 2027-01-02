@@ -467,7 +467,7 @@ async function _pollAllSkySensor() {
     if (badge) {
         const dn = (data.DAY_OR_NIGHT || '').toLowerCase();
         if (dn === 'night' || dn === 'day') {
-            badge.textContent = dn === 'night' ? i18n.t('observatory.night') : i18n.t('observatory.day');
+            badge.textContent = dn === 'night' ? i18n.t('common.labels.night') : i18n.t('common.labels.day');
             badge.className = `badge ms-2 ${dn === 'night' ? 'bg-primary' : 'bg-warning text-dark'}`;
         } else {
             badge.className = 'badge ms-2 d-none';
@@ -497,8 +497,8 @@ async function _pollAllSkySensor() {
         { key: domeTempKey,           label: i18n.t('observatory.dome_temperature'), unit: '°C', icon: 'bi-thermometer-half',
           format: value => _num(value) },
         { key: sensorTempKnown ? 'AS_TEMPERATURE_C' : null, label: i18n.t('observatory.sensor_temperature'), unit: '°C', icon: 'bi-cpu' },
-        { key: humidityKey,           label: i18n.t('observatory.humidity'),         unit: '%',  icon: 'bi-droplet-half' },
-        { key: dewPointKey,           label: i18n.t('observatory.dew_point'),        unit: '°C', icon: 'bi-water' },
+        { key: humidityKey,           label: i18n.t('common.labels.humidity'),         unit: '%',  icon: 'bi-droplet-half' },
+        { key: dewPointKey,           label: i18n.t('common.labels.dew_point'),        unit: '°C', icon: 'bi-water' },
         { key: 'AS_DEWCONTROLHEATER', label: i18n.t('observatory.dew_heater'),       unit: '',   icon: 'bi-lightning-charge' },
         ..._allSkyFanRows(data, hasValue, fans, domeTempKey),
         { key: 'AS_GAIN',             label: i18n.t('observatory.gain'),             unit: '',   icon: 'bi-sliders' },

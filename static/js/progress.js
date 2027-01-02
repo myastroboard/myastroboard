@@ -68,7 +68,7 @@ function progressHours(minutes) {
         if (text) return text;
     }
     const value = Number(minutes) || 0;
-    return _prT('session_analytics.minutes_short', `${Math.round(value)} min`, { minutes: Math.round(value) });
+    return _prT('common.labels.minutes_short', `${Math.round(value)} min`, { minutes: Math.round(value) });
 }
 
 function progressAchievementsEnabled() {
@@ -178,7 +178,7 @@ function _prRenderStats(payload) {
         {
             icon: 'bi-stars',
             value: String(payload.objects_captured ?? 0),
-            label: _prT('progress.stat_objects', 'Objects captured'),
+            label: _prT('common.labels.objects_captured', 'Objects captured'),
             hint: _prT('progress.stat_objects_hint', 'Logbook and Astrodex together'),
         },
     ];

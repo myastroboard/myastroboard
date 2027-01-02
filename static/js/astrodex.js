@@ -311,11 +311,11 @@ function _buildCombinationComponentsChecklist(prefix, combo, usedComponents) {
 
     if (combo.telescope_id) {
         const name = _findAstrodexEquipmentName('telescopes', combo.telescope_id);
-        addCheckbox(`${prefix}-combo-used-telescope`, used.telescope !== false, name || i18n.t('equipment.telescope'));
+        addCheckbox(`${prefix}-combo-used-telescope`, used.telescope !== false, name || i18n.t('common.labels.telescope'));
     }
     if (combo.camera_id) {
         const name = _findAstrodexEquipmentName('cameras', combo.camera_id);
-        addCheckbox(`${prefix}-combo-used-camera`, used.camera !== false, name || i18n.t('equipment.camera'));
+        addCheckbox(`${prefix}-combo-used-camera`, used.camera !== false, name || i18n.t('common.labels.camera'));
     }
     if (combo.guide_camera_id) {
         const name = _findAstrodexEquipmentName('cameras', combo.guide_camera_id);
@@ -438,7 +438,7 @@ function _buildRatingWidget(prefix, currentRating) {
             starWrap.style.minHeight = '44px';
             starWrap.style.touchAction = 'manipulation';
             starWrap.style.userSelect = 'none';
-            starWrap.title = i18n.t('astrodex.rating');
+            starWrap.title = i18n.t('common.labels.rating');
 
             const icon = document.createElement('i');
             icon.className = _starIconClass(value, i);
@@ -456,7 +456,7 @@ function _buildRatingWidget(prefix, currentRating) {
         }
         const label = document.createElement('span');
         label.className = 'text-muted small ms-1';
-        label.textContent = value > 0 ? value.toFixed(1) : i18n.t('astrodex.not_rated');
+        label.textContent = value > 0 ? value.toFixed(1) : i18n.t('common.labels.not_rated');
         wrap.appendChild(label);
     };
 
@@ -599,7 +599,7 @@ function getPersonalAstrodexStats() {
     const personalConstellations = new Set();
 
     personalItems.forEach(item => {
-        const itemType = (item.type || i18n.t('astrodex.unknown')).toString().trim();
+        const itemType = (item.type || i18n.t('common.labels.unknown')).toString().trim();
         if (itemType) {
             personalTypes.add(itemType);
         }
@@ -686,13 +686,13 @@ function renderAstrodexStats() {
             {
                 icon: 'bi-tags',
                 value: objectTypesCount.toFixed(0),
-                label: i18n.t('astrodex.object_types'),
+                label: i18n.t('common.labels.object_types'),
                 hint: personalObjectTypesSuffix.trim(),
             },
             {
                 icon: 'bi-diagram-2',
                 value: constellationCount.toFixed(0),
-                label: i18n.t('astrodex.constellations'),
+                label: i18n.t('common.labels.constellations'),
                 hint: personalConstellationsSuffix.trim(),
             },
         ],
@@ -814,7 +814,7 @@ function renderAstrodexGrid(items, isAllowedAstrodex) {
         if (i18n.has(skytonightKey)) {
             type.textContent = tSkyTonightCompat(translationKey);
         } else {
-            type.textContent = item.type || i18n.t('astrodex.unknown');
+            type.textContent = item.type || i18n.t('common.labels.unknown');
         }
         body.appendChild(title);
         body.appendChild(type);
@@ -1018,7 +1018,7 @@ async function addToAstrodex(itemData) {
         }
 
         if (!resp.ok) {
-            showMessage('error', data.error || i18n.t('astrodex.failed_to_add_item'));
+            showMessage('error', data.error || i18n.t('common.labels.failed_to_add_item'));
             return false;
         }
 
@@ -1029,7 +1029,7 @@ async function addToAstrodex(itemData) {
             }
             return data.item || true;
         } else {
-            showMessage('error', data.error || i18n.t('astrodex.failed_to_add_item'));
+            showMessage('error', data.error || i18n.t('common.labels.failed_to_add_item'));
             return false;
         }
     } catch (error) {
@@ -1108,7 +1108,7 @@ async function showAddAstrodexItemModal() {
     const constellations = await getConstellationsList();
     //console.log("Fetched constellations for select options:", constellations);
 
-    createModal(i18n.t('astrodex.add_to_astrodex'), `
+    createModal(i18n.t('common.actions.add_to_astrodex'), `
         <form id="add-astrodex-form" class="form row g-3">
             <div class="col-12">
                 <div class="input-group">
@@ -1149,7 +1149,7 @@ async function showAddAstrodexItemModal() {
                 <textarea id="item-notes" class="form-control" rows="3" placeholder="${i18n.t('astrodex.form_notes_placeholder')}"></textarea>
             </div>
             <div class="text-end">
-                <button type="submit" class="btn btn-primary">${i18n.t('astrodex.form_add_to_astrodex')}</button>
+                <button type="submit" class="btn btn-primary">${i18n.t('common.actions.add_to_astrodex')}</button>
             </div>
         </form>
     `, 'lg');
@@ -1362,7 +1362,7 @@ async function showAstrodexItemDetail(itemId) {
     ` : '';
 
     createModal(item.name, `
-        <h3>${i18n.t('astrodex.object_info')}</h3>
+        <h3>${i18n.t('common.labels.object_information')}</h3>
         ${locationBadge}
         ${observationLogBadge}
         <form id="edit-item-form-${escapeHtml(item.id)}" class="form row g-3">
@@ -1370,12 +1370,12 @@ async function showAstrodexItemDetail(itemId) {
                 <label for="edit-type-${escapeHtml(item.id)}" class="col form-label">${i18n.t('astrodex.form_object_type')}</label>
                 <select id="edit-type-${escapeHtml(item.id)}" class="form-select" data-action="update-field" data-item-id="${escapeHtml(item.id)}" data-field="type">
                     ${getObjectTypeOptionsHtml(item.type)}
-                    <option value="Unknown" ${item.type === 'Unknown' || !item.type ? 'selected' : ''}>${i18n.t('astrodex.unknown')}</option>
+                    <option value="Unknown" ${item.type === 'Unknown' || !item.type ? 'selected' : ''}>${i18n.t('common.labels.unknown')}</option>
                 </select>
             </div>
 
             <div class="col-md-6">
-                <label for="edit-constellation-${escapeHtml(item.id)}" class="form-label">${i18n.t('astrodex.constellations')}</label>
+                <label for="edit-constellation-${escapeHtml(item.id)}" class="form-label">${i18n.t('common.labels.constellations')}</label>
                 <select id="edit-constellation-${escapeHtml(item.id)}" class="form-select" data-action="update-field" data-item-id="${escapeHtml(item.id)}" data-field="constellation">
                     <option value=""></option>
                     ${constellations.map(c => `<option value="${escapeHtml(c.toLowerCase())}" ${isConstellationOptionSelected(item.constellation, c) ? 'selected' : ''}>${escapeHtml(getConstellationDisplayName(c))}</option>`).join('')}
@@ -1392,7 +1392,7 @@ async function showAstrodexItemDetail(itemId) {
 
         <div class="mt-3 mb-3 text-end">
             <button class="btn btn-sm btn-primary me-3" data-action="add-picture" data-item-id="${escapeHtml(item.id)}"><i class="bi bi-camera icon-inline" aria-hidden="true"></i>${i18n.t('astrodex.add_picture')}</button>
-            <button class="btn btn-sm btn-danger" data-action="delete-item" data-item-id="${escapeHtml(item.id)}"><i class="bi bi-trash icon-inline" aria-hidden="true"></i>${i18n.t('astrodex.remove')}</button>
+            <button class="btn btn-sm btn-danger" data-action="delete-item" data-item-id="${escapeHtml(item.id)}"><i class="bi bi-trash icon-inline" aria-hidden="true"></i>${i18n.t('common.actions.remove')}</button>
         </div>
 
         <h3>${escapeHtml(picturesTitle)}</h3>
@@ -1640,8 +1640,8 @@ function renderPicturesGrid(item) {
                         ${_myAstroShineEnabled ? `<button class="btn btn-outline-secondary" data-action="send-to-myastroshine" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.send_to_myastroshine')}"><i class="bi bi-stars text-info" aria-hidden="true"></i></button>` : ''}
                         ${astrodexData.publicGalleryOpen ? `<button class="btn btn-outline-secondary" data-action="toggle-public-picture" data-excluded="${picture.public_excluded ? 'true' : 'false'}" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t(picture.public_excluded ? 'public_page.include' : 'public_page.exclude')}" aria-label="${i18n.t(picture.public_excluded ? 'public_page.include' : 'public_page.exclude')}"><i class="bi ${picture.public_excluded ? 'bi-eye-slash' : 'bi-globe2 text-success'}" aria-hidden="true"></i></button>` : ''}
                         <button class="btn btn-outline-secondary" data-action="share-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('share.open')}" aria-label="${i18n.t('share.open')}"><i class="bi bi-share" aria-hidden="true"></i></button>
-                        <button class="btn btn-outline-secondary" data-action="edit-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.edit')}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
-                        <button class="btn btn-danger" data-action="delete-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('astrodex.delete')}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                        <button class="btn btn-outline-secondary" data-action="edit-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('common.actions.edit')}"><i class="bi bi-pencil-square" aria-hidden="true"></i></button>
+                        <button class="btn btn-danger" data-action="delete-picture" data-item-id="${escapeHtml(item.id)}" data-picture-id="${escapeHtml(picture.id)}" title="${i18n.t('common.actions.delete')}"><i class="bi bi-trash" aria-hidden="true"></i></button>
                     </div>
                 </div>
             </div>
@@ -1705,7 +1705,7 @@ async function _renderLocationSelectField(prefix, picture) {
     const options = await _buildPictureLocationOptions(selectedValue);
     return `
         <div class="col-md-6">
-            <label for="${prefix}-location" class="form-label">${i18n.t('astrodex.location')}</label>
+            <label for="${prefix}-location" class="form-label">${i18n.t('common.labels.location')}</label>
             <select class="form-select" id="${prefix}-location" onchange="_onPictureLocationChanged('${prefix}')">
                 ${options}
             </select>
@@ -1725,7 +1725,7 @@ function _renderLocationCustomFields(prefix, picture) {
 
     return `
         <div class="col-md-6" id="${prefix}-location-custom-name-block" style="display:${display};">
-            <label for="${prefix}-location-custom-name" class="form-label">${i18n.t('astrodex.custom_location_name')}</label>
+            <label for="${prefix}-location-custom-name" class="form-label">${i18n.t('common.labels.description')}</label>
             <input type="text" class="form-control" id="${prefix}-location-custom-name" placeholder="${i18n.t('astrodex.custom_location_placeholder')}" value="${escapeHtml(customName)}" oninput="_onPictureCoordinatesChanged('${prefix}')">
         </div>
         <div class="col-md-3" id="${prefix}-location-custom-lat-block" style="display:${display};">
@@ -1903,9 +1903,9 @@ function _buildPictureEquipmentSectionHtml(prefix, picture, deviceOptions, filte
     const selectedComboId = picture ? (picture.combination_id || '') : '';
     const selectedIsOther = !!picture && !picture.combination_id;
     return `
-        ${_buildPictureSectionHeaderHtml(i18n.t('astrodex.section_equipment'))}
+        ${_buildPictureSectionHeaderHtml(i18n.t('common.labels.equipment'))}
         <div class="col-md-12">
-            <label for="${prefix}-combination-select" class="form-label">${i18n.t('astrodex.equipment_combinations')}</label>
+            <label for="${prefix}-combination-select" class="form-label">${i18n.t('common.labels.equipment_combinations')}</label>
             <select class="form-select" id="${prefix}-combination-select">
                 <option value="">${i18n.t('astrodex.select_combination_placeholder')}</option>
                 ${_buildPictureCombinationOptions(forceIncludeId, selectedComboId)}
@@ -1979,14 +1979,14 @@ async function showAddPictureModal(itemId) {
 
     createModal(`${i18n.t('astrodex.add_picture')}`, `
         <form id="add-picture-form" class="form row g-3 align-items-end">
-            ${_buildPictureSectionHeaderHtml(i18n.t('astrodex.section_file'))}
+            ${_buildPictureSectionHeaderHtml(i18n.t('common.labels.file'))}
             <div class="col-md-12">
-                <label for="picture-file" class="form-label">${i18n.t('astrodex.image_file')} *</label>
+                <label for="picture-file" class="form-label">${i18n.t('common.labels.image_file')} *</label>
                 <input type="file" class="form-control" id="picture-file" accept="image/*" required>
             </div>
             ${_buildPictureSectionHeaderHtml(i18n.t('astrodex.section_date_location'))}
             <div class="col-md-6">
-                <label for="picture-date" class="form-label">${i18n.t('astrodex.observation_date')}</label>
+                <label for="picture-date" class="form-label">${i18n.t('common.labels.observation_date')}</label>
                 <input type="date" class="form-control" id="picture-date" value="${escapeHtml(today)}">
             </div>
             ${locationSelectField}
@@ -2003,7 +2003,7 @@ async function showAddPictureModal(itemId) {
                 <input type="number" class="form-control" id="picture-frames" min="0" step="1">
             </div>
             <div class="col-md-6">
-                <label for="picture-integration" class="form-label">${i18n.t('astrodex.integration_minutes')}</label>
+                <label for="picture-integration" class="form-label">${i18n.t('common.labels.integration_minutes')}</label>
                 <input type="number" class="form-control" id="picture-integration" min="0" step="any">
             </div>
             <div class="col-md-6">
@@ -2014,7 +2014,7 @@ async function showAddPictureModal(itemId) {
                 </datalist>
             </div>
             <div class="col-md-12">
-                <label class="form-label d-block">${i18n.t('astrodex.rating')}</label>
+                <label class="form-label d-block">${i18n.t('common.labels.rating')}</label>
                 <div id="picture-rating-container"></div>
             </div>
             <div class="col-md-12">
@@ -2052,7 +2052,7 @@ async function uploadPicture(itemId) {
     const file = fileInput.files[0];
 
     if (!file) {
-        showMessage('error', i18n.t('astrodex.please_select_image'));
+        showMessage('error', i18n.t('common.labels.select_image'));
         return;
     }
     const tooLarge = fileTooLargeText(file);
@@ -2068,7 +2068,7 @@ async function uploadPicture(itemId) {
     try {
         // Disable button and show loading state
         submitButton.disabled = true;
-        submitButton.textContent = i18n.t('astrodex.uploading');
+        submitButton.textContent = i18n.t('common.labels.uploading');
 
         // Upload file first
         const formData = new FormData();
@@ -2383,7 +2383,7 @@ async function showEditPictureModal(itemId, pictureId) {
             ` : ''}
             ${_buildPictureSectionHeaderHtml(i18n.t('astrodex.section_date_location'))}
             <div class="col-md-6">
-                <label for="edit-picture-date" class="form-label">${i18n.t('astrodex.observation_date')}</label>
+                <label for="edit-picture-date" class="form-label">${i18n.t('common.labels.observation_date')}</label>
                 <input type="date" class="form-control" id="edit-picture-date" value="${escapeHtml(picture.date || '')}">
             </div>
             ${locationSelectField}
@@ -2407,7 +2407,7 @@ async function showEditPictureModal(itemId, pictureId) {
                 <input type="number" class="form-control" id="edit-picture-frames" min="0" step="1" value="${escapeHtml(picture.frames || '')}">
             </div>
             <div class="col-md-6">
-                <label for="edit-picture-integration" class="form-label">${i18n.t('astrodex.integration_minutes')}</label>
+                <label for="edit-picture-integration" class="form-label">${i18n.t('common.labels.integration_minutes')}</label>
                 <input type="number" class="form-control" id="edit-picture-integration" min="0" step="any" value="${escapeHtml(picture.integration_minutes ?? '')}">
             </div>
             <div class="col-md-6">
@@ -2418,7 +2418,7 @@ async function showEditPictureModal(itemId, pictureId) {
                 </datalist>
             </div>
             <div class="col-md-12">
-                <label class="form-label d-block">${i18n.t('astrodex.rating')}</label>
+                <label class="form-label d-block">${i18n.t('common.labels.rating')}</label>
                 <div id="edit-picture-rating-container"></div>
             </div>
             <div class="col-md-12">
@@ -2570,7 +2570,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
                         <div class="d-flex align-items-center p-2 rounded shadow-sm astrodex-slideshow-tile">
                             <div class="me-3 fs-4"><i class="bi bi-calendar-event text-danger" aria-hidden="true"></i></div>
                             <div>
-                                <small class="text-muted d-block">${i18n.t('astrodex.observation_date')}</small>
+                                <small class="text-muted d-block">${i18n.t('common.labels.observation_date')}</small>
                                 <strong>${escapeHtml(formatStringToDate(picture.date))}</strong>
                             </div>
                         </div>
@@ -2592,7 +2592,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
                         <div class="d-flex align-items-center p-2 rounded shadow-sm astrodex-slideshow-tile">
                             <div class="me-3 fs-4"><i class="bi bi-hourglass-split" aria-hidden="true"></i></div>
                             <div>
-                                <small class="text-muted d-block">${i18n.t('astrodex.integration_minutes')}</small>
+                                <small class="text-muted d-block">${i18n.t('common.labels.integration_minutes')}</small>
                                 <strong>${escapeHtml(picture.integration_minutes)}</strong>
                             </div>
                         </div>
@@ -2614,7 +2614,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
                         <div class="d-flex align-items-center p-2 rounded shadow-sm astrodex-slideshow-tile">
                             <div class="me-3 fs-4"><i class="bi bi-palette" aria-hidden="true"></i></div>
                             <div>
-                                <small class="text-muted d-block">${i18n.t('astrodex.filters')}</small>
+                                <small class="text-muted d-block">${i18n.t('common.labels.filters')}</small>
                                 <strong>${escapeHtml(picture.filters)}</strong>
                             </div>
                         </div>
@@ -2625,7 +2625,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
                         <div class="d-flex align-items-center p-2 rounded shadow-sm astrodex-slideshow-tile">
                             <div class="me-3 fs-4"><i class="bi bi-camera2" aria-hidden="true"></i></div>
                             <div>
-                                <small class="text-muted d-block">${i18n.t('astrodex.equipment_combinations')}</small>
+                                <small class="text-muted d-block">${i18n.t('common.labels.equipment_combinations')}</small>
                                 <strong>${escapeHtml(_findAstrodexEquipmentName('combinations', picture.combination_id) || i18n.t('astrodex.combination_unavailable'))}</strong>
                             </div>
                         </div>
@@ -2636,7 +2636,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
                         <div class="d-flex align-items-center p-2 rounded shadow-sm astrodex-slideshow-tile">
                             <div class="me-3 fs-4"><i class="bi bi-star-fill text-warning" aria-hidden="true"></i></div>
                             <div>
-                                <small class="text-muted d-block">${i18n.t('astrodex.rating')}</small>
+                                <small class="text-muted d-block">${i18n.t('common.labels.rating')}</small>
                                 <strong>${_buildStarRatingDisplayHtml(picture.rating)}</strong>
                             </div>
                         </div>
@@ -2669,7 +2669,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
                         <div class="d-flex align-items-center p-2 rounded shadow-sm astrodex-slideshow-tile">
                             <div class="me-3 fs-4"><i class="bi bi-pin-map" aria-hidden="true"></i></div>
                             <div>
-                                <small class="text-muted d-block">${i18n.t('astrodex.location')}</small>
+                                <small class="text-muted d-block">${i18n.t('common.labels.location')}</small>
                                 <strong>${escapeHtml(picture.location_name)}</strong>
                             </div>
                         </div>
@@ -2693,7 +2693,7 @@ function _mountPictureSlideshow(slideshowPictures, opts) {
                         <div class="d-flex align-items-start p-2 rounded shadow-sm astrodex-slideshow-tile">
                             <div class="me-3 fs-4"><i class="bi bi-journal-text" aria-hidden="true"></i></div>
                             <div>
-                                <small class="text-muted d-block">${i18n.t('astrodex.notes')}</small>
+                                <small class="text-muted d-block">${i18n.t('common.labels.notes')}</small>
                                 <p class="mb-0" style="white-space: pre-wrap;">${escapeHtml(picture.notes)}</p>
                             </div>
                         </div>
@@ -2872,7 +2872,7 @@ function appendVisibilityCalendarSection(identifier, container) {
     DOMUtils.append(
         summary,
         DOMUtils.createIcon('bi bi-calendar-range icon-inline'),
-        ` ${t('visibility_calendar.title', 'Visibility calendar')}`
+        ` ${t('common.labels.visibility_calendar', 'Visibility calendar')}`
     );
     details.appendChild(summary);
 
@@ -2908,7 +2908,7 @@ function appendFramingSection(identifier, container) {
     DOMUtils.append(
         summary,
         DOMUtils.createIcon('bi bi-aspect-ratio icon-inline'),
-        ` ${t('framing.title', 'Framing')}`
+        ` ${t('common.labels.framing', 'Framing')}`
     );
     details.appendChild(summary);
 

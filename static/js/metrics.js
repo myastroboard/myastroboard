@@ -144,9 +144,9 @@ async function updateSchedulerMetrics() {
         if (!data) return;
 
         // Status badges
-        setBadge('sched-enabled',   data.enabled   ? i18n.t('metrics.yes') : i18n.t('metrics.no'),   data.enabled   ? 'badge bg-success' : 'badge bg-secondary');
-        setBadge('sched-running',   data.running    ? i18n.t('metrics.yes') : i18n.t('metrics.no'),   data.running    ? 'badge bg-success' : 'badge bg-secondary');
-        setBadge('sched-executing', data.is_executing ? i18n.t('metrics.yes') : i18n.t('metrics.no'), data.is_executing ? 'badge bg-warning text-dark' : 'badge bg-secondary');
+        setBadge('sched-enabled',   data.enabled   ? i18n.t('common.labels.yes') : i18n.t('common.labels.no'),   data.enabled   ? 'badge bg-success' : 'badge bg-secondary');
+        setBadge('sched-running',   data.running    ? i18n.t('common.labels.yes') : i18n.t('common.labels.no'),   data.running    ? 'badge bg-success' : 'badge bg-secondary');
+        setBadge('sched-executing', data.is_executing ? i18n.t('common.labels.yes') : i18n.t('common.labels.no'), data.is_executing ? 'badge bg-warning text-dark' : 'badge bg-secondary');
         setBadge('sched-mode',      data.mode ?? '-', 'badge bg-info');
 
         setText('sched-timezone',      data.timezone ?? '-');
@@ -501,13 +501,13 @@ function updateEnvironmentMetrics(environment) {
     const typeElement = document.getElementById('container-type');
     
     if (environment.is_container) {
-        statusElement.textContent = i18n.t('metrics.yes');
+        statusElement.textContent = i18n.t('common.labels.yes');
         badgeElement.style.display = 'inline-block';
         badgeElement.className = 'badge bg-info';
-        badgeElement.textContent = environment.container_type || i18n.t('metrics.unknown');
+        badgeElement.textContent = environment.container_type || i18n.t('common.labels.unknown');
         typeElement.textContent = environment.container_type || i18n.t('metrics.unknown_container');
     } else {
-        statusElement.textContent = i18n.t('metrics.no');
+        statusElement.textContent = i18n.t('common.labels.no');
         badgeElement.style.display = 'none';
         typeElement.textContent = i18n.t('metrics.no_running_in_container');
     }

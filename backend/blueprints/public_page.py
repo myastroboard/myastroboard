@@ -82,11 +82,11 @@ _CATALOGUE_KEYS = {
 # The filters of the gallery: icon, then the keys of their name, of the choice that filters nothing,
 # and the start of the keys of the other choices
 _FILTERS = {
-    'kind': ('bi-stars', 'skytonight.table_type', 'skytonight.search_all_types', 'progress.class_'),
+    'kind': ('bi-stars', 'common.labels.type', 'common.labels.all_types', 'progress.class_'),
     'constellation': (
         'bi-geo-alt',
-        'skytonight.table_constellation',
-        'skytonight.search_all_constellations',
+        'common.labels.constellation',
+        'common.labels.all_constellations',
         'constellations.',
     ),
 }
@@ -209,7 +209,7 @@ def _conditions_view(evening: dict[str, Any], t: Any) -> dict[str, Any]:
         'summary': t(f'week_outlook.verdict.{evening["verdict"]}')
         if evening['verdict']
         else t('public_page.conditions_unknown'),
-        'moon': t(phase) if phase else t('week_outlook.moon'),
+        'moon': t(phase) if phase else t('common.labels.moon'),
         'illumination': evening['moon_illumination'],
     }
 
@@ -314,9 +314,9 @@ def _figures_view(stats: dict[str, Any], t: Any) -> list[dict[str, Any]]:
     integration = stats['integration_minutes']
     figures = [
         ('bi-hourglass-split', _duration(integration) if integration else '', 'public_page.stats_integration'),
-        ('bi-stars', stats['objects'], 'public_page.stats_objects'),
+        ('bi-stars', stats['objects'], 'common.labels.objects_captured'),
         ('bi-moon-stars', stats['nights'], 'public_page.stats_nights'),
-        ('bi-compass', stats['constellations'], 'public_page.stats_constellations'),
+        ('bi-compass', stats['constellations'], 'common.labels.constellations'),
     ]
     return [{'icon': icon, 'value': value, 'label': t(label)} for icon, value, label in figures if value]
 

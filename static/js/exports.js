@@ -44,7 +44,7 @@ function buildExportMenu(kind, onPick, options = {}) {
     toggle.className = `${options.buttonClass || 'btn btn-outline-primary btn-sm'} dropdown-toggle`;
     toggle.setAttribute('data-bs-toggle', 'dropdown');
     toggle.setAttribute('aria-expanded', 'false');
-    DOMUtils.append(toggle, DOMUtils.createIcon('bi bi-box-arrow-up-right icon-inline'), i18n.t('exports.menu'));
+    DOMUtils.append(toggle, DOMUtils.createIcon('bi bi-box-arrow-up-right icon-inline'), i18n.t('common.actions.export'));
     wrapper.appendChild(toggle);
 
     const menu = document.createElement('ul');
@@ -183,7 +183,7 @@ async function openAcquisitionExport(path, format, targetName, options = {}) {
     const copyButton = document.createElement('button');
     copyButton.type = 'button';
     copyButton.className = 'btn btn-primary btn-sm';
-    DOMUtils.append(copyButton, DOMUtils.createIcon('bi bi-clipboard icon-inline'), i18n.t('exports.copy'));
+    DOMUtils.append(copyButton, DOMUtils.createIcon('bi bi-clipboard icon-inline'), i18n.t('common.actions.copy'));
     copyButton.addEventListener('click', async () => {
         const copied = await copyInputToClipboard(textarea);
         showMessage(copied ? 'success' : 'error', i18n.t(copied ? 'exports.copied' : 'exports.copy_failed'));
@@ -191,7 +191,7 @@ async function openAcquisitionExport(path, format, targetName, options = {}) {
     const downloadButton = document.createElement('button');
     downloadButton.type = 'button';
     downloadButton.className = 'btn btn-outline-primary btn-sm';
-    DOMUtils.append(downloadButton, DOMUtils.createIcon('bi bi-download icon-inline'), i18n.t('exports.download'));
+    DOMUtils.append(downloadButton, DOMUtils.createIcon('bi bi-download icon-inline'), i18n.t('common.actions.download'));
     downloadButton.addEventListener('click', () => _exportSaveText(textarea.value, payload.filename || 'export.txt'));
     DOMUtils.append(actions, downloadButton, copyButton);
     body.appendChild(actions);

@@ -623,15 +623,15 @@ class _DummyI18n:
     def t(self, key):
         return {
             "plan_my_night.export_pdf_title": "My Observation Plan",
-            "plan_my_night.export_pdf_col_target": "Target",
+            "common.labels.target": "Target",
             "plan_my_night.export_pdf_col_slot": "Slot",
             "plan_my_night.export_pdf_col_duration": "Duration",
             "plan_my_night.export_pdf_col_type": "Type",
             "plan_my_night.export_pdf_col_constellation": "Constellation",
             "plan_my_night.export_pdf_section_targets": "Planned targets",
-            "skytonight.altitude_time_title": "Altitude vs Time",
+            "common.labels.altitude_vs_time": "Altitude vs Time",
             "skytonight.altitude_time_y_axis": "Altitude (deg)",
-            "skytonight.altitude_time_x_axis": "Time",
+            "common.labels.time": "Time",
             "plan_my_night.export_pdf_no_plan": "No plan available.",
             "common.title_html": "MyAstroBoard",
         }.get(key)

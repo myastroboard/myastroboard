@@ -108,9 +108,9 @@
             {% endif %}
             {% if gallery.pages > 1 %}
             <nav class="pp-pages" aria-label="{{ t('public_page.pages') }}">
-                {% if gallery.previous is not none %}<a class="pp-button" href="{{ here }}{{ gallery.previous }}#gallery" rel="prev"><i class="bi bi-chevron-left" aria-hidden="true"></i>{{ t('public_page.page_previous') }}</a>{% endif %}
+                {% if gallery.previous is not none %}<a class="pp-button" href="{{ here }}{{ gallery.previous }}#gallery" rel="prev"><i class="bi bi-chevron-left" aria-hidden="true"></i>{{ t('common.actions.previous') }}</a>{% endif %}
                 <span>{{ gallery.page }} / {{ gallery.pages }}</span>
-                {% if gallery.next is not none %}<a class="pp-button" href="{{ here }}{{ gallery.next }}#gallery" rel="next">{{ t('public_page.page_next') }}<i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
+                {% if gallery.next is not none %}<a class="pp-button" href="{{ here }}{{ gallery.next }}#gallery" rel="next">{{ t('common.actions.next') }}<i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
             </nav>
             {% endif %}
         </section>
@@ -118,7 +118,7 @@
 
         {% if blocks.badges %}
         <section class="pp-section" aria-labelledby="pp-badges-title">
-            <h2 id="pp-badges-title"><i class="bi bi-trophy" aria-hidden="true"></i>{{ t('public_page.badges') }}</h2>
+            <h2 id="pp-badges-title"><i class="bi bi-trophy" aria-hidden="true"></i>{{ t('common.labels.badges') }}</h2>
             <ul class="pp-badges">
                 {% for badge in blocks.badges %}
                 <li title="{{ badge.description }}"><i class="bi {{ badge.icon }}" aria-hidden="true"></i>{{ badge.name }}</li>
@@ -129,7 +129,7 @@
 
         {% if blocks.equipment %}
         <section class="pp-section" aria-labelledby="pp-equipment-title">
-            <h2 id="pp-equipment-title"><i class="bi bi-camera" aria-hidden="true"></i>{{ t('public_page.equipment') }}</h2>
+            <h2 id="pp-equipment-title"><i class="bi bi-camera" aria-hidden="true"></i>{{ t('common.labels.equipment') }}</h2>
             <ul class="pp-equipment">
                 {% for setup in blocks.equipment %}
                 <li>
@@ -150,7 +150,7 @@
     {# A picture opens when the address of the page names it (:target), so the Back button closes it #}
     {% for picture in (gallery.pictures if gallery else []) %}
     <div class="pp-viewer" id="photo-{{ picture.id }}" role="dialog" aria-label="{{ picture.name }}">
-        <a class="pp-viewer-close" href="#thumb-{{ picture.id }}" aria-label="{{ t('public_page.close') }}"><i class="bi bi-x-lg" aria-hidden="true"></i></a>
+        <a class="pp-viewer-close" href="#thumb-{{ picture.id }}" aria-label="{{ t('common.actions.close') }}"><i class="bi bi-x-lg" aria-hidden="true"></i></a>
         {% if loop.previtem %}<a class="pp-viewer-step pp-viewer-previous" href="#photo-{{ loop.previtem.id }}" aria-label="{{ t('public_page.previous') }}"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>{% endif %}
         {% if loop.nextitem %}<a class="pp-viewer-step pp-viewer-next" href="#photo-{{ loop.nextitem.id }}" aria-label="{{ t('public_page.next') }}"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>{% endif %}
         <figure>

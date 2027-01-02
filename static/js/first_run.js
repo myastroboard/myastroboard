@@ -147,7 +147,7 @@ function _wizardUpdateFooterButtons() {
     if (backBtn) backBtn.style.display = _wizard.stepIndex === 0 ? 'none' : '';
     if (nextLabel) {
         const isLast = _wizard.stepIndex === _wizard.steps.length - 1;
-        nextLabel.textContent = isLast ? i18n.t('wizard.finish') : i18n.t('wizard.next');
+        nextLabel.textContent = isLast ? i18n.t('common.actions.finish') : i18n.t('common.actions.next');
     }
 }
 
@@ -728,7 +728,7 @@ function _buildExistingCombinationsList(container) {
 function _buildEquipmentStep(container) {
     _buildExistingCombinationsList(container);
 
-    const telescopeBlock = _buildEquipmentPickerBlock('telescope', i18n.t('wizard.equipment_telescope_label'), _wizard.presets?.telescopes || []);
+    const telescopeBlock = _buildEquipmentPickerBlock('telescope', i18n.t('common.labels.telescope'), _wizard.presets?.telescopes || []);
     container.appendChild(telescopeBlock);
 
     // Shown instead of the camera picker when the selected telescope preset already bundles
@@ -741,7 +741,7 @@ function _buildEquipmentStep(container) {
     bundledNote.textContent = i18n.t('wizard.equipment_camera_bundled_note');
     container.appendChild(bundledNote);
 
-    const cameraBlock = _buildEquipmentPickerBlock('camera', i18n.t('wizard.equipment_camera_label'), _wizard.presets?.cameras || []);
+    const cameraBlock = _buildEquipmentPickerBlock('camera', i18n.t('common.labels.camera'), _wizard.presets?.cameras || []);
     container.appendChild(cameraBlock);
 
     const telescopeSelect = document.getElementById('wizard-telescope-preset');
@@ -1082,7 +1082,7 @@ function _buildNotificationsStep(container) {
     const enableBtn = document.createElement('button');
     enableBtn.type = 'button';
     enableBtn.className = 'btn btn-outline-primary btn-sm mb-3';
-    enableBtn.textContent = i18n.t('wizard.notifications_enable_btn');
+    enableBtn.textContent = i18n.t('common.actions.enable_notifications');
     enableBtn.disabled = notifBlocked;
     enableBtn.addEventListener('click', async () => {
         enableBtn.disabled = true;
@@ -1170,7 +1170,7 @@ function _buildWizardNotifRow(id, prefs) {
         const magnitudeLabel = document.createElement('label');
         magnitudeLabel.className = 'form-label mb-0 text-muted small';
         magnitudeLabel.htmlFor = 'wizard-notif-magnitude-limit';
-        magnitudeLabel.textContent = i18n.t('settings.notifications_magnitude_label');
+        magnitudeLabel.textContent = i18n.t('common.labels.up_to_magnitude');
         const magnitudeSelect = document.createElement('select');
         magnitudeSelect.className = 'form-select form-select-sm w-auto';
         magnitudeSelect.id = 'wizard-notif-magnitude-limit';

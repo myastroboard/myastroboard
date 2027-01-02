@@ -70,7 +70,7 @@ function buildPlanetCard(planet, timezone) {
     name.textContent = i18n.t(`planets.${planet.id}`);
     const badge = document.createElement('span');
     badge.className = `badge ${planet.visible ? 'bg-success' : 'bg-secondary'}`;
-    badge.textContent = i18n.t(planet.visible ? 'planets_tonight.visible' : 'planets_tonight.not_visible');
+    badge.textContent = i18n.t(planet.visible ? 'common.labels.observable' : 'planets_tonight.not_visible');
     header.appendChild(name);
     header.appendChild(badge);
 
@@ -585,7 +585,7 @@ function buildImagingMoon(moon) {
     box.className = 'mb-2';
     const title = document.createElement('h3');
     title.className = 'h6 mb-1';
-    title.textContent = i18n.t('planetary_imaging.moon_title');
+    title.textContent = i18n.t('common.labels.moon');
     const line = document.createElement('p');
     line.className = 'mb-1';
     line.textContent = i18n.t('planetary_imaging.moon_line', {
@@ -621,7 +621,7 @@ function renderPlanetaryImaging(container, data) {
     controls.className = 'row g-2 mb-2';
     controls.appendChild(imagingSelect(
         'planetary-imaging-combination',
-        'planetary_imaging.combination',
+        'common.labels.equipment',
         data.combinations.map(combo => ({ value: combo.id, text: combo.name })),
         data.combination_id,
         value => {

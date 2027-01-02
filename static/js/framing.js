@@ -282,7 +282,7 @@ async function renderFramingInto(identifier, containerEl, options = {}) {
 
     DOMUtils.clear(containerEl);
     if (!data.supported) {
-        const key = data.reason === 'moving_target' ? 'framing.unsupported_moving' : 'framing.unsupported_not_found';
+        const key = data.reason === 'moving_target' ? 'framing.unsupported_moving' : 'common.labels.coordinates_not_found';
         const fallback =
             data.reason === 'moving_target'
                 ? 'This is a solar-system body or comet - it moves against the stars, so a fixed sky image does not apply.'
@@ -312,7 +312,7 @@ async function openFraming(identifier, options = {}) {
     const bodyEl = document.getElementById(`${FRAMING_MODAL_ID}_body`);
     if (!modalEl || !titleEl || !bodyEl) return;
 
-    titleEl.textContent = `${id} - ${_frT('framing.title', 'Framing')}`;
+    titleEl.textContent = `${id} - ${_frT('common.labels.framing', 'Framing')}`;
 
     let teardown = () => {};
     let closed = false;
@@ -520,7 +520,7 @@ function _frBuildSimulator(data, containerEl, preferredId, project = null, onFra
 
     // ── Side: combinations, controls, verdicts ───────────────────────────────
     const combosTitle = document.createElement('h6');
-    combosTitle.textContent = _frT('framing.combinations_label', 'Equipment combinations');
+    combosTitle.textContent = _frT('common.labels.equipment_combinations', 'Equipment combinations');
     sideCol.appendChild(combosTitle);
 
     const combosList = document.createElement('div');

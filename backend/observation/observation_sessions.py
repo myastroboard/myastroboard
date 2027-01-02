@@ -1655,7 +1655,7 @@ def _pdf_render_entry_row(
         stats.append(f"{t('observation_log.sub_exposure') or 'Sub-exposure'}: {entry['sub_exposure_seconds']:g}s")
     integration_label = _pdf_fmt_integration(entry.get('integration_minutes'))
     if integration_label != '-':
-        stats.append(f"{t('observation_log.integration_minutes') or 'Integration'}: {integration_label}")
+        stats.append(f"{t('common.labels.integration_minutes') or 'Integration'}: {integration_label}")
     if entry.get('planned_minutes'):
         stats.append(
             f"{t('observation_log.planned_minutes') or 'Planned'}: {_pdf_fmt_integration(entry['planned_minutes'])}"
@@ -1667,7 +1667,7 @@ def _pdf_render_entry_row(
         )
         stats.append(f"{t('observation_log.filter_breakdown') or 'Filters'}: {rows_text}")
     if entry.get('rating') is not None:
-        stats.append(f"{t('observation_log.rating') or 'Rating'}: {entry['rating']:.1f}/5")
+        stats.append(f"{t('common.labels.rating') or 'Rating'}: {entry['rating']:.1f}/5")
 
     y -= 0.18
     if stats:
@@ -1759,15 +1759,15 @@ def _pdf_render_info_panel(
 
     total_integration, average_rating = _pdf_session_totals(entries)
     location_field = (
-        t('observation_log.location') or 'Location',
+        t('common.labels.location') or 'Location',
         session.get('location_name') or (t('observation_log.no_location') or 'No location'),
     )
     equipment_field = (
-        t('observation_log.equipment') or 'Equipment',
+        t('common.labels.equipment') or 'Equipment',
         session.get('combination_name') or (t('observation_log.no_equipment') or 'No equipment'),
     )
     integration_field = (
-        t('observation_log.total_integration') or 'Total integration',
+        t('common.labels.total_integration') or 'Total integration',
         _pdf_fmt_integration(total_integration),
     )
 
@@ -1776,7 +1776,7 @@ def _pdf_render_info_panel(
             location_field,
             equipment_field,
             integration_field,
-            (t('observation_log.nights_section') or 'Nights', str(len(nights))),
+            (t('common.labels.nights') or 'Nights', str(len(nights))),
         ]
         col_x = [0.02, 0.52]
         row_y = [0.90, 0.50]
@@ -1811,11 +1811,11 @@ def _pdf_render_info_panel(
             (t('observation_log.end_time') or 'End', _pdf_fmt_hm_utc(night.get('end_time'))),
             (t('observation_log.sqm') or 'SQM', f"{night['sqm']:g}" if night.get('sqm') is not None else '-'),
             (
-                t('observation_log.seeing') or 'Seeing',
+                t('common.labels.seeing') or 'Seeing',
                 t('observation_log.seeing_value', value=seeing) if seeing is not None else not_recorded,
             ),
             (
-                t('observation_log.transparency') or 'Transparency',
+                t('common.labels.transparency') or 'Transparency',
                 (
                     t('observation_log.transparency_value', value=transparency)
                     if transparency is not None
@@ -1846,7 +1846,7 @@ def _pdf_render_info_panel(
 
     stats_line = t('observation_log.target_count', count=len(entries)) or f'{len(entries)} target(s)'
     if average_rating is not None:
-        stats_line += f"   -   {t('observation_log.rating') or 'Rating'}: {average_rating:.1f}/5"
+        stats_line += f"   -   {t('common.labels.rating') or 'Rating'}: {average_rating:.1f}/5"
     equipment_summary = _pdf_equipment_summary(session.get('equipment_snapshot'), t)
     if equipment_summary:
         stats_line += f"   -   {equipment_summary}"
@@ -1910,10 +1910,10 @@ def _pdf_render_night_header(fig: Figure, night: dict[str, Any], y_cursor: float
     ]
     if night.get('sqm') is not None:
         parts.append(f"{t('observation_log.sqm') or 'SQM'} {night['sqm']:g}")
-    parts.append(f"{t('observation_log.seeing') or 'Seeing'} {seeing_label or not_recorded}")
-    parts.append(f"{t('observation_log.transparency') or 'Transparency'} {transparency_label or not_recorded}")
+    parts.append(f"{t('common.labels.seeing') or 'Seeing'} {seeing_label or not_recorded}")
+    parts.append(f"{t('common.labels.transparency') or 'Transparency'} {transparency_label or not_recorded}")
     if moon is not None:
-        parts.append(f"{t('observation_log.moon_illumination') or 'Moon'} {round(moon)}%")
+        parts.append(f"{t('common.labels.moon_illumination') or 'Moon'} {round(moon)}%")
 
     _pdf_text(
         fig,
@@ -2130,12 +2130,12 @@ def _pdf_render_cover_page(
     all_entries = [entry for session in sessions for entry in session.get('entries', []) if isinstance(entry, dict)]
     total_integration, average_rating = _pdf_session_totals(all_entries)
     tiles = [
-        (str(len(sessions)), t('observation_log.stat_sessions') or 'Sessions'),
+        (str(len(sessions)), t('common.labels.sessions') or 'Sessions'),
         (str(len(all_entries)), t('observation_log.stat_targets') or 'Targets logged'),
-        (_pdf_fmt_integration(total_integration), t('observation_log.stat_integration') or 'Total integration'),
+        (_pdf_fmt_integration(total_integration), t('common.labels.total_integration') or 'Total integration'),
         (
             f'{average_rating:.1f}/5' if average_rating is not None else '-',
-            t('observation_log.stat_rating') or 'Average rating',
+            t('common.labels.average_rating') or 'Average rating',
         ),
     ]
     tile_w = 1.0 / len(tiles)
@@ -2168,12 +2168,12 @@ def _pdf_render_summary_pages(pdf: PdfPages, sessions: list[dict[str, Any]], t: 
 
     col_x = [0.0, 0.16, 0.40, 0.62, 0.74, 0.88]
     col_headers = [
-        t('observation_log.export_pdf_col_date') or 'Date',
-        t('observation_log.export_pdf_col_location') or 'Location',
-        t('observation_log.export_pdf_col_equipment') or 'Equipment',
-        t('observation_log.export_pdf_col_targets') or 'Targets',
-        t('observation_log.export_pdf_col_integration') or 'Integration',
-        t('observation_log.export_pdf_col_rating') or 'Rating',
+        t('common.labels.date') or 'Date',
+        t('common.labels.location') or 'Location',
+        t('common.labels.equipment') or 'Equipment',
+        t('common.labels.targets') or 'Targets',
+        t('common.labels.integration') or 'Integration',
+        t('common.labels.rating') or 'Rating',
     ]
 
     chunks = [

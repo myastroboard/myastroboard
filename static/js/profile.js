@@ -105,7 +105,7 @@ function buildProfileEditor(container, data, options = {}) {
     const removeButton = document.createElement('button');
     removeButton.type = 'button';
     removeButton.className = 'btn btn-outline-secondary btn-sm';
-    DOMUtils.append(removeButton, DOMUtils.createIcon('bi bi-x-circle icon-inline'), ` ${_pfT('profile.avatar_remove', 'Remove')}`);
+    DOMUtils.append(removeButton, DOMUtils.createIcon('bi bi-x-circle icon-inline'), ` ${_pfT('common.actions.remove', 'Remove')}`);
     removeButton.classList.toggle('d-none', !data.identity?.has_avatar);
     avatarButtons.append(fileInput, pickLabel, removeButton);
     avatarColumn.appendChild(avatarButtons);
@@ -120,7 +120,7 @@ function buildProfileEditor(container, data, options = {}) {
     const nameLabel = document.createElement('label');
     nameLabel.className = 'form-label';
     nameLabel.setAttribute('for', `${prefix}-display-name`);
-    nameLabel.textContent = _pfT('profile.display_name', 'Display name');
+    nameLabel.textContent = _pfT('common.labels.display_name', 'Display name');
     const nameInput = document.createElement('input');
     nameInput.type = 'text';
     nameInput.className = 'form-control';

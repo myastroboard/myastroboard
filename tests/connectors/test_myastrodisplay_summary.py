@@ -689,6 +689,28 @@ class TestEvents:
         assert events[0]['alert_min'] == 10
         assert events[1]['alert_min'] is None
 
+    @pytest.mark.parametrize(
+        ('planet', 'planet2', 'bodies'),
+        [
+            ('Jupiter', None, ['jupiter']),
+            ('Venus', 'Saturn', ['venus', 'saturn']),
+            ('Mars', 'Regulus', ['mars']),
+            ('Regulus', None, []),
+            (None, None, []),
+        ],
+    )
+    def test_events_name_their_planets(self, monkeypatch, planet, planet2, bodies):
+        """``bodies`` holds the planets of the event in order, never a star."""
+        event = {
+            'event_type': 'Planetary Conjunction',
+            'title': 'Event',
+            'peak_time': '2026-12-09T23:30:00+01:00',
+            'planet': planet,
+            'planet2': planet2,
+        }
+        monkeypatch.setattr(summary, '_aggregated_events', lambda location, language: [event])
+        assert summary._event_blocks(HOME, 'fr', NOW, None)[0][0]['bodies'] == bodies
+
     def test_events_that_cannot_be_computed_give_an_empty_list(self, monkeypatch):
         """An error in the events aggregator leaves the events block empty instead of failing the summary."""
 

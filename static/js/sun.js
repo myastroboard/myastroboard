@@ -22,7 +22,7 @@ async function loadSun() {
         icon.className = 'p-2';
         const sunVisual = document.createElement('img');
         sunVisual.src = appUrl('/static/img/sun.svg');
-        sunVisual.alt = i18n.t('common.sun');
+        sunVisual.alt = i18n.t('common.labels.sun');
         sunVisual.width = 80;
         sunVisual.height = 80;
         sunVisual.loading = 'lazy';
@@ -80,7 +80,7 @@ async function loadSun() {
         };
 
         cardsRow.appendChild(createTimeCard(
-            'bi bi-sun icon-inline', i18n.t('common.sun'),
+            'bi bi-sun icon-inline', i18n.t('common.labels.sun'),
             'bi bi-sunset icon-inline', i18n.t('sun.sunset'), formatTimeThenDate(new Date(data.sun.sunset)),
             'bi bi-sunrise icon-inline', i18n.t('sun.sunrise'), formatTimeThenDate(new Date(data.sun.sunrise))
         ));

@@ -99,7 +99,7 @@ function buildObjectInfoCardHtml(data, opts = {}) {
     headCol.className = 'col';
     const h5 = document.createElement('h5');
     h5.className = 'mb-0';
-    DOMUtils.append(h5, DOMUtils.createIcon('bi bi-telescope icon-inline'), t('object_info.title', 'Object Information'));
+    DOMUtils.append(h5, DOMUtils.createIcon('bi bi-telescope icon-inline'), t('common.labels.object_information', 'Object Information'));
     headCol.appendChild(h5);
     headRow.appendChild(headCol);
     container.appendChild(headRow);
@@ -138,7 +138,7 @@ function buildObjectInfoCardHtml(data, opts = {}) {
     if (data.type) {
         const strong = document.createElement('strong');
         strong.textContent = data.type;
-        tilesRow.appendChild(mkTile('bi bi-tag text-primary', t('object_info.type_label', 'Type'), strong));
+        tilesRow.appendChild(mkTile('bi bi-tag text-primary', t('common.labels.type', 'Type'), strong));
     }
 
     if (data.coordinates) {
@@ -198,7 +198,7 @@ function buildObjectInfoCardHtml(data, opts = {}) {
         const textWrap = document.createElement('div');
         const lbl = document.createElement('small');
         lbl.className = 'text-muted d-block';
-        lbl.textContent = t('object_info.description_label', 'Description');
+        lbl.textContent = t('common.labels.description', 'Description');
         const p = document.createElement('p');
         p.className = 'mb-0 small mt-1';
         p.style.whiteSpace = 'pre-wrap';
@@ -258,7 +258,7 @@ async function showObjectInfoModal(identifier) {
 
     const t = (key, fb) => (typeof i18n !== 'undefined' && i18n.has(key)) ? i18n.t(key) : fb;
 
-    titleEl.textContent = `${escapeHtml(identifier)} - ${t('object_info.title', 'Object Information')}`;
+    titleEl.textContent = `${escapeHtml(identifier)} - ${t('common.labels.object_information', 'Object Information')}`;
 
     // Loading state
     DOMUtils.clear(bodyEl);

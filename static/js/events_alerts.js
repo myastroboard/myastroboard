@@ -434,7 +434,7 @@ function createEventTimeline(events) {
         if (event.visibility) {
             iconSpan.classList.add('bg-success');
             visibilityBadge.classList.add('bg-success');
-            visibilityBadge.textContent = i18n.t('calendar.visible');
+            visibilityBadge.textContent = i18n.t('common.labels.visible');
         } else {
             iconSpan.classList.add('bg-danger');
             visibilityBadge.classList.add('bg-danger');
@@ -497,7 +497,7 @@ function createEventTimeline(events) {
             altGraphBtn.type = 'button';
             altGraphBtn.className = 'btn btn-sm btn-outline-secondary mb-1';
             altGraphBtn.appendChild(DOMUtils.createIcon('bi bi-graph-up', 'icon-inline me-1'));
-            altGraphBtn.appendChild(document.createTextNode(i18n.t('skytonight.altitude_time_title')));
+            altGraphBtn.appendChild(document.createTextNode(i18n.t('common.labels.altitude_vs_time')));
             altGraphBtn.addEventListener('click', (evt) => {
                 evt.preventDefault();
                 if (typeof showAlttimePopup === 'function') {

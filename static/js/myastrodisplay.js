@@ -511,7 +511,7 @@ function _buildDeviceCard(device, locations) {
     saveBtn.type = 'button';
     saveBtn.className = 'btn btn-sm btn-outline-primary';
     saveBtn.appendChild(DOMUtils.createIcon('bi bi-save icon-inline'));
-    saveBtn.appendChild(document.createTextNode(` ${i18n.t('myastrodisplay.save')}`));
+    saveBtn.appendChild(document.createTextNode(` ${i18n.t('common.actions.save')}`));
     const revokeBtn = document.createElement('button');
     revokeBtn.type = 'button';
     revokeBtn.className = 'btn btn-sm btn-outline-danger ms-auto';

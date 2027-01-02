@@ -96,7 +96,7 @@ function _obsBuildRatingWidget(prefix, currentRating) {
         for (let i = 1; i <= 5; i++) {
             const starWrap = document.createElement('span');
             starWrap.className = 'd-inline-flex align-items-center justify-content-center observation-log-rating-star';
-            starWrap.title = i18n.t('observation_log.rating');
+            starWrap.title = i18n.t('common.labels.rating');
             starWrap.appendChild(DOMUtils.createIcon(_obsStarIconClass(value, i)));
             starWrap.addEventListener('click', (event) => {
                 const rect = starWrap.getBoundingClientRect();
@@ -109,7 +109,7 @@ function _obsBuildRatingWidget(prefix, currentRating) {
         }
         const label = document.createElement('span');
         label.className = 'text-muted small ms-1';
-        label.textContent = value > 0 ? value.toFixed(1) : i18n.t('observation_log.not_rated');
+        label.textContent = value > 0 ? value.toFixed(1) : i18n.t('common.labels.not_rated');
         wrap.appendChild(label);
     };
 
@@ -187,7 +187,7 @@ function _obsFormatIntegration(minutes) {
     if (!Number.isFinite(value) || value <= 0) return '';
     const hours = Math.floor(value / 60);
     const rest = Math.round(value % 60);
-    return hours > 0 ? `${hours}h${String(rest).padStart(2, '0')}` : i18n.t('observation_log.minutes_short', { minutes: rest });
+    return hours > 0 ? `${hours}h${String(rest).padStart(2, '0')}` : i18n.t('common.labels.minutes_short', { minutes: rest });
 }
 
 /** Name of a session's combination: as recorded when it was chosen (equipment snapshot), or
@@ -436,14 +436,14 @@ function renderObservationLogStats() {
         hero: {
             // An empty log still reads as a duration - see _saHours() for the same call.
             value: _obsFormatIntegration(stats.total_integration_minutes)
-                || i18n.t('observation_log.minutes_short', { minutes: 0 }),
-            label: i18n.t('observation_log.stat_integration'),
+                || i18n.t('common.labels.minutes_short', { minutes: 0 }),
+            label: i18n.t('common.labels.total_integration'),
         },
         figures: [
             {
                 icon: 'bi-moon-stars',
                 value: String(stats.total_sessions ?? 0),
-                label: i18n.t('observation_log.stat_sessions'),
+                label: i18n.t('common.labels.sessions'),
             },
             {
                 icon: 'bi-stars',
@@ -453,7 +453,7 @@ function renderObservationLogStats() {
             {
                 icon: 'bi-star-fill',
                 value: stats.average_rating != null ? _obsBuildStarRatingDisplay(stats.average_rating) : '-',
-                label: i18n.t('observation_log.stat_rating'),
+                label: i18n.t('common.labels.average_rating'),
             },
         ],
     });
@@ -649,7 +649,7 @@ function _obsBuildFilterBar() {
         observationLogFilters.search = search.value;
         _obsRenderSessionGrid();
     });
-    row.appendChild(_obsField('col-6 col-lg-3', i18n.t('observation_log.filter_search'), search, search.id));
+    row.appendChild(_obsField('col-6 col-lg-3', i18n.t('common.actions.search'), search, search.id));
 
     const fromDate = _obsInput('observation-log-from', 'date', observationLogFilters.fromDate);
     fromDate.addEventListener('change', () => {
@@ -672,7 +672,7 @@ function _obsBuildFilterBar() {
         observationLogFilters.locationId = locationSelect.value;
         _obsRenderSessionGrid();
     });
-    row.appendChild(_obsField('col-6 col-lg-2', i18n.t('observation_log.location'), locationSelect, locationSelect.id));
+    row.appendChild(_obsField('col-6 col-lg-2', i18n.t('common.labels.location'), locationSelect, locationSelect.id));
 
     const comboOptions = [{ value: '', label: i18n.t('observation_log.filter_all_combinations') }];
     observationLogCombinations.forEach(combo => comboOptions.push({ value: combo.id, label: combo.name || '?' }));
@@ -681,7 +681,7 @@ function _obsBuildFilterBar() {
         observationLogFilters.combinationId = comboSelect.value;
         _obsRenderSessionGrid();
     });
-    row.appendChild(_obsField('col-6 col-lg-2', i18n.t('observation_log.equipment'), comboSelect, comboSelect.id));
+    row.appendChild(_obsField('col-6 col-lg-2', i18n.t('common.labels.equipment'), comboSelect, comboSelect.id));
 
     const ratingOptions = [{ value: '', label: i18n.t('observation_log.filter_any_rating') }];
     [1, 2, 3, 4, 5].forEach(value => ratingOptions.push({
@@ -693,7 +693,7 @@ function _obsBuildFilterBar() {
         observationLogFilters.minRating = ratingSelect.value;
         _obsRenderSessionGrid();
     });
-    row.appendChild(_obsField('col-6 col-lg-2', i18n.t('observation_log.rating'), ratingSelect, ratingSelect.id));
+    row.appendChild(_obsField('col-6 col-lg-2', i18n.t('common.labels.rating'), ratingSelect, ratingSelect.id));
 
     const sortGroup = document.createElement('div');
     sortGroup.className = 'input-group';
@@ -854,7 +854,7 @@ function renderObservationSessionDetail(sessionId) {
     exportPdfButton.type = 'button';
     exportPdfButton.id = 'observation-log-export-pdf';
     exportPdfButton.className = 'btn btn-outline-secondary btn-sm';
-    DOMUtils.append(exportPdfButton, DOMUtils.createIcon('bi bi-filetype-pdf icon-inline'), i18n.t('observation_log.export_pdf'));
+    DOMUtils.append(exportPdfButton, DOMUtils.createIcon('bi bi-filetype-pdf icon-inline'), i18n.t('common.actions.export_pdf'));
     exportPdfButton.addEventListener('click', () => {
         const lang = typeof i18n?.getCurrentLanguage === 'function' ? i18n.getCurrentLanguage() : 'en';
         _obsTriggerPdfDownload(`${OBSERVATION_LOG_API}/${session.id}/export.pdf?lang=${encodeURIComponent(lang)}`);
@@ -917,9 +917,9 @@ function _obsBuildSessionSummaryCard(session) {
     grid.className = 'row row-cols-1 row-cols-sm-2 row-cols-lg-4 g-2';
 
     const rows = [
-        [i18n.t('observation_log.location'), session.location_name || i18n.t('observation_log.no_location')],
+        [i18n.t('common.labels.location'), session.location_name || i18n.t('observation_log.no_location')],
         [i18n.t('observation_log.default_equipment'), _obsCombinationLabel(session) || i18n.t('observation_log.no_equipment')],
-        [i18n.t('observation_log.total_integration'), _obsFormatIntegration(_obsSessionIntegration(session)) || '-'],
+        [i18n.t('common.labels.total_integration'), _obsFormatIntegration(_obsSessionIntegration(session)) || '-'],
         [i18n.t('observation_log.stat_targets'), String((session.entries || []).length)],
     ];
 
@@ -975,7 +975,7 @@ function _obsBuildNightsSection(session) {
     header.className = 'd-flex justify-content-between align-items-center mb-2';
     const title = document.createElement('h6');
     title.className = 'text-muted mb-0';
-    title.textContent = i18n.t('observation_log.nights_section');
+    title.textContent = i18n.t('common.labels.nights');
     header.appendChild(title);
 
     if (observationLogData.canEdit) {
@@ -1045,17 +1045,17 @@ function _obsBuildNightCard(session, night) {
         [i18n.t('observation_log.end_time'), night.end_time ? formatTimeThenDate(night.end_time) : '-'],
         [i18n.t('observation_log.sqm'), night.sqm != null ? String(night.sqm) : '-'],
         [
-            i18n.t('observation_log.seeing'),
+            i18n.t('common.labels.seeing'),
             night.seeing != null ? i18n.t('observation_log.seeing_value', { value: night.seeing }) : '-',
         ],
         [
-            i18n.t('observation_log.transparency'),
+            i18n.t('common.labels.transparency'),
             night.transparency != null
                 ? i18n.t('observation_log.transparency_value', { value: night.transparency })
                 : '-',
         ],
         [
-            i18n.t('observation_log.moon_illumination'),
+            i18n.t('common.labels.moon_illumination'),
             night.moon_illumination_percent != null
                 ? i18n.t('observation_log.moon_illumination_value', { value: Math.round(night.moon_illumination_percent) })
                 : '-',
@@ -1320,7 +1320,7 @@ function _obsBuildEntryActions(session, entry) {
             i18n.t('observation_log.view_altitude_chart')
         );
         chartButton.addEventListener('click', () => {
-            const title = `${entry.name || ''} - ${i18n.t('skytonight.altitude_time_title')}`;
+            const title = `${entry.name || ''} - ${i18n.t('common.labels.altitude_vs_time')}`;
             showAlttimePopup(title, entry.alttime_file, session.location_id);
         });
         actions.appendChild(chartButton);
@@ -1390,7 +1390,7 @@ function _obsBuildLocationFields(session) {
         _obsPrefillSqmFromPreset();
         _obsUpdateLocationMap();
     });
-    fragment.appendChild(_obsField('col-md-6', i18n.t('observation_log.location'), select, select.id));
+    fragment.appendChild(_obsField('col-md-6', i18n.t('common.labels.location'), select, select.id));
 
     const nameInput = _obsInput('observation-session-location-name', 'text', hasCustom ? session.location_name : '', {
         placeholder: i18n.t('observation_log.custom_location_placeholder'),
@@ -1604,7 +1604,7 @@ function showObservationSessionForm(session) {
         dateInput.addEventListener('change', () => _obsPrefillSkyConditionsIfToday(
             'observation-session-date', 'observation-session-seeing', 'observation-session-transparency'
         ));
-        form.appendChild(_obsField('col-md-4', `${i18n.t('observation_log.date')} *`, dateInput, dateInput.id));
+        form.appendChild(_obsField('col-md-4', `${i18n.t('common.labels.observation_date')} *`, dateInput, dateInput.id));
 
         const startInput = _obsInput('observation-session-start', 'datetime-local', '');
         form.appendChild(_obsField('col-md-4', i18n.t('observation_log.start_time'), startInput, startInput.id));
@@ -1615,7 +1615,7 @@ function showObservationSessionForm(session) {
 
     form.appendChild(_obsBuildLocationFields(session));
 
-    form.appendChild(_obsSectionHeader(i18n.t('observation_log.section_equipment')));
+    form.appendChild(_obsSectionHeader(i18n.t('common.labels.equipment')));
     const comboSelect = _obsSelect(
         'observation-session-combination',
         _obsBuildCombinationOptions(session),
@@ -1636,7 +1636,7 @@ function showObservationSessionForm(session) {
             label: i18n.t('observation_log.seeing_value', { value }),
         }));
         const seeingSelect = _obsSelect('observation-session-seeing', seeingOptions, '');
-        form.appendChild(_obsField('col-md-4', i18n.t('observation_log.seeing'), seeingSelect, seeingSelect.id));
+        form.appendChild(_obsField('col-md-4', i18n.t('common.labels.seeing'), seeingSelect, seeingSelect.id));
 
         const transparencyOptions = [{ value: '', label: i18n.t('observation_log.not_recorded') }];
         _OBS_SKY_SCALE.forEach(value => transparencyOptions.push({
@@ -1644,7 +1644,7 @@ function showObservationSessionForm(session) {
             label: i18n.t('observation_log.transparency_value', { value }),
         }));
         const transparencySelect = _obsSelect('observation-session-transparency', transparencyOptions, '');
-        form.appendChild(_obsField('col-md-4', i18n.t('observation_log.transparency'), transparencySelect, transparencySelect.id));
+        form.appendChild(_obsField('col-md-4', i18n.t('common.labels.transparency'), transparencySelect, transparencySelect.id));
     }
 
     const notes = document.createElement('textarea');
@@ -1652,7 +1652,7 @@ function showObservationSessionForm(session) {
     notes.id = 'observation-session-notes';
     notes.rows = 3;
     notes.value = session?.notes || '';
-    form.appendChild(_obsField('col-12', i18n.t('observation_log.notes'), notes, notes.id));
+    form.appendChild(_obsField('col-12', i18n.t('common.labels.notes'), notes, notes.id));
 
     const actions = document.createElement('div');
     actions.className = 'col-12 text-end';
@@ -1787,7 +1787,7 @@ function showObservationNightForm(sessionId, night) {
     dateInput.addEventListener('change', () => _obsPrefillSkyConditionsIfToday(
         'observation-night-date', 'observation-night-seeing', 'observation-night-transparency'
     ));
-    form.appendChild(_obsField('col-md-4', `${i18n.t('observation_log.date')} *`, dateInput, dateInput.id));
+    form.appendChild(_obsField('col-md-4', `${i18n.t('common.labels.observation_date')} *`, dateInput, dateInput.id));
 
     const startInput = _obsInput('observation-night-start', 'datetime-local', _obsToLocalInput(night?.start_time));
     form.appendChild(_obsField('col-md-4', i18n.t('observation_log.start_time'), startInput, startInput.id));
@@ -1807,7 +1807,7 @@ function showObservationNightForm(sessionId, night) {
         label: i18n.t('observation_log.seeing_value', { value }),
     }));
     const seeingSelect = _obsSelect('observation-night-seeing', seeingOptions, night?.seeing ?? '');
-    form.appendChild(_obsField('col-md-4', i18n.t('observation_log.seeing'), seeingSelect, seeingSelect.id));
+    form.appendChild(_obsField('col-md-4', i18n.t('common.labels.seeing'), seeingSelect, seeingSelect.id));
 
     const transparencyOptions = [{ value: '', label: i18n.t('observation_log.not_recorded') }];
     _OBS_SKY_SCALE.forEach(value => transparencyOptions.push({
@@ -1815,7 +1815,7 @@ function showObservationNightForm(sessionId, night) {
         label: i18n.t('observation_log.transparency_value', { value }),
     }));
     const transparencySelect = _obsSelect('observation-night-transparency', transparencyOptions, night?.transparency ?? '');
-    form.appendChild(_obsField('col-md-4', i18n.t('observation_log.transparency'), transparencySelect, transparencySelect.id));
+    form.appendChild(_obsField('col-md-4', i18n.t('common.labels.transparency'), transparencySelect, transparencySelect.id));
 
     const notes = document.createElement('textarea');
     notes.className = 'form-control';
@@ -1916,7 +1916,7 @@ async function showObservationEntryForm(sessionId, entry) {
     form.className = 'form row g-3';
     form.id = 'observation-entry-form';
 
-    form.appendChild(_obsSectionHeader(i18n.t('observation_log.section_target')));
+    form.appendChild(_obsSectionHeader(i18n.t('common.labels.target')));
 
     // Only shown for a multi-night session - for the overwhelmingly common single-night
     // case this would be a one-option dropdown adding nothing but clutter.
@@ -1927,7 +1927,7 @@ async function showObservationEntryForm(sessionId, entry) {
         const defaultNightId = entry?.night_id || (rawNights.length ? rawNights[rawNights.length - 1].id : '');
         const nightOptions = nightsSorted.map(night => ({ value: night.id, label: night.date || '' }));
         const nightSelect = _obsSelect('observation-entry-night', nightOptions, defaultNightId);
-        form.appendChild(_obsField('col-md-6', i18n.t('observation_log.target_night'), nightSelect, nightSelect.id));
+        form.appendChild(_obsField('col-md-6', i18n.t('common.labels.night'), nightSelect, nightSelect.id));
     }
 
     if (!entry) {
@@ -1988,7 +1988,7 @@ async function showObservationEntryForm(sessionId, entry) {
     typeSelect.id = 'observation-entry-type';
     populateObjectTypeSelect(typeSelect, entry?.type || '');
     if (entry) typeSelect.disabled = true;
-    form.appendChild(_obsField('col-md-6', i18n.t('observation_log.object_type'), typeSelect, typeSelect.id));
+    form.appendChild(_obsField('col-md-6', i18n.t('common.labels.object_type'), typeSelect, typeSelect.id));
 
     const constellations = await getConstellationsList();
     const constellationSelect = document.createElement('select');
@@ -2006,14 +2006,14 @@ async function showObservationEntryForm(sessionId, entry) {
         constellationSelect.appendChild(opt);
     });
     if (entry) constellationSelect.disabled = true;
-    form.appendChild(_obsField('col-md-6', i18n.t('observation_log.constellation'), constellationSelect, constellationSelect.id));
+    form.appendChild(_obsField('col-md-6', i18n.t('common.labels.constellation'), constellationSelect, constellationSelect.id));
 
     if (observationLogProjects.length || entry?.project_id) {
         const projectSelect = _obsBuildProjectSelect(entry);
         form.appendChild(_obsField('col-md-6', i18n.t('imaging_projects.entry_project'), projectSelect, projectSelect.id));
     }
 
-    form.appendChild(_obsSectionHeader(i18n.t('observation_log.section_equipment')));
+    form.appendChild(_obsSectionHeader(i18n.t('common.labels.equipment')));
     // Pre-select the *effective* combination - this entry's own override if it has one,
     // else the session's own default - as a real, concrete choice rather than a
     // separate "same as session" pseudo-option: what's shown here is exactly what this
@@ -2024,7 +2024,7 @@ async function showObservationEntryForm(sessionId, entry) {
         _obsBuildCombinationOptionsList(effectiveComboId || null),
         effectiveComboId
     );
-    form.appendChild(_obsField('col-md-6', i18n.t('observation_log.equipment'), comboSelect, comboSelect.id));
+    form.appendChild(_obsField('col-md-6', i18n.t('common.labels.equipment'), comboSelect, comboSelect.id));
 
     const comboChecklistWrap = document.createElement('div');
     comboChecklistWrap.className = 'col-md-6';
@@ -2057,7 +2057,7 @@ async function showObservationEntryForm(sessionId, entry) {
         min: '0', step: 'any',
     });
     integrationInput.addEventListener('input', () => { integrationInput.dataset.userEdited = 'true'; _obsRecomputeCapture(); });
-    form.appendChild(_obsField('col-md-4', i18n.t('observation_log.integration_minutes'), integrationInput, integrationInput.id));
+    form.appendChild(_obsField('col-md-4', i18n.t('common.labels.integration_minutes'), integrationInput, integrationInput.id));
 
     const captureHint = document.createElement('div');
     captureHint.className = 'col-12 form-text';
@@ -2070,7 +2070,7 @@ async function showObservationEntryForm(sessionId, entry) {
     ratingCol.className = 'col-12';
     const ratingLabel = document.createElement('label');
     ratingLabel.className = 'form-label d-block';
-    ratingLabel.textContent = i18n.t('observation_log.rating');
+    ratingLabel.textContent = i18n.t('common.labels.rating');
     ratingCol.appendChild(ratingLabel);
     ratingCol.appendChild(_obsBuildRatingWidget('observation-entry', entry?.rating ?? null));
     form.appendChild(ratingCol);
@@ -2080,7 +2080,7 @@ async function showObservationEntryForm(sessionId, entry) {
     notes.id = 'observation-entry-notes';
     notes.rows = 3;
     notes.value = entry?.notes || '';
-    form.appendChild(_obsField('col-12', i18n.t('observation_log.notes'), notes, notes.id));
+    form.appendChild(_obsField('col-12', i18n.t('common.labels.notes'), notes, notes.id));
 
     const actions = document.createElement('div');
     actions.className = 'col-12 text-end';
@@ -2191,7 +2191,7 @@ function _obsBuildFilterBreakdownSection(entry) {
     const addButton = document.createElement('button');
     addButton.type = 'button';
     addButton.className = 'btn btn-sm btn-outline-primary';
-    DOMUtils.append(addButton, DOMUtils.createIcon('bi bi-plus-lg icon-inline'), i18n.t('observation_log.filter_breakdown_add'));
+    DOMUtils.append(addButton, DOMUtils.createIcon('bi bi-plus-lg icon-inline'), i18n.t('common.actions.add_filter'));
     addButton.addEventListener('click', () => {
         const row = _obsBuildFilterBreakdownRow(null);
         rows.appendChild(row);
@@ -2242,8 +2242,8 @@ function _obsBuildFilterBreakdownRow(row) {
     const removeButton = document.createElement('button');
     removeButton.type = 'button';
     removeButton.className = 'btn btn-sm btn-outline-danger';
-    removeButton.title = i18n.t('observation_log.filter_breakdown_remove');
-    removeButton.setAttribute('aria-label', i18n.t('observation_log.filter_breakdown_remove'));
+    removeButton.title = i18n.t('common.actions.remove_filter');
+    removeButton.setAttribute('aria-label', i18n.t('common.actions.remove_filter'));
     removeButton.appendChild(DOMUtils.createIcon('bi bi-x-lg'));
     removeButton.addEventListener('click', () => { line.remove(); _obsSyncFilterBreakdownTotals(); });
 
@@ -2523,7 +2523,7 @@ function showObservationAttachPictureModal(sessionId, entryId) {
     form.appendChild(hint);
 
     const fileInput = _obsInput('observation-picture-file', 'file', '', { accept: 'image/*', required: 'required' });
-    form.appendChild(_obsField('col-12', `${i18n.t('observation_log.image_file')} *`, fileInput, fileInput.id));
+    form.appendChild(_obsField('col-12', `${i18n.t('common.labels.image_file')} *`, fileInput, fileInput.id));
 
     const notes = document.createElement('textarea');
     notes.className = 'form-control';
@@ -2556,7 +2556,7 @@ function showObservationAttachPictureModal(sessionId, entryId) {
 async function attachObservationEntryPicture(sessionId, entryId, submitButton) {
     const file = document.getElementById('observation-picture-file')?.files?.[0];
     if (!file) {
-        showMessage('error', i18n.t('observation_log.please_select_image'));
+        showMessage('error', i18n.t('common.labels.select_image'));
         return;
     }
     const tooLarge = fileTooLargeText(file);
@@ -2568,7 +2568,7 @@ async function attachObservationEntryPicture(sessionId, entryId, submitButton) {
     const originalLabel = submitButton?.textContent;
     if (submitButton) {
         submitButton.disabled = true;
-        submitButton.textContent = i18n.t('observation_log.uploading');
+        submitButton.textContent = i18n.t('common.labels.uploading');
     }
 
     try {
@@ -2750,7 +2750,7 @@ function showObservationAttachmentUploadModal(sessionId) {
         accept: '.jpg,.jpeg,.png,.webp,.pdf,.txt,.doc,.docx',
         required: 'required',
     });
-    form.appendChild(_obsField('col-12', `${i18n.t('observation_log.attachment_file')} *`, fileInput, fileInput.id));
+    form.appendChild(_obsField('col-12', `${i18n.t('common.labels.file')} *`, fileInput, fileInput.id));
 
     const hint = document.createElement('div');
     hint.className = 'col-12 form-text';
@@ -2790,7 +2790,7 @@ async function uploadObservationSessionAttachment(sessionId, submitButton) {
     const originalLabel = submitButton?.textContent;
     if (submitButton) {
         submitButton.disabled = true;
-        submitButton.textContent = i18n.t('observation_log.uploading');
+        submitButton.textContent = i18n.t('common.labels.uploading');
     }
 
     try {
@@ -2836,14 +2836,14 @@ function showObservationAttachmentRenameModal(sessionId, attachment) {
 
     const currentName = attachment.display_name || attachment.original_name || attachment.filename;
     const nameInput = _obsInput('observation-attachment-name', 'text', currentName, { maxlength: 200 });
-    form.appendChild(_obsField('col-12', i18n.t('observation_log.attachment_name'), nameInput, nameInput.id));
+    form.appendChild(_obsField('col-12', i18n.t('common.labels.name'), nameInput, nameInput.id));
 
     const actions = document.createElement('div');
     actions.className = 'col-12 text-end';
     const submit = document.createElement('button');
     submit.type = 'submit';
     submit.className = 'btn btn-primary';
-    submit.textContent = i18n.t('common.save');
+    submit.textContent = i18n.t('common.actions.save');
     actions.appendChild(submit);
     form.appendChild(actions);
 

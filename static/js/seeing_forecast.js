@@ -194,13 +194,13 @@ function buildForecastPointIconRow(point) {
     iconRow.appendChild(createSeeingMetricIcon(
         'bi bi-eye',
         getSeeingBadgeClass(point.seeing),
-        `${i18n.t('astro_weather.seeing')}: ${getLocalizedSeeingQuality(point.seeing, point.description)}`
+        `${i18n.t('common.labels.seeing')}: ${getLocalizedSeeingQuality(point.seeing, point.description)}`
     ));
 
     iconRow.appendChild(createSeeingMetricIcon(
         'bi bi-stars',
         getScaleColorClass(point.transparency, 8, true),
-        `${i18n.t('astro_weather.transparency')}: ${getLocalizedScaleLabel('transparency_scale', point.transparency, point.transparency_label)}`
+        `${i18n.t('common.labels.transparency')}: ${getLocalizedScaleLabel('transparency_scale', point.transparency, point.transparency_label)}`
     ));
 
     iconRow.appendChild(createSeeingMetricIcon(
@@ -222,7 +222,7 @@ function buildForecastPointIconRow(point) {
         iconRow.appendChild(createSeeingMetricIcon(
             'bi bi-droplet-half',
             humidityColor,
-            `${i18n.t('weather.humidity')}: ~${Math.round(point.humidity_percent)}${i18n.t('units.percent')}`
+            `${i18n.t('common.labels.humidity')}: ~${Math.round(point.humidity_percent)}${i18n.t('units.percent')}`
         ));
     }
 
@@ -390,11 +390,11 @@ async function loadSeeingForecast() {
 
     topRow.appendChild(createSeeingSummaryCard({
         iconClass: 'bi bi-speedometer2',
-        titleKey: 'seeing_forecast.current_conditions',
+        titleKey: 'common.labels.current_conditions',
         score: seeingData.now_quality_score,
         scoreLabel: getLocalizedQualityScoreLabel(seeingData.now_quality_score),
         subLines: [
-            `${i18n.t('astro_weather.seeing')}: ${getLocalizedSeeingQuality(seeingData.now, seeingData.now_description)}`,
+            `${i18n.t('common.labels.seeing')}: ${getLocalizedSeeingQuality(seeingData.now, seeingData.now_description)}`,
             i18n.t('seeing_forecast.data_source')
         ]
     }));
@@ -406,7 +406,7 @@ async function loadSeeingForecast() {
         score: bw ? bw.quality_score : null,
         scoreLabel: bw ? getLocalizedQualityScoreLabel(bw.quality_score) : null,
         subLines: bw ? [
-            `${i18n.t('common.time_label')}: ${formatTimeThenDateInTimezone(bw.start, configuredTimezone)}`,
+            `${i18n.t('common.labels.time')}: ${formatTimeThenDateInTimezone(bw.start, configuredTimezone)}`,
             `${i18n.t('common.duration')} ${bw.duration_hours}h`
         ] : null
     }));
@@ -418,7 +418,7 @@ async function loadSeeingForecast() {
         score: bsw ? bsw.seeing : null,
         scoreLabel: bsw ? getLocalizedSeeingQuality(bsw.seeing, bsw.description) : null,
         subLines: bsw ? [
-            `${i18n.t('common.time_label')}: ${formatTimeThenDateInTimezone(bsw.start, configuredTimezone)}`,
+            `${i18n.t('common.labels.time')}: ${formatTimeThenDateInTimezone(bsw.start, configuredTimezone)}`,
             `${i18n.t('common.duration')} ${bsw.duration_hours}h`
         ] : null
     }));

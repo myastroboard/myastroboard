@@ -107,7 +107,7 @@ async function openVisibilityCalendar(identifier, year, label) {
 
     // The identifier may be an internal target id: show the resolved name once it is known.
     const setTitle = (name) => {
-        titleEl.textContent = `${name} - ${_vcT('visibility_calendar.title', 'Visibility calendar')}`;
+        titleEl.textContent = `${name} - ${_vcT('common.labels.visibility_calendar', 'Visibility calendar')}`;
     };
     setTitle(label || id);
 
@@ -145,7 +145,7 @@ function _renderVisibilityCalendar(data, bodyEl) {
         DOMUtils.append(
             title,
             DOMUtils.createIcon('bi bi-calendar-range icon-inline text-primary'),
-            `${data.target?.name || _vcState.identifier} - ${_vcT('visibility_calendar.title', 'Visibility calendar')}`
+            `${data.target?.name || _vcState.identifier} - ${_vcT('common.labels.visibility_calendar', 'Visibility calendar')}`
         );
         header.appendChild(title);
     }
@@ -161,7 +161,7 @@ function _renderVisibilityCalendar(data, bodyEl) {
         const reasonKey =
             data.reason === 'moving_target'
                 ? 'visibility_calendar.unsupported_moving'
-                : 'visibility_calendar.unsupported_not_found';
+                : 'common.labels.coordinates_not_found';
         const fallback =
             data.reason === 'moving_target'
                 ? 'This is a solar-system body or comet - its coordinates change through the year, so a fixed calendar does not apply.'
@@ -402,7 +402,7 @@ function _vcRenderChart(canvas, data) {
                     spanGaps: false,
                 },
                 {
-                    label: _vcT('visibility_calendar.series_observable', 'Observable hours'),
+                    label: _vcT('common.labels.observable_hours', 'Observable hours'),
                     data: observable,
                     borderColor: 'rgba(120, 120, 120, 0.8)',
                     borderDash: [4, 4],
@@ -427,7 +427,7 @@ function _vcRenderChart(canvas, data) {
                 x: { ticks: { color: textColor }, grid: { color: gridColor } },
                 y: {
                     beginAtZero: true,
-                    title: { display: true, text: _vcT('visibility_calendar.axis_hours', 'Hours'), color: textColor },
+                    title: { display: true, text: _vcT('common.labels.hours', 'Hours'), color: textColor },
                     ticks: { color: textColor },
                     grid: { color: gridColor },
                 },

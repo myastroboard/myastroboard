@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -249,3 +250,54 @@ def test_empty_reference_and_translation_pass(tree, capsys):
     _write_fr(tree, '{}')
     assert validate_i18n.main() == 0
     assert 'i18n validation OK' in capsys.readouterr().out
+
+
+def _write_both(tree, extra):
+    for lang, base in (('en', REFERENCE), ('fr', FRENCH)):
+        text = json.dumps({**base, **extra, 'common': {**base['common'], **extra.get('common', {})}}, indent=2)
+        (tree / 'static' / 'i18n' / f'{lang}.json').write_text(text, encoding='utf-8')
+
+
+@pytest.mark.unit
+def test_repeating_a_shared_text_is_reported(tree, capsys):
+    """A page that redefines "Save" instead of using common.actions.save fails, and names the key to use."""
+    _write_both(tree, {'common': {'actions': {'save': 'Save'}}, 'equipment': {'form_save': 'Save '}})
+    assert validate_i18n.main() == 1
+    assert "'equipment.form_save' repeats the text of 'common.actions.save'" in capsys.readouterr().out
+
+
+@pytest.mark.unit
+def test_two_shared_keys_with_the_same_text_are_reported():
+    """The shared keys do not repeat each other either."""
+    data = {'common': {'actions': {'share': 'Share'}, 'labels': {'share': 'Share'}}}
+    assert validate_i18n.find_repeated_shared_texts(data) == [('common.labels.share', 'common.actions.share')]
+
+
+@pytest.mark.unit
+def test_other_texts_and_listed_exceptions_are_accepted():
+    """A longer text, another case, and a listed exception (the sky is "Clear") are not repetitions."""
+    data = {
+        'common': {'actions': {'clear': 'Clear', 'delete': 'Delete'}, 'labels': {'nights': 'Nights'}},
+        'settings': {'location_delete': 'Delete location'},
+        'community': {'stat_nights': 'nights'},
+        'week_outlook': {'verdict': {'clear': 'Clear'}},
+    }
+    assert validate_i18n.find_repeated_shared_texts(data) == []
+
+
+@pytest.mark.unit
+def test_every_shared_key_named_in_the_code_exists():
+    """A mistyped common.actions or common.labels key would show the key itself on the page."""
+    texts = validate_i18n.get_texts(json.loads((ROOT / 'static' / 'i18n' / 'en.json').read_text(encoding='utf-8')))
+    sources = [
+        path
+        for folder, pattern in (('static/js', '*.js'), ('templates', '*.html'), ('backend', '*.py'))
+        for path in (ROOT / folder).rglob(pattern)
+    ]
+    named = {
+        key
+        for path in sources
+        for key in re.findall(r'common\.(?:actions|labels)\.[a-z0-9_]+', path.read_text(encoding='utf-8'))
+    }
+    assert named
+    assert named <= texts.keys()
