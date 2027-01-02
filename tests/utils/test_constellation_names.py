@@ -43,6 +43,10 @@ class TestFullConstellationName:
         assert full_constellation_name('cygnus') == 'Cygnus'
         assert full_constellation_name('CANES VENATICI') == 'Canes Venatici'
 
+    def test_accented_name_is_normalized(self):
+        """Astropy spells Bootes with a diaeresis: it must not become a second constellation."""
+        assert full_constellation_name('Bo' + chr(0xF6) + 'tes') == 'Bootes'
+
     def test_surrounding_whitespace_is_stripped(self):
         assert full_constellation_name('  Cyg  ') == 'Cygnus'
 

@@ -12,6 +12,7 @@ exactly why the table used to exist as separate copies in ``observation/beginner
 and ``blueprints/skytonight_api.py``, each with a comment about dodging a circular import.
 """
 
+import unicodedata
 from typing import Any
 
 # The 88 constellations of the International Astronomical Union, in alphabetical order.
@@ -133,4 +134,6 @@ def full_constellation_name(value: Any) -> str:
     expanded = ABBREVIATION_TO_NAME.get(text)
     if expanded:
         return expanded
-    return _NAME_BY_LOWERCASE.get(text.lower(), text)
+    # Astropy writes Bootes with a diaeresis, this table without: compare without the accents
+    letters = unicodedata.normalize('NFD', text.lower())
+    return _NAME_BY_LOWERCASE.get(''.join(char for char in letters if not unicodedata.combining(char)), text)

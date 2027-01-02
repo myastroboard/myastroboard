@@ -29,9 +29,13 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   bookmarks still work ([CONFIGURATION.md](docs/CONFIGURATION.md#app-settings-tab-layout)).
 - MyAstroDisplay (myastrodisplay firmware): each event of the summary names its planets (`bodies`), for the screen to draw
   the right one ([MYASTRODISPLAY_API.md](docs/MYASTRODISPLAY_API.md)).
+- Sky map, redrawn to be readable: the best targets only, one color and shape per kind of object, a slider to move through
+  the night, your horizon, and the path of the target you select (SkyTonight -> Plot,
+  [SKYTONIGHT.md](docs/SKYTONIGHT.md#sky-map)).
 
 ### Fixes
 
+- Sky map: the constellation Bootes was listed twice in the filters.
 - SkyTonight: objects less than one degree south of the celestial equator (M 2, M 77 and about 120 others) were placed as
   far north of it. Their altitude, score and framing are right after the next calculation.
 - Calendar: oppositions and greatest elongations are dated to their exact moment; an opposition used to read "today" for

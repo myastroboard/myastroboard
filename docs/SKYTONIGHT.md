@@ -10,7 +10,7 @@ The SkyTonight tab shows the results of the last calculation, in sub-tabs:
 
 | Sub-tab | What you do there |
 |---|---|
-| **Plot** | A polar map of the sky with the path of every target tonight; filter by category and AstroScore, click a target to inspect it |
+| **Plot** | A map of the sky at any hour of tonight, with the best targets; filter by kind of object, AstroScore or constellation, and select a target to see its path ([Sky map](#sky-map)) |
 | **Deep Sky Objects** | The ranked table: sort by AstroScore, filter by type, constellation, size, magnitude or equipment fit ([Advanced DSO filters](#advanced-dso-filters)); "Tonight for you" picks a few targets for your level ([BEGINNER_EXPERIENCE.md](BEGINNER_EXPERIENCE.md)) |
 | **Beginner** | The curated starter list (can be hidden in My settings) |
 | **Solar System Bodies**, **Comets** | The Moon, planets and comets observable tonight |
@@ -28,6 +28,24 @@ The results are recomputed twice a day, before dusk and after dawn ([Scheduler](
 **Run SkyTonight Now** in App settings -> SkyTonight recomputes them at once.
 
 ---
+
+### Sky map
+
+The **Plot** sub-tab shows the sky at one moment of the night: north at the top, the zenith in the centre, the horizon
+at the edge. It opens on the current time during the night, and on the middle of the night otherwise.
+
+- **Time slider**: moves the whole sky through the night, in steps of 5 minutes. Positions between two calculated
+  samples (about every 30 minutes) are interpolated.
+- **Targets shown**: the best 50 by default, or 25, 100, or all of them. The Moon and the planets are always there as
+  landmarks, whatever their score.
+- **Marks**: the color and the shape give the kind of object, the size gives the AstroScore. A mark is faded when the
+  target is too low to be observed.
+- **Shaded ring**: what your horizon profile hides, or what is below the minimum altitude, whichever is higher.
+- **Selected target**: click a mark or a row of the table. Its path is drawn with the hours, and its altitude chart is
+  one click away.
+
+The times of the samples are recorded by the calculation. Results from before this version have none: the map then shows
+the middle of the night without the slider, until the next calculation.
 
 ## Advanced DSO filters
 
@@ -681,7 +699,7 @@ All paths are relative to `/data/skytonight/`.
 | `calculations/dso_results.json` | Deep-sky objects passing all constraints, sorted by AstroScore desc. Each entry also carries `surface_brightness` (mean mag/arcmin^2 from integrated magnitude + catalogue size, or `null`) and `hourly_altitude` (a compact `[{h, alt}]` vector, altitude linearly interpolated to the top of each local hour spanned by the night grid) - both feed the v1.4 advanced DSO filters without re-reading per-target alttime files |
 | `calculations/bodies_results.json` | Solar-system bodies (planets, Moon, etc.) |
 | `calculations/comets_results.json` | Comets from MPC |
-| `calculations/skymap_data.json` | Sky map trajectory data (az/alt arrays per visible target) |
+| `calculations/skymap_data.json` | Sky map trajectory data: `times_utc`, and `az` / `alt` arrays on the same samples per visible target |
 | `calculations/calculation_results.json` | Metadata-only file written last; signals that all calculation files are complete |
 | `outputs/<id>_alttime.json` | Altitude-vs-time series for the popup chart (15-min resolution) |
 | `runtime/scheduler_status.json` | Scheduler run state, progress, last duration |

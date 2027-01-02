@@ -131,6 +131,8 @@ class _FakeMoon:
 class _FakeTimes:
     """Minimal stand-in for an Astropy Time array used only for indexing."""
 
+    isot = ['2026-04-01T20:00:00.000', '2026-04-01T20:15:00.000']
+
     def __init__(self):
         self._data = [
             datetime(2026, 5, 28, 21, 0, tzinfo=UTC),

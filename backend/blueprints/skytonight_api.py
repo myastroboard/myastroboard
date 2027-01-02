@@ -2081,6 +2081,9 @@ def get_skytonight_skymap_api():
         return jsonify(
             {
                 'targets': targets,
+                # Times of the 'alt' / 'az' samples; missing from files written before they were recorded
+                'times_utc': data.get('times_utc') or [],
+                'timezone': request_location.get('timezone') or 'UTC',
                 'constraints': {
                     'altitude_constraint_min': float(constraints.get('altitude_constraint_min', 30)),
                     'horizon_profile': request_location.get('horizon_profile') or [],

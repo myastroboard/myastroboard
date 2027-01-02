@@ -4,6 +4,7 @@ Tests core calculation functions including AstroScore, altitude calculations,
 and time conversions.
 """
 
+import copy
 import os
 import tempfile
 from datetime import UTC, datetime, timedelta
@@ -3218,6 +3219,39 @@ class TestRunCalculationsMiscBranches:
         monkeypatch.setattr(calc, 'load_targets_dataset', lambda: {'targets': [{'magnitude': 'bad'}], 'lookup': {}})
         result = run_calculations(self._CONFIG)
         assert result['counts'] == {'deep_sky': 0, 'bodies': 0, 'comets': 0}
+
+    def test_skymap_file_gives_the_time_of_each_sample(self, monkeypatch):
+        """The map places the sky at a given hour: one UTC time per 'alt' / 'az' value."""
+        from astropy.time import Time
+
+        from skytonight.skytonight_models import SkyTonightTarget as ST
+
+        self._setup(monkeypatch)
+        times = Time([f'2026-05-28T21:{minute:02d}:00.000' for minute in (0, 15, 30, 45)], scale='utc')
+        monkeypatch.setattr(calc, '_sample_times', lambda *a: times)
+        monkeypatch.setattr(calc, '_save_alttime_json', lambda *a, **kw: None)
+        monkeypatch.setattr(calc, 'get_skymap_file', lambda *_a: 'skymap.json')
+        saved = {}
+        # Copied as a file would be: the calculation empties its lists once they are saved
+        monkeypatch.setattr(calc, 'save_json_file', lambda path, data: saved.update({path: copy.deepcopy(data)}))
+        body = ST(
+            target_id='body-jupiter',
+            category='bodies',
+            object_type='Planet',
+            preferred_name='Jupiter',
+            catalogue_names={'Bodies': 'Jupiter'},
+            source_catalogues=['Bodies'],
+            metadata={},
+        )
+        monkeypatch.setattr(calc, 'load_targets_dataset', lambda: {'targets': [body], 'lookup': {}})
+        result = {'preferred_name': 'Jupiter', 'astro_score': 0.7, 'object_type': 'Planet', 'constellation': ''}
+        series = np.array([10.0, 20.0, 30.0, 40.0])
+        monkeypatch.setattr(calc, '_compute_body_result', lambda *a, **kw: (result, series, series))
+
+        run_calculations(self._CONFIG)
+
+        assert saved['skymap.json']['times_utc'] == ['2026-05-28T21:00:00', '2026-05-28T21:30:00']
+        assert saved['skymap.json']['targets'][0]['alt'] == [10.0, 30.0]
 
     def test_body_with_none_alt_skips_skymap_and_alttime(self, monkeypatch):
         """_compute_body_result returns (result, None, None)."""

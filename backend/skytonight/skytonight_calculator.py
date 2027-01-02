@@ -1843,7 +1843,9 @@ def run_calculations(
     skymap_entries.sort(key=lambda e: e['score'], reverse=True)
     for rank, entry in enumerate(skymap_entries, start=1):
         entry['n'] = rank
-    save_json_file(skymap_file, {'targets': skymap_entries})
+    # Same 1-in-2 sampling as the 'alt' and 'az' series, same bare UTC format as the alt-time files
+    skymap_times = [str(value)[:19] for value in times.isot[::2]]
+    save_json_file(skymap_file, {'times_utc': skymap_times, 'targets': skymap_entries})
 
     _calculation_progress.clear()
 

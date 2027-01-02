@@ -52,17 +52,180 @@ button.in-astrodex-badge:focus-visible {
     white-space: nowrap;
 }
 
-/* ── Interactive Sky Map (Plotly polar chart) ─────────────────────────────── */
+/* ── Sky map ─────────────────────────────────────────────────────────────── */
+/* The map is a night sky in every theme. static/js/skytonight_sky_map.js reads these colors. Galaxies,
+   nebulae and clusters were checked for color blindness on --sky-map-bg; each family has its own shape too. */
+:root {
+    --sky-map-bg: #0a1526;
+    --sky-map-hidden: rgba(138, 158, 190, 0.17);
+    --sky-map-grid: rgba(180, 205, 245, 0.16);
+    --sky-map-ink: #eef3fb;
+    --sky-map-ink-muted: #94a6c2;
+    --sky-map-galaxies: #338ced;
+    --sky-map-nebulae: #e76624;
+    --sky-map-clusters: #00a888;
+    --sky-map-other: #7d8aa0;
+    --sky-map-comets: #b9c6da;
+    --sky-map-bodies: #f6e3a6;
+}
+
+html[data-theme="red"] {
+    --sky-map-bg: #140505;
+    --sky-map-hidden: rgba(255, 120, 120, 0.13);
+    --sky-map-grid: rgba(255, 120, 120, 0.18);
+    --sky-map-ink: #ffc9c9;
+    --sky-map-ink-muted: #b97070;
+    --sky-map-galaxies: #ff8a8a;
+    --sky-map-nebulae: #e23c3c;
+    --sky-map-clusters: #c96a6a;
+    --sky-map-other: #8a4545;
+    --sky-map-comets: #e6a3a3;
+    --sky-map-bodies: #ffd9d9;
+}
+
 .sky-map-plotly {
     width: 100%;
     height: min(calc(100vh - 220px), 780px);
     min-height: 420px;
-    border-radius: var(--border-radius-half);
     overflow: hidden;
 }
 
-.sky-map-plotly .js-plotly-plot {
-    border-radius: var(--border-radius-half);
+@media (max-width: 575.98px) {
+    .sky-map-plotly {
+        height: auto;
+        min-height: 0;
+        aspect-ratio: 1;
+    }
+}
+
+.sky-map-time {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    white-space: nowrap;
+}
+
+.sky-map-time-value {
+    min-width: 4.5rem;
+    font-size: 1.35rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.sky-map-detail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1.25rem;
+    min-height: 3.5rem;
+    margin-top: 0.5rem;
+    padding: 0.6rem 0.9rem;
+    border: 1px solid var(--surface-border);
+    border-radius: var(--border-radius);
+    background: color-mix(in srgb, var(--surface-elevated) 88%, transparent);
+}
+
+.sky-map-detail-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.sky-map-hidden-swatch {
+    flex: none;
+    width: 1.75rem;
+    height: 0.8rem;
+    border-radius: 3px;
+    background: linear-gradient(var(--sky-map-hidden), var(--sky-map-hidden)), var(--sky-map-bg);
+}
+
+.sky-map-swatch {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    border-radius: 50%;
+    background: var(--sky-map-bg);
+}
+
+.sky-map-swatch-galaxies { fill: var(--sky-map-galaxies); }
+.sky-map-swatch-nebulae { fill: var(--sky-map-nebulae); }
+.sky-map-swatch-clusters { fill: var(--sky-map-clusters); }
+.sky-map-swatch-other { fill: var(--sky-map-other); }
+.sky-map-swatch-comets { fill: var(--sky-map-comets); }
+.sky-map-swatch-bodies { fill: var(--sky-map-bodies); }
+
+.sky-map-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.26rem 0.7rem;
+    border: 1px solid var(--surface-border-strong);
+    border-radius: var(--border-radius-pill);
+    background: transparent;
+    color: var(--text-grey);
+    font-size: 0.78rem;
+}
+
+.sky-map-chip[aria-pressed="true"] {
+    border-color: var(--bs-primary);
+    background: color-mix(in srgb, var(--bs-primary) 16%, transparent);
+    color: var(--text-color);
+    font-weight: 600;
+}
+
+.sky-map-chip[aria-pressed="false"] .sky-map-swatch {
+    opacity: 0.45;
+}
+
+.sky-map-limits .btn.active {
+    border-color: var(--bs-primary);
+    background: var(--bs-primary);
+    color: var(--bs-white);
+}
+
+.sky-map-range::-webkit-slider-thumb {
+    background: var(--bs-primary);
+}
+
+.sky-map-range::-moz-range-thumb {
+    background: var(--bs-primary);
+}
+
+/* Beside the map, the table takes the height that is left. */
+@media (min-width: 1200px) {
+    .sky-map-list {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .sky-map-list .sky-map-legend-wrap {
+        flex: 1 1 0;
+        max-height: none;
+    }
+}
+
+.sky-map-name {
+    max-width: calc(100% - 1.6rem);
+    margin-left: 0.4rem;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.sky-map-legend tbody tr {
+    cursor: pointer;
+}
+
+.sky-map-legend tbody tr.sky-map-row-selected td {
+    background: color-mix(in srgb, var(--bs-primary) 18%, transparent);
+    font-weight: 600;
 }
 
 /* ── Sky Map legend card ─────────────────────────────────────────────────── */
@@ -97,13 +260,6 @@ button.in-astrodex-badge:focus-visible {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-/* ── Sky Map filter buttons ─────────────────────────────────────────────── */
-.sky-map-filter-btn {
-    font-size: 0.78rem;
-    padding: 0.26rem 0.66rem;
-    border-radius: var(--border-radius-pill);
 }
 
 #skytonight-tab .card {
@@ -249,7 +405,7 @@ html[data-theme="red"] .astroscore-badge-poor {
 
 /* ── Sky Map constellation filter pills ─────────────────────────────────── */
 .sky-map-constellation-filter {
-    max-height: 90px;
+    max-height: 150px;
     overflow-y: auto;
 }
 
