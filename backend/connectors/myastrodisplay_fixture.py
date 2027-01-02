@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from connectors.myastrodisplay_summary import event_bodies
 from utils.constants import DATA_DIR
 from utils.logging_config import get_logger
 
@@ -60,6 +61,7 @@ def _events(items: Any, anchor: datetime, tz: ZoneInfo) -> list[dict[str, Any]]:
                 'at': when.isoformat(timespec='seconds'),
                 'kind': str(item.get('kind') or 'custom_event'),
                 'title': str(item.get('title') or '')[:80],
+                'bodies': event_bodies(item['bodies'] if isinstance(item.get('bodies'), list) else []),
                 'importance': item.get('importance'),
                 'alert_min': item.get('alert_min'),
             }

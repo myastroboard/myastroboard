@@ -375,7 +375,7 @@ function movePlanTargetItemInDom(entryId, direction) {
 
 function makePlanActionButton(labelKey, className, onClick) {
     let iconClass = null;
-    if (labelKey === 'plan_my_night.export_pdf') {
+    if (labelKey === 'common.actions.export_pdf') {
         iconClass = 'bi bi-filetype-pdf';
     } else if (labelKey === 'plan_my_night.export_csv') {
         iconClass = 'bi bi-filetype-csv';
@@ -647,7 +647,7 @@ function _planVisibilityBadge(entry) {
     DOMUtils.append(
         badge,
         DOMUtils.createIcon('bi bi-exclamation-triangle-fill icon-inline'),
-        ` ${i18n.t('plan_my_night.visibility_badge_label')}`
+        ` ${i18n.t('common.labels.not_visible')}`
     );
     return badge;
 }
@@ -986,9 +986,9 @@ async function buildPlanSummaryGraph(container, entries, plan, timeline) {
     footerRow.appendChild(mkBadge('#198754', i18n.t('plan_my_night.plan_status_current') || 'Active'));
     footerRow.appendChild(mkBadge('#fd7e14', i18n.t('plan_my_night.plan_status_previous') || 'Expired'));
     footerRow.appendChild(mkBadge('#6c757d', i18n.t('skytonight.planned') || 'Planned'));
-    footerRow.appendChild(mkBadge('#ef4444', i18n.t('astro_weather.now_badge') || 'Now', true));
+    footerRow.appendChild(mkBadge('#ef4444', i18n.t('common.labels.now') || 'Now', true));
     if (bands.some(b => b.warningStatus && b.warningStatus !== 'ok')) {
-        footerRow.appendChild(mkBadge('#6f42c1', i18n.t('plan_my_night.visibility_badge_label'), true, 'bi-exclamation-triangle-fill'));
+        footerRow.appendChild(mkBadge('#6f42c1', i18n.t('common.labels.not_visible'), true, 'bi-exclamation-triangle-fill'));
     }
 
     container.appendChild(footerRow);
@@ -1116,7 +1116,7 @@ function _planOptimizeRow(previewEntry) {
         badge.textContent = _planVisibilityWarningText(vis);
     } else {
         badge.className = 'badge bg-success';
-        badge.textContent = i18n.t('plan_my_night.optimize_ok');
+        badge.textContent = i18n.t('common.labels.observable');
     }
     statusTd.appendChild(badge);
 
@@ -1167,7 +1167,7 @@ async function openPlanOptimizeModal() {
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
     [
-        i18n.t('plan_my_night.export_pdf_col_target'),
+        i18n.t('common.labels.target'),
         i18n.t('plan_my_night.optimize_col_time'),
         i18n.t('plan_my_night.optimize_col_status'),
     ].forEach(text => {
@@ -1392,7 +1392,7 @@ function renderPlanMyNight(payload) {
                 const cidParam = currentPlanCombinationId ? `&combination_id=${encodeURIComponent(currentPlanCombinationId)}` : '';
                 _triggerDownload(appUrl(`/api/plan-my-night/export.csv?lang=${encodeURIComponent(lang)}${cidParam}`));
             });
-            const exportPdfBtn = makePlanActionButton('plan_my_night.export_pdf', 'btn btn-outline-primary btn-sm', async () => {
+            const exportPdfBtn = makePlanActionButton('common.actions.export_pdf', 'btn btn-outline-primary btn-sm', async () => {
                 const lang = typeof i18n?.getCurrentLanguage === 'function' ? i18n.getCurrentLanguage() : 'en';
                 const cidParam = currentPlanCombinationId ? `&combination_id=${encodeURIComponent(currentPlanCombinationId)}` : '';
                 _triggerDownload(appUrl(`/api/plan-my-night/export.pdf?lang=${encodeURIComponent(lang)}${cidParam}`));
@@ -1559,7 +1559,7 @@ function renderPlanMyNight(payload) {
     zoneHelpBtn.setAttribute('data-bs-target', '#plan-observable-zone-help');
     zoneHelpBtn.setAttribute('aria-expanded', 'false');
     zoneHelpBtn.setAttribute('aria-controls', 'plan-observable-zone-help');
-    DOMUtils.append(zoneHelpBtn, DOMUtils.createIcon('bi bi-question-circle me-1'), i18n.t('plan_my_night.observable_zone_help_toggle'));
+    DOMUtils.append(zoneHelpBtn, DOMUtils.createIcon('bi bi-question-circle me-1'), i18n.t('common.actions.learn_more'));
 
     const zoneHelpCollapse = document.createElement('div');
     zoneHelpCollapse.className = 'collapse mb-2';
@@ -1748,7 +1748,7 @@ function renderPlanMyNight(payload) {
             DOMUtils.append(capturedBadge, DOMUtils.createIcon('bi bi-check-circle-fill icon-inline'), tSkyTonightCompat('captured'));
             controls.appendChild(capturedBadge);
         } else {
-            const addToAstrodexBtn = makePlanActionButton('plan_my_night.add_to_astrodex', 'btn btn-primary btn-sm', async () => {
+            const addToAstrodexBtn = makePlanActionButton('common.actions.add_to_astrodex', 'btn btn-primary btn-sm', async () => {
                 const cidParam = currentPlanCombinationId ? `?combination_id=${encodeURIComponent(currentPlanCombinationId)}` : '';
                 const response = await fetchJSON(`/api/plan-my-night/targets/${encodeURIComponent(entry.id)}/add-to-astrodex${cidParam}`, { method: 'POST' });
                 if (response && response.reason === 'already_in_astrodex') {
@@ -1778,7 +1778,7 @@ function renderPlanMyNight(payload) {
             );
             controls.appendChild(doneBtn);
 
-            const removeBtn = makePlanActionButton('plan_my_night.remove_target', 'btn btn-danger btn-sm', async () => {
+            const removeBtn = makePlanActionButton('common.actions.remove', 'btn btn-danger btn-sm', async () => {
                 const cidParam = currentPlanCombinationId ? `?combination_id=${encodeURIComponent(currentPlanCombinationId)}` : '';
                 await fetchJSON(`/api/plan-my-night/targets/${encodeURIComponent(entry.id)}${cidParam}`, { method: 'DELETE' });
                 await loadPlanMyNight();
@@ -1832,7 +1832,7 @@ function renderPlanMyNight(payload) {
             });
             details.appendChild(durationSaveBtn);
 
-            const moveUpBtn = makePlanIconActionButton('plan_my_night.move_up', 'btn btn-secondary btn-sm', 'bi bi-arrow-up', async () => {
+            const moveUpBtn = makePlanIconActionButton('common.actions.move_up', 'btn btn-secondary btn-sm', 'bi bi-arrow-up', async () => {
                 await fetchJSON(`/api/plan-my-night/targets/${encodeURIComponent(entry.id)}/reorder`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1849,7 +1849,7 @@ function renderPlanMyNight(payload) {
             moveUpBtn.disabled = index === 0;
             details.appendChild(moveUpBtn);
 
-            const moveDownBtn = makePlanIconActionButton('plan_my_night.move_down', 'btn btn-secondary btn-sm', 'bi bi-arrow-down', async () => {
+            const moveDownBtn = makePlanIconActionButton('common.actions.move_down', 'btn btn-secondary btn-sm', 'bi bi-arrow-down', async () => {
                 await fetchJSON(`/api/plan-my-night/targets/${encodeURIComponent(entry.id)}/reorder`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1872,8 +1872,8 @@ function renderPlanMyNight(payload) {
         const astroInfoValues = [];
         const rightAscensionLabel = tSkyTonightCompat('right_ascension');
         const declinationLabel = tSkyTonightCompat('declination');
-        const magLabel = tSkyTonightCompat('table_mag');
-        const sizeLabel = tSkyTonightCompat('table_size');
+        const magLabel = i18n.t('common.labels.mag');
+        const sizeLabel = i18n.t('common.labels.size');
         const fotoLabel = tSkyTonightCompat('table_foto');
 
         if (entry.ra) {
@@ -1912,7 +1912,7 @@ function renderPlanMyNight(payload) {
             alttimeButton.className = 'btn btn-outline-primary btn-sm mt-1';
             DOMUtils.append(alttimeButton, DOMUtils.createIcon('bi bi-graph-up-arrow icon-inline'), i18n.t('settings.feature_alttime'));
             alttimeButton.addEventListener('click', () => {
-                const targetTitle = `${entry.name || entry.target_name || 'Target'} - ${i18n.t('skytonight.altitude_time_title') || 'Altitude vs Time'}`;
+                const targetTitle = `${entry.name || entry.target_name || 'Target'} - ${i18n.t('common.labels.altitude_vs_time') || 'Altitude vs Time'}`;
                 showAlttimePopup(targetTitle, entry.alttime_file, plan.location_id);
             });
             item.appendChild(alttimeButton);
@@ -1923,7 +1923,7 @@ function renderPlanMyNight(payload) {
             const framingButton = document.createElement('button');
             framingButton.type = 'button';
             framingButton.className = 'btn btn-outline-primary btn-sm mt-1 ms-1';
-            DOMUtils.append(framingButton, DOMUtils.createIcon('bi bi-aspect-ratio icon-inline'), i18n.t('framing.title'));
+            DOMUtils.append(framingButton, DOMUtils.createIcon('bi bi-aspect-ratio icon-inline'), i18n.t('common.labels.framing'));
             // Open on the plan's own combination: it is the one the night will be shot with.
             framingButton.addEventListener('click', () => openFraming(framingName, { combinationId: currentPlanCombinationId }));
             item.appendChild(framingButton);

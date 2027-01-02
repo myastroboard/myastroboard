@@ -690,10 +690,10 @@ function buildShareFormatControl(options, onChange) {
 function buildShareThemeControl(options, onChange) {
     return _shRadioGroup(
         `share-theme-${_shNextUid()}`,
-        _shT('share.theme', 'Theme'),
+        _shT('common.labels.theme', 'Theme'),
         [
-            { value: 'dark', label: _shT('share.theme_dark', 'Dark') },
-            { value: 'light', label: _shT('share.theme_light', 'Light') },
+            { value: 'dark', label: _shT('common.labels.theme_dark', 'Dark') },
+            { value: 'light', label: _shT('common.labels.theme_light', 'Light') },
         ],
         options.theme,
         (value) => {
@@ -791,7 +791,7 @@ async function openShareCard(model) {
     const bodyEl = document.getElementById(`${SHARE_MODAL_ID}_body`);
     if (!modalEl || !titleEl || !bodyEl || !model) return;
 
-    titleEl.textContent = model.title || _shT('share.title', 'Share');
+    titleEl.textContent = model.title || _shT('common.actions.share', 'Share');
     DOMUtils.clear(bodyEl);
     bodyEl.appendChild(DOMUtils.createSpinnerWrapper(_shT('common.loading', 'Loading...')));
     openModal(modalEl, { returnToPrevious: true }); // a picture is shared from its Astrodex sheet
@@ -853,7 +853,7 @@ async function openShareCard(model) {
     const downloadBtn = document.createElement('button');
     downloadBtn.type = 'button';
     downloadBtn.className = 'btn btn-primary';
-    DOMUtils.append(downloadBtn, DOMUtils.createIcon('bi bi-download icon-inline'), ` ${_shT('share.download', 'Download')}`);
+    DOMUtils.append(downloadBtn, DOMUtils.createIcon('bi bi-download icon-inline'), ` ${_shT('common.actions.download', 'Download')}`);
     actions.appendChild(downloadBtn);
 
     const filename = `${_shSlug(model.filename || model.heading)}.png`;
@@ -867,7 +867,7 @@ async function openShareCard(model) {
         const shareBtn = document.createElement('button');
         shareBtn.type = 'button';
         shareBtn.className = 'btn btn-outline-primary';
-        DOMUtils.append(shareBtn, DOMUtils.createIcon('bi bi-share icon-inline'), ` ${_shT('share.share', 'Share')}`);
+        DOMUtils.append(shareBtn, DOMUtils.createIcon('bi bi-share icon-inline'), ` ${_shT('common.actions.share', 'Share')}`);
         shareBtn.addEventListener('click', async () => {
             const blob = await _shCanvasToBlob(canvas);
             if (!blob) return;
@@ -917,7 +917,7 @@ function _shFormatMinutes(minutes) {
     if (!Number.isFinite(value) || value <= 0) return '';
     const hours = Math.floor(value / 60);
     const rest = Math.round(value % 60);
-    if (hours <= 0) return _shT('share.minutes', '{minutes} min', { minutes: rest });
+    if (hours <= 0) return _shT('common.labels.minutes_short', '{minutes} min', { minutes: rest });
     return `${hours}h${String(rest).padStart(2, '0')}`;
 }
 
@@ -943,15 +943,15 @@ function shareAstrodexPicture(item, picture, labels = {}) {
         subheading: [labels.type, labels.constellation].filter(Boolean).join(' - '),
         imageUrl: appUrl(`/api/astrodex/images/${encodeURIComponent(picture.filename)}`),
         facts: [
-            { id: 'date', label: _shT('share.fact_date', 'Date'), value: labels.date || '' },
-            { id: 'equipment', label: _shT('share.fact_equipment', 'Equipment'), value: labels.equipment || '' },
+            { id: 'date', label: _shT('common.labels.date', 'Date'), value: labels.date || '' },
+            { id: 'equipment', label: _shT('common.labels.equipment', 'Equipment'), value: labels.equipment || '' },
             { id: 'exposures', label: _shT('share.fact_exposures', 'Exposures'), value: exposures },
             {
                 id: 'integration',
-                label: _shT('share.fact_integration', 'Integration'),
+                label: _shT('common.labels.integration', 'Integration'),
                 value: _shFormatMinutes(picture.integration_minutes),
             },
-            { id: 'filters', label: _shT('share.fact_filters', 'Filters'), value: picture.combination_id ? '' : picture.filters || '' },
+            { id: 'filters', label: _shT('common.labels.filters', 'Filters'), value: picture.combination_id ? '' : picture.filters || '' },
         ],
     });
 }
@@ -985,17 +985,17 @@ function shareObservationSession(session, labels = {}) {
         imageUrl: labels.imageUrl || '',
         hero: integration ? { value: integration, label: _shT('share.hero_integration', 'total integration') } : null,
         facts: [
-            { id: 'targets', label: _shT('share.fact_targets', 'Targets'), value: entries.length ? String(entries.length) : '' },
-            { id: 'nights', label: _shT('share.fact_nights', 'Nights'), value: nights.length > 1 ? String(nights.length) : '' },
+            { id: 'targets', label: _shT('common.labels.targets', 'Targets'), value: entries.length ? String(entries.length) : '' },
+            { id: 'nights', label: _shT('common.labels.nights', 'Nights'), value: nights.length > 1 ? String(nights.length) : '' },
             { id: 'sqm', label: _shT('share.fact_sqm', 'Sky (SQM)'), value: sqm ? sqm.toFixed(2) : '' },
             {
                 id: 'moon',
-                label: _shT('share.fact_moon', 'Moon'),
+                label: _shT('common.labels.moon', 'Moon'),
                 value: moonAverage !== null ? `${Math.round(moonAverage)}%` : '',
             },
         ],
         list: {
-            title: _shT('share.list_targets', 'Targets'),
+            title: _shT('common.labels.targets', 'Targets'),
             items: entries.map((entry) => {
                 const minutes = _shFormatMinutes(entry.integration_minutes);
                 return minutes ? `${entry.name} - ${minutes}` : String(entry.name || '');
@@ -1049,13 +1049,13 @@ async function shareTonight() {
             },
             {
                 id: 'duration',
-                label: _shT('share.fact_duration', 'Duration'),
+                label: _shT('common.labels.duration', 'Duration'),
                 value: window && Number(window.duration_hours) > 0 ? _shFormatMinutes(Number(window.duration_hours) * 60) : '',
             },
-            { id: 'phase', label: _shT('share.fact_moon', 'Moon'), value: phase },
+            { id: 'phase', label: _shT('common.labels.moon', 'Moon'), value: phase },
             {
                 id: 'illumination',
-                label: _shT('share.fact_illumination', 'Illumination'),
+                label: _shT('common.labels.illumination', 'Illumination'),
                 value: moon && Number.isFinite(Number(moon.illumination_percent)) ? `${Math.round(Number(moon.illumination_percent))}%` : '',
             },
         ],

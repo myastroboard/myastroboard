@@ -82,7 +82,7 @@
 
                         <div class="col-md-2">
                             <select id="astrodex-type-filter" class="form-select">
-                                <option value="all" data-i18n="astrodex.filter_type_all">All Types</option>
+                                <option value="all" data-i18n="common.labels.all_types">All Types</option>
                                 <option value="Galaxy" data-i18n="skytonight.type_galaxy">Galaxy</option>
                                 <option value="Nebula" data-i18n="skytonight.type_nebula">Nebula</option>
                                 <option value="Planetary Nebula" data-i18n="skytonight.type_planetary_nebula">Planetary Nebula</option>
@@ -106,7 +106,7 @@
 
                         <div class="col-md-2">
                             <select id="astrodex-sort" class="form-select">
-                                <option value="name" data-i18n="astrodex.sort_by_name">Sort by Name</option>
+                                <option value="name" data-i18n="common.actions.sort_by_name">Sort by Name</option>
                                 <option value="type" data-i18n="astrodex.sort_by_type">Sort by Type</option>
                                 <option value="date" data-i18n="astrodex.sort_by_date">Sort by Date Added</option>
                                 <option value="photos" data-i18n="astrodex.sort_by_photos">Sort by Photo Count</option>
@@ -120,7 +120,7 @@
                         </div>
 
                         <div class="col-md-2">
-                            <button type="submit" class="btn btn-primary form-control" id="add-astrodex-item" data-action="add-astrodex-item">
+                            <button type="submit" class="btn btn-primary w-100" id="add-astrodex-item" data-action="add-astrodex-item">
                                 <i class="bi bi-plus-circle icon-inline" aria-hidden="true"></i>Add Object
                             </button>
                         </div>
@@ -147,7 +147,7 @@
                             data-bs-toggle="collapse" data-bs-target="#observation-log-help"
                             aria-expanded="false" aria-controls="observation-log-help">
                         <i class="bi bi-question-circle me-1" aria-hidden="true"></i>
-                        <span data-i18n="observation_log.help_toggle">Learn more</span>
+                        <span data-i18n="common.actions.learn_more">Learn more</span>
                     </button>
                     <div id="observation-log-stats"></div>
                 </div>
@@ -281,7 +281,7 @@
 
                     <div class="shadow p-2 mb-3 rounded bg-sub-container">
                         <h3 class="session-analytics-section-title">
-                            <i class="bi bi-award-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="progress.badges_title">Badges</span>
+                            <i class="bi bi-award-fill text-warning icon-inline" aria-hidden="true"></i> <span data-i18n="common.labels.badges">Badges</span>
                         </h3>
                         <p class="text-muted small mb-2" data-i18n="progress.badges_note">Badges are read from your logbook and your Astrodex as they are now: deleting the entries a badge rests on takes it back.</p>
                         <div id="progress-badges"></div>
@@ -322,7 +322,7 @@
 
                     <div class="row g-3 mt-2">
                         <div class="col-md-4">
-                            <label class="form-label small mb-1" for="collection-catalogue" data-i18n="astrodex.collection_catalogue">Catalogue</label>
+                            <label class="form-label small mb-1" for="collection-catalogue" data-i18n="common.labels.catalogue">Catalogue</label>
                             <select id="collection-catalogue" class="form-select"></select>
                         </div>
                         <div class="col-md-8 d-flex align-items-end">
@@ -343,7 +343,7 @@
                         </div>
                         <div class="col-6 col-lg-4 col-xl-2">
                             <select id="collection-difficulty-filter" class="form-select">
-                                <option value="" data-i18n="astrodex.collection_filter_difficulty_all">All difficulties</option>
+                                <option value="" data-i18n="common.labels.all_difficulties">All difficulties</option>
                                 <option value="beginner" data-i18n="difficulty.beginner">Beginner</option>
                                 <option value="intermediate" data-i18n="difficulty.intermediate">Intermediate</option>
                                 <option value="advanced" data-i18n="difficulty.advanced">Advanced</option>
@@ -351,19 +351,19 @@
                         </div>
                         <div class="col-6 col-lg-4 col-xl-2">
                             <select id="collection-type-filter" class="form-select">
-                                <option value="" data-i18n="astrodex.filter_type_all">All Types</option>
+                                <option value="" data-i18n="common.labels.all_types">All Types</option>
                             </select>
                         </div>
                         <div class="col-6 col-lg-4 col-xl-2">
                             <select id="collection-constellation-filter" class="form-select">
-                                <option value="" data-i18n="astrodex.collection_filter_constellation_all">All constellations</option>
+                                <option value="" data-i18n="common.labels.all_constellations">All constellations</option>
                             </select>
                         </div>
                         <div class="col-6 col-lg-4 col-xl-2">
                             <div class="input-group">
                                 <select id="collection-sort" class="form-select">
                                     <option value="catalogue_id" data-i18n="astrodex.collection_sort_catalogue">Sort by Catalogue ID</option>
-                                    <option value="name" data-i18n="astrodex.sort_by_name">Sort by Name</option>
+                                    <option value="name" data-i18n="common.actions.sort_by_name">Sort by Name</option>
                                     <option value="caught" data-i18n="astrodex.collection_sort_caught">Sort by Captured</option>
                                     <option value="difficulty" data-i18n="astrodex.collection_sort_difficulty">Sort by Difficulty</option>
                                     <option value="magnitude" data-i18n="astrodex.collection_sort_magnitude">Sort by Magnitude</option>

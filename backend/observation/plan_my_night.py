@@ -1791,11 +1791,11 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
     # ── column layout ────────────────────────────────────────────────────────
     COL_X = [0.00, 0.38, 0.54, 0.66, 0.80]
     COL_H = [
-        t('plan_my_night.export_pdf_col_target') or 'Target',
+        t('common.labels.target') or 'Target',
         t('plan_my_night.export_pdf_slot') or 'Slot',
-        t('plan_my_night.export_pdf_duration') or 'Duration',
-        t('plan_my_night.export_pdf_type') or 'Type',
-        t('plan_my_night.export_pdf_constellation') or 'Constellation',
+        t('common.labels.duration') or 'Duration',
+        t('common.labels.type') or 'Type',
+        t('common.labels.constellation') or 'Constellation',
     ]
 
     def _render_col_headers(ax: Axes, y: float) -> float:
@@ -1955,7 +1955,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                 ax_info,
                 0.01,
                 0.88,
-                f"{t('plan_my_night.export_pdf_date') or 'Date'}:  {date_str}",
+                f"{t('common.labels.date') or 'Date'}:  {date_str}",
                 va='top',
                 ha='left',
                 fontsize=9.5,
@@ -1967,7 +1967,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                     ax_info,
                     0.50,
                     0.88,
-                    f"{t('plan_my_night.export_pdf_combination') or 'Equipment'}:  {combo_label}",
+                    f"{t('common.labels.equipment') or 'Equipment'}:  {combo_label}",
                     va='top',
                     ha='left',
                     fontsize=9.5,
@@ -1989,7 +1989,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                 ax_info,
                 0.50,
                 0.58,
-                f"{t('plan_my_night.export_pdf_targets') or 'Targets'}:  {n_tgts}",
+                f"{t('common.labels.targets') or 'Targets'}:  {n_tgts}",
                 va='top',
                 ha='left',
                 fontsize=9.5,
@@ -2116,7 +2116,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                     fontsize=8,
                 )
                 ax_chart.set_xlabel(
-                    f"{t('skytonight.altitude_time_x_axis') or 'Time'} ({_tz_name})",
+                    f"{t('common.labels.time') or 'Time'} ({_tz_name})",
                     color=C_CHT_TXT,
                     fontsize=8,
                 )
@@ -2128,7 +2128,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                     ax_chart,
                     0.01,
                     0.97,
-                    t('skytonight.altitude_time_title') or 'Altitude vs Time',
+                    t('common.labels.altitude_vs_time') or 'Altitude vs Time',
                     va='top',
                     ha='left',
                     fontsize=8,
@@ -2144,7 +2144,7 @@ def generate_plan_pdf(payload: dict[str, Any], metrics: dict[str, Any], i18n_man
                 ax_chart,
                 0.5,
                 0.5,
-                (t('skytonight.altitude_time_title') or 'Altitude vs Time')
+                (t('common.labels.altitude_vs_time') or 'Altitude vs Time')
                 + '\n'
                 + (t('skytonight.altitude_time_load_error') or 'No data available'),
                 va='center',

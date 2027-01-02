@@ -86,7 +86,7 @@ function _mqttConnectionRow(connection) {
     const details = document.createElement('div');
     details.className = 'small text-muted';
     const parts = [connection.username
-        ? `${i18n.t('connectors.mqtt_username_field')}: ${connection.username}`
+        ? `${i18n.t('common.labels.username')}: ${connection.username}`
         : i18n.t('mqtt_connections.anonymous')];
     if (connection.username && connection.has_password) parts.push(i18n.t('mqtt_connections.has_password'));
     if (connection.tls_insecure) parts.push(i18n.t('mqtt_connections.tls_insecure_short'));
@@ -105,9 +105,9 @@ function _mqttConnectionRow(connection) {
     actions.className = 'btn-group btn-group-sm';
     actions.appendChild(_mqttConnectionButton('bi bi-wifi', 'mqtt_connections.test', 'btn-outline-secondary',
         () => _probeSavedMqttConnection(connection)));
-    actions.appendChild(_mqttConnectionButton('bi bi-pencil', 'mqtt_connections.edit', 'btn-outline-primary',
+    actions.appendChild(_mqttConnectionButton('bi bi-pencil', 'common.actions.edit', 'btn-outline-primary',
         () => _openMqttConnectionForm(connection)));
-    actions.appendChild(_mqttConnectionButton('bi bi-trash', 'mqtt_connections.delete', 'btn-outline-danger',
+    actions.appendChild(_mqttConnectionButton('bi bi-trash', 'common.actions.delete', 'btn-outline-danger',
         () => _deleteMqttConnection(connection)));
 
     row.appendChild(info);

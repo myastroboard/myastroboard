@@ -93,9 +93,9 @@
       "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
     },
     {
-      "name": "Plane meine Nacht",
+      "name": "Meine Nacht planen",
       "short_name": "Meine Nacht",
-      "description": "Plane deine Beobachtungsnacht",
+      "description": "Ihre Beobachtungsnacht planen",
       "url": "/#planmynight",
       "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
     },

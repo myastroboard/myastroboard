@@ -326,10 +326,10 @@ function getSubtabLabelKey(subtabName) {
         'weather': 'navbar.weather',
         'trend': 'weather.observation_conditions',
         'skytonight-plot': 'skytonight.plot',
-        'skytonight-report': 'skytonight.deep_sky_objects',
+        'skytonight-report': 'common.labels.deep_sky_objects',
         'skytonight-beginner': 'skytonight.beginner_catalog_tab_label',
         'skytonight-bodies': 'skytonight.bodies',
-        'skytonight-comets': 'skytonight.comets',
+        'skytonight-comets': 'common.labels.comets',
         'skytonight-transients': 'transients.title',
         'plan-my-night': 'navbar.plan_my_night',
         'astrodex': 'navbar.astrodex',
@@ -348,14 +348,14 @@ function getSubtabLabelKey(subtabName) {
         'telescopes': 'equipment.telescopes',
         'cameras': 'equipment.cameras',
         'mounts': 'equipment.mounts',
-        'filters': 'equipment.filters',
+        'filters': 'common.labels.filters',
         'accessories': 'equipment.accessories',
         'customize': 'settings.customize',
         'profile': 'profile.tab',
-        'location': 'settings.my_location',
-        'notifications': 'settings.notifications',
+        'location': 'common.labels.location',
+        'notifications': 'common.labels.notifications',
         'security': 'settings.security',
-        'locations': 'settings.locations',
+        'locations': 'common.labels.locations',
         'connectors': 'settings.connectors',
         'backup-restore': 'settings.backup_restore',
         'skytonight-settings': 'settings.skytonight_tab',
@@ -800,7 +800,7 @@ function displayUsers(users) {
     const thead = document.createElement('thead');
     const headerRow = document.createElement('tr');
     const headers = [
-        { text: i18n.t('users.username') },
+        { text: i18n.t('common.labels.username') },
         { text: i18n.t('users.role') },
         { text: i18n.t('users.account_scope') },
         { text: i18n.t('users.two_factor_status'), className: 'd-none d-md-table-cell' },
@@ -871,7 +871,7 @@ function displayUsers(users) {
         const twoFactorCell = document.createElement('td');
         twoFactorCell.className = 'd-none d-md-table-cell';
         twoFactorCell.textContent = i18n.t(
-            user.totp_enabled ? 'users.two_factor_enabled_yes' : 'users.two_factor_enabled_no'
+            user.totp_enabled ? 'common.labels.yes' : 'common.labels.no'
         );
 
         const createdCell = document.createElement('td');
@@ -902,7 +902,7 @@ function displayUsers(users) {
             userId: user.user_id,
             username: user.username,
             iconClass: 'bi bi-pencil-square icon-inline',
-            label: i18n.t('users.username')
+            label: i18n.t('common.labels.username')
         }));
 
         if (!isCurrentUser) {
@@ -931,7 +931,7 @@ function displayUsers(users) {
             userId: user.user_id,
             username: user.username,
             iconClass: 'bi bi-lock icon-inline',
-            label: i18n.t('users.password')
+            label: i18n.t('common.labels.password')
         }));
 
         // An admin manages their own 2FA from My Settings, not from this table.
@@ -967,7 +967,7 @@ function displayUsers(users) {
                 userId: user.user_id,
                 username: user.username,
                 iconClass: 'bi bi-trash icon-inline',
-                label: i18n.t('users.delete')
+                label: i18n.t('common.actions.delete')
             }));
         }
 
@@ -1999,7 +1999,7 @@ function renderTrustedNetworksList() {
             removeBtn.className = 'btn btn-danger btn-small';
             removeBtn.setAttribute('data-network', network);
             removeBtn.setAttribute('title', i18n.t('settings.trusted_networks_remove'));
-            DOMUtils.append(removeBtn, DOMUtils.createIcon('bi bi-trash icon-inline'), i18n.t('users.delete'));
+            DOMUtils.append(removeBtn, DOMUtils.createIcon('bi bi-trash icon-inline'), i18n.t('common.actions.delete'));
             removeBtn.addEventListener('click', () => removeTrustedNetwork(network));
             actionsCell.appendChild(removeBtn);
 

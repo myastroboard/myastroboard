@@ -69,7 +69,7 @@ const SkyTonightScheduler = (() => {
 
             // Show immediate feedback while worker picks up the manual trigger.
             showBanner();
-            els.progress().textContent = i18n.t('scheduler.status_running');
+            els.progress().textContent = i18n.t('common.labels.running');
             els.detail().textContent = i18n.t('scheduler.processing_catalogues');
 
             // Poll right away, then continue on a faster cadence for manual runs.
@@ -191,7 +191,7 @@ const SkyTonightScheduler = (() => {
         if (!btn) return;
         btn.disabled = true;
         DOMUtils.clear(btn);
-        DOMUtils.append(btn, DOMUtils.createIcon('bi bi-hourglass-split icon-inline'), i18n.t('scheduler.status_running'));
+        DOMUtils.append(btn, DOMUtils.createIcon('bi bi-hourglass-split icon-inline'), i18n.t('common.labels.running'));
     }
 
     function resetButton() {

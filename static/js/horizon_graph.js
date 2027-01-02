@@ -207,11 +207,11 @@ function renderHorizonChart(horizonData, timezone) {
         return itemCol;
     };
 
-    footerRow.appendChild(createBadgeItem('badge', '#FDB813', DOMUtils.createIcon('bi bi-sun icon-inline'), i18n.t('common.sun')));
-    footerRow.appendChild(createBadgeItem('badge', '#C0C0C0', DOMUtils.createIcon('bi bi-moon-stars icon-inline'), i18n.t('common.moon')));
+    footerRow.appendChild(createBadgeItem('badge', '#FDB813', DOMUtils.createIcon('bi bi-sun icon-inline'), i18n.t('common.labels.sun')));
+    footerRow.appendChild(createBadgeItem('badge', '#C0C0C0', DOMUtils.createIcon('bi bi-moon-stars icon-inline'), i18n.t('common.labels.moon')));
     footerRow.appendChild(createBadgeItem('badge bg-secondary', null, `━ ${i18n.t('astro_weather.horizon_badge')} (0°)`));
     footerRow.appendChild(createBadgeItem('badge bg-secondary', null, `╌ ${i18n.t('astro_weather.twilight_badge')} (-6° / -12° / -18°)`));
-    footerRow.appendChild(createBadgeItem('badge', '#ef4444', `┃ ${i18n.t('astro_weather.now_badge')} ${currentTimeLabel || ''}`));
+    footerRow.appendChild(createBadgeItem('badge', '#ef4444', `┃ ${i18n.t('common.labels.now')} ${currentTimeLabel || ''}`));
 
     const detailsCol = document.createElement('div');
     detailsCol.className = 'col-auto';
@@ -253,7 +253,7 @@ function renderHorizonChart(horizonData, timezone) {
         data: {
             datasets: [
                 {
-                    label: i18n.t('common.sun'),
+                    label: i18n.t('common.labels.sun'),
                     data: sunAltitudes,
                     parsing: false,
                     borderColor: '#FDB813',
@@ -268,7 +268,7 @@ function renderHorizonChart(horizonData, timezone) {
                     yAxisID: 'y'
                 },
                 {
-                    label: i18n.t('common.moon'),
+                    label: i18n.t('common.labels.moon'),
                     data: moonAltitudes,
                     parsing: false,
                     borderColor: '#C0C0C0',
@@ -290,7 +290,7 @@ function renderHorizonChart(horizonData, timezone) {
                 { ...twilightLineConfig, label: '_astronomical', data: [{ x: 0, y: -18 }, { x: 24, y: -18 }] },
                 ...(currentTimeLine.length
                     ? [{
-                        label: i18n.t('astro_weather.now_badge'),
+                        label: i18n.t('common.labels.now'),
                         data: currentTimeLine,
                         parsing: false,
                         borderColor: '#ef4444',

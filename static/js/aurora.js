@@ -254,7 +254,7 @@ async function loadAurora() {
             forecastCard.className = 'card h-100';
             const forecastHeader = document.createElement('div');
             forecastHeader.className = 'card-header fw-bold';
-            DOMUtils.append(forecastHeader, DOMUtils.createIcon('bi bi-calendar-event text-danger icon-inline'), i18n.t('aurora.forecast'));
+            DOMUtils.append(forecastHeader, DOMUtils.createIcon('bi bi-calendar-event text-danger icon-inline'), i18n.t('common.labels.forecast'));
             const forecastBody = document.createElement('div');
             forecastBody.className = 'card-body';
             const forecastAlert = document.createElement('div');

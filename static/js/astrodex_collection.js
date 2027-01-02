@@ -292,14 +292,14 @@ function syncCollectionFilterOptions(data) {
             elementId: 'collection-type-filter',
             values: data.types || [],
             selected: collectionState.type,
-            allLabelKey: 'astrodex.filter_type_all',
+            allLabelKey: 'common.labels.all_types',
             labelFor: collectionTypeLabel,
         },
         {
             elementId: 'collection-constellation-filter',
             values: data.constellations || [],
             selected: collectionState.constellation,
-            allLabelKey: 'astrodex.collection_filter_constellation_all',
+            allLabelKey: 'common.labels.all_constellations',
             labelFor: (value) =>
                 (typeof getConstellationDisplayName === 'function' ? getConstellationDisplayName(value) : value),
         },

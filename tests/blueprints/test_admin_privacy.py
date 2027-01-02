@@ -105,7 +105,7 @@ class TestPrivacyPage:
 class TestLinks:
     def test_login_page_links_the_notice_only_when_set(self, client):
         _set_notice()
-        assert 'privacy_notice.link' not in client.get('/login').get_data(as_text=True)
+        assert 'common.labels.privacy_notice' not in client.get('/login').get_data(as_text=True)
         _set_notice(text='Notice')
         assert 'href="/privacy"' in client.get('/login').get_data(as_text=True)
 

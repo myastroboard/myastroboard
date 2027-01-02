@@ -50,7 +50,7 @@ function _wlHours(hours) {
     if (!Number.isFinite(value) || value <= 0) return '';
     const whole = Math.floor(value);
     const minutes = Math.round((value - whole) * 60);
-    if (whole <= 0) return _wlT('wishlist.minutes_short', `${minutes} min`, { minutes });
+    if (whole <= 0) return _wlT('common.labels.minutes_short', `${minutes} min`, { minutes });
     return `${whole}h${String(minutes).padStart(2, '0')}`;
 }
 
@@ -198,7 +198,7 @@ function _wlRenderHeader(container) {
     [
         { value: 'visibility', label: _wlT('wishlist.sort_visibility', 'Sort by visibility') },
         { value: 'priority', label: _wlT('wishlist.sort_priority', 'Sort by priority') },
-        { value: 'name', label: _wlT('wishlist.sort_name', 'Sort by name') },
+        { value: 'name', label: _wlT('common.actions.sort_by_name', 'Sort by name') },
     ].forEach(option => {
         const element = document.createElement('option');
         element.value = option.value;
@@ -244,7 +244,7 @@ function _wlVisibilityCell(item) {
     cell.className = 'wishlist-visibility-cell';
 
     if (item.moving) {
-        cell.textContent = _wlT('wishlist.visibility_moving', 'Moves across the sky - no fixed window');
+        cell.textContent = _wlT('common.labels.fixed_window_none', 'Moves across the sky - no fixed window');
         cell.classList.add('text-muted');
         return cell;
     }
@@ -261,7 +261,7 @@ function _wlVisibilityCell(item) {
     const tonight = _wlHours(item.observable_hours_next);
     if (tonight) {
         const line = document.createElement('div');
-        line.className = 'text-success';
+        line.className = 'wishlist-visibility-tonight';
         line.textContent = _wlT('wishlist.visibility_tonight', '{hours} tonight', { hours: tonight });
         cell.appendChild(line);
     } else {
@@ -366,7 +366,7 @@ function _wlBuildRow(item) {
         const calendarBtn = document.createElement('button');
         calendarBtn.type = 'button';
         calendarBtn.className = 'btn btn-sm btn-outline-info';
-        calendarBtn.title = _wlT('wishlist.open_calendar', 'Visibility calendar');
+        calendarBtn.title = _wlT('common.labels.visibility_calendar', 'Visibility calendar');
         const icon = document.createElement('i');
         icon.className = 'bi bi-calendar3';
         icon.setAttribute('aria-hidden', 'true');
@@ -411,7 +411,7 @@ function _wlBuildRow(item) {
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'btn btn-sm btn-outline-danger';
-    removeBtn.title = _wlT('wishlist.remove', 'Remove');
+    removeBtn.title = _wlT('common.actions.remove', 'Remove');
     const removeIcon = document.createElement('i');
     removeIcon.className = 'bi bi-trash';
     removeIcon.setAttribute('aria-hidden', 'true');
@@ -530,7 +530,7 @@ async function loadWishlist() {
     if (wishlistData.visibilityIncluded && wishlistData.locationName) {
         const note = document.createElement('div');
         note.className = 'text-muted small mt-2';
-        note.textContent = _wlT('wishlist.visibility_note', 'Visibility is computed for {location}.', {
+        note.textContent = _wlT('common.labels.visibility_for_location', 'Visibility is computed for {location}.', {
             location: wishlistData.locationName,
         });
         container.appendChild(note);

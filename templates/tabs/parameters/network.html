@@ -49,7 +49,7 @@
                     <div class="button-group mt-2">
                         <button type="button" id="save-app-settings-proxy" class="btn btn-primary">
                             <i class="bi bi-save icon-inline" aria-hidden="true"></i>
-                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                            <span data-i18n="common.actions.save">Save</span>
                         </button>
                         <span id="app-settings-proxy-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
                     </div>
@@ -59,7 +59,7 @@
                 <div class="shadow p-2 mb-3 rounded bg-sub-container">
                     <h2>
                         <i class="bi bi-bell text-info icon-inline" aria-hidden="true"></i>
-                        <span data-i18n="settings.app_settings_notifications_title">Notifications</span>
+                        <span data-i18n="common.labels.notifications">Notifications</span>
                     </h2>
                     <div class="alert alert-info" role="alert">
                         <span data-i18n="settings.app_settings_notifications_desc">Configure the contact email used for VAPID push notification delivery. This email is sent to push services and is not shown to users.</span>
@@ -73,7 +73,7 @@
                     <div class="button-group mt-2">
                         <button type="button" id="save-app-settings-notifications" class="btn btn-primary">
                             <i class="bi bi-save icon-inline" aria-hidden="true"></i>
-                            <span data-i18n="settings.app_settings_save_btn">Save</span>
+                            <span data-i18n="common.actions.save">Save</span>
                         </button>
                         <span id="app-settings-notifications-feedback" class="ms-3 text-success" style="display:none;" data-i18n="settings.app_settings_saved">Settings saved.</span>
                     </div>
@@ -101,7 +101,7 @@
                         <input type="hidden" id="mqtt-connection-id">
                         <div class="row g-3">
                             <div class="col-md-6">
-                                <label class="form-label" for="mqtt-connection-name" data-i18n="mqtt_connections.name_field">Display name</label>
+                                <label class="form-label" for="mqtt-connection-name" data-i18n="common.labels.display_name">Display name</label>
                                 <input type="text" class="form-control" id="mqtt-connection-name" maxlength="64" autocomplete="off">
                             </div>
                             <div class="col-md-6">
@@ -116,11 +116,11 @@
                                 <div class="form-text" id="mqtt-connection-test-result"></div>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label" for="mqtt-connection-username" data-i18n="connectors.mqtt_username_field">Username</label>
+                                <label class="form-label" for="mqtt-connection-username" data-i18n="common.labels.username">Username</label>
                                 <input type="text" class="form-control" id="mqtt-connection-username" autocomplete="off">
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label" for="mqtt-connection-password" data-i18n="connectors.mqtt_password_field">Password</label>
+                                <label class="form-label" for="mqtt-connection-password" data-i18n="common.labels.password">Password</label>
                                 <input type="password" class="form-control" id="mqtt-connection-password" autocomplete="new-password">
                             </div>
                             <div class="col-12">
@@ -133,10 +133,10 @@
                         </div>
                         <div class="button-group mt-3">
                             <button type="submit" class="btn btn-primary" id="mqtt-connection-save">
-                                <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="common.save">Save</span>
+                                <i class="bi bi-save icon-inline" aria-hidden="true"></i> <span data-i18n="common.actions.save">Save</span>
                             </button>
                             <button type="button" class="btn btn-secondary" id="mqtt-connection-cancel">
-                                <span data-i18n="common.cancel">Cancel</span>
+                                <span data-i18n="common.actions.cancel">Cancel</span>
                             </button>
                         </div>
                     </form>

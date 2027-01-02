@@ -89,10 +89,25 @@ class TestEvents:
             'at': '2026-12-09T21:45:00+01:00',
             'kind': 'iss_pass',
             'title': 'ISS',
+            'bodies': [],
             'importance': 'high',
             'alert_min': 10,
         }
         assert events[0]['alert_min'] is None
+
+    def test_bodies_keep_known_planets_only(self, write):
+        """``bodies`` passes through like the real summary's: planet keys, nothing else."""
+        write(
+            {
+                'events': [
+                    {'in_min': 1, 'kind': 'planetary_conjunction', 'bodies': ['venus', 'jupiter']},
+                    {'in_min': 2, 'kind': 'moon_conjunction', 'bodies': ['moon', 'regulus']},
+                    {'in_min': 3, 'kind': 'planetary_opposition', 'bodies': 'mars'},
+                ]
+            }
+        )
+        events = fixture.apply_fixture(SUMMARY, debug=True, now=ANCHOR)['events']
+        assert [e['bodies'] for e in events] == [['venus', 'jupiter'], [], []]
 
 
 class TestPlan:

@@ -176,7 +176,7 @@ function _buildTransientsFilters(draw) {
     };
     DOMUtils.append(
         bar,
-        _buildTransientsSelect('transients-magnitude', 'transients.magnitude_limit',
+        _buildTransientsSelect('transients-magnitude', 'common.labels.up_to_magnitude',
             TRANSIENTS_MAGNITUDES.map(value => [value, String(value)]), _transientsView.magnitude, change('magnitude', Number)),
         _buildTransientsSelect('transients-sort', 'transients.sort',
             TRANSIENTS_SORTS.map(value => [value, i18n.t(`transients.sort_${value}`)]), _transientsView.sort, change('sort')),
@@ -314,10 +314,10 @@ function _buildTransientActions(item, withActions) {
         return button;
     };
 
-    const chartTitle = tSkyTonightCompat('altitude_time_title');
-    addButton('bi-graph-up', 'btn-outline-secondary', i18n.t('transients.altitude'),
+    const chartTitle = i18n.t('common.labels.altitude_vs_time');
+    addButton('bi-graph-up', 'btn-outline-secondary', i18n.t('common.labels.altitude'),
         () => showAlttimePopup(`${item.name} - ${chartTitle}`, item.id));
-    addButton('bi-aspect-ratio', 'btn-outline-secondary', i18n.t('framing.title'), () => openFraming(item.name));
+    addButton('bi-aspect-ratio', 'btn-outline-secondary', i18n.t('common.labels.framing'), () => openFraming(item.name));
     if (!withActions) return row;
 
     // The two actions of the Beginner cards (skytonight.js), with this list's own field names

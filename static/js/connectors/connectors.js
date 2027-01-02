@@ -525,7 +525,7 @@ function _connectorCard(c) {
     const badge = document.createElement('span');
     if (c.enabled) {
         badge.className = 'badge bg-success';
-        badge.textContent = i18n.t('connectors.enabled');
+        badge.textContent = i18n.t('common.labels.enabled');
     } else if (c.installed) {
         badge.className = 'badge bg-secondary';
         badge.textContent = i18n.t('connectors.installed');
@@ -772,7 +772,7 @@ function _connectorConfigForm(c) {
     saveBtn.className = 'btn btn-sm btn-primary connector-save-btn';
     saveBtn.dataset.connector = c.name;
     saveBtn.appendChild(DOMUtils.createIcon('bi bi-floppy me-1'));
-    saveBtn.appendChild(document.createTextNode(i18n.t('common.save')));
+    saveBtn.appendChild(document.createTextNode(i18n.t('common.actions.save')));
 
     actions.appendChild(switchRow);
     actions.appendChild(saveBtn);
@@ -924,8 +924,8 @@ function _copyableValue(value) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'btn btn-outline-secondary';
-    btn.title = i18n.t('connectors.copy_value');
-    btn.setAttribute('aria-label', i18n.t('connectors.copy_value'));
+    btn.title = i18n.t('common.actions.copy');
+    btn.setAttribute('aria-label', i18n.t('common.actions.copy'));
     btn.appendChild(DOMUtils.createIcon('bi bi-clipboard'));
     btn.addEventListener('click', async () => {
         const copied = await copyInputToClipboard(input);
@@ -1234,7 +1234,7 @@ async function _saveConnector(name) {
         saveBtn.disabled = false;
         DOMUtils.clear(saveBtn);
         saveBtn.appendChild(DOMUtils.createIcon('bi bi-floppy me-1'));
-        saveBtn.appendChild(document.createTextNode(i18n.t('common.save')));
+        saveBtn.appendChild(document.createTextNode(i18n.t('common.actions.save')));
     }
 
     if (!result) {
@@ -1261,7 +1261,7 @@ function _updateStatusBadge(name, state) {
     if (!badge) return;
     if (state.enabled) {
         badge.className = 'badge bg-success';
-        badge.textContent = i18n.t('connectors.enabled');
+        badge.textContent = i18n.t('common.labels.enabled');
     } else if (state.installed) {
         badge.className = 'badge bg-secondary';
         badge.textContent = i18n.t('connectors.installed');

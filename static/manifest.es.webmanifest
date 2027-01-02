@@ -93,16 +93,16 @@
       "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
     },
     {
-      "name": "Planifica mi noche",
+      "name": "Planificar mi noche",
       "short_name": "Plan noche",
-      "description": "Planifica tu noche de observación",
+      "description": "Planificar su noche de observación",
       "url": "/#planmynight",
       "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
     },
     {
       "name": "Clima",
       "short_name": "Clima",
-      "description": "Consulta el pronóstico meteorológico",
+      "description": "Consultar el pronóstico meteorológico",
       "url": "/#weather",
       "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
     }

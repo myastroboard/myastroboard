@@ -15,6 +15,10 @@ Checks (all are hard failures):
   8. No translated leaf value has a different type than the corresponding en.json value.
   9. No translation value contains HTML entities (e.g. &amp; &lt; &gt; &quot; &#…;).
 
+  10. No key of en.json repeats the text of a shared key (common.actions.* or common.labels.*):
+      the shared key is used instead. The exceptions are listed, with their reason, in
+      SHARED_TEXT_EXCEPTIONS.
+
 Usage:
     python scripts/validate_i18n.py
 """
@@ -39,6 +43,26 @@ _TRUNCATED_SNIPPET_LENGTH = MAX_SNIPPET_LENGTH - len(_ELLIPSIS)
 
 _HTML_ENTITY_RE = re.compile(r"&(?:[a-zA-Z]{2,10}|#\d{1,7}|#x[0-9a-fA-F]{1,6});")
 _LANGUAGE_CODE_PATTERN = r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*"
+
+# The one place for a generic button text and for a label that several pages show.
+SHARED_PREFIXES = ("common.actions.", "common.labels.")
+# Keys (or starts of keys, when they end with "." or "_") allowed to repeat a shared text, and why.
+SHARED_TEXT_EXCEPTIONS: dict[str, str] = {
+    "navbar.": "names of the tabs: renaming a tab must not rename a label",
+    "common.quality_scale.": "looked up by quality code",
+    "planets.": "looked up by planet id",
+    "skytonight.type_": "looked up by object type",
+    "skytonight.sky_map_filter_": "looked up by target category",
+    "planets_tonight.col_": "looked up by column id",
+    "progress.class_": "looked up by object class",
+    "events_api.iss_periods.": "looked up by sky period",
+    "sky_widget.period_": "looked up by sky period",
+    "wizard.step_": "names of the wizard steps",
+    "myastrodisplay.device_": "texts of the desk screen, short enough for its width",
+    "week_outlook.verdict.": "state of the sky, not an action ('Clear')",
+    "seeing_forecast.": "looked up by scale value; states of the sky, not actions or themes ('Clear', 'Light')",
+    "iss.map_altitude_label": "height of the orbit, not the angle above the horizon",
+}
 
 
 def flatten_keys(data: Any, parent: str = "") -> set[str]:
@@ -113,6 +137,41 @@ def find_html_entities(data: Any, parent: str = "") -> list[str]:
             hits.extend(find_html_entities(value, path))
     elif isinstance(data, str) and _HTML_ENTITY_RE.search(data):
         hits.append(parent)
+    return hits
+
+
+def get_texts(data: Any, parent: str = "") -> dict[str, str]:
+    """Return {dot-notation-path: text} for every string leaf of nested JSON objects."""
+    texts: dict[str, str] = {}
+    if isinstance(data, dict):
+        for key, value in data.items():
+            texts.update(get_texts(value, f"{parent}.{key}" if parent else str(key)))
+    elif isinstance(data, str):
+        texts[parent] = data
+    return texts
+
+
+def is_shared_text_exception(key: str) -> bool:
+    """Tell whether the key may repeat a shared text (see SHARED_TEXT_EXCEPTIONS)."""
+    return any(key.startswith(entry) if entry[-1] in "._" else key == entry for entry in SHARED_TEXT_EXCEPTIONS)
+
+
+def find_repeated_shared_texts(data: Any) -> list[tuple[str, str]]:
+    """Return (key, shared_key) for each key that repeats the text of a shared key.
+
+    Case counts: a word inside a sentence ("15 objects captured") is not the label "Objects captured".
+    """
+    shared: dict[str, str] = {}
+    hits: list[tuple[str, str]] = []
+    texts = get_texts(data)
+    for key, text in texts.items():
+        if key.startswith(SHARED_PREFIXES):
+            first = shared.setdefault(text.strip(), key)
+            if first != key:
+                hits.append((key, first))
+    for key, text in texts.items():
+        if not key.startswith(SHARED_PREFIXES) and text.strip() in shared and not is_shared_text_exception(key):
+            hits.append((key, shared[text.strip()]))
     return hits
 
 
@@ -233,6 +292,9 @@ def main() -> int:
             ref_data = json.loads(ref_path.read_text(encoding="utf-8"))
             ref_keys = flatten_keys(ref_data)
             ref_types = get_leaf_types(ref_data)
+            # Check 10: texts that repeat a shared one
+            for key, shared_key in find_repeated_shared_texts(ref_data):
+                errors.append(f"[{REFERENCE_LANG}] '{key}' repeats the text of '{shared_key}': use the shared key")
         except (OSError, json.JSONDecodeError) as exc:
             errors.append(f"[{REFERENCE_LANG}] Could not load reference file: {exc}")
             ref_keys = set()

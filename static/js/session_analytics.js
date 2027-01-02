@@ -116,11 +116,11 @@ function _saHours(minutes) {
     // Zero still carries its unit: as a headline figure, a bare "0" next to "Light
     // collected" does not say zero of what.
     if (!Number.isFinite(value) || value <= 0) {
-        return _saT('session_analytics.minutes_short', '0 min', { minutes: 0 });
+        return _saT('common.labels.minutes_short', '0 min', { minutes: 0 });
     }
     const hours = Math.floor(value / 60);
     const rest = Math.round(value % 60);
-    if (hours <= 0) return _saT('session_analytics.minutes_short', `${rest} min`, { minutes: rest });
+    if (hours <= 0) return _saT('common.labels.minutes_short', `${rest} min`, { minutes: rest });
     return `${hours}h${String(rest).padStart(2, '0')}`;
 }
 
@@ -151,8 +151,8 @@ function _saMonthName(month) {
 /** Translate an object type through the SkyTonight type keys, else show it as stored. */
 function _saTypeLabel(type) {
     const raw = String(type || '').trim();
-    if (!raw) return _saT('session_analytics.type_unknown', 'Unknown');
-    if (raw === 'Unknown') return _saT('session_analytics.type_unknown', 'Unknown');
+    if (!raw) return _saT('common.labels.unknown', 'Unknown');
+    if (raw === 'Unknown') return _saT('common.labels.unknown', 'Unknown');
     if (typeof strToTranslateKey === 'function') {
         return _saT(`skytonight.type_${strToTranslateKey(raw)}`, raw);
     }
@@ -308,24 +308,24 @@ function _saRenderStats(summary) {
             {
                 icon: 'bi-stars',
                 value: String(totals.objects_captured ?? 0),
-                label: _saT('session_analytics.stat_objects', 'Objects captured'),
+                label: _saT('common.labels.objects_captured', 'Objects captured'),
                 hint: _saT('session_analytics.stat_objects_hint', 'Distinct objects in your logbook'),
             },
             {
                 icon: 'bi-moon-stars',
                 value: String(totals.sessions ?? 0),
-                label: _saT('session_analytics.stat_sessions', 'Sessions'),
+                label: _saT('common.labels.sessions', 'Sessions'),
                 hint: _saT('session_analytics.stat_nights_hint', '{count} nights', { count: totals.nights ?? 0 }),
             },
             {
                 icon: 'bi-diagram-2',
                 value: String(totals.constellations ?? 0),
-                label: _saT('session_analytics.stat_constellations', 'Constellations'),
+                label: _saT('common.labels.constellations', 'Constellations'),
             },
             {
                 icon: 'bi-star-fill',
                 value: totals.average_rating != null ? String(totals.average_rating) : '-',
-                label: _saT('session_analytics.stat_rating', 'Average rating'),
+                label: _saT('common.labels.average_rating', 'Average rating'),
                 hint: _saT('session_analytics.stat_rating_hint', '{count} rated targets', {
                     count: totals.rated_entries ?? 0,
                 }),
@@ -408,7 +408,7 @@ function _saRenderMonthlyChart(container, monthly) {
             scales: {
                 y: {
                     beginAtZero: true,
-                    title: { display: true, text: _saT('session_analytics.axis_hours', 'Hours') },
+                    title: { display: true, text: _saT('common.labels.hours', 'Hours') },
                 },
             },
         },
@@ -421,7 +421,7 @@ function _saRenderTypesChart(container, types) {
     const colors = rows.map((_row, index) => _saPalette()[index % _saPalette().length]);
     const { column, canvas } = _saChartCard(
         'sessionAnalyticsTypesChart',
-        _saT('session_analytics.chart_types_title', 'Object types'),
+        _saT('common.labels.object_types', 'Object types'),
         [],
         { columnClass: 'col-12 col-xl-6', note: _saT('session_analytics.chart_types_note', 'Share of your logged integration time.') }
     );
@@ -483,7 +483,7 @@ function _saRenderConstellationsChart(container, constellations, total) {
             responsive: true,
             maintainAspectRatio: false,
             plugins: { legend: { display: false } },
-            scales: { x: { beginAtZero: true, title: { display: true, text: _saT('session_analytics.axis_hours', 'Hours') } } },
+            scales: { x: { beginAtZero: true, title: { display: true, text: _saT('common.labels.hours', 'Hours') } } },
         },
     });
 }
@@ -537,7 +537,7 @@ function _saRenderEquipmentChart(container, equipment) {
                     },
                 },
             },
-            scales: { x: { beginAtZero: true, title: { display: true, text: _saT('session_analytics.axis_hours', 'Hours') } } },
+            scales: { x: { beginAtZero: true, title: { display: true, text: _saT('common.labels.hours', 'Hours') } } },
         },
     });
 }
@@ -849,7 +849,7 @@ function _saRenderCoverage(coverage) {
     select.className = 'form-select form-select-sm w-auto';
     select.id = 'session-analytics-coverage-color';
     [
-        { value: 'type', label: _saT('session_analytics.coverage_color_type', 'Object type') },
+        { value: 'type', label: _saT('common.labels.object_type', 'Object type') },
         { value: 'date', label: _saT('session_analytics.coverage_color_date', 'Capture year') },
     ].forEach(option => {
         const element = document.createElement('option');
@@ -1155,10 +1155,10 @@ const SESSION_ANALYTICS_CONDITION_ORDER = ['seeing', 'transparency', 'sqm', 'moo
 
 function _saConditionTitle(metric) {
     const titles = {
-        seeing: _saT('session_analytics.condition_seeing', 'Seeing'),
-        transparency: _saT('session_analytics.condition_transparency', 'Transparency'),
+        seeing: _saT('common.labels.seeing', 'Seeing'),
+        transparency: _saT('common.labels.transparency', 'Transparency'),
         sqm: _saT('session_analytics.condition_sqm', 'Sky brightness (SQM)'),
-        moon_illumination_percent: _saT('session_analytics.condition_moon', 'Moon illumination'),
+        moon_illumination_percent: _saT('common.labels.moon_illumination', 'Moon illumination'),
     };
     return titles[metric] || metric;
 }
@@ -1260,7 +1260,7 @@ function _saRenderConditions(conditions) {
                         min: 0,
                         max: 5,
                         ticks: { stepSize: 1 },
-                        title: { display: true, text: _saT('session_analytics.axis_rating', 'Rating') },
+                        title: { display: true, text: _saT('common.labels.rating', 'Rating') },
                     },
                 },
             },

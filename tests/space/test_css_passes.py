@@ -576,9 +576,9 @@ class TestCSSCalendarAggregation:
             "en": "CSS Lunar Transit",
             "fr": "Transit lunaire CSS",
             "de": "CSS-Mondtransit",
-            "es": "Tránsito lunar CSS",
-            "it": "Transito lunare CSS",
-            "pt": "Trânsito lunar CSS",
+            "es": "Tránsito lunar de la CSS",
+            "it": "Transito lunare della CSS",
+            "pt": "Trânsito lunar da CSS",
         }
         for lang, expected_title in expected_titles.items():
             aggregator = EventsAggregator(45.5, -73.5, "America/Montreal", language=lang)

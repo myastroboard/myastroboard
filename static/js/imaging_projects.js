@@ -50,7 +50,7 @@ function _ipDuration(minutes) {
     const value = Math.max(0, Math.round(Number(minutes) || 0));
     const hours = Math.floor(value / 60);
     const rest = value % 60;
-    if (hours <= 0) return _ipT('imaging_projects.minutes_short', `${rest} min`, { minutes: rest });
+    if (hours <= 0) return _ipT('common.labels.minutes_short', `${rest} min`, { minutes: rest });
     return `${hours}h${String(rest).padStart(2, '0')}`;
 }
 
@@ -142,7 +142,7 @@ function _ipOutlookLines(project) {
     const lines = [];
     const outlook = project.outlook || {};
     if (project.moving) {
-        lines.push({ text: _ipT('imaging_projects.moving', 'Moves across the sky - no fixed window'), muted: true });
+        lines.push({ text: _ipT('common.labels.fixed_window_none', 'Moves across the sky - no fixed window'), muted: true });
         return lines;
     }
     if (project.ra_deg == null || project.dec_deg == null || !project.outlook) return lines;
@@ -212,7 +212,7 @@ function _ipFilterRows(progress) {
 function _ipStatusSelect(project) {
     const select = document.createElement('select');
     select.className = 'form-select form-select-sm w-auto';
-    select.setAttribute('aria-label', _ipT('imaging_projects.status_label', 'Status'));
+    select.setAttribute('aria-label', _ipT('common.labels.status', 'Status'));
     IMAGING_PROJECT_STATUSES.forEach(status => {
         const option = document.createElement('option');
         option.value = status;
@@ -341,7 +341,7 @@ function _ipBuildCard(project) {
 
     const placed = project.ra_deg != null && project.dec_deg != null && !project.moving;
     if (placed && typeof openFraming === 'function') {
-        const framingBtn = _ipIconButton('bi bi-aspect-ratio', _ipT('imaging_projects.framing_open', 'Framing'), 'btn btn-sm btn-outline-info');
+        const framingBtn = _ipIconButton('bi bi-aspect-ratio', _ipT('common.labels.framing', 'Framing'), 'btn btn-sm btn-outline-info');
         framingBtn.addEventListener('click', () => openFraming(project.name, {
             project: imagingProjectsState.canEdit ? project : null,
             combinationId: project.combination_id || undefined,
@@ -350,15 +350,15 @@ function _ipBuildCard(project) {
         top.appendChild(framingBtn);
     }
     if (placed && typeof openVisibilityCalendar === 'function') {
-        const calendarBtn = _ipIconButton('bi bi-calendar3', _ipT('wishlist.open_calendar', 'Visibility calendar'), 'btn btn-sm btn-outline-info');
+        const calendarBtn = _ipIconButton('bi bi-calendar3', _ipT('common.labels.visibility_calendar', 'Visibility calendar'), 'btn btn-sm btn-outline-info');
         calendarBtn.addEventListener('click', () => openVisibilityCalendar(project.name));
         top.appendChild(calendarBtn);
     }
     if (imagingProjectsState.canEdit) {
-        const editBtn = _ipIconButton('bi bi-pencil', _ipT('imaging_projects.edit', 'Edit'));
+        const editBtn = _ipIconButton('bi bi-pencil', _ipT('common.actions.edit', 'Edit'));
         editBtn.addEventListener('click', () => openImagingProjectForm(null, project));
         top.appendChild(editBtn);
-        const deleteBtn = _ipIconButton('bi bi-trash', _ipT('imaging_projects.delete', 'Delete'), 'btn btn-sm btn-outline-danger');
+        const deleteBtn = _ipIconButton('bi bi-trash', _ipT('common.actions.delete', 'Delete'), 'btn btn-sm btn-outline-danger');
         deleteBtn.addEventListener('click', () => _ipDelete(project, deleteBtn));
         top.appendChild(deleteBtn);
     }
@@ -454,7 +454,7 @@ function _ipRenderHeader(container) {
     const viewSelect = document.createElement('select');
     viewSelect.className = 'form-select form-select-sm w-auto';
     viewSelect.id = 'imaging-project-view';
-    viewSelect.setAttribute('aria-label', _ipT('imaging_projects.status_label', 'Status'));
+    viewSelect.setAttribute('aria-label', _ipT('common.labels.status', 'Status'));
     [
         ['open', _ipT('imaging_projects.view_open', 'Open projects')],
         ['done', _ipT('imaging_projects.status_done', 'Done')],
@@ -559,7 +559,7 @@ async function loadImagingProjects() {
     if (imagingProjectsState.locationName) {
         const note = document.createElement('div');
         note.className = 'text-muted small mt-2';
-        note.textContent = _ipT('imaging_projects.outlook_note', 'Visibility is computed for {location}.', {
+        note.textContent = _ipT('common.labels.visibility_for_location', 'Visibility is computed for {location}.', {
             location: imagingProjectsState.locationName,
         });
         container.appendChild(note);
@@ -598,10 +598,10 @@ function _ipFilterGoalRow(row, datalistId) {
     hours.className = 'form-control imaging-project-goal-hours';
     hours.min = '0';
     hours.step = 'any';
-    hours.placeholder = _ipT('imaging_projects.filter_hours', 'Hours');
+    hours.placeholder = _ipT('common.labels.hours', 'Hours');
     hours.setAttribute('aria-label', hours.placeholder);
     if (row?.goal_minutes) hours.value = String(Math.round((row.goal_minutes / 60) * 100) / 100);
-    const remove = _ipIconButton('bi bi-x-lg', _ipT('imaging_projects.remove_filter', 'Remove this filter'), 'btn btn-outline-danger');
+    const remove = _ipIconButton('bi bi-x-lg', _ipT('common.actions.remove_filter', 'Remove this filter'), 'btn btn-outline-danger');
     remove.addEventListener('click', () => line.remove());
     DOMUtils.append(line, name, hours, remove);
     return line;
@@ -646,14 +646,14 @@ async function openImagingProjectForm(prefill = null, project = null) {
     nameInput.value = source.name || '';
     // The target is frozen once the project exists: its progress follows that target.
     if (editing) nameInput.readOnly = true;
-    form.appendChild(_ipField('col-md-6', `${_ipT('imaging_projects.field_target', 'Target')} *`, nameInput));
+    form.appendChild(_ipField('col-md-6', `${_ipT('common.labels.target', 'Target')} *`, nameInput));
 
     const comboSelect = document.createElement('select');
     comboSelect.className = 'form-select';
     comboSelect.id = 'imaging-project-combination';
     const noneOption = document.createElement('option');
     noneOption.value = '';
-    noneOption.textContent = _ipT('imaging_projects.combination_none', 'No combination');
+    noneOption.textContent = _ipT('common.labels.no_combination', 'No combination');
     comboSelect.appendChild(noneOption);
     imagingProjectsState.combinations.forEach(combo => {
         const option = document.createElement('option');
@@ -662,7 +662,7 @@ async function openImagingProjectForm(prefill = null, project = null) {
         if (combo.id === source.combination_id) option.selected = true;
         comboSelect.appendChild(option);
     });
-    form.appendChild(_ipField('col-md-6', _ipT('imaging_projects.field_combination', 'Equipment'), comboSelect));
+    form.appendChild(_ipField('col-md-6', _ipT('common.labels.equipment', 'Equipment'), comboSelect));
 
     const goalInput = document.createElement('input');
     goalInput.type = 'number';
@@ -701,7 +701,7 @@ async function openImagingProjectForm(prefill = null, project = null) {
     addGoalBtn.type = 'button';
     addGoalBtn.className = 'btn btn-sm btn-outline-secondary';
     addGoalBtn.id = 'imaging-project-add-goal';
-    DOMUtils.append(addGoalBtn, DOMUtils.createIcon('bi bi-plus-lg icon-inline'), ` ${_ipT('imaging_projects.add_filter', 'Add a filter')}`);
+    DOMUtils.append(addGoalBtn, DOMUtils.createIcon('bi bi-plus-lg icon-inline'), ` ${_ipT('common.actions.add_filter', 'Add a filter')}`);
     addGoalBtn.addEventListener('click', () => goalsList.appendChild(_ipFilterGoalRow(null, datalist.id)));
     goalsCol.appendChild(addGoalBtn);
     form.appendChild(goalsCol);
@@ -712,7 +712,7 @@ async function openImagingProjectForm(prefill = null, project = null) {
     notes.rows = 2;
     notes.maxLength = 2000;
     notes.value = editing ? (project.notes || '') : '';
-    form.appendChild(_ipField('col-12', _ipT('imaging_projects.field_notes', 'Notes'), notes));
+    form.appendChild(_ipField('col-12', _ipT('common.labels.notes', 'Notes'), notes));
 
     if (!editing) {
         const checkCol = document.createElement('div');
@@ -738,7 +738,7 @@ async function openImagingProjectForm(prefill = null, project = null) {
     const submit = document.createElement('button');
     submit.type = 'submit';
     submit.className = 'btn btn-primary';
-    submit.textContent = editing ? _ipT('imaging_projects.save', 'Save') : _ipT('imaging_projects.create', 'Create the project');
+    submit.textContent = editing ? _ipT('common.actions.save', 'Save') : _ipT('imaging_projects.create', 'Create the project');
     actions.appendChild(submit);
     form.appendChild(actions);
 

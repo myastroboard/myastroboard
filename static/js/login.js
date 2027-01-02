@@ -57,8 +57,8 @@ function applyLoginTranslations() {
     document.title = i18n.t('auth.login_page_title');
 
     // The generic pass above replaced these labels' text and dropped their icons.
-    setIconLabel(document.getElementById('username-label'), 'bi bi-person-circle', i18n.t('users.username'));
-    setIconLabel(document.getElementById('password-label'), 'bi bi-shield-lock', i18n.t('users.password'));
+    setIconLabel(document.getElementById('username-label'), 'bi bi-person-circle', i18n.t('common.labels.username'));
+    setIconLabel(document.getElementById('password-label'), 'bi bi-shield-lock', i18n.t('common.labels.password'));
 
     if (languageSelect) {
         languageSelect.value = i18n.getCurrentLanguage();
@@ -69,7 +69,7 @@ function applyLoginTranslations() {
     }
 
     if (otpVerifyBtn && !otpVerifyBtn.classList.contains('loading')) {
-        setIconLabel(otpBtnText, 'bi bi-shield-check', i18n.t('auth.otp_verify'));
+        setIconLabel(otpBtnText, 'bi bi-shield-check', i18n.t('common.actions.verify'));
     }
 }
 
@@ -180,7 +180,7 @@ function setOtpLoading(isLoading) {
         otpBtnText.textContent = i18n.t('auth.signing_in');
     } else {
         otpVerifyBtn.classList.remove('loading');
-        setIconLabel(otpBtnText, 'bi bi-shield-check', i18n.t('auth.otp_verify'));
+        setIconLabel(otpBtnText, 'bi bi-shield-check', i18n.t('common.actions.verify'));
     }
 }
 

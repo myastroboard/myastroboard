@@ -198,7 +198,7 @@ async function loadMoon() {
             return col;
         };
 
-        row.appendChild(createCard('bi bi-moon-stars icon-inline', i18n.t('common.moon'), [
+        row.appendChild(createCard('bi bi-moon-stars icon-inline', i18n.t('common.labels.moon'), [
             { labelIcon: 'bi bi-sunrise icon-inline', labelText: i18n.t('moon.rise'), value: formatTimeThenDate(moon.next_moonrise) },
             { labelIcon: 'bi bi-sunset icon-inline', labelText: i18n.t('moon.set'), value: formatTimeThenDate(moon.next_moonset) }
         ]));
@@ -308,11 +308,11 @@ async function loadNextMoonPhases() {
                 // 2-column metric grid
                 const metricGrid = document.createElement('div');
                 metricGrid.className = 'weather-metric-grid';
-                metricGrid.appendChild(createForecastMetricCell('bi-moon', 'text-warning', `${illumination_percent}${i18n.t('units.percent')}`, i18n.t('moon.illumination')));
+                metricGrid.appendChild(createForecastMetricCell('bi-moon', 'text-warning', `${illumination_percent}${i18n.t('units.percent')}`, i18n.t('common.labels.illumination')));
                 metricGrid.appendChild(createForecastMetricCell('bi-arrows-angle-expand', '', `${max_altitude}${i18n.t('units.degrees')}`, i18n.t('moon.max_altitude')));
                 metricGrid.appendChild(createForecastMetricCell('bi-stars', '', `${dark_hours_strict} ${i18n.t('units.hour')}`, i18n.t('best_window.strict')));
                 metricGrid.appendChild(createForecastMetricCell('bi-stars', '', `${dark_hours_practical} ${i18n.t('units.hour')}`, i18n.t('best_window.practical')));
-                const illuminCell = createForecastMetricCell('bi-stars', '', `${dark_hours_illumination} ${i18n.t('units.hour')}`, i18n.t('best_window.illumination'));
+                const illuminCell = createForecastMetricCell('bi-stars', '', `${dark_hours_illumination} ${i18n.t('units.hour')}`, i18n.t('common.labels.illumination'));
                 illuminCell.classList.add('weather-metric-cell--full');
                 metricGrid.appendChild(illuminCell);
 
@@ -419,7 +419,7 @@ async function buildMoonPhaseCalendarCell(day, data, locale) {
         cell.appendChild(DOMUtils.createIcon('bi bi-funnel-fill moon-phase-cal-narrowband-icon'));
     }
 
-    let label = `${day.date} - ${i18n.t('moon.illumination')} ${Math.round(day.illumination_percent)}%`;
+    let label = `${day.date} - ${i18n.t('common.labels.illumination')} ${Math.round(day.illumination_percent)}%`;
     if (day.phase_event) {
         const phaseName = fullMoon ? fullMoonTitle(fullMoon) : i18n.t(MOON_PHASE_LABEL_KEYS[day.phase_event.type]);
         const tag = document.createElement('div');
@@ -791,7 +791,7 @@ async function loadBestDarkWindow() {
                     modeTranslated = i18n.t('best_window.practical');
                     break;
                 case 'illumination':
-                    modeTranslated = i18n.t('best_window.illumination');
+                    modeTranslated = i18n.t('common.labels.illumination');
                     break;
                 case 'unfavorable':
                     modeTranslated = i18n.t('best_window.unfavorable');
@@ -831,7 +831,7 @@ async function loadBestDarkWindow() {
                     moonConditionText = i18n.t('best_window.practical');
                     break;
                 case 'illumination':
-                    moonConditionText = i18n.t('best_window.illumination');
+                    moonConditionText = i18n.t('common.labels.illumination');
                     break;
                 case 'unfavorable':
                     moonConditionText = i18n.t('best_window.unfavorable');

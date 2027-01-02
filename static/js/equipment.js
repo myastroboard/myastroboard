@@ -411,8 +411,8 @@ function createCardFooter(editClass, deleteClass, id) {
         DOMUtils.append(button, DOMUtils.createIcon(`bi ${icon} icon-inline`), label);
         footer.appendChild(button);
     };
-    addButton(`btn-outline-secondary ${editClass}`, 'bi-pencil-square', i18n.t('equipment.edit'));
-    addButton(`btn-outline-danger ${deleteClass}`, 'bi-trash', i18n.t('equipment.delete'));
+    addButton(`btn-outline-secondary ${editClass}`, 'bi-pencil-square', i18n.t('common.actions.edit'));
+    addButton(`btn-outline-danger ${deleteClass}`, 'bi-trash', i18n.t('common.actions.delete'));
     return footer;
 }
 
@@ -534,8 +534,8 @@ function renderCombinationCard(combo, isReadOnly) {
 
     const p = document.createElement('p');
     p.className = 'card-text';
-    if (telescope) appendInfoLine(p, i18n.t('equipment.telescope'), `${telescope.name}${telescopeWeight > 0 ? ` (${telescopeWeight}${i18n.t('units.kg')})` : ''}`);
-    if (camera) appendInfoLine(p, i18n.t('equipment.camera'), `${camera.name}${cameraWeight > 0 ? ` (${cameraWeight}${i18n.t('units.kg')})` : ''}`);
+    if (telescope) appendInfoLine(p, i18n.t('common.labels.telescope'), `${telescope.name}${telescopeWeight > 0 ? ` (${telescopeWeight}${i18n.t('units.kg')})` : ''}`);
+    if (camera) appendInfoLine(p, i18n.t('common.labels.camera'), `${camera.name}${cameraWeight > 0 ? ` (${cameraWeight}${i18n.t('units.kg')})` : ''}`);
     if (!telescope && (combo.lens_focal_length_mm || combo.lens_focal_ratio)) {
         const lensParts = [];
         if (combo.lens_focal_length_mm) lensParts.push(`${combo.lens_focal_length_mm}${i18n.t('units.mm')}`);
@@ -547,7 +547,7 @@ function renderCombinationCard(combo, isReadOnly) {
     if (filterIds.length > 0) {
         const allFilters = [...(equipmentData.filters || []), ...(equipmentData.sharedFilters || [])];
         const filterNames = allFilters.filter(f => filterIds.includes(f.id)).map(f => f.name).join(', ');
-        appendInfoLine(p, i18n.t('equipment.filters'), filterNames);
+        appendInfoLine(p, i18n.t('common.labels.filters'), filterNames);
     }
     if (accessoryIds.length > 0) {
         const accessoryNames = allAccessories.filter(a => accessoryIds.includes(a.id)).map(a => a.name).join(', ');
@@ -647,7 +647,7 @@ function renderFOVCalculatorTab() {
     const tLabel = document.createElement('label');
     tLabel.className = 'form-label';
     tLabel.setAttribute('for', 'fov-telescope-select');
-    tLabel.textContent = i18n.t('equipment.telescope');
+    tLabel.textContent = i18n.t('common.labels.telescope');
     const tSelect = document.createElement('select');
     tSelect.id = 'fov-telescope-select';
     tSelect.className = 'form-select';
@@ -670,7 +670,7 @@ function renderFOVCalculatorTab() {
     const cLabel = document.createElement('label');
     cLabel.className = 'form-label';
     cLabel.setAttribute('for', 'fov-camera-select');
-    cLabel.textContent = i18n.t('equipment.camera');
+    cLabel.textContent = i18n.t('common.labels.camera');
     const cSelect = document.createElement('select');
     cSelect.id = 'fov-camera-select';
     cSelect.className = 'form-select';
@@ -895,7 +895,7 @@ function renderTelescopeCard(scope, isReadOnly) {
 
     const p = document.createElement('p');
     p.className = 'card-text';
-    appendInfoLine(p, i18n.t('equipment.type'), scope.telescope_type);
+    appendInfoLine(p, i18n.t('common.labels.type'), scope.telescope_type);
     appendInfoLine(p, i18n.t('equipment.aperture'), `${scope.aperture_mm}${i18n.t('units.mm')}`);
     appendInfoLine(p, i18n.t('equipment.native_f'), scope.native_focal_ratio);
     appendInfoLine(p, i18n.t('equipment.effective_f'), scope.effective_focal_ratio);
@@ -954,7 +954,7 @@ function renderCameraCard(cam, isReadOnly) {
 
     const p = document.createElement('p');
     p.className = 'card-text';
-    appendInfoLine(p, i18n.t('equipment.type'), cam.sensor_type);
+    appendInfoLine(p, i18n.t('common.labels.type'), cam.sensor_type);
     appendInfoLine(p, i18n.t('equipment.resolution'), `${cam.resolution_width_px}x${cam.resolution_height_px}`);
     appendInfoLine(p, i18n.t('equipment.pixel_size'), `${cam.pixel_size_um}${i18n.t('units.um')}`);
     appendInfoLine(p, i18n.t('equipment.diagonal'), `${cam.sensor_diagonal_mm.toFixed(2)}${i18n.t('units.mm')}`);
@@ -1013,9 +1013,9 @@ function renderMountCard(mount, isReadOnly) {
 
     const p = document.createElement('p');
     p.className = 'card-text';
-    appendInfoLine(p, i18n.t('equipment.type'), mount.mount_type);
+    appendInfoLine(p, i18n.t('common.labels.type'), mount.mount_type);
     appendInfoLine(p, i18n.t('equipment.max_payload'), `${mount.payload_capacity_kg}${i18n.t('units.kg')}`);
-    appendInfoLine(p, i18n.t('equipment.guiding'), mount.guiding_supported ? i18n.t('equipment.yes') : i18n.t('equipment.no'));
+    appendInfoLine(p, i18n.t('equipment.guiding'), mount.guiding_supported ? i18n.t('common.labels.yes') : i18n.t('common.labels.no'));
     if (mount.meridian_flip_required) {
         appendInfoLine(
             p,
@@ -1081,7 +1081,7 @@ function renderFilterCard(filter, isReadOnly) {
 
     const p = document.createElement('p');
     p.className = 'card-text';
-    appendInfoLine(p, i18n.t('equipment.type'), filter.filter_type);
+    appendInfoLine(p, i18n.t('common.labels.type'), filter.filter_type);
     if (filter.central_wavelength_nm) appendInfoLine(p, i18n.t('equipment.wavelength'), `${filter.central_wavelength_nm}${i18n.t('units.nm')}`);
     if (filter.bandwidth_nm) appendInfoLine(p, i18n.t('equipment.bandwidth'), `${filter.bandwidth_nm}${i18n.t('units.nm')}`);
     appendInfoLine(p, i18n.t('equipment.use'), filter.intended_use || i18n.t('equipment.general'));
@@ -1140,7 +1140,7 @@ function renderAccessoryCard(accessory, isReadOnly) {
 
     const p = document.createElement('p');
     p.className = 'card-text';
-    appendInfoLine(p, i18n.t('equipment.type'), accessory.accessory_type);
+    appendInfoLine(p, i18n.t('common.labels.type'), accessory.accessory_type);
     if (accessory.weight_kg > 0) appendInfoLine(p, i18n.t('equipment.weight'), `${accessory.weight_kg}${i18n.t('units.kg')}`);
     body.appendChild(p);
 
@@ -1176,7 +1176,7 @@ async function showTelescopeModal(id = null) {
         <form id="telescopeForm" class="form row g-3">
             ${_buildPresetPickerHtml('telescope', presets)}
             <div class="col-md-6">
-                <label for="telescope-name" class="form-label">${i18n.t('equipment.form_name')} *</label>
+                <label for="telescope-name" class="form-label">${i18n.t('common.labels.name')} *</label>
                 <input type="text" class="form-control" id="telescope-name" name="name" value="${escapeHtml(telescope?.name || '')}" required>
             </div>
             <div class="col-md-6">
@@ -1184,7 +1184,7 @@ async function showTelescopeModal(id = null) {
                 <input type="text" class="form-control" id="telescope-manufacturer" name="manufacturer" value="${escapeHtml(telescope?.manufacturer || '')}" required placeholder="${i18n.t('equipment.form_manufacturer_placeholder_telescope')}">
             </div>
             <div class="col-md-12">
-                <label for="telescope-type" class="form-label">${i18n.t('equipment.form_type')} *</label>
+                <label for="telescope-type" class="form-label">${i18n.t('common.labels.type')} *</label>
                 <select class="form-select" id="telescope-type" name="telescope_type" required>
                     <option value="Refractor" ${telescope?.telescope_type === 'Refractor' ? 'selected' : ''}>${i18n.t('equipment.form_refractor')}</option>
                     <option value="Apochromatic Refractor (APO)" ${telescope?.telescope_type === 'Apochromatic Refractor (APO)' ? 'selected' : ''}>${i18n.t('equipment.form_apo')}</option>
@@ -1217,7 +1217,7 @@ async function showTelescopeModal(id = null) {
                 <input type="number" class="form-control" id="telescope-weight" name="weight_kg" value="${telescope?.weight_kg || ''}" min="0" max="100" step="0.1" inputmode="decimal">
             </div>
             <div class="col-md-12">
-                <label for="telescope-notes" class="form-label">${i18n.t('equipment.form_notes')}</label>
+                <label for="telescope-notes" class="form-label">${i18n.t('common.labels.notes')}</label>
                 <textarea class="form-control" id="telescope-notes" name="notes" rows="2">${escapeHtml(telescope?.notes || '')}</textarea>
             </div>
             <div class="col-md-12">
@@ -1231,7 +1231,7 @@ async function showTelescopeModal(id = null) {
                 </div>
             </div>
             <div class="text-end mt-3">
-                <button type="submit" class="btn btn-primary">${i18n.t('equipment.form_save')}</button>
+                <button type="submit" class="btn btn-primary">${i18n.t('common.actions.save')}</button>
             </div>
         </form>
     `;
@@ -1354,7 +1354,7 @@ async function showCameraModal(id = null) {
         <form id="cameraForm" class="form row g-3">
             ${_buildPresetPickerHtml('camera', presets)}
             <div class="col-md-6">
-                <label for="camera-name" class="form-label">${i18n.t('equipment.form_name')} *</label>
+                <label for="camera-name" class="form-label">${i18n.t('common.labels.name')} *</label>
                 <input type="text" class="form-control" id="camera-name" name="name" value="${escapeHtml(camera?.name || '')}" required>
             </div>
             <div class="col-md-6">
@@ -1393,8 +1393,8 @@ async function showCameraModal(id = null) {
             <div class="col-md-6">
                 <label for="camera-cooling-supported" class="form-label">${i18n.t('equipment.form_cooling_supported')}</label>
                 <select class="form-select" id="camera-cooling-supported" name="cooling_supported">
-                    <option value="false" ${camera?.cooling_supported === false ? 'selected' : ''}>${i18n.t('equipment.no')}</option>
-                    <option value="true" ${camera?.cooling_supported === true ? 'selected' : ''}>${i18n.t('equipment.yes')}</option>
+                    <option value="false" ${camera?.cooling_supported === false ? 'selected' : ''}>${i18n.t('common.labels.no')}</option>
+                    <option value="true" ${camera?.cooling_supported === true ? 'selected' : ''}>${i18n.t('common.labels.yes')}</option>
                 </select>
             </div>
             <div class="col-md-6">
@@ -1406,7 +1406,7 @@ async function showCameraModal(id = null) {
                 <input type="number" class="form-control" id="camera-weight" name="weight_kg" value="${camera?.weight_kg || ''}" min="0" max="50" step="0.1" inputmode="decimal">
             </div>
             <div class="col-md-12">
-                <label for="camera-notes" class="form-label">${i18n.t('equipment.form_notes')}</label>
+                <label for="camera-notes" class="form-label">${i18n.t('common.labels.notes')}</label>
                 <textarea class="form-control" id="camera-notes" name="notes" rows="2">${escapeHtml(camera?.notes || '')}</textarea>
             </div>
             <div class="col-md-12">
@@ -1420,7 +1420,7 @@ async function showCameraModal(id = null) {
                 </div>
             </div>
             <div class="text-end mt-3">
-                <button type="submit" class="btn btn-primary">${i18n.t('equipment.form_save')}</button>
+                <button type="submit" class="btn btn-primary">${i18n.t('common.actions.save')}</button>
             </div>
         </form>
     `;
@@ -1479,7 +1479,7 @@ async function showMountModal(id = null) {
         <form id="mountForm" class="form row g-3">
             ${_buildPresetPickerHtml('mount', presets)}
             <div class="col-md-6">
-                <label for="mount-name" class="form-label">${i18n.t('equipment.form_name')} *</label>
+                <label for="mount-name" class="form-label">${i18n.t('common.labels.name')} *</label>
                 <input type="text" class="form-control" id="mount-name" name="name" value="${escapeHtml(mount?.name || '')}" required>
             </div>
             <div class="col-md-6">
@@ -1487,7 +1487,7 @@ async function showMountModal(id = null) {
                 <input type="text" class="form-control" id="mount-manufacturer" name="manufacturer" value="${escapeHtml(mount?.manufacturer || '')}" placeholder="${i18n.t('equipment.form_manufacturer_placeholder_telescope')}">
             </div>
            <div class="col-md-6">
-                <label for="mount-type" class="form-label">${i18n.t('equipment.form_type')} *</label>
+                <label for="mount-type" class="form-label">${i18n.t('common.labels.type')} *</label>
                 <select class="form-select" id="mount-type" name="mount_type" required>
                     <option value="Equatorial" ${mount?.mount_type === 'Equatorial' ? 'selected' : ''}>${i18n.t('equipment.form_equatorial')}</option>
                     <option value="Alt-Azimuth" ${mount?.mount_type === 'Alt-Azimuth' ? 'selected' : ''}>${i18n.t('equipment.form_altazimuth')}</option>
@@ -1506,8 +1506,8 @@ async function showMountModal(id = null) {
             <div class="col-md-6">
                 <label for="mount-guiding-supported" class="form-label">${i18n.t('equipment.form_guiding_support')}</label>
                 <select class="form-select" id="mount-guiding-supported" name="guiding_supported">
-                    <option value="false" ${mount?.guiding_supported === false ? 'selected' : ''}>${i18n.t('equipment.no')}</option>
-                    <option value="true" ${mount?.guiding_supported === true ? 'selected' : ''}>${i18n.t('equipment.yes')}</option>
+                    <option value="false" ${mount?.guiding_supported === false ? 'selected' : ''}>${i18n.t('common.labels.no')}</option>
+                    <option value="true" ${mount?.guiding_supported === true ? 'selected' : ''}>${i18n.t('common.labels.yes')}</option>
                 </select>
             </div>
             <div class="col-12">
@@ -1516,8 +1516,8 @@ async function showMountModal(id = null) {
                         <label for="mount-flip-required" class="form-label">${i18n.t('equipment.form_meridian_flip_required')}</label>
                         <select class="form-select" id="mount-flip-required" name="meridian_flip_required">
                             <option value="" ${mount == null || mount.meridian_flip_required == null ? 'selected' : ''}>${i18n.t('equipment.form_meridian_flip_auto')}</option>
-                            <option value="true" ${mount?.meridian_flip_required === true ? 'selected' : ''}>${i18n.t('equipment.yes')}</option>
-                            <option value="false" ${mount?.meridian_flip_required === false ? 'selected' : ''}>${i18n.t('equipment.no')}</option>
+                            <option value="true" ${mount?.meridian_flip_required === true ? 'selected' : ''}>${i18n.t('common.labels.yes')}</option>
+                            <option value="false" ${mount?.meridian_flip_required === false ? 'selected' : ''}>${i18n.t('common.labels.no')}</option>
                         </select>
                     </div>
                     <div class="col-md-4">
@@ -1531,7 +1531,7 @@ async function showMountModal(id = null) {
                 </div>
             </div>
             <div class="col-md-12">
-                <label for="mount-notes" class="form-label">${i18n.t('equipment.form_notes')}</label>
+                <label for="mount-notes" class="form-label">${i18n.t('common.labels.notes')}</label>
                 <textarea class="form-control" id="mount-notes" name="notes" rows="2">${escapeHtml(mount?.notes || '')}</textarea>
             </div>
             <div class="col-md-12">
@@ -1545,7 +1545,7 @@ async function showMountModal(id = null) {
                 </div>
             </div>
             <div class="text-end mt-3">
-                <button type="submit" class="btn btn-primary">${i18n.t('equipment.form_save')}</button>
+                <button type="submit" class="btn btn-primary">${i18n.t('common.actions.save')}</button>
             </div>
         </form>
     `;
@@ -1605,7 +1605,7 @@ async function showFilterModal(id = null) {
         <form id="filterForm" class="form row g-3">
             ${_buildPresetPickerHtml('filter', presets)}
             <div class="col-md-6">
-                <label for="filter-name" class="form-label">${i18n.t('equipment.form_name')} *</label>
+                <label for="filter-name" class="form-label">${i18n.t('common.labels.name')} *</label>
                 <input type="text" class="form-control" id="filter-name" name="name" value="${escapeHtml(filter?.name || '')}" required>
             </div>
             <div class="col-md-6">
@@ -1613,7 +1613,7 @@ async function showFilterModal(id = null) {
                 <input type="text" class="form-control" id="filter-manufacturer" name="manufacturer" value="${escapeHtml(filter?.manufacturer || '')}" placeholder="${i18n.t('equipment.form_manufacturer_placeholder_filter')}">
             </div>
             <div class="col-md-12">
-                <label for="filter-type" class="form-label">${i18n.t('equipment.form_type')} *</label>
+                <label for="filter-type" class="form-label">${i18n.t('common.labels.type')} *</label>
                 <select class="form-select" id="filter-type" name="filter_type" required>
                     <option value="LRGB" ${filter?.filter_type === 'LRGB' ? 'selected' : ''}>${i18n.t('equipment.form_lrgb')}</option>
                     <option value="Narrowband" ${filter?.filter_type === 'Narrowband' ? 'selected' : ''}>${i18n.t('equipment.form_narrowband')}</option>
@@ -1648,7 +1648,7 @@ async function showFilterModal(id = null) {
                 <div id="filter-astrobin-id-hint" class="form-text">${i18n.t('equipment.form_astrobin_id_hint')}</div>
             </div>
             <div class="col-md-12">
-                <label for="filter-notes" class="form-label">${i18n.t('equipment.form_notes')}</label>
+                <label for="filter-notes" class="form-label">${i18n.t('common.labels.notes')}</label>
                 <textarea class="form-control" id="filter-notes" name="notes" rows="2">${escapeHtml(filter?.notes || '')}</textarea>
             </div>
             <div class="col-md-12">
@@ -1662,7 +1662,7 @@ async function showFilterModal(id = null) {
                 </div>
             </div>
             <div class="text-end mt-3">
-                <button type="submit" class="btn btn-primary">${i18n.t('equipment.form_save')}</button>
+                <button type="submit" class="btn btn-primary">${i18n.t('common.actions.save')}</button>
             </div>
         </form>
     `;
@@ -1720,7 +1720,7 @@ async function showAccessoryModal(id = null) {
             ${_buildPresetPickerHtml('accessory', presets, { wrapInRow: true })}
             <div class="row">
                 <div class="col-md-6 mb-3">
-                    <label for="accessory-name" class="form-label">${i18n.t('equipment.form_name')} *</label>
+                    <label for="accessory-name" class="form-label">${i18n.t('common.labels.name')} *</label>
                     <input type="text" class="form-control" id="accessory-name" name="name" value="${escapeHtml(accessory?.name || '')}" required>
                 </div>
                 <div class="col-md-6 mb-3">
@@ -1730,7 +1730,7 @@ async function showAccessoryModal(id = null) {
             </div>
             <div class="row">
                 <div class="col-md-6 mb-3">
-                    <label for="accessory-type" class="form-label">${i18n.t('equipment.form_type')} *</label>
+                    <label for="accessory-type" class="form-label">${i18n.t('common.labels.type')} *</label>
                     <input type="text" class="form-control" id="accessory-type" name="accessory_type" value="${escapeHtml(accessory?.accessory_type || '')}" required placeholder="${i18n.t('equipment.form_type_accessory_placeholder')}">
                 </div>
                 <div class="col-md-6 mb-3">
@@ -1739,7 +1739,7 @@ async function showAccessoryModal(id = null) {
                 </div>
             </div>
             <div class="mb-3">
-                <label for="accessory-notes" class="form-label">${i18n.t('equipment.form_notes')}</label>
+                <label for="accessory-notes" class="form-label">${i18n.t('common.labels.notes')}</label>
                 <textarea class="form-control" id="accessory-notes" name="notes" rows="2">${escapeHtml(accessory?.notes || '')}</textarea>
             </div>
             <div class="mb-3">
@@ -1753,7 +1753,7 @@ async function showAccessoryModal(id = null) {
                 </div>
             </div>
             <div class="text-end mt-3">
-                <button type="submit" class="btn btn-primary">${i18n.t('equipment.form_save')}</button>
+                <button type="submit" class="btn btn-primary">${i18n.t('common.actions.save')}</button>
             </div>
         </form>
     `;
@@ -1839,14 +1839,14 @@ async function showCombinationModal(id = null) {
                 <input type="text" class="form-control" name="name" value="${escapeHtml(combination?.name || '')}" required>
             </div>
             <div class="mb-3">
-                <label for="combination-telescope" class="form-label">${i18n.t('equipment.form_telescope')}</label>
+                <label for="combination-telescope" class="form-label">${i18n.t('common.labels.telescope')}</label>
                 <select class="form-select" id="combination-telescope" name="telescope_id">
                     <option value="">${i18n.t('equipment.none')}</option>
                     ${telescopes.map(t => `<option value="${escapeHtml(t.id)}" ${combination?.telescope_id === t.id ? 'selected' : ''}>${escapeHtml(t.name)}${escapeHtml(sharedSuffix(t))}</option>`).join('')}
                 </select>
             </div>
             <div class="mb-3">
-                <label for="combination-camera" class="form-label">${i18n.t('equipment.form_camera')}</label>
+                <label for="combination-camera" class="form-label">${i18n.t('common.labels.camera')}</label>
                 <select class="form-select" id="combination-camera" name="camera_id">
                     <option value="">${i18n.t('equipment.none')}</option>
                     ${cameras.map(c => `<option value="${escapeHtml(c.id)}" ${combination?.camera_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}${escapeHtml(sharedSuffix(c))}</option>`).join('')}
@@ -1878,7 +1878,7 @@ async function showCombinationModal(id = null) {
                 </select>
             </div>
             <div class="mb-3">
-                <label for="combination-filters" class="form-label">${i18n.t('equipment.form_filters')}</label>
+                <label for="combination-filters" class="form-label">${i18n.t('common.labels.filters')}</label>
                 <div class="checkbox-popup-box overflow-y-auto rounded" id="combination-filters">
                     ${filters.length === 0 ? `<div class="alert alert-info fw-light">${i18n.t('equipment.form_no_filters_created')}</div>` : ''}
                     ${filters.map(f => `
@@ -1904,7 +1904,7 @@ async function showCombinationModal(id = null) {
                 </div>
             </div>
             <div class="mb-3">
-                <label for="combination-notes" class="form-label">${i18n.t('equipment.form_notes')}</label>
+                <label for="combination-notes" class="form-label">${i18n.t('common.labels.notes')}</label>
                 <textarea class="form-control" id="combination-notes" name="notes" rows="2">${escapeHtml(combination?.notes || '')}</textarea>
             </div>
             <div class="mb-3">
@@ -1914,7 +1914,7 @@ async function showCombinationModal(id = null) {
                 </div>
             </div>
             <div class="text-end mt-3">
-                <button type="submit" class="btn btn-primary">${i18n.t('equipment.form_save')}</button>
+                <button type="submit" class="btn btn-primary">${i18n.t('common.actions.save')}</button>
             </div>
         </form>
     `;
@@ -2178,7 +2178,7 @@ function renderExposureCalcTab() {
 
     const tCol = document.createElement('div');
     tCol.className = 'col-md-6';
-    tCol.appendChild(mkLabel('exc-telescope', 'equipment.telescope'));
+    tCol.appendChild(mkLabel('exc-telescope', 'common.labels.telescope'));
     const tSel = document.createElement('select');
     tSel.id = 'exc-telescope';
     tSel.className = 'form-select';
@@ -2193,7 +2193,7 @@ function renderExposureCalcTab() {
 
     const cCol = document.createElement('div');
     cCol.className = 'col-md-6';
-    cCol.appendChild(mkLabel('exc-camera', 'equipment.camera'));
+    cCol.appendChild(mkLabel('exc-camera', 'common.labels.camera'));
     const cSel = document.createElement('select');
     cSel.id = 'exc-camera';
     cSel.className = 'form-select';

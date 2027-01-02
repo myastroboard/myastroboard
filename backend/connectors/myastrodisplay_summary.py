@@ -44,6 +44,8 @@ HOURLY_START_HOUR = 18
 HOURLY_BARS = 12
 
 MAX_EVENTS = 6
+# The planets an event can name in ``bodies``: same keys as the ``planets`` block
+PLANET_KEYS = ('mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune')
 # The hour-by-hour weather: this many rows from the hour running now (weather_forecast holds 12)
 WEATHER_ROWS = 8
 # The coming nights after tonight, from the Moon planner (7 nights, tonight included)
@@ -869,12 +871,19 @@ def _event_blocks(
     return [item for _when, item in tonight[:MAX_EVENTS]], [item for _when, item in later[:MAX_UPCOMING]]
 
 
+def event_bodies(names: list[Any]) -> list[str]:
+    """The planets among the names, as ``planets[].key``; the Moon and the stars are left out."""
+    keys = [str(name or '').strip().lower() for name in names]
+    return [key for key in keys if key in PLANET_KEYS]
+
+
 def _event_item(when: datetime, kind: str, title: str, event: dict[str, Any]) -> dict[str, Any]:
     return {
         't': when.strftime('%H:%M'),
         'at': when.isoformat(timespec='seconds'),
         'kind': kind,
         'title': title,
+        'bodies': event_bodies([event.get('planet'), event.get('planet2')]),
         'importance': event.get('importance'),
         'alert_min': ALERT_MINUTES.get(kind),
     }

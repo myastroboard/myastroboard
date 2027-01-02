@@ -348,7 +348,7 @@ function _skytBuildCombinationRecommendationsHtml(response, row) {
     const trh = document.createElement('tr');
     [
         { text: tSkyTonightCompat('combination_reco_table_combination'), cls: '' },
-        { text: tSkyTonightCompat('combination_reco_table_rating'), cls: 'text-center' },
+        { text: i18n.t('common.labels.rating'), cls: 'text-center' },
         { text: tSkyTonightCompat('combination_reco_table_note'), cls: '' }
     ].forEach(({ text, cls }) => {
         const th = document.createElement('th');
@@ -926,7 +926,7 @@ async function _renderSkyMap(reports, container) {
 
     const legendHeader = document.createElement('div');
     legendHeader.className = 'card-header fw-semibold';
-    DOMUtils.append(legendHeader, DOMUtils.createIcon('bi bi-funnel icon-inline'), tSkyTonightCompat('sky_map_legend_title'));
+    DOMUtils.append(legendHeader, DOMUtils.createIcon('bi bi-funnel icon-inline'), i18n.t('common.labels.targets'));
     legendCard.appendChild(legendHeader);
 
     const legendBody = document.createElement('div');
@@ -1059,7 +1059,7 @@ async function _renderSkyMap(reports, container) {
 
         const constLabel = document.createElement('span');
         constLabel.className = 'form-label small text-muted mb-0';
-        constLabel.textContent = tSkyTonightCompat('sky_map_filter_constellation');
+        constLabel.textContent = i18n.t('common.labels.constellations');
         constLabelRow.appendChild(constLabel);
 
         const resetConstBtn = document.createElement('button');
@@ -1120,10 +1120,10 @@ async function _renderSkyMap(reports, container) {
     const hr = thead.insertRow();
     [
         tSkyTonightCompat('sky_map_col_rank'),
-        tSkyTonightCompat('sky_map_col_name'),
-        tSkyTonightCompat('sky_map_col_type'),
-        tSkyTonightCompat('sky_map_col_score'),
-        tSkyTonightCompat('sky_map_col_constellation'),
+        i18n.t('common.labels.name'),
+        i18n.t('common.labels.type'),
+        i18n.t('common.labels.score'),
+        i18n.t('common.labels.constellation'),
     ].forEach(h => {
         const th = document.createElement('th');
         th.textContent = h;
@@ -1289,10 +1289,10 @@ function _buildSkyTonightSectionButtons() {
 
     const sections = [
         { key: 'plot', icon: 'bi-bar-chart-line text-success', labelKey: 'plot' },
-        { key: 'report', icon: 'bi-galaxy', labelKey: 'deep_sky_objects' },
+        { key: 'report', icon: 'bi-galaxy', label: () => i18n.t('common.labels.deep_sky_objects') },
         { key: 'beginner', icon: 'bi-book text-primary', labelKey: 'beginner_catalog_tab_label' },
         { key: 'bodies', icon: 'bi-globe2 text-warning', labelKey: 'bodies' },
-        { key: 'comets', icon: 'bi-comet text-warning', labelKey: 'comets' },
+        { key: 'comets', icon: 'bi-comet text-warning', label: () => i18n.t('common.labels.comets') },
         { key: 'transients', icon: 'bi-stars text-danger', label: () => i18n.t('transients.title') },
         // After the last section that can fill a plan
         { key: 'plan', icon: 'bi-moon-stars-fill text-info', label: () => i18n.t('navbar.plan_my_night') },
@@ -1782,18 +1782,18 @@ function _renderDebugObjectCard(container, target) {
     hIcon.className = 'bi bi-stars me-1';
     hIcon.setAttribute('aria-hidden', 'true');
     title.appendChild(hIcon);
-    title.appendChild(document.createTextNode(tSkyTonightCompat('target_debug_object_card_title')));
+    title.appendChild(document.createTextNode(i18n.t('common.labels.object_information')));
     header.appendChild(title);
 
     const body = document.createElement('div');
     body.className = 'card-body py-2';
 
     const rows = [
-        [tSkyTonightCompat('table_name'), target.preferred_name],
-        [tSkyTonightCompat('table_type'), target.object_type],
-        [tSkyTonightCompat('table_constellation') || 'Constellation', target.constellation],
-        [tSkyTonightCompat('table_mag'), target.magnitude != null ? target.magnitude : '-'],
-        [tSkyTonightCompat('table_size'), target.size_arcmin != null ? `${target.size_arcmin} arcmin` : '-'],
+        [i18n.t('common.labels.name'), target.preferred_name],
+        [i18n.t('common.labels.type'), target.object_type],
+        [i18n.t('common.labels.constellation') || 'Constellation', target.constellation],
+        [i18n.t('common.labels.mag'), target.magnitude != null ? target.magnitude : '-'],
+        [i18n.t('common.labels.size'), target.size_arcmin != null ? `${target.size_arcmin} arcmin` : '-'],
     ];
 
     if (target.catalogue_names && Object.keys(target.catalogue_names).length > 0) {
@@ -1849,7 +1849,7 @@ function _renderDebugNightCard(container, nightWindow, moon, tz) {
         rows.push([tSkyTonightCompat('target_debug_night_hours'), nightWindow.night_hours != null ? `${nightWindow.night_hours.toFixed(1)} h` : '-']);
     }
     if (moon) {
-        rows.push([tSkyTonightCompat('target_debug_moon_phase'), `${moon.phase_pct}%`]);
+        rows.push([i18n.t('common.labels.moon_illumination'), `${moon.phase_pct}%`]);
     }
 
     const dl = document.createElement('dl');
@@ -2011,8 +2011,8 @@ function _renderDebugAltimeChart(container, alttimeData, target) {
     hIcon.setAttribute('aria-hidden', 'true');
     cardTitle.appendChild(hIcon);
     const titleText = target && target.preferred_name
-        ? `${tSkyTonightCompat('target_debug_altitude_chart_title')} - ${target.preferred_name}`
-        : tSkyTonightCompat('target_debug_altitude_chart_title');
+        ? `${i18n.t('common.labels.altitude_vs_time')} - ${target.preferred_name}`
+        : i18n.t('common.labels.altitude_vs_time');
     cardTitle.appendChild(document.createTextNode(titleText));
     cardHeader.appendChild(cardTitle);
 
@@ -2156,7 +2156,7 @@ function _renderDebugAltimeChart(container, alttimeData, target) {
                 x: {
                     ticks: { maxTicksLimit: 12, color: mutedColor },
                     grid: { color: gridColor },
-                    title: { display: true, text: tSkyTonightCompat('altitude_time_x_axis') || 'Time', color: textColor },
+                    title: { display: true, text: i18n.t('common.labels.time') || 'Time', color: textColor },
                 },
                 y: {
                     min: 0,
@@ -2456,7 +2456,7 @@ function _renderBeginnerCatalogUI(container) {
     difficultySelect.id = 'beginner-catalog-difficulty-filter';
     const diffNoneOpt = document.createElement('option');
     diffNoneOpt.value = '';
-    diffNoneOpt.textContent = i18n.t('beginner_catalog.filter_difficulty');
+    diffNoneOpt.textContent = i18n.t('common.labels.difficulty');
     difficultySelect.appendChild(diffNoneOpt);
     // Only offer difficulties up to the user's own experience level (a beginner-level user has no
     // reason to filter a beginner catalog down to "advanced"), and only ones actually present in
@@ -2486,7 +2486,7 @@ function _renderBeginnerCatalogUI(container) {
     typeSelect.id = 'beginner-catalog-type-filter';
     const typeNoneOpt = document.createElement('option');
     typeNoneOpt.value = '';
-    typeNoneOpt.textContent = i18n.t('beginner_catalog.filter_type');
+    typeNoneOpt.textContent = i18n.t('common.labels.type');
     typeSelect.appendChild(typeNoneOpt);
     const distinctTypes = [...new Set(_beginnerCatalogState.objects.map((o) => o.object_type).filter(Boolean))].sort();
     distinctTypes.forEach((t) => {
@@ -2686,7 +2686,7 @@ async function _beginnerCatalogAddToAstrodex(obj, buttonEl) {
     } catch (err) {
         console.error('Error adding beginner catalog item to Astrodex:', err);
         buttonEl.disabled = false;
-        showMessage('error', tSkyTonightCompat('failed_to_add_astrodex'));
+        showMessage('error', i18n.t('common.labels.failed_to_add_item'));
     }
 }
 
@@ -3007,17 +3007,17 @@ async function showMorePopupFromRowData(moreData) {
         if (field === 'surface_brightness') {
             displayValue = hasValue && !isNaN(value)
                 ? `${parseFloat(value).toFixed(1)} ${i18n.t('skytonight.surface_brightness_unit')}`
-                : i18n.t('skytonight.value_unknown');
+                : i18n.t('common.labels.unknown');
         } else if (field === 'est_integration_h') {
             displayValue = hasValue && !isNaN(value)
                 ? i18n.t('skytonight.integration_hours', { h: parseFloat(value).toFixed(1) })
-                : i18n.t('skytonight.value_unknown');
+                : i18n.t('common.labels.unknown');
         } else if (field === 'fov_fit') {
             if (value && typeof value === 'object' && value.fits !== null && value.fits !== undefined) {
                 const pct = value.fill_pct != null ? ` (${Math.round(value.fill_pct * 100)}%)` : '';
                 displayValue = (value.fits ? i18n.t('skytonight.fov_fits') : i18n.t('skytonight.fov_no_fit')) + pct;
             } else {
-                displayValue = i18n.t('skytonight.value_unknown');
+                displayValue = i18n.t('common.labels.unknown');
             }
         }
 
@@ -3760,14 +3760,14 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
     // Define column order and configuration for Report type
     const reportColumns = [
         { key: 'id', label: tSkyTonightCompat('table_id'), align: 'left' },
-        { key: 'target name', label: tSkyTonightCompat('table_name'), align: 'left' },
-        { key: 'size', label: tSkyTonightCompat('table_size'), align: 'center', unit: "'" },
+        { key: 'target name', label: i18n.t('common.labels.name'), align: 'left' },
+        { key: 'size', label: i18n.t('common.labels.size'), align: 'center', unit: "'" },
         { key: 'foto', label: tSkyTonightCompat('table_foto'), align: 'center' },
-        { key: 'mag', label: tSkyTonightCompat('table_mag'), align: 'center' },
-        { key: 'constellation', label: tSkyTonightCompat('table_constellation'), align: 'center' },
-        { key: 'type', label: tSkyTonightCompat('table_type'), align: 'center' },
-        { key: 'difficulty', label: tSkyTonightCompat('table_difficulty'), align: 'center' },
-        { key: 'altitude', label: tSkyTonightCompat('table_altitude'), align: 'center', unit: '°', decimals: 2 },
+        { key: 'mag', label: i18n.t('common.labels.mag'), align: 'center' },
+        { key: 'constellation', label: i18n.t('common.labels.constellation'), align: 'center' },
+        { key: 'type', label: i18n.t('common.labels.type'), align: 'center' },
+        { key: 'difficulty', label: i18n.t('common.labels.difficulty'), align: 'center' },
+        { key: 'altitude', label: i18n.t('common.labels.altitude'), align: 'center', unit: '°', decimals: 2 },
         { key: 'azimuth', label: tSkyTonightCompat('table_azimuth'), align: 'center', unit: '°', decimals: 2 },
         ...(displayAstrodex ? [{ key: 'astrodex', label: tSkyTonightCompat('table_astrodex'), align: 'center' }] : []),
         ...(displayAstrodex ? [{ key: 'plan_my_night', label: tSkyTonightCompat('table_plan_my_night'), align: 'center' }] : []),
@@ -3776,14 +3776,14 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
 
     // Define column order and configuration for Bodies type
     const bodiesColumns = [
-        { key: 'target name', label: tSkyTonightCompat('table_name'), align: 'left' },
-        { key: 'altitude', label: tSkyTonightCompat('table_altitude'), align: 'center', unit: '°', decimals: 2 },
+        { key: 'target name', label: i18n.t('common.labels.name'), align: 'left' },
+        { key: 'altitude', label: i18n.t('common.labels.altitude'), align: 'center', unit: '°', decimals: 2 },
         { key: 'azimuth', label: tSkyTonightCompat('table_azimuth'), align: 'center', unit: '°', decimals: 2 },
         { key: 'solar elongation', label: tSkyTonightCompat('table_solar_elongation'), align: 'center' },
         { key: 'max altitude time', label: tSkyTonightCompat('table_max_altitude_time'), align: 'center' },
         { key: 'visual magnitude', label: tSkyTonightCompat('table_visual_magnitude'), align: 'center', decimals: 2 },
         { key: 'foto', label: tSkyTonightCompat('table_foto'), align: 'center' },
-        { key: 'type', label: tSkyTonightCompat('table_type'), align: 'center' },
+        { key: 'type', label: i18n.t('common.labels.type'), align: 'center' },
         ...(displayAstrodex ? [{ key: 'astrodex', label: tSkyTonightCompat('table_astrodex'), align: 'center' }] : []),
         ...(displayAstrodex ? [{ key: 'plan_my_night', label: tSkyTonightCompat('table_plan_my_night'), align: 'center' }] : []),
         { key: 'more', label: tSkyTonightCompat('table_more'), align: 'center' }
@@ -3791,9 +3791,9 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
 
     // Define column order and configuration for Comets type
     const cometsColumns = [
-        { key: 'target name', label: tSkyTonightCompat('table_name'), align: 'left' },
+        { key: 'target name', label: i18n.t('common.labels.name'), align: 'left' },
         { key: 'foto', label: tSkyTonightCompat('table_foto'), align: 'center' },
-        { key: 'altitude', label: tSkyTonightCompat('table_altitude'), align: 'center', unit: '°', decimals: 2 },
+        { key: 'altitude', label: i18n.t('common.labels.altitude'), align: 'center', unit: '°', decimals: 2 },
         { key: 'azimuth', label: tSkyTonightCompat('table_azimuth'), align: 'center', unit: '°', decimals: 2 },
         { key: 'visual magnitude', label: tSkyTonightCompat('table_visual_magnitude'), align: 'center', decimals: 2 },
         { key: 'distance earth au', label: tSkyTonightCompat('table_distance_earth'), align: 'center', unit: ' au', decimals: 2 },
@@ -3855,7 +3855,7 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
         html += `
         <div class="row row-cols-lg-auto g-3 align-items-center mt-3">
             <div class="col-12">
-                <label for="filter-${eCat}-${eType}" class="visually-hidden">${tSkyTonightCompat('search')}</label>
+                <label for="filter-${eCat}-${eType}" class="visually-hidden">${i18n.t('common.actions.search')}</label>
                 <input type="text" id="filter-${eCat}-${eType}" placeholder="${tSkyTonightCompat('search_placeholder')}" class="filter-input form-control">
             </div>`;
 
@@ -3880,9 +3880,9 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
         if (constellations.length > 0) {
             html += `
             <div class="col-12">
-                <label class="visually-hidden" for="constellation-filter-${eCat}-${eType}">${tSkyTonightCompat('search_constellations')}</label>
+                <label class="visually-hidden" for="constellation-filter-${eCat}-${eType}">${i18n.t('common.labels.constellations')}</label>
                 <select class="form-select filter-select" id="constellation-filter-${eCat}-${eType}">
-                    <option value="">${tSkyTonightCompat('search_all_constellations')}</option>`;
+                    <option value="">${i18n.t('common.labels.all_constellations')}</option>`;
             constellations.forEach(c => {
                 let label_c = c;
                 let translationKey = 'constellations.' + strToTranslateKey(label_c);
@@ -3903,7 +3903,7 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
             <div class="col-12">
                 <label class="visually-hidden" for="type-filter-${eCat}-${eType}">${tSkyTonightCompat('search_types')}</label>
                 <select id="type-filter-${eCat}-${eType}" class="form-select filter-select">
-                    <option value="">${tSkyTonightCompat('search_all_types')}</option>`;
+                    <option value="">${i18n.t('common.labels.all_types')}</option>`;
             types.forEach(t => {
                 let label_t = t;
                 label_t = tSkyTonightType(label_t);
@@ -3936,7 +3936,7 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
         if (_availableCatFilters.length > 0) {
             html += `
             <div class="col-12">
-                <label class="visually-hidden" for="catalogue-filter-${eCat}-${eType}">${tSkyTonightCompat('search_catalogue')}</label>
+                <label class="visually-hidden" for="catalogue-filter-${eCat}-${eType}">${i18n.t('common.labels.catalogue')}</label>
                 <select id="catalogue-filter-${eCat}-${eType}" class="form-select filter-select">
                     <option value="">${tSkyTonightCompat('search_all_catalogues')}</option>`;
             _availableCatFilters.forEach(opt => {
@@ -3950,9 +3950,9 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
         if (type === 'report') {
             html += `
             <div class="col-12">
-                <label class="visually-hidden" for="difficulty-filter-${eCat}-${eType}">${tSkyTonightCompat('search_difficulty')}</label>
+                <label class="visually-hidden" for="difficulty-filter-${eCat}-${eType}">${i18n.t('common.labels.all_difficulties')}</label>
                 <select id="difficulty-filter-${eCat}-${eType}" class="form-select filter-select">
-                    <option value="">${tSkyTonightCompat('search_difficulty')}</option>
+                    <option value="">${i18n.t('common.labels.all_difficulties')}</option>
                     <option value="beginner">${i18n.t('difficulty.beginner')}</option>
                     <option value="intermediate">${i18n.t('difficulty.intermediate')}</option>
                     <option value="advanced">${i18n.t('difficulty.advanced')}</option>
@@ -4030,7 +4030,7 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
                     if (isInAstrodex) {
                         html += `<td style="text-align: ${col.align}" data-item="${itemDataJson}"><button type="button" class="in-astrodex-badge astrodex-captured-btn" data-item="${itemDataJson}" title="${tSkyTonightCompat('captured')}"><i class="bi bi-check-circle-fill icon-inline" aria-hidden="true"></i>${tSkyTonightCompat('captured')}</button></td>`;
                     } else if (itemName) {
-                        html += `<td style="text-align: ${col.align}" data-item="${itemDataJson}"><button class="btn btn-sm btn-outline-primary astrodex-add-btn" data-item="${itemDataJson}"><i class="bi bi-plus-circle icon-inline" aria-hidden="true"></i>${tSkyTonightCompat('add')}</button></td>`;
+                        html += `<td style="text-align: ${col.align}" data-item="${itemDataJson}"><button class="btn btn-sm btn-outline-primary astrodex-add-btn" data-item="${itemDataJson}"><i class="bi bi-plus-circle icon-inline" aria-hidden="true"></i>${i18n.t('common.actions.add')}</button></td>`;
                     } else {
                         html += `<td style="text-align: ${col.align}">-</td>`;
                     }
@@ -4063,9 +4063,9 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
                     if (isInPlanMyNight) {
                         html += `<td style="text-align: ${col.align}" data-item="${itemDataJson}"><span class="in-astrodex-badge in-plan-my-night-badge"><i class="bi bi-check-circle-fill icon-inline" aria-hidden="true"></i>${tSkyTonightCompat('planned')}</span></td>`;
                     } else if (planState === 'previous') {
-                        html += `<td style="text-align: ${col.align}" data-item="${itemDataJson}"><button class="btn btn-sm btn-outline-secondary" disabled title="${tSkyTonightCompat('plan_clear_required')}">${tSkyTonightCompat('add')}</button></td>`;
+                        html += `<td style="text-align: ${col.align}" data-item="${itemDataJson}"><button class="btn btn-sm btn-outline-secondary" disabled title="${tSkyTonightCompat('plan_clear_required')}">${i18n.t('common.actions.add')}</button></td>`;
                     } else if (itemName) {
-                        html += `<td style="text-align: ${col.align}" data-item="${itemDataJson}"><button class="btn btn-sm btn-outline-info plan-my-night-add-btn" data-item="${itemDataJson}" data-catalogue="${escapeHtml(catalogue)}"><i class="bi bi-moon-stars-fill icon-inline" aria-hidden="true"></i>${tSkyTonightCompat('add')}</button></td>`;
+                        html += `<td style="text-align: ${col.align}" data-item="${itemDataJson}"><button class="btn btn-sm btn-outline-info plan-my-night-add-btn" data-item="${itemDataJson}" data-catalogue="${escapeHtml(catalogue)}"><i class="bi bi-moon-stars-fill icon-inline" aria-hidden="true"></i>${i18n.t('common.actions.add')}</button></td>`;
                     } else {
                         html += `<td style="text-align: ${col.align}">-</td>`;
                     }
@@ -4133,7 +4133,7 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
                     } else if (row['alttime_file'] != '') {
                         const alttimeSource = row['id'] || row['target name'];
                         html += `
-                        <td style="text-align: ${col.align}" class="alttime-check" data-alttime-id="${escapeHtml(row['alttime_file'])}" data-title="${escapeHtml(alttimeSource)} - ${escapeHtml(tSkyTonightCompat('altitude_time_title'))}">
+                        <td style="text-align: ${col.align}" class="alttime-check" data-alttime-id="${escapeHtml(row['alttime_file'])}" data-title="${escapeHtml(alttimeSource)} - ${escapeHtml(i18n.t('common.labels.altitude_vs_time'))}">
                             ${messierBadge}<a href="#" class="link-underline link-underline-opacity-0 alttime-popup-link">${displayValue}</a>
                         </td>`;
                     } else {
@@ -4272,7 +4272,7 @@ function generateReportTable(report, catalogue, type, displayAstrodex = true, pa
                     addFromCatalogue(itemData);
                 } catch (error) {
                     console.error('Error adding to astrodex:', error);
-                    showMessage('error', tSkyTonightCompat('failed_to_add_astrodex'));
+                    showMessage('error', i18n.t('common.labels.failed_to_add_item'));
                 }
             });
         });
@@ -4839,7 +4839,7 @@ async function showAlttimePopup(title, targetId, locationId) {
         legendDefs.push({ color: customHorizonLineColor, label: tSkyTonightCompat('horizon_custom_line') || 'Custom Horizon' });
     }
     if (moonAltitudes) {
-        legendDefs.push({ color: moonLineColor, label: tSkyTonightCompat('altitude_time_moon_label') });
+        legendDefs.push({ color: moonLineColor, label: i18n.t('common.labels.moon') });
     }
     legendDefs.forEach(item => {
         const col = document.createElement('div');
@@ -4981,7 +4981,7 @@ async function showAlttimePopup(title, targetId, locationId) {
             if (nightAstroEnd) {
                 markers.push({ ms: nightAstroEnd.getTime(), color: markerLineColor, dash: [4, 4], align: 'right', row: 0, label: tSkyTonightCompat('altitude_time_astro_dawn') });
             }
-            markers.push({ ms: Date.now(), color: nowLineColor, dash: [], align: 'left', row: 1, label: tSkyTonightCompat('altitude_time_now') });
+            markers.push({ ms: Date.now(), color: nowLineColor, dash: [], align: 'left', row: 1, label: i18n.t('common.labels.now') });
 
             ctx.save();
             ctx.font = '11px sans-serif';
@@ -5043,7 +5043,7 @@ async function showAlttimePopup(title, targetId, locationId) {
             ctx.textBaseline = 'middle';
             ctx.fillStyle = mutedTextColor;
             ctx.fillText(tSkyTonightCompat('altitude_time_clouds_row'), chartArea.left - 6, cloudTop + rowHeight / 2);
-            ctx.fillText(tSkyTonightCompat('altitude_time_seeing_row'), chartArea.left - 6, seeingTop + rowHeight / 2);
+            ctx.fillText(i18n.t('common.labels.seeing'), chartArea.left - 6, seeingTop + rowHeight / 2);
             ctx.restore();
         },
     };
@@ -5104,7 +5104,7 @@ async function showAlttimePopup(title, targetId, locationId) {
                     order: 2,
                 }] : []),
                 ...(moonAltitudes ? [{
-                    label: tSkyTonightCompat('altitude_time_moon_label'),
+                    label: i18n.t('common.labels.moon'),
                     data: moonAltitudes,
                     fill: false,
                     borderColor: moonLineColor,
@@ -5168,7 +5168,7 @@ async function showAlttimePopup(title, targetId, locationId) {
                     grid: { color: gridColor },
                     title: {
                         display: true,
-                        text: `${tSkyTonightCompat('altitude_time_x_axis')} (${obsTz})`,
+                        text: `${i18n.t('common.labels.time')} (${obsTz})`,
                         color: textColor,
                     },
                 },
@@ -5360,7 +5360,7 @@ async function updateCatalogueCapturedBadge(itemDataOrName, isInAstrodex) {
                 const addButton = document.createElement('button');
                 addButton.className = 'btn btn-sm btn-outline-primary astrodex-add-btn';
                 addButton.setAttribute('data-item', itemDataJson);
-                DOMUtils.append(addButton, DOMUtils.createIcon('bi bi-plus-circle icon-inline'), tSkyTonightCompat('add'));
+                DOMUtils.append(addButton, DOMUtils.createIcon('bi bi-plus-circle icon-inline'), i18n.t('common.actions.add'));
                 astrodexCell.appendChild(addButton);
             }
         });
@@ -5436,7 +5436,7 @@ function updateCataloguePlanMyNightBadge(itemDataOrName, isPlanned) {
                 addButton.className = 'btn btn-sm btn-outline-info plan-my-night-add-btn';
                 addButton.setAttribute('data-item', itemDataJson);
                 addButton.setAttribute('data-catalogue', rowItemData.catalogue || currentCatalogueTab || '');
-                DOMUtils.append(addButton, DOMUtils.createIcon('bi bi-moon-stars-fill icon-inline'), tSkyTonightCompat('add'));
+                DOMUtils.append(addButton, DOMUtils.createIcon('bi bi-moon-stars-fill icon-inline'), i18n.t('common.actions.add'));
                 planCell.appendChild(addButton);
             }
         });

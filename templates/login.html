@@ -74,13 +74,13 @@
         
         <form id="login-form" class="login-form" method="post" action="{{ base }}/api/auth/login">
             <div class="form-floating mb-3">
-                <input type="text" class="form-control" id="username" name="username" placeholder="Username" data-i18n-placeholder="users.username" required autofocus autocomplete="username">
-                <label for="username" data-i18n="users.username" id="username-label"><i class="bi bi-person-circle icon-inline" aria-hidden="true"></i>Username</label>
+                <input type="text" class="form-control" id="username" name="username" placeholder="Username" data-i18n-placeholder="common.labels.username" required autofocus autocomplete="username">
+                <label for="username" data-i18n="common.labels.username" id="username-label"><i class="bi bi-person-circle icon-inline" aria-hidden="true"></i>Username</label>
             </div>
             
             <div class="form-floating mb-3">
-                <input type="password" class="form-control" id="password" name="password" placeholder="Password" data-i18n-placeholder="users.password" required autocomplete="current-password">
-                <label for="password" data-i18n="users.password" id="password-label"><i class="bi bi-shield-lock icon-inline" aria-hidden="true"></i>Password</label>
+                <input type="password" class="form-control" id="password" name="password" placeholder="Password" data-i18n-placeholder="common.labels.password" required autocomplete="current-password">
+                <label for="password" data-i18n="common.labels.password" id="password-label"><i class="bi bi-shield-lock icon-inline" aria-hidden="true"></i>Password</label>
             </div>
             
             <div class="form-check mb-4">
@@ -103,7 +103,7 @@
             </div>
 
             <button type="button" class="btn btn-login" id="otp-verify-btn">
-                <span class="btn-text" data-i18n="auth.otp_verify"><i class="bi bi-shield-check icon-inline" aria-hidden="true"></i>Verify</span>
+                <span class="btn-text" data-i18n="common.actions.verify"><i class="bi bi-shield-check icon-inline" aria-hidden="true"></i>Verify</span>
             </button>
 
             <div class="mt-3 text-center">
@@ -138,7 +138,7 @@
             {% if privacy_notice_link %}
             <a class="login-powered-by" href="{{ privacy_notice_link }}"{% if privacy_notice_link.startswith('http') %} target="_blank" rel="noopener noreferrer"{% endif %}>
                 <i class="bi bi-shield-check" aria-hidden="true"></i>
-                <span data-i18n="privacy_notice.link">Privacy notice</span>
+                <span data-i18n="common.labels.privacy_notice">Privacy notice</span>
             </a>
             {% endif %}
         </div>

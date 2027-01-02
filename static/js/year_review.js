@@ -75,7 +75,7 @@ function buildYearReviewScreens(payload) {
             : { value: String(totals.targets), label: _yrT('year_review.hero_objects', 'objects captured') },
         facts: [
             { id: 'nights', label: _yrT('year_review.fact_nights', 'Nights out'), value: totals.nights ? String(totals.nights) : '' },
-            { id: 'sessions', label: _yrT('year_review.fact_sessions', 'Sessions'), value: totals.sessions ? String(totals.sessions) : '' },
+            { id: 'sessions', label: _yrT('common.labels.sessions', 'Sessions'), value: totals.sessions ? String(totals.sessions) : '' },
             {
                 id: 'objects',
                 label: _yrT('year_review.fact_objects', 'Objects'),
@@ -151,13 +151,13 @@ function buildYearReviewScreens(payload) {
                 { id: 'sqm', label: _yrT('share.fact_sqm', 'Sky (SQM)'), value: night.sqm ? Number(night.sqm).toFixed(2) : '' },
                 {
                     id: 'moon',
-                    label: _yrT('share.fact_moon', 'Moon'),
+                    label: _yrT('common.labels.moon', 'Moon'),
                     value: night.moon_illumination_percent !== null && night.moon_illumination_percent !== undefined
                         ? `${Math.round(Number(night.moon_illumination_percent))}%`
                         : '',
                 },
             ],
-            list: { title: _yrT('share.list_targets', 'Targets'), items: night.targets || [] },
+            list: { title: _yrT('common.labels.targets', 'Targets'), items: night.targets || [] },
         });
     }
 
@@ -170,7 +170,7 @@ function buildYearReviewScreens(payload) {
             heading: equipment.combination_name,
             hero: { value: String(equipment.share_percent), unit: '%', label: _yrT('year_review.hero_share', 'of the light of the year') },
             facts: [
-                { id: 'hours', label: _yrT('year_review.fact_hours', 'Integration'), value: progressHours(equipment.integration_minutes) },
+                { id: 'hours', label: _yrT('common.labels.integration', 'Integration'), value: progressHours(equipment.integration_minutes) },
                 { id: 'nights', label: _yrT('year_review.fact_nights', 'Nights out'), value: equipment.nights ? String(equipment.nights) : '' },
                 {
                     id: 'combinations',
@@ -560,13 +560,13 @@ function _yrRender(bodyEl) {
 
     const screenButtons = [];
     if (canShareImageFiles(1)) {
-        screenButtons.push(_yrActionButton('btn btn-primary', 'bi bi-share', _yrT('share.share', 'Share'), _yrShareScreen));
+        screenButtons.push(_yrActionButton('btn btn-primary', 'bi bi-share', _yrT('common.actions.share', 'Share'), _yrShareScreen));
     }
     screenButtons.push(
         _yrActionButton(
             screenButtons.length ? 'btn btn-outline-primary' : 'btn btn-primary',
             'bi bi-download',
-            _yrT('share.download', 'Download'),
+            _yrT('common.actions.download', 'Download'),
             _yrDownloadScreen
         )
     );

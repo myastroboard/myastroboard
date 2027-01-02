@@ -131,8 +131,8 @@
                 </div>
                 <!-- Location switcher (only rendered when the user has >1 attributed location) -->
                 <div id="sky-widget-locations" class="sky-widget-locations" style="display:none;">
-                    <div class="sky-widget-locations-header" data-i18n="sky_widget.other_locations">Locations</div>
-                    <ul id="sky-widget-locations-list" class="sky-widget-locations-list" role="listbox" data-i18n-aria-label="sky_widget.other_locations" aria-label="Locations"></ul>
+                    <div class="sky-widget-locations-header" data-i18n="common.labels.locations">Locations</div>
+                    <ul id="sky-widget-locations-list" class="sky-widget-locations-list" role="listbox" data-i18n-aria-label="common.labels.locations" aria-label="Locations"></ul>
                 </div>
             </div>
         </div>
@@ -159,7 +159,7 @@
             </b> <span data-i18n="auth.default_password_warning_request">
                 Please change it in the Users section for security.
             </span>
-            <button type="button" class="btn-close" data-bs-dismiss="alert" data-i18n-aria-label="common.close" aria-label="Close"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" data-i18n-aria-label="common.actions.close" aria-label="Close"></button>
         </div>
 
         <!-- Global cache Status Banner -->
@@ -324,7 +324,7 @@
                     {% if privacy_notice_link %}
                     <a href="{{ privacy_notice_link }}" class="footer-link"{% if privacy_notice_link.startswith('http') %} target="_blank" rel="noopener noreferrer"{% endif %}>
                         <i class="bi bi-shield-check" aria-hidden="true"></i>
-                        <span data-i18n="privacy_notice.link">Privacy notice</span>
+                        <span data-i18n="common.labels.privacy_notice">Privacy notice</span>
                     </a>
                     {% endif %}
                 </nav>
@@ -355,12 +355,12 @@
                     </select>
                 </div>
                 <div class="footer-select">
-                    <label class="visually-hidden" for="theme-select-footer" data-i18n="common.theme">Theme</label>
+                    <label class="visually-hidden" for="theme-select-footer" data-i18n="common.labels.theme">Theme</label>
                     <i class="bi bi-circle-half footer-select-icon" aria-hidden="true"></i>
-                    <select id="theme-select-footer" class="form-select form-select-sm footer-select-input" data-theme-picker data-i18n-aria-label="common.theme" aria-label="Theme">
+                    <select id="theme-select-footer" class="form-select form-select-sm footer-select-input" data-theme-picker data-i18n-aria-label="common.labels.theme" aria-label="Theme">
                         <option value="auto" data-i18n="settings.pref_theme_auto">Auto</option>
-                        <option value="light" data-i18n="settings.pref_theme_light">Light</option>
-                        <option value="dark" data-i18n="settings.pref_theme_dark">Dark</option>
+                        <option value="light" data-i18n="common.labels.theme_light">Light</option>
+                        <option value="dark" data-i18n="common.labels.theme_dark">Dark</option>
                         <option value="red" data-i18n="settings.pref_theme_red">Red Light</option>
                     </select>
                 </div>

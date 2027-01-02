@@ -278,10 +278,10 @@ function buildWeekFigures(night) {
                 icon: 'bi-droplet-half',
                 value: weekDewLabel(night.dew_risk),
                 label: i18n.t('astro_weather.dew_risk'),
-                hint: `${i18n.t('weather.humidity')} ${weekPercent(night.humidity_percent)}`
+                hint: `${i18n.t('common.labels.humidity')} ${weekPercent(night.humidity_percent)}`
             },
-            { icon: 'bi-eye', value: `${weekScore(night.seeing_pickering)}/10`, label: i18n.t('astro_weather.seeing') },
-            { icon: 'bi-stars', value: weekPercent(night.transparency_percent), label: i18n.t('astro_weather.transparency') },
+            { icon: 'bi-eye', value: `${weekScore(night.seeing_pickering)}/10`, label: i18n.t('common.labels.seeing') },
+            { icon: 'bi-stars', value: weekPercent(night.transparency_percent), label: i18n.t('common.labels.transparency') },
             {
                 icon: 'bi-cloud-rain',
                 value: `${weekNumber(night.precipitation_mm)} ${i18n.t('units.precipitation_mm')}`,
@@ -294,14 +294,14 @@ function buildWeekFigures(night) {
 function buildWeekHours(night, time) {
     const columns = [
         [weekText('hour'), (hour) => time(hour.time)],
-        [weekText('score'), (hour) => weekScore(hour.score), (hour) => `fw-bold ${weekScoreColor(hour.score)}`],
+        [i18n.t('common.labels.score'), (hour) => weekScore(hour.score), (hour) => `fw-bold ${weekScoreColor(hour.score)}`],
         [i18n.t('astro_weather.cloud_layers'), (hour) => weekPercent(hour.clear_sky_percent)],
         [i18n.t('weather.wind'), (hour) => weekWind(hour.wind_kmh)],
         [i18n.t('astro_weather.dew_risk'), (hour) => weekDewLabel(hour.dew_risk), (hour) => weekDewColor(hour.dew_risk)],
         [i18n.t('weather.precipitation'), (hour) => `${weekNumber(hour.precipitation_mm)} ${i18n.t('units.precipitation_mm')}`],
-        [i18n.t('astro_weather.seeing'), (hour) => weekScore(hour.seeing_pickering)],
-        [i18n.t('astro_weather.transparency'), (hour) => weekPercent(hour.transparency_percent)],
-        [weekText('moon'), (hour) => (hour.moon_altitude > 0 ? `${weekNumber(hour.moon_altitude, 0)}°` : '-')]
+        [i18n.t('common.labels.seeing'), (hour) => weekScore(hour.seeing_pickering)],
+        [i18n.t('common.labels.transparency'), (hour) => weekPercent(hour.transparency_percent)],
+        [i18n.t('common.labels.moon'), (hour) => (hour.moon_altitude > 0 ? `${weekNumber(hour.moon_altitude, 0)}°` : '-')]
     ];
     const wrapper = weekElement('div', 'table-responsive mb-3');
     const table = weekElement('table', 'table table-sm week-hours');
