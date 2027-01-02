@@ -94,9 +94,14 @@ for a single mode).
 ## Week outlook (`weather/week_outlook.py`)
 
 **The Week Ahead** answers "which night do I keep free this week?": seven nights side by side on the
-Astro weather sub-tab, each with its score, a verdict, its dark hours without the Moon, the wind and
-the risk of dew. A sentence above them names the best one. Select a night to open its hours one by
-one and its best deep-sky targets.
+Astro weather sub-tab, each with its score, a verdict, the clear sky, its dark hours without the Moon,
+the wind and the risk of dew. A sentence above them names the best one. Select a night to open its
+hours one by one and its best deep-sky targets.
+
+Seeing and transparency count in the score, and are shown once a night is open, not on its tile. They
+are estimates drawn from the Open-Meteo forecast (wind, stability of the air, jet stream, humidity...),
+not the 7Timer seeing, which stops after about three days: a figure on the tile of a night six days
+away would look more exact than it is.
 
 ### How a night is scored
 
