@@ -8,6 +8,20 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Features
 
+- None.
+
+### Fixes
+
+- None.
+
+### Breaking changes
+
+- None.
+
+## 1.11.0 (2027-01-02)
+
+### Features
+
 - Instance identity: give your instance its own name, logo and short description, shown on the sign-in page, in the
   header and for the installed app (App settings -> Identity & sharing, [CONFIGURATION.md](docs/CONFIGURATION.md#instance-identity)).
 - The week ahead: the next seven nights scored and compared, with the hours and the best targets of each, an optional
