@@ -1,7 +1,7 @@
 {
   "name": "MyAstroBoard",
   "short_name": "MyAstroBoard",
-  "description": "Painel de planeamento de observação astronómica com previsões, eventos e gestão de alvos.",
+  "description": "Painel de planejamento de observação astronômica com previsões, eventos e gestão de alvos.",
   "lang": "pt",
   "start_url": "/",
   "scope": "/",
@@ -81,7 +81,7 @@
       "sizes": "756x1554",
       "type": "image/png",
       "form_factor": "narrow",
-      "label": "Painel MyAstroBoard no telemóvel"
+      "label": "Painel MyAstroBoard no celular"
     }
   ],
   "shortcuts": [
@@ -93,9 +93,9 @@
       "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
     },
     {
-      "name": "Planear a minha noite",
-      "short_name": "Planear noite",
-      "description": "Planeie a sua noite de observação",
+      "name": "Planejar minha noite",
+      "short_name": "Planejar noite",
+      "description": "Planeje sua noite de observação",
       "url": "/#planmynight",
       "icons": [{ "src": "/static/ico/android/launchericon-96x96.png", "sizes": "96x96", "type": "image/png" }]
     },

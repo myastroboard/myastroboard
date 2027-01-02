@@ -40,8 +40,8 @@ adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Portuguese.
 - Calendar: a New Moon is listed once, at its exact time, and no longer on two or three nights in a row.
 - Translations: buttons and common labels (Save, Delete, Location, Seeing...) read the same on every page, and wrong ones
-  are corrected, such as "Ahorrar" for Save in Spanish or "Stornieren" for Cancel in German
-  ([7.TRANSLATIONS.md](docs/7.TRANSLATIONS.md#shared-texts)).
+  are corrected, such as "Ahorrar" for Save in Spanish or "Stornieren" for Cancel in German.
+  Portuguese is now Brazilian everywhere, no longer a mix of two variants ([7.TRANSLATIONS.md](docs/7.TRANSLATIONS.md#shared-texts)).
 - Events banner: it keeps the same height from one event to the next, so the page below no longer moves up and down.
 - Plan My Night: the projects up tonight and the equipment buttons are readable in the light theme, the yellow one of a
   previous plan above all, and so is the yellow "Wishlist" button everywhere.
